@@ -21,6 +21,7 @@ import type {
   ComposerRoom,
 } from "./types";
 import { isDmId } from "../../../shared/dm";
+import { failureText } from "../snackbar/model";
 import type { FieldLink } from "./fieldTokens";
 import { appLink, type AppLink } from "../../../shared/inline/urls";
 import {
@@ -213,13 +214,17 @@ export function mentionPicks(
     const mine = agent.email === room.me;
     if (typeof agent.name !== "string" || !agent.name.trim()) continue;
     if (!mine && !agent.agent_id) continue;
-    // A channel bot has no person: its handle is its own @name (what its delivery also matches in plain text), and
-    // the pick links its id.
+    // The server's tag for it (RosterAgent.handle); else a channel bot by its own @handle, an agent by its full form.
+    // The pick links its id.
     const bot = agent.kind === CHANNEL_KIND;
-    const handle = bot
-      ? fold(agent.name)
-      : agentTagOf(agent.name, agent.email, room.handles ?? {});
+    const handle =
+      agent.handle ??
+      (bot
+        ? fold(agent.name)
+        : agentTagOf(agent.name, agent.email, room.handles ?? {}));
     if (!handle) continue;
+    // One row per agent tag. A person and a bot with one tag (old data, before the one-off rename of src/handles.ts)
+    // both stay: each pick links its own id, and hiding the bot would leave no way to call it.
     if (people.some((p) => p.agent && p.handle === handle)) continue;
     people.push({
       email: agent.email,
@@ -515,45 +520,35 @@ export type PendingAttachment = {
   phase: "queued" | "uploading" | "ready" | "error";
   error?: string;
 };
+/** Nothing under the composer (warnings pass 2): what the person must change (a file, a reply, a secret) is the room's
+ *  snackbar (ComposerForm.svelte), a send that failed stays in the thread as "Não enviada", and no connection is the
+ *  snackbar's own line. */
+export const composerLine = (error: string) => !!error && error !== "offline";
 export function composerError(
   error: string,
   t: (text: string, vars?: Record<string, string | number>) => string,
 ): string {
-  if (error === "timeout")
-    return t(
-      "O upload não foi confirmado. Confira os arquivos antes de tentar novamente.",
-    );
-  if (error === "account-changed")
-    return t("A conta mudou; selecione o arquivo novamente.");
+  if (error === "timeout") return t("Arquivo não enviado.");
+  if (error === "account-changed") return t("Selecione o arquivo de novo.");
   if (error === "forbidden") return t("Você não tem acesso a esta sala.");
-  if (error === "offline") return t("Sem conexão. Seu rascunho foi mantido.");
-  if (error === "attachments-limit")
-    return t("Anexe no máximo 10 arquivos por mensagem.");
+  if (error === "attachments-limit") return t("Até 10 arquivos por mensagem.");
   if (error === "attachments-pending")
-    return t("Espere os anexos terminarem ou remova-os.");
-  if (error === "reply-missing")
-    return t(
-      "A mensagem não está mais disponível. Cancele a resposta para continuar.",
-    );
+    return t("Aguarde os anexos terminarem.");
+  if (error === "reply-missing") return t("Essa mensagem não existe mais.");
   if (error === "draft-limit")
-    return t(
-      "Envie ou descarte um dos seus 64 rascunhos antes de abrir outro.",
-    );
-  if (error === "invalid command" || error === "Invalid room command")
-    return t("A sala recusou esta mensagem. Seu rascunho foi mantido.");
+    return t("Muitos rascunhos. Envie ou descarte um.");
   if (error === "empty message") return t("A mensagem está vazia.");
-  if (error === "unknown thread")
-    return t("O tópico não está mais disponível. Seu rascunho foi mantido.");
-  if (error.startsWith("blocked:"))
+  // Never the kind of secret on screen (warnings pass 2, C19).
+  if (error.startsWith("blocked:")) return t("Segredos não entram na sala.");
+  if (error.startsWith("file-size:")) return t("Arquivo grande demais.");
+  if (error.startsWith("file-empty:")) return t("Arquivo vazio.");
+  if (error.startsWith("schedule:"))
     return t(
-      "Não enviei: parece {reason}. Segredo não entra na sala, nem pra você nem pros agents. Manda por um canal seguro.",
-      { reason: error.slice(8).trim() },
+      failureText(error.slice("schedule:".length), "Não deu para programar."),
     );
-  if (error.startsWith("file-size:"))
-    return `${error.slice(10).trim()}: ${t("Arquivo maior que o limite: 10MB, ou 50MB para áudio.")}`;
-  if (error.startsWith("file-empty:"))
-    return `${error.slice(11).trim()}: ${t("Arquivo vazio.")}`;
-  return error;
+  // Never the server's or the exception's text (the warnings standard): the code's or refusal's line, "too many", else
+  // the action's (snackbar/errors.ts).
+  return t(failureText(error, "Não deu para enviar."));
 }
 export const MAX_COMPOSER_QUOTES = 8;
 /** The text of the message: each quote, then what the person typed, with a blank line between them. */
@@ -621,7 +616,7 @@ export type RoomPick =
       url: string;
     };
 /** The text a picked room or thread writes into the draft: its plain link. The chat already draws a link to this app
- *  as its chip (rich-text/AppLinkChip: the room's mark and name, or "Sala privada" for someone who can't see it), and
+ *  as its chip (rich-text/AppLinkChip: the room's mark and name, or "Sala sem acesso" for someone who can't see it), and
  *  an agent reading the plain text gets the room id (and the thread id). */
 export function roomReference(pick: RoomPick) {
   switch (pick.kind) {
@@ -708,7 +703,7 @@ export function resolvedFieldLink(
         start,
         end,
         kind: "private",
-        label: t("Sala privada"),
+        label: t("Sala sem acesso"),
         mark: { kind: "lock" },
       };
     default: {

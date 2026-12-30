@@ -23,7 +23,7 @@ export async function saveRail(db: D1Database, email: string, items: readonly Ra
   const mine = new Set(
     (
       await db
-        .prepare(`SELECT m.book_id AS id FROM members m JOIN books b ON b.id = m.book_id WHERE m.email = ? AND m.archived_at IS NULL AND b.dm IS NULL`)
+        .prepare(`SELECT m.book_id AS id FROM members m JOIN books b ON b.id = m.book_id WHERE m.email = ? AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.dm IS NULL`)
         .bind(email)
         .all<{ id: string }>()
     ).results.map((row) => row.id),

@@ -1,3 +1,4 @@
+import { issueOf } from "../snackbar/errors";
 import { get, writable } from "svelte/store";
 import type { OrgRoom } from "../../../shared/schemas";
 import { corporateDomain } from "../../../shared/dm";
@@ -165,6 +166,8 @@ export function createOnboardingSession(
       }
       return;
     }
+    // The account's saved copy can be from before your first room: only an /api/me answer says that you are new.
+    if (data.fromCopy) return;
     if (onboardingEligible(me, dismissed)) begin(me.email, me.name ?? "");
   });
   /** Whether the rooms step has something: rooms to join (or on their way), or you have no room yet. */
@@ -246,7 +249,7 @@ export function createOnboardingSession(
         state.update((s) => ({
           ...s,
           busy: false,
-          error: error instanceof Error ? error.message : "network",
+          error: issueOf(error, "network"),
         }));
     }
   }
@@ -280,13 +283,12 @@ export function createOnboardingSession(
     editHandle(handle: string) {
       if (!current()) return;
       handleTouched = true;
-      // An @ that can't be one says so at once; "taken" waits for the server.
+      // An @ that can't be one, or a reserved one, says so at once; "taken" waits for the server.
       const check = checkHandle(handle);
       state.update((s) => ({
         ...s,
         handle,
-        note:
-          !check.ok && check.note === "invalid" && handle ? "invalid" : null,
+        note: !check.ok && check.note !== "taken" && handle ? check.note : null,
       }));
     },
     editSearch(search: string) {

@@ -13,6 +13,7 @@ import {
 import { answers, optimisticWaits } from "../waits/optimistic";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { createAction, type Phase } from "../optimistic";
+import { snackbar } from "../snackbar/store";
 export type InteractiveState = { phase: Phase; error: string };
 export const idleState = (): InteractiveState => ({ phase: "idle", error: "" });
 type Operation = {
@@ -30,6 +31,8 @@ export function createInteractiveSession(
   kind: "card" | "permission" | "poll" = "card",
 ) {
   let owner: string | undefined;
+  /** "Tentar de novo" under a card's or a permission's buttons: the answer that did not go. */
+  let lastAnswer: (() => void) | undefined;
   let active = true,
     room: Room | undefined,
     message: Message | undefined,
@@ -59,6 +62,7 @@ export function createInteractiveSession(
       kind === "permission" ? m.text : undefined,
     ]);
   }
+  let failure: number | undefined;
   function settled(op: Operation) {
     if (!room || !message) return true;
     if (op.kind === "reply")
@@ -113,6 +117,8 @@ export function createInteractiveSession(
     command: RoomCommand,
     op: Operation,
     request: RequestRoomCommand,
+    /** "Tentar de novo" of the snackbar after a refusal. */
+    again?: () => void,
   ) {
     operation = op;
     // An answer clears what waited on you for this message (its orange, its Inbox row) at once (waits/optimistic.ts).
@@ -129,11 +135,30 @@ export function createInteractiveSession(
       () => settled(op),
     );
     hidden?.settle(outcome);
-    if (own && outcome === "refused") operation = undefined;
+    if (own && outcome === "refused") {
+      operation = undefined;
+      // An answer that did not go stays under the card's buttons, "Não enviada · Tentar de novo" (ds-aviso v4,
+      // AnswerStatus.svelte): the card is on screen. A vote that did not go is the room's snackbar. A poll's close
+      // keeps its line in its dialog, which is over the snackbar.
+      if (op.kind === "reply" && kind !== "poll" && active) {
+        console.info("interactive answer refused", state.error);
+        lastAnswer = again;
+      } else if (op.kind !== "close" && active) {
+        console.warn("interactive answer refused", state.error);
+        failure = snackbar.fail(
+          state.error,
+          op.kind === "reply"
+            ? "Resposta não enviada."
+            : "Não deu para registrar o voto.",
+          again,
+        );
+        clear();
+      }
+    }
   }
-  return {
+  const api = {
     sync,
-    reply(value: string, request: RequestRoomCommand) {
+    reply(value: string, request: RequestRoomCommand): Promise<void> {
       if (
         !active ||
         !room ||
@@ -170,9 +195,10 @@ export function createInteractiveSession(
         },
         { kind: "reply" },
         request,
+        () => void api.reply(value, request),
       );
     },
-    vote(option: number, request: RequestRoomCommand) {
+    vote(option: number, request: RequestRoomCommand): Promise<void> {
       const poll = message?.poll ? room?.polls?.[message.poll] : undefined;
       if (
         !active ||
@@ -196,6 +222,7 @@ export function createInteractiveSession(
           desired: !poll.votes[option]?.includes(room.me),
         },
         request,
+        () => void api.vote(option, request),
       );
     },
     close(request: RequestRoomCommand) {
@@ -215,8 +242,17 @@ export function createInteractiveSession(
         request,
       );
     },
+    /** "Tentar de novo" of AnswerStatus: sends the answer that did not go again. */
+    retry() {
+      const run = lastAnswer;
+      lastAnswer = undefined;
+      if (active && state.phase === "error") run?.();
+    },
     dispose() {
       active = false;
+      // Its "Tentar de novo" goes with it: in another room it would do nothing.
+      if (failure !== undefined) snackbar.dismiss({ id: failure });
+      lastAnswer = undefined;
       action.reset(null);
       operation = undefined;
       room = undefined;
@@ -224,4 +260,5 @@ export function createInteractiveSession(
       identity = undefined;
     },
   };
+  return api;
 }

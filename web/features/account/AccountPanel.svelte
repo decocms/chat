@@ -22,6 +22,12 @@
   import { avatarImage } from "./image";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import { recordSettingsUsage } from "./api";
+  import {
+    browserPrefs,
+    hasDesktopApp,
+    opensInDesktop,
+    setOpensInDesktop,
+  } from "../download/desktopLink";
   /**
    * The settings page (/settings): you (name, photo, how you sign in), the
    * agents you connected, cloud agents, this device, and signing out. Each
@@ -64,6 +70,12 @@
       settingsText(en ? "en" : "pt", key),
     home = (key: Parameters<typeof homeText>[1]) =>
       homeText(en ? "en" : "pt", key);
+  // Room links in the desktop app (download/desktopLink.ts): per browser, where the app exists.
+  const desktopApp = hasDesktopApp(
+    navigator.userAgent,
+    navigator.maxTouchPoints,
+  );
+  let inDesktop = $state(opensInDesktop(browserPrefs()));
   let active = true;
   onDestroy(() => {
     active = false;
@@ -364,20 +376,16 @@
                   </p>{/if}
                 {#if $view.phase === "error"}<p
                     role="alert"
-                    class="m-0 px-4 py-3 text-sm text-destructive"
+                    class="m-0 px-4 py-3 text-sm text-destructive-text"
                   >
-                    {en
-                      ? "Could not save this change. Check the details and try again."
-                      : "Não deu para salvar esta mudança. Confira os dados e tente de novo."}
+                    {text("saveFailed")}
                   </p>{/if}
                 {#if $view.phase === "unconfirmed"}<div
                     role="alert"
                     class="flex flex-col gap-2 px-4 py-3 text-sm"
                   >
                     <p class="m-0">
-                      {en
-                        ? "This change is unconfirmed. It may have been saved. Refresh before trying again."
-                        : "Esta mudança não foi confirmada. Ela pode ter sido salva. Atualize antes de tentar de novo."}
+                      {text("saveUnconfirmed")}
                     </p>
                     <div class="flex flex-wrap gap-2">
                       <Button
@@ -385,16 +393,13 @@
                         size="sm"
                         onclick={(event) => {
                           if (live(event, rendered)) owner.refresh();
-                        }}>{en ? "Refresh" : "Atualizar"}</Button
+                        }}>{text("refresh")}</Button
                       ><Button
                         variant="outline"
                         size="sm"
                         onclick={(event) => {
                           if (live(event, rendered)) owner.review();
-                        }}
-                        >{en
-                          ? "Review and try again"
-                          : "Revisar e tentar de novo"}</Button
+                        }}>{text("retry")}</Button
                       >
                     </div>
                   </div>{/if}
@@ -417,16 +422,14 @@
                     {en ? "Loading…" : "Carregando…"}
                   </p>{:else if $view.loginsError}<div class={rowClass}>
                     <p role="alert" class="m-0">
-                      {en
-                        ? "Could not load sign-in history."
-                        : "Não deu para carregar o histórico de entrada."}
+                      {text("loadFailed")}
                     </p>
                     <Button
                       variant="outline"
                       size="sm"
                       onclick={(event) => {
                         if (live(event, rendered)) owner.logins();
-                      }}>{en ? "Retry" : "Tentar de novo"}</Button
+                      }}>{text("retry")}</Button
                     >
                   </div>{:else if $view.logins}<ul
                     class="m-0 list-none divide-y divide-border p-0"
@@ -514,17 +517,13 @@
                         : "Exigir Face ID ao abrir"}</span
                     >
                     {#if !$lock.supported}<p class={hint}>
-                        {en
-                          ? "Unavailable in this browser."
-                          : "Não disponível neste navegador."}
+                        {text("unavailable")}
                       </p>{/if}
                     {#if $lock.error}<p
                         role="alert"
-                        class="m-0 text-xs text-destructive"
+                        class="m-0 text-xs text-destructive-text"
                       >
-                        {en
-                          ? "Device authentication was cancelled or failed. Try again."
-                          : "A autenticação do aparelho foi cancelada ou falhou. Tente de novo."}
+                        {text("lockFailed")}
                       </p>{/if}
                   </div>
                   <Switch
@@ -547,6 +546,31 @@
                     disabled={!$lock.supported || $lock.busy}
                   />
                 </label>
+                {#if desktopApp}<label class="{rowClass} cursor-pointer">
+                    <!-- flex-1: the longer line wraps, the switch stays at the right. -->
+                    <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span id="settings-desktop-links"
+                        >{en
+                          ? "Open room links in the desktop app"
+                          : "Abrir links de salas no app desktop"}</span
+                      >
+                      <p class={hint}>
+                        {en
+                          ? "A room link opened in this browser goes to the deco.chat app. Turn it off to open them here again."
+                          : "Um link de sala aberto neste navegador vai para o app do deco.chat. Desligue para voltar a abrir aqui."}
+                      </p>
+                    </div>
+                    <Switch
+                      aria-labelledby="settings-desktop-links"
+                      bind:checked={
+                        () => inDesktop,
+                        (wanted) => {
+                          inDesktop = wanted;
+                          setOpensInDesktop(browserPrefs(), wanted);
+                        }
+                      }
+                    />
+                  </label>{/if}
               </div>
             </section>
             <section class={section} aria-label={en ? "Account" : "Conta"}>
@@ -603,7 +627,7 @@
                   <Button
                     variant="outline"
                     size="sm"
-                    class="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    class="border-destructive/40 text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
                     onclick={(event) => {
                       if (live(event, rendered) && $view.me)
                         logoutAll = {

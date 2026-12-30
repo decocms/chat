@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import { connectPrompt } from "./model";
+  import { inAppPrompt } from "../welcome/prompt";
+  import PromptLine from "../welcome/PromptLine.svelte";
   import { agentText } from "./copy";
   import Button from "../../lib/studio/Button.svelte";
   import Heading from "../../lib/ui/Heading.svelte";
@@ -11,6 +12,7 @@
     waiting = true,
     current = () => true,
     intro = true,
+    email = "",
   }: {
     origin: string;
     roomId?: string;
@@ -18,9 +20,12 @@
     waiting?: boolean;
     current?: () => boolean;
     intro?: boolean;
+    /** Yours, for the prompt (who signs in). */
+    email?: string;
   } = $props();
   const text = (key: Parameters<typeof agentText>[1]) => agentText(lang, key);
-  const install = $derived(`curl -fsSL ${origin}/setup.sh | sh`);
+  // The onboarding's full prompt, for someone who already uses the chat (Pamela, thread 84a670d1).
+  const prompt = $derived(inAppPrompt(lang, { origin, email, roomId }));
   let notice = $state("");
   let active = true,
     ticket = 0;
@@ -53,19 +58,11 @@
   {#if intro}<Heading level={3}
       >{text(roomId ? "roomConnectTitle" : "connectTitle")}</Heading
     >
-  {/if}<!-- The app first (Gimenes #5843): it keeps a Claude in each room with no terminal; the prompt is the one-session way. -->
+  {/if}<!-- The onboarding's prompt: your AI installs the app and connects it, no terminal (Pamela, thread 84a670d1). -->
   <p class="m-0 text-sm leading-6 text-muted-foreground">
     {text("appBody")}
   </p>
-  <code
-    data-setup-app
-    class="block select-text break-words rounded-control bg-muted p-3 font-mono text-xs"
-    >{install}</code
-  ><Button
-    onclick={(event) => {
-      if (active && event.currentTarget.isConnected) void copy(install);
-    }}>{text("copy")}</Button
-  >
+  <PromptLine {lang} {prompt} />
   <p class="m-0 text-xs text-muted-foreground">
     <a
       href="/download"
@@ -81,26 +78,6 @@
   {#if waiting}<p role="status" class="m-0 text-xs text-muted-foreground">
       {text("waiting")}
     </p>{/if}
-  <details data-setup-session class="text-sm leading-6">
-    <summary
-      class="cursor-pointer rounded-control focus-visible:outline-2 focus-visible:outline-ring"
-      >{text("sessionOnly")}</summary
-    >
-    <div class="space-y-2 pt-2">
-      <p class="m-0 text-muted-foreground">{text("sessionBody")}</p>
-      <code
-        class="block select-text break-words rounded-control bg-muted p-3 font-mono text-xs"
-        >{connectPrompt(origin, roomId)}</code
-      ><Button
-        variant="outline"
-        size="sm"
-        onclick={(event) => {
-          if (active && event.currentTarget.isConnected)
-            void copy(connectPrompt(origin, roomId));
-        }}>{text("copy")}</Button
-      >
-    </div>
-  </details>
   <details class="text-sm leading-6">
     <summary
       class="cursor-pointer rounded-control focus-visible:outline-2 focus-visible:outline-ring"

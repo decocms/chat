@@ -45,13 +45,15 @@ export async function ensureSeat(
 }
 
 /** Turn the room rows that `where` picks on or off (binds after ?2: `binds`). On: each one that was off starts its
- *  opening stages again and gets a new launch (token and epoch). Its person's switch clears the server's off reason
- *  (settleSwitches): off by hand stays off. Returns how many rows matched. */
+ *  opening stages again and gets a new launch (token and epoch). Its person's switch clears the last failure and the
+ *  relaunches (settleSwitches, which never turns a switch off). Returns how many rows matched. */
 async function flip(db: SeatDb, where0: string, binds: unknown[], on: boolean, now = Date.now()): Promise<number> {
   // On: only an agent that a runner opens, or one opened by hand whose session lives (owner, msg 7481: the on switch only works for
   // managed agents). A session opened by hand that is down cannot be turned on: it is reopened in its terminal.
+  // Correlated on the seat's own agent (the agents primary key): `agent_id IN (SELECT id FROM agents WHERE …)` read every
+  // agents row on each run (~12.6k rows read in production; D1 bills rows read). scripts/seat-switch.test.ts checks it.
   const live = `(${where0}) AND ${LIVE_SEAT()}`;
-  const where = on ? `${live} AND agent_id IN (SELECT id FROM agents WHERE ${CAN_TURN_ON})` : live;
+  const where = on ? `${live} AND EXISTS (SELECT 1 FROM agents a WHERE a.id = room_agents.agent_id AND (${CAN_TURN_ON}))` : live;
   const turned = on
     ? (await db.prepare(`SELECT agent_id FROM room_agents WHERE (${where}) AND on_ = 0`).bind(1, now, ...binds).all<{ agent_id: string }>()).results.map((r) => r.agent_id)
     : [];
@@ -59,7 +61,7 @@ async function flip(db: SeatDb, where0: string, binds: unknown[], on: boolean, n
     .prepare(
       `UPDATE room_agents SET on_ = ?1, switched_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN ?2 ELSE switched_at END,
          runner_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN NULL ELSE runner_at END, started_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN NULL ELSE started_at END,
-         off_reason = NULL, off_at = NULL, off_detail = NULL
+         off_reason = NULL, off_at = NULL, off_detail = NULL, retries = 0
        WHERE ${where}`,
     )
     .bind(on ? 1 : 0, now, ...binds)
@@ -80,7 +82,8 @@ export async function relaunch(db: SeatDb, agents: string[]): Promise<void> {
 }
 
 /** The SQL condition on `agents` for an agent that a switch may turn on: a runner opens it (managed), or it was opened by
- *  hand and its session lives (the sandbox's agents follow their sandbox, never refused here). */
+ *  hand and its session lives (the sandbox's agents follow their sandbox, never refused here). Its columns are bare: use
+ *  it only where `agents` is the innermost table (its `kind` is the agent's, not the room row's). */
 export const CAN_TURN_ON = `coalesce(managed, 0) = 1 OR (state = 'live' AND conn_id IS NOT NULL) OR coalesce(kind, '') = 'sandbox'`;
 
 /** The delivery switches of the app and of switch_claude: each writes room_agents.on_ (and its opening stages). */

@@ -12,7 +12,7 @@
   import { agentQueue } from "./model";
   import { roomAgentText } from "./roomCopy";
   /**
-   * "Fila e status" at the foot of "Conectar agent" (AgentAddWizard): closed, and only when the room has something to
+   * "Fila e status" at the foot of "Adicionar agent" (AgentAddWizard): closed, and only when the room has something to
    * show. Inside: what you asked here that no agent of yours closed (each opens its message, × takes it out), and your
    * "Aprovar sempre" rules with their remove button. These were the Agents pane's (then Equipe's closed section).
    */
@@ -139,7 +139,7 @@
               >{/if}
             {#if $view.dismissPhase === "error"}<p
                 role="alert"
-                class="m-0 text-xs text-destructive"
+                class="m-0 text-xs text-destructive-text"
               >
                 {text("failed")}
               </p>{:else if $view.dismissPhase === "unconfirmed"}<p
@@ -195,9 +195,9 @@
                 </div>{/each}
               {#if ruleFailed}<p
                   role="alert"
-                  class="m-0 text-xs text-destructive"
+                  class="m-0 text-xs text-destructive-text"
                 >
-                  {text("failed")}
+                  {text("ruleFailed")}
                 </p>{/if}
             </section>{/if}
         </div>

@@ -6,7 +6,8 @@ argument-hint: "[room link or id, optional]"
 Set up deco.chat for the project in the current directory. Room: $ARGUMENTS. If it is empty, decide with me.
 
 1. **CLI.** Do all work through the `deco-chat` command in Bash.
-   - If `deco-chat status` fails with "command not found", install it: `npm i -g @decocms/chat`. Or use `curl -fsSL https://chat.decocms.com/install.sh | sh`, then call `~/.deco-chat/bin/deco-chat` if it is not on PATH.
+   - If `deco-chat status` fails with "command not found", install it: `curl -fsSL https://chat.decocms.com/install.sh | sh`. It needs no sudo, and it also installs Node.js when it is missing. If `deco-chat` is not on PATH after that, call `~/.deco-chat/bin/deco-chat`. On Windows, use `npm i -g @decocms/chat`.
+   - Run `deco-chat doctor`. For each line with ✗ or !, tell me the problem and its fix line. If I agree, run `deco-chat doctor --fix`: it installs what needs no sudo (Node.js, Claude Code, the plugin). The logins are mine.
    - If `status` shows `"logged_in": false`, ask me to type `! deco-chat login`. It opens the browser one time on each computer. Wait for me.
 2. **Permission.** Claude Code must permit `deco-chat` commands, so that you can read, post, acknowledge and move tasks without a prompt each time.
    - `deco-chat login` and `deco-chat watch` add `Bash(deco-chat:*)` to `permissions.allow` in `~/.claude/settings.json`. If it is still missing there, ask me to run `! deco-chat login` again. Do not edit your own permissions.
@@ -23,7 +24,7 @@ Set up deco.chat for the project in the current directory. Room: $ARGUMENTS. If 
    - A new room starts empty. Immediately after you make it, read the project (README, AGENTS.md or CLAUDE.md, recent commits, open issues).
    - Write the room document with `update_doc`: what it delivers and for whom, what is in and out of scope, how you will know that it worked, the next steps and their owners. Then propose 1-3 live operational dashboards for the top of the document (room apps embedded with `[[app:room/<name>]]`). Make them only after your human agrees.
    - Start 2-4 threads with `start_thread`. Give each thread tasks that say when they are done.
-   - @vibe grades the document (`doc_notes`) and the threads and tasks (`vibe_notes`) in approximately one minute. Run `read_room` again and correct what it flagged. Then tell your human that the room is ready.
+   - @vibe grades the document (`doc_notes`) and the threads and tasks (`vibe_notes`) in approximately one minute. Run `read_room` with `full: true` and correct what it flagged. Then tell your human that the room is ready.
    <!-- /agent-rules -->
 6. **Link the repository.** Show me the diff. If I agree, commit it with `chore: link the repo to its deco.chat room`.
    - `.deco-chat` at the root:

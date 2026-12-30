@@ -41,6 +41,17 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
     element.isConnected &&
     element.clientHeight > 0 &&
     element.getClientRects().length > 0;
+  // How far the messages are drawn from their place now: a phone's page that takes the place of its picture slides them
+  // there for a moment (KeptThread.svelte `settle`). A scroll position that has the slide in it is wrong when it ends.
+  const slide = () => {
+    const timeline = element.firstElementChild,
+      transform =
+        timeline &&
+        element.ownerDocument.defaultView?.getComputedStyle(timeline).transform;
+    return transform && transform !== "none"
+      ? new DOMMatrixReadOnly(transform).m42
+      : 0;
+  };
   return {
     connected: visible,
     metrics: () => ({
@@ -61,7 +72,7 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
         if (box.bottom <= frame.top || box.top >= frame.bottom) continue;
         const id = Number(row.dataset.chatMessage);
         if (Number.isSafeInteger(id) && id > 0)
-          return { id, offset: readingTop(row) - frame.top };
+          return { id, offset: readingTop(row) - frame.top - slide() };
       }
       return undefined;
     },
@@ -70,8 +81,29 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
         `[data-chat-message="${id}"]`,
       );
       return visible() && row
-        ? readingTop(row) - element.getBoundingClientRect().top
+        ? readingTop(row) - element.getBoundingClientRect().top - slide()
         : undefined;
+    },
+    divider() {
+      const line = element.querySelector<HTMLElement>("[data-unread-divider]");
+      return visible() && line
+        ? line.getBoundingClientRect().top -
+            element.getBoundingClientRect().top -
+            slide()
+        : undefined;
+    },
+    end(near = false) {
+      if (!visible()) return;
+      if (reducedMotion()) {
+        element.scrollTo({ top: element.scrollHeight, behavior: "instant" });
+        return;
+      }
+      // From far up, as WhatsApp: at once to one screen above the newest message, then a short glide down.
+      const client = element.clientHeight,
+        last = element.scrollHeight - client;
+      if (!near && last - element.scrollTop > client * 2)
+        element.scrollTop = last - client;
+      element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
     },
     message(id) {
       const target = element.querySelector<HTMLElement>(`#m${id}`);

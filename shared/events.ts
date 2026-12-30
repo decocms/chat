@@ -25,6 +25,7 @@ import {
   TaskSchema,
 } from "./room";
 import { ApproveRuleSchema } from "./approveRules";
+import { ScheduledItemSchema } from "./schedule";
 
 const str = z.string();
 const num = z.number();
@@ -101,6 +102,12 @@ export const RoomEventSchemas = {
   }),
   // Your "Aprovar sempre" rules in this room (shared/approveRules.ts), whole, after a change or an ask they approved.
   approveRules: event("approveRules", { rules: z.array(ApproveRuleSchema) }),
+  // Your scheduled messages here (shared/schedule.ts). `items` only in the answer to your own schedule.* command. The live
+  // event to your other tabs has no text and no list, only that there is a newer one (`rev`): they ask for it.
+  scheduled: event("scheduled", {
+    rev: num,
+    items: z.optional(z.array(ScheduledItemSchema)),
+  }),
   docVersion: event("docVersion", {
     id: num,
     epic: str,
@@ -113,6 +120,8 @@ export const RoomEventSchemas = {
     title: z.optional(str),
     folder: z.optional(str),
     summary: z.optional(str),
+    /** The room was archived for everyone, or restored (null): the banner and the composer follow. */
+    archived: z.optional(z.nullable(z.object({ at: num, by: str }))),
   }),
   suggestions: event("suggestions", { suggestions: z.array(SuggestionSchema) }),
   requests: event("requests", { requests: z.array(AccessRequestSchema) }),
@@ -130,7 +139,12 @@ export const RoomEventSchemas = {
     avatars: z.optional(z.record(str, num)),
   }),
   files: event("files", { files: z.array(AttachmentSchema) }),
-  fileAdd: event("fileAdd", { file: AttachmentSchema }),
+  // msg: the message an agent's upload was posted with (src/agent.ts upload_file): a room app of this file waits
+  // for it before it reads the room (web/features/apps/AppFrame.svelte).
+  fileAdd: event("fileAdd", {
+    file: AttachmentSchema,
+    msg: z.optional(z.object({ id: num, thread: str })),
+  }),
   // Files that changed or left the room (a deleted message takes its files): only those, never the whole list.
   // filesN = how many files the room has now.
   filesPatch: z.extend(FilesPatchSchema, {

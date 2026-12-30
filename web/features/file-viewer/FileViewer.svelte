@@ -14,6 +14,7 @@
   import { hasSourceView, sourceMode } from "./sourceMode";
   import { csvData, externalFileURL, fileURL, viewerKind } from "./model";
   import { viewerText } from "./copy";
+  import { holdNotice } from "../snackbar/store";
   import { stageDividerClass, stageTone } from "./stage";
   import StageDialog from "./StageDialog.svelte";
   import { fitted, isFitted, zoomLabel, zoomTo, type ZoomView } from "./zoom";
@@ -45,6 +46,17 @@
   );
   const close = () => (onclose ? onclose() : controller.closeUser());
   const text = (key: Parameters<typeof viewerText>[1]) => viewerText(lang, key);
+  // The browser did not confirm the close: the snackbar "O arquivo não fechou." with "Recarregar" until it is solved
+  // (catalogue C22).
+  $effect(() => {
+    if (!$view.closingUnconfirmed) return;
+    return untrack(() =>
+      holdNotice(text("closing"), {
+        label: text("reload"),
+        run: () => location.reload(),
+      }),
+    );
+  });
   let csvPage = $state(0);
   const csvText = $derived(
     $view.content?.kind === "csv" ? ($view.content.text ?? "") : null,
@@ -254,7 +266,7 @@
           {text("history")}
         </p>{/if}
       {#if $view.indexError}<div class="flex flex-wrap items-center gap-2">
-          <p role="alert" class="m-0 text-sm text-destructive">
+          <p role="alert" class="m-0 text-sm text-destructive-text">
             {text("historyError")}
           </p>
           <Button
@@ -264,7 +276,10 @@
             }}>{text("retryHistory")}</Button
           >
         </div>{/if}
-      {#if $view.pinError}<p role="alert" class="m-0 text-sm text-destructive">
+      {#if $view.pinError}<p
+          role="alert"
+          class="m-0 text-sm text-destructive-text"
+        >
           {text("pinError")}
         </p>{/if}
       {#if $view.phase === "loading"}<p
@@ -274,7 +289,7 @@
           {text("loading")}
         </p>{/if}
       {#if $view.phase === "error"}
-        <p role="alert" class="m-0 text-destructive">
+        <p role="alert" class="m-0 text-destructive-text">
           {text(
             $view.error === "missing"
               ? "missing"
@@ -400,6 +415,7 @@
   <StageDialog
     open={shown}
     title={$view.name || "File"}
+    titleOnPhone={false}
     closeLabel={text("close")}
     onclose={close}
     data-image-preview={image || undefined}
@@ -483,15 +499,3 @@
     </p>
   </StageDialog>
 {/if}
-
-{#if $view.closingUnconfirmed}<div
-    role="alert"
-    class="fixed inset-x-4 top-4 z-50 flex flex-wrap items-center gap-3 rounded-surface border border-border bg-card p-4 font-sans text-sm text-card-foreground shadow-lg"
-  >
-    <p class="m-0 flex-1">{text("closing")}</p>
-    <Button
-      onclick={(event) => {
-        if (event.currentTarget.isConnected) location.reload();
-      }}>{text("reload")}</Button
-    >
-  </div>{/if}

@@ -173,6 +173,12 @@ export function ensureDecoChatAllowed(file: string): boolean {
   return editClaudeSettings(file, allowDecoChat);
 }
 
+/** Whether Claude Code is on this machine: its folder under `home` (~/.claude, made on its first run) or its command
+ *  (`binary`, found on the PATH or where it installs). A machine with only Codex or Gemini gets no ~/.claude/settings.json. */
+export function claudeCodePresent(home: string, binary: string | undefined): boolean {
+  return !!binary || existsSync(join(home, ".claude"));
+}
+
 /** Whether Claude Code has the deco-chat plugin (from any marketplace) in its cache under `home`. */
 export function claudeHasPluginCache(home: string): boolean {
   const cache = join(home, ".claude", "plugins", "cache");

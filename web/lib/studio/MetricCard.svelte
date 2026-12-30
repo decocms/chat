@@ -4,7 +4,7 @@
   const STATUS_TEXT: Record<MetricStatus, string> = {
     success: "text-success",
     warning: "text-warning",
-    error: "text-destructive",
+    error: "text-destructive-text",
   };
 </script>
 

@@ -105,22 +105,24 @@ export function mountChatApp(options: {
         requests
           .run((signal) => api.file(fileId, signal), APP_FILE_TIMEOUT)
           .catch(membershipError),
-      call: async (cid, tool, args) => {
+      call: async (cid, tool, args, studio) => {
         const result = await appDocumentAction(
           current,
           () => bridge,
           () =>
             requests
-              .run((signal) => api.call(cid, tool, args, signal))
+              .run((signal) => api.call(cid, tool, args, signal, studio))
               .catch(membershipError),
         );
         if (!result.ok || !documentCurrent())
           throw Error("App is no longer active");
         return protocol.remoteToolResult(result.value.result);
       },
-      metric: (kind, roomOnly, days) =>
+      metric: (kind, roomOnly, days, filter) =>
         requests
-          .run((signal) => metrics(kind, roomId, roomOnly, signal, days))
+          .run((signal) =>
+            metrics(kind, roomId, roomOnly, signal, days, filter),
+          )
           .catch((error) => appSessionFailure(authority, error)),
       t: options.t,
     });

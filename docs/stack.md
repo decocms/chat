@@ -7,7 +7,7 @@
 | Cloudflare Workers       | All server code. Configuration in `wrangler.jsonc`.                                                       |
 | Durable Objects (SQLite) | `Book` (room), `DocRoom` (document), `Person` (person).                                                   |
 | D1, R2, KV               | Shared index, files, OAuth. See [architecture.md](architecture.md).                                       |
-| Workers AI               | Speech-to-text (`@cf/openai/whisper-large-v3-turbo`).                                                     |
+| Workers AI               | Speech-to-text (`@cf/openai/whisper-large-v3-turbo`). Text to speech for the deco pager (`@cf/deepgram/aura-2-en`). |
 | Realtime SFU             | Voice, camera and screen share in a room's call (`src/calls.ts`). No SDK: the Worker calls its HTTPS API. |
 | Email Sending            | Invites and mention emails.                                                                               |
 | OpenRouter               | Text models and Jev (`MODEL_*` variables).                                                                |
@@ -22,6 +22,7 @@
 | Call              | `@sapphi-red/web-noise-suppressor` 0.4.2 (MIT): RNNoise in an AudioWorklet, takes the noise around the person out of the microphone before it goes to the call. It loads when a person joins a call with the noise suppression on (300 KB of WebAssembly).                                                                                   |
 | Call              | `@mediapipe/tasks-vision` 1.2.3 (Apache 2.0): finds the person in the camera's picture for the background blur. It loads only when a person turns the blur on.                                                                                                                                                                               |
 | Terminal          | xterm.js 5.5.0 and addon-fit 0.10.0 (licenses in `public/licenses/`)                                                                                                                                                                                                                                                                         |
+| CLI terminals     | `@xterm/headless` 5.5.0 (MIT), bundled in the CLI: the screen of each agent terminal that the runner hosts itself (`cli/nativeTerminals.ts`, when there is no `hc` on PATH).
 | The deco.chat app | [decocms/chat-desktop](https://github.com/decocms/chat-desktop) (Rust, eframe/egui; its own `Cargo.lock`), built and released there (its `release.yml`). Packaging there: WiX 5.0.2 (`dotnet tool`) for the `.msi`, appimagetool 1.9.1 (SHA-256 pinned) for the AppImage, `dpkg-deb` for the `.deb`. None is a dependency in `package.json`. |
 
 ## Type safety and RPC

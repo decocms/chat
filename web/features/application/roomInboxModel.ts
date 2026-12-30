@@ -62,8 +62,9 @@ export function roomInboxModel(
   );
   const rows: RoomInboxMessage[] = [
     ...asks.filter(shown).map((wait) => ({
-      // A thread's news (u) is part of its conversation, like an answer: the thread's one row.
-      kind: wait.ref.startsWith("m")
+      // A thread's news (u) is part of its conversation, like an answer: the thread's one row. A broadcast (c) is a
+      // person's ask to you (shared/broadcast.ts), never your Claude's.
+      kind: /^[mc]/.test(wait.ref)
         ? ("ask" as const)
         : /^[ru]/.test(wait.ref)
           ? ("reply" as const)

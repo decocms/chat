@@ -1,8 +1,8 @@
 <script lang="ts">
+  import type { Facts } from "../../../shared/state/types";
   import Drawer from "../../lib/studio/Drawer.svelte";
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
-  import type { MeResult } from "../../../shared/schemas";
   import type { DmEntry, RoomSummary, RoomTarget } from "../home/model";
   import { homeText, type HomeLanguage } from "../home/copy";
   import RoomList from "./RoomList.svelte";
@@ -14,8 +14,7 @@
   let {
     open = $bindable(false),
     rooms,
-    me,
-    seen,
+    facts,
     now,
     current = null,
     dms = [],
@@ -25,8 +24,8 @@
   }: {
     open?: boolean;
     rooms: readonly RoomSummary[];
-    me: Pick<MeResult, "waits" | "counts">;
-    seen: Record<string, number>;
+    /** The state module's facts: the rows' red numbers are its `badge`. */
+    facts: Facts;
     now: number;
     /** The open room's id; null on Home. */
     current?: string | null;
@@ -57,8 +56,7 @@
     <RoomList
       {rooms}
       {dms}
-      {me}
-      {seen}
+      {facts}
       {now}
       {current}
       {lang}

@@ -1,6 +1,6 @@
 import type { RefAgents } from "../../shared/refs";
 import type { RequestRoomCommand } from "./roomConnection";
-import type { Message, Attachment, Room } from "../../shared/room";
+import type { Ack, Message, Attachment, Room } from "../../shared/room";
 import type {
   RichFileReference,
   RichNavigation,
@@ -10,6 +10,10 @@ import type { ForwardPort } from "../features/forward/types";
 import type { OutboxItem } from "../features/composer/outbox";
 import type { ComposerAgent } from "../features/composer/types";
 import type { Readable } from "svelte/store";
+import type {
+  ChatBelow,
+  ChatUnread,
+} from "../features/chat-viewport/controller";
 export type ChatMessage = Message & {
   runs?: number[];
   group?: ChatMessage[];
@@ -25,6 +29,8 @@ export type ChatMessage = Message & {
     status: "sending" | "failed";
     error?: string;
     baseline: number;
+    /** A voice message whose transcript is on its way. */
+    transcribing?: boolean;
   };
 };
 /** The unsent messages of the chat's thread (composer/outbox.ts) and their actions. */
@@ -55,6 +61,9 @@ export type ChatBridge = {
   waiting: (id: number) => boolean;
   typingLabel?: (mode: string) => string;
   typingNote?: (id: number) => string | undefined;
+  /** How many messages of a thread of this room the "N mensagens não lidas" line shows if it opens now (the chat
+   *  viewport's `unreadIn`): a thread card's "N novas". None: the card shows no count. */
+  unreadIn?: (thread: string) => number;
 };
 export type ChatEmbedControls = {
   revoked?(): void;
@@ -75,6 +84,8 @@ export type ChatActions = {
     text: string;
   }) => void;
   openApp?: (target: import("../features/apps/model").AppTarget) => void;
+  /** The room's apps, for an app line in a message (chat/MessageApp). None: the line stays text. */
+  apps?: import("../features/apps/types").AppsProps;
   /** The link button on a room app's card: who sees it (web/features/apps/share.ts). None: the card has no button. */
   appShare?: import("../features/apps/share").AppShare;
   /** Iframe geometry/consent/lifetime are component-owned. */
@@ -91,14 +102,33 @@ export type ChatActions = {
   /** Your DM with a person (the "Send a message" button of their card: profile/CardPopover). */
   openPerson?: (email: string) => void;
   reply: (id: number) => void;
+  /** "Ligar <agent>" in place of "Pedir de novo" under your request that an agent stopped on (chat/MessageFooter):
+   *  `off` says when that agent is one of yours and switched off here, `turnOn` is its switch in "Seus agents". None:
+   *  only "Pedir de novo". */
+  agentSwitch?: {
+    off: (ack: Ack) => boolean;
+    turnOn: (ack: Ack) => void;
+  };
   /** Opens a thread of this room (a new one made from a message, Gimenes #4123). */
   openThread?: (id: string) => void;
-  /** The menu of a thread's card under its message (ThreadMenu): copy its link, and "Matar thread" for the people
+  /** The menu of a thread's card under its message (ThreadMenu): copy its link, and "Deletar thread" for the people
    *  who can (shared/threadKill.ts). None: the card has no menu. */
   threadMenu?: {
     copy: (id: string) => void;
     dismiss: (id: string, seenId: number) => void;
     kill: (id: string) => void;
+    /** The thread has something new for you (select.ts threadBold): its read item says "Marcar como lida". */
+    unread?: (id: string) => boolean;
+    /** "Marcar como lida" (true) / "Marcar como não lida" (false), for you only. */
+    markRead?: (id: string, read: boolean) => void;
+    /** "Renomear thread" saved in the rename dialog (ThreadRenameDialog): the new title. None: no rename item. */
+    rename?: (id: string, title: string) => void;
+  };
+  /** A thread marked done from its card under its message (a broadcast's "Marcar como feito"): `done` is the room's
+   *  threads done as drawn; `mark` answers false when it was refused. None: no such button. */
+  threadDone?: {
+    done: Readable<ReadonlySet<string>>;
+    mark: (id: string) => Promise<boolean>;
   };
   navigate: (id: number, thread?: string) => void;
   openFile: (file: Attachment) => void;
@@ -127,8 +157,19 @@ export type ChatProps = {
   onloadolder: () => void;
   /** The room is live (its socket's state), not the copy from IndexedDB: only then do new rows pop in. Default: true. */
   live?: boolean;
+  /** The chat is at its end and follows new messages. False: the reader is further up, so an empty line under a message
+   *  stays (chat/presenceLine.ts). Default: true. */
+  following?: boolean;
   /** Your unsent messages of this thread, drawn at its end. None in a read-only chat. */
   outbox?: ChatOutbox;
   /** Browser RUM times this chat's switches (web/features/rum/nav.ts). Default: true. */
   rum?: boolean;
+  /** The ↓ button over the composer: shown while you are away from the newest message, with the new ones' count. */
+  below?: Readable<ChatBelow>;
+  /** The ↓ button's press: to the newest message, and the chat follows it again. */
+  onlatest?: () => void;
+  /** The @ button's press: to your next unread mention, lit. */
+  onmention?: () => void;
+  /** The "N mensagens não lidas" line: over the first unread message of the thread when it opened. */
+  unread?: ChatUnread | null;
 };

@@ -10,6 +10,8 @@
   import { channelBotId } from "../../../shared/channelBot";
   import { channelBotAvatarUrl } from "../../../shared/avatar";
   import CodeBlock from "./CodeBlock.svelte";
+  import DocTableCards from "./DocTableCards.svelte";
+  import { tableShape } from "./tableShape";
   import type { Room } from "../../../shared/room";
   let {
     nodes,
@@ -21,6 +23,8 @@
     cardSlot,
     room = null,
     t = (text: string) => text,
+    tableCards = false,
+    lang,
   }: {
     nodes: readonly RichNode[];
     actions: RichActions;
@@ -32,6 +36,11 @@
     appKey?(slot: number): string;
     cardSource?(node: RichNode): string | null;
     cardSlot?: Snippet<[string, RichNode]>;
+    /** A doc in read mode, narrow (under 600 px): a GFM table of 3+ columns shows as cards (`DocTableCards`). Never
+     *  in a message, a question or a file preview. */
+    tableCards?: boolean;
+    /** The language of the cards' toggle and fallback titles. */
+    lang?: string;
   } = $props();
   let active = true;
   onDestroy(() => {
@@ -321,17 +330,24 @@
         class={elementClass(node.tag, node.namespace, node.attrs)}
         {t}>{@render content(node.children)}</CodeBlock
       >
-    {:else}<svelte:element
-        this={node.tag}
-        xmlns={node.namespace}
-        {...node.attrs}
-        data-code-language={node.language}
-        class={elementClass(node.tag, node.namespace, node.attrs)}
-        >{#if node.task !== undefined}<span
-            aria-hidden="true"
-            class="mr-1 font-mono">{node.task ? "☑" : "☐"}</span
-          >{/if}{@render content(node.children)}</svelte:element
-      >{/if}
+    {:else if tableCards && node.namespace === HTML_NS && tableShape(node)}<DocTableCards
+        {node}
+        {lang}
+        cell={content}
+        >{#snippet grid()}{@render element(node)}{/snippet}</DocTableCards
+      >
+    {:else}{@render element(node)}{/if}
   {/each}
 {/snippet}
+{#snippet element(node: Extract<RichNode, { kind: "element" }>)}<svelte:element
+    this={node.tag}
+    xmlns={node.namespace}
+    {...node.attrs}
+    data-code-language={node.language}
+    class={elementClass(node.tag, node.namespace, node.attrs)}
+    >{#if node.task !== undefined}<span
+        aria-hidden="true"
+        class="mr-1 font-mono">{node.task ? "☑" : "☐"}</span
+      >{/if}{@render content(node.children)}</svelte:element
+  >{/snippet}
 {@render content(nodes)}

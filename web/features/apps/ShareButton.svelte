@@ -1,9 +1,15 @@
 <script lang="ts">
-  // The link button on a room app's card and in its top bar (web/features/apps/share.ts): one look, one popover,
-  // one state. Outline: private. Filled with a dot and "Público": anyone with the link sees the app.
+  // "Compartilhar" on a room app's card and in its top bar (web/features/apps/share.ts): one look, one popover,
+  // one state. The popover copies the two links (the room with the app beside, the app alone) and sets who sees the
+  // app. Outline: private. Filled with a dot: anyone with the link sees the app.
   import type { AppShare } from "./share";
-  import { setShareLink, shareLinks } from "./share";
-  import { copyChatText } from "../chat/clipboard";
+  import {
+    appShareLinks,
+    appShareVisibility,
+    askShareLink,
+    setShareLink,
+    shareLinks,
+  } from "./share";
   import Icon from "../../lib/studio/Icon.svelte";
   import Popover from "../../lib/studio/Popover.svelte";
   import PopoverContent from "../../lib/studio/PopoverContent.svelte";
@@ -16,22 +22,26 @@
   let {
     share,
     fileId,
+    tool,
     t,
+    labeled = false,
     class: className = "",
   }: {
     share: AppShare;
     fileId: string;
+    /** The app's name: apps/<tool>.html. */
+    tool: string;
     t: (text: string) => string;
+    /** The top bar's button says "Compartilhar" when the bar is 26rem or wider (the app's name keeps its room); the
+     *  chat card's is the icon alone. */
+    labeled?: boolean;
     class?: string;
   } = $props();
   let open = $state(false),
     busy = $state(false);
   const link = $derived($shareLinks[fileId]);
-  $effect(() => {
-    const id = fileId;
-    if ($shareLinks[id] !== undefined) return;
-    void share.state(id).then((found) => setShareLink(id, found));
-  });
+  // Reads only the file, not `shareLinks`: another card's answer must not run it again.
+  $effect(() => askShareLink(share, fileId));
   async function set(next: "private" | "public") {
     if (busy || (next === "public") === !!link) return;
     busy = true;
@@ -42,20 +52,28 @@
       setShareLink(fileId, null);
     busy = false;
   }
-  const rows = $derived([
+  const links = $derived(
+    appShareLinks(location.origin, share.roomId, tool, link),
+  );
+  const copies = $derived([
     {
-      value: "private" as const,
-      icon: "lock-01" as const,
-      label: t("Privado"),
-      hint: t("Só quem está na sala"),
+      key: "room",
+      icon: "layout-right" as const,
+      label: t("Link do app na sala"),
+      hint: t("Abre a sala com o app ao lado"),
+      url: links.room,
     },
     {
-      value: "public" as const,
-      icon: "globe-02" as const,
-      label: t("Público"),
-      hint: t("Qualquer pessoa com o link"),
+      key: "app",
+      icon: "link-external-01" as const,
+      label: t("Link direto do app"),
+      hint: link
+        ? t("Só o app, para qualquer pessoa com o link")
+        : t("Só o app, para quem está na sala"),
+      url: links.app,
     },
   ]);
+  const rows = $derived(appShareVisibility(share, t));
 </script>
 
 <Popover bind:open
@@ -67,7 +85,7 @@
               type="button"
               data-app-share
               data-public={link ? "" : undefined}
-              aria-label={t("Quem vê este app")}
+              aria-label={t("Compartilhar")}
               class={cn(
                 "relative inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 font-sans text-xs font-medium transition-colors",
                 link
@@ -75,18 +93,20 @@
                   : "text-muted-foreground hover:bg-accent hover:text-foreground",
                 className,
               )}
-              ><Icon icon="link-01" size={16} />{#if link}<span
-                  >{t("Público")}</span
-                ><span
+              ><Icon icon="share-06" size={16} />{#if labeled}<span
+                  class="hidden @[26rem]:inline">{t("Compartilhar")}</span
+                >{:else if link}<span>{t("Público")}</span>{/if}{#if link}<span
                   aria-hidden="true"
                   class="absolute -top-0.5 -right-0.5 size-2 rounded-full border border-background bg-primary-foreground"
                 ></span>{/if}</button
             >{/snippet}</PopoverTrigger
         >{/snippet}</TooltipTrigger
     ><TooltipContent side="bottom"
-      >{link
-        ? t("Público: qualquer pessoa com o link")
-        : t("Privado: só quem está na sala")}</TooltipContent
+      >{t("Compartilhar")} · {share.private
+        ? t("Sala privada: só membros abrem este app")
+        : link
+          ? t("Público: qualquer pessoa com o link")
+          : t("Privado: só quem está na sala")}</TooltipContent
     ></Tooltip
   ><PopoverContent
     align="end"
@@ -94,44 +114,58 @@
     class="w-72 p-3 font-sans text-sm"
   >
     <p class="m-0 mb-2 text-xs font-semibold text-muted-foreground">
-      {t("Quem vê este app")}
+      {t("Compartilhar")}
     </p>
-    <div
-      role="radiogroup"
-      aria-label={t("Quem vê este app")}
-      class="grid gap-1"
-    >
-      {#each rows as row (row.value)}{@const on =
-          (row.value === "public") === !!link}<button
+    <div class="grid gap-1">
+      {#each copies as row (row.key)}<button
           type="button"
-          role="radio"
-          aria-checked={on}
-          disabled={busy || link === undefined}
-          data-app-share-option={row.value}
-          class={cn(
-            "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-60",
-            on && "bg-accent",
-          )}
-          onclick={() => void set(row.value)}
+          data-app-share-copy={row.key}
+          data-url={row.url}
+          class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent"
+          onclick={() =>
+            void share.copy(row.url).then((ok) => ok && (open = false))}
           ><Icon icon={row.icon} size={16} /><span class="grid flex-1"
             ><span class="font-medium">{row.label}</span><span
               class="text-xs text-muted-foreground">{row.hint}</span
             ></span
-          >{#if on}<Icon icon="check-circle" size={16} />{/if}</button
+          ><Icon icon="copy-01" size={16} /></button
         >{/each}
     </div>
-    {#if link}<div class="mt-3 flex items-center gap-1">
-        <input
-          readonly
-          value={link.url}
-          aria-label={t("Link público")}
-          class="h-8 min-w-0 flex-1 rounded-lg border bg-muted px-2 text-xs"
-        /><button
-          type="button"
-          data-app-share-copy
-          class="h-8 cursor-pointer rounded-full bg-primary px-3 text-xs font-medium text-primary-foreground"
-          onclick={() => void copyChatText(link.url)}>{t("Copiar")}</button
-        >
-      </div>{/if}
+    {#if share.private}<p
+        data-app-share-private
+        class="m-0 mt-3 flex items-center gap-2 px-2 text-xs text-muted-foreground"
+      >
+        <Icon icon="lock-01" size={14} />{t(
+          "Sala privada: só membros abrem este app",
+        )}
+      </p>{:else}
+      <p class="m-0 mt-3 mb-2 text-xs font-semibold text-muted-foreground">
+        {t("Quem vê este app")}
+      </p>
+      <div
+        role="radiogroup"
+        aria-label={t("Quem vê este app")}
+        class="grid gap-1"
+      >
+        {#each rows as row (row.value)}{@const on =
+            (row.value === "public") === !!link}<button
+            type="button"
+            role="radio"
+            aria-checked={on}
+            disabled={busy || link === undefined}
+            data-app-share-option={row.value}
+            class={cn(
+              "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-60",
+              on && "bg-accent",
+            )}
+            onclick={() => void set(row.value)}
+            ><Icon icon={row.icon} size={16} /><span class="grid flex-1"
+              ><span class="font-medium">{row.label}</span><span
+                class="text-xs text-muted-foreground">{row.hint}</span
+              ></span
+            >{#if on}<Icon icon="check-circle" size={16} />{/if}</button
+          >{/each}
+      </div>
+    {/if}
   </PopoverContent></Popover
 >

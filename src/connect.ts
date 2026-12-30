@@ -11,7 +11,7 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import { type Context, Hono } from "hono";
 import { handleAgentMcp } from "./agent";
-import { escapeHtml, identify } from "./auth";
+import { escapeHtml, identify, studioAppHop } from "./auth";
 import type { Env } from "./index";
 import { track } from "./track";
 import type {
@@ -20,7 +20,7 @@ import type {
   ConsentError,
 } from "../shared/schemas";
 import { withAgentGrant, type AgentProps } from "./agentGrant";
-import { grantMetadata } from "./grantMetadata";
+import { grantMetadata, usesDesktopApp } from "./grantMetadata";
 export type { AgentProps } from "./agentGrant";
 
 export const SCOPE = "rooms";
@@ -137,7 +137,21 @@ connect.post("/authorize", async (c) => {
         dims: { client: clientName },
       }),
     );
-    approved.headers.set("location", redirectTo);
+    // A native app of the person gets its own Studio tokens (their two uses: src/studioOrgs.ts): the browser goes once
+    // through Studio (no screen when Studio knows it), then to the app's redirect.
+    if (scope.includes(PERSON_SCOPE)) {
+      const hop = await studioAppHop(
+        c.env,
+        new URL(c.req.url).protocol === "https:",
+        {
+          gid,
+          email,
+          to: redirectTo,
+        },
+      );
+      approved.headers.append("set-cookie", hop.cookie);
+      approved.headers.set("location", hop.location);
+    } else approved.headers.set("location", redirectTo);
     return new Response(null, { status: 302, headers: approved.headers });
   } catch (e) {
     if (!(e instanceof AuthorizationError && e.redirectTo)) {
@@ -253,6 +267,13 @@ export function grantOps(
         last_used: last?.ts ?? null,
       };
     },
+    desktop: () =>
+      usesDesktopApp((cursor) =>
+        env.OAUTH_PROVIDER.listUserGrants(
+          email,
+          cursor ? { cursor } : undefined,
+        ),
+      ),
     /** Remove several at once (the app's checkbox list), at most 100 per call. */
     async revoke(ids: string[]) {
       const list = ids.slice(0, 100);

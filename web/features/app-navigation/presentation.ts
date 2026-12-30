@@ -3,7 +3,7 @@ import type { AppNavigationSession } from "./controller";
 import type { ClientClock } from "../../lib/client/clock";
 import { createDeferredModule } from "../deferred-view/module";
 export type NavigationDialogKind =
-  "search" | "create" | "archive" | "leave" | "delete" | "rename";
+  "search" | "create" | "archive" | "leave" | "delete" | "rename" | "icon";
 export type NavigationDialogIntent = Readonly<{
   kind: NavigationDialogKind;
   account: string;
@@ -30,6 +30,7 @@ const kinds: NavigationDialogKind[] = [
   "leave",
   "delete",
   "rename",
+  "icon",
   "create",
   "search",
 ];
@@ -40,6 +41,7 @@ const empty = (): NavigationDialogBindings => ({
   leave: null,
   delete: null,
   rename: null,
+  icon: null,
 });
 /** Module lifetime is shared public code; each concurrent canonical opening has its own identity. */
 export function createNavigationPresentation<T>(
@@ -73,12 +75,13 @@ export function createNavigationPresentation<T>(
       creator = get(controller.creator.state),
       nav = get(controller.state);
     const open = {
-      search: search.open,
+      search: search.open && !search.inline,
       create: creator.open && !creator.inline && !!creator.binding,
       archive: !!nav.archiveId,
       leave: !!nav.leaveId,
       delete: !!nav.deleteId,
       rename: !!nav.renameId,
+      icon: !!nav.iconId,
     };
     const next = { ...values };
     const beforeOpenings = revision;
@@ -94,7 +97,9 @@ export function createNavigationPresentation<T>(
               ? nav.deleteId
               : kind === "rename"
                 ? nav.renameId
-                : null;
+                : kind === "icon"
+                  ? nav.iconId
+                  : null;
       const same =
         previous &&
         open[kind] &&
@@ -150,6 +155,7 @@ export function createNavigationPresentation<T>(
       if (!owns(intent)) return;
       if (intent.kind === "search") controller.search.close();
       else if (intent.kind === "create") controller.creator.close();
+      else if (intent.kind === "icon") controller.closeIcon();
       else controller.closeSettings();
     },
     returnFocus(intent: NavigationDialogIntent, fallback: HTMLElement | null) {

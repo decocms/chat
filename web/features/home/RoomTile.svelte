@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { NOTHING_HERE, type NeedsYouHere } from "../waits/model";
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
@@ -9,11 +8,11 @@
     roomIcon,
     roomStatus,
     targetHref,
-    unread,
     type RoomSummary,
     type RoomTarget,
   } from "./model";
   import type { HomeLanguage } from "./copy";
+  import type { RoomRow } from "../../../shared/state/select";
   import {
     roomMenuTrigger,
     type MenuPoint,
@@ -23,8 +22,8 @@
     room,
     lang,
     now,
-    seen = 0,
-    waiting = NOTHING_HERE,
+    news = null,
+    waiting = 0,
     size = "md",
     onnavigate,
     onmenu,
@@ -32,20 +31,20 @@
     room: RoomSummary;
     lang: HomeLanguage;
     now: number;
-    seen?: number;
-    /** What waits on you here (waits/model.ts needsYouHere). */
-    waiting?: NeedsYouHere;
+    /** Who wrote since you read it (the state module's `roomRow`). */
+    news?: RoomRow["news"];
+    /** The red number here (the state module's `badge`, shared/state/select.ts). */
+    waiting?: number;
     size?: AvatarSize;
     onnavigate: (target: RoomTarget) => void;
     /** Opens the room's menu (a right-click, a long press, Shift+F10). */
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
   } = $props();
-  const news = $derived(unread(room, seen));
   const title = $derived(room.title ?? "deco.chat");
   const busy = $derived((room.busy_until ?? 0) > now);
   // The same words, in the same order, as the rail's tooltip.
   const description = $derived(
-    [title, ...roomStatus(room, seen, waiting.count, now, lang)].join(" · "),
+    [title, ...roomStatus(room, news, waiting, now, lang)].join(" · "),
   );
 </script>
 

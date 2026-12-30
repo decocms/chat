@@ -1,8 +1,10 @@
 // The write side of mentions as links (mentions-as-links plan, PR 2): what the server stores for a message's text.
 // One pure pass, before the insert and the broadcast, on add and on edit (an agent's edit too: the whole text again).
-import { mentionWho } from "../mention";
+import { foldHandle } from "../mention";
+import { channelBotId } from "../channelBot";
 import { agentShownTag, agentTagOf, ownerHandle } from "../refs/format";
 import { parseRefs } from "../refs/parse";
+import { resolveTag } from "../refs/resolve";
 import { link, mentionLinks } from "./mention";
 import type { Names } from "./flatten";
 
@@ -46,6 +48,11 @@ export function linkText(text: string, ctx: LinkCtx): string {
       }
   };
   forms((a) => [a.name]);
+  // A channel bot also by its own @handle (shared/refs/resolve.ts agentTags): a live one only, never by a past name.
+  for (const a of ctx.agents) {
+    const own = channelBotId(a.owner) && !a.gone ? foldHandle(a.name) : "";
+    if (own && !byFull.has(own)) byFull.set(own, a);
+  }
   forms((a) => a.past ?? []);
   // The author's own agents by their short name (current, then past): `@claude` from its human is that agent.
   const byShort = new Map<string, (typeof ctx.agents)[number]>();
@@ -89,12 +96,17 @@ export function linkText(text: string, ctx: LinkCtx): string {
         with: link(l.kind, l.id, label).replace(/\]\(.*\)$/, `](${l.url})`),
       });
   }
-  // Plain tags outside links: a member (the person wins a clash, as resolveRefs) or a seated agent's full form.
+  // Plain tags outside links, by the one rule (shared/refs/resolve.ts resolveTag): @room/@sala/@todos stay text, then
+  // a member's @handle, an agent's full form, a member by a looser tier, a bot's @handle, and last the author's own
+  // agent by its short name.
   for (const t of parseRefs(text)) {
     if (links.some((l) => t.start >= l.start && t.start < l.end)) continue;
-    const who = mentionWho(t.key, people);
+    const hit = resolveTag(t.key, people, byFull);
+    if (hit && "room" in hit) continue;
+    const who = hit && "person" in hit ? hit.person : null;
     const uid = who ? ctx.uids[who] : undefined;
-    const agent = who ? undefined : (byFull.get(t.key) ?? byShort.get(t.key));
+    const agent =
+      hit && "agent" in hit ? hit.agent : who ? undefined : byShort.get(t.key);
     if (who && uid)
       edits.push({
         start: t.start,

@@ -3,6 +3,7 @@
 import { baseName } from "./agentNames";
 import { WEBHOOK_KIND } from "./webhookBot";
 import type { AgentsResult, CallableAgent, RosterAgent } from "./schemas";
+import { agentShownTag } from "./refs/format";
 
 type Input = Pick<AgentsResult, "sandboxes" | "agents"> &
   Partial<Pick<AgentsResult, "mine" | "machines">>;
@@ -88,6 +89,7 @@ export function rosterOf(
     agentId?: unknown,
     kind?: unknown,
     avatar?: unknown,
+    owner?: { handle: unknown },
   ) => {
     if (
       typeof email !== "string" ||
@@ -112,6 +114,14 @@ export function rosterOf(
       ...(typeof kind === "string" && kind ? { kind } : {}),
       ...(typeof avatar === "number" && avatar ? { avatar } : {}),
       ...(removed ? { removed: true } : {}),
+      // The tag that names it (a full form, a bot's own @handle), when the row has its person's users.handle.
+      ...(owner
+        ? {
+            handle: agentShownTag(name, email, {
+              [email]: typeof owner.handle === "string" ? owner.handle : null,
+            }),
+          }
+        : {}),
     });
   };
   for (const row of rows) {
@@ -121,8 +131,16 @@ export function rosterOf(
       agent_id?: unknown;
       kind?: unknown;
       avatar?: unknown;
+      owner_handle?: unknown;
     };
-    add(r.email, r.name, r.agent_id, r.kind, r.avatar);
+    add(
+      r.email,
+      r.name,
+      r.agent_id,
+      r.kind,
+      r.avatar,
+      "owner_handle" in r ? { handle: r.owner_handle } : undefined,
+    );
   }
   for (const s of sandboxes) add(s.email, s.name);
   return out;

@@ -1,3 +1,4 @@
+import { issueOf } from "../snackbar/errors";
 import { get, writable } from "svelte/store";
 import {
   canAct,
@@ -153,8 +154,7 @@ export function createPeopleSession(roomId: string, clock = defaultClock) {
       try {
         await request(action, email);
       } catch (error) {
-        if (owns())
-          finish(email, error instanceof Error ? error.message : "failed");
+        if (owns()) finish(email, issueOf(error, "failed"));
         return false;
       }
       if (!owns()) return false;

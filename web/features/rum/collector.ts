@@ -80,6 +80,8 @@ export type Rum = {
     ms: number,
     more?: { idb?: number; render?: number; rows?: number },
   ): void;
+  /** The thread that opened has a full screen of messages, `ms` after the input. */
+  navFilled(src: RumNavSource, ms: number): void;
   /** Typing in the composer: a keystroke took `ms` to be on screen. */
   keystroke(ms: number): void;
   /** Typing in the composer: a frame took `ms`. */
@@ -136,6 +138,7 @@ export function createRum(env: RumEnvironment): Rum {
   const unclean: RumUnclean[] = [];
   let navs: NonNullable<RumReportBody["navs"]> = [];
   let syncs: NonNullable<RumReportBody["syncs"]> = [];
+  let fills: NonNullable<RumReportBody["fills"]> = [];
   // Typing histograms (bucket counts and sum), what is not sent yet.
   const emptyHist = () => ({
     b: new Array<number>(RUM_BUCKETS).fill(0),
@@ -252,6 +255,7 @@ export function createRum(env: RumEnvironment): Rum {
       ...(dead.length ? { unclean: dead } : {}),
       ...(navs.length ? { navs: navs.slice(0, RUM_REPORT_NAVS) } : {}),
       ...(syncs.length ? { syncs: syncs.slice(0, RUM_REPORT_NAVS) } : {}),
+      ...(fills.length ? { fills: fills.slice(0, RUM_REPORT_NAVS) } : {}),
       ...(() => {
         const lat = histOut(typing.lat),
           frame = histOut(typing.frame);
@@ -284,7 +288,8 @@ export function createRum(env: RumEnvironment): Rum {
       b.errors ||
       b.unclean ||
       b.navs ||
-      b.syncs
+      b.syncs ||
+      b.fills
       ? b
       : // Counters and typing alone wait for something else to go (a hide sends them).
         (b.counts || b.typing) && hidden
@@ -310,6 +315,7 @@ export function createRum(env: RumEnvironment): Rum {
     unclean.splice(0, b.unclean?.length ?? 0);
     navs.splice(0, b.navs?.length ?? 0);
     syncs.splice(0, b.syncs?.length ?? 0);
+    fills.splice(0, b.fills?.length ?? 0);
     histMove(typing.lat, b.typing?.lat, -1);
     histMove(typing.frame, b.typing?.frame, -1);
     typingSlow = Math.max(0, typingSlow - (b.typing?.slow ?? 0));
@@ -335,6 +341,7 @@ export function createRum(env: RumEnvironment): Rum {
     unclean.splice(RUM_REPORT_UNCLEAN);
     navs = [...(b.navs ?? []), ...navs].slice(0, RUM_REPORT_NAVS);
     syncs = [...(b.syncs ?? []), ...syncs].slice(0, RUM_REPORT_NAVS);
+    fills = [...(b.fills ?? []), ...fills].slice(0, RUM_REPORT_NAVS);
     histMove(typing.lat, b.typing?.lat, 1);
     histMove(typing.frame, b.typing?.frame, 1);
     typingSlow += b.typing?.slow ?? 0;
@@ -397,6 +404,11 @@ export function createRum(env: RumEnvironment): Rum {
       });
       // A full batch goes soon; else it rides the next report.
       if (navs.length >= RUM_REPORT_NAVS) soon(SOON_MS);
+    },
+    navFilled(src, ms) {
+      if (Number.isFinite(ms) && ms >= 0 && ms <= NAV_MAX_MS)
+        if (fills.length < RUM_REPORT_NAVS)
+          fills.push({ src, ms: Math.round(ms) });
     },
     synced(kind, fresh) {
       if (syncs.length < RUM_REPORT_NAVS) syncs.push({ kind, fresh });

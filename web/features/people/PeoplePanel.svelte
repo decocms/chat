@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy, untrack, type Snippet } from "svelte";
   import {
@@ -18,6 +19,8 @@
   import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
   import InviteDialog from "./InviteDialog.svelte";
   import OpenToCompany from "./OpenToCompany.svelte";
+  import OpenToOrg from "./OpenToOrg.svelte";
+  import { ORGS_PREVIEW } from "../orgs/flag";
   import PresenceDot from "../../lib/components/PresenceDot.svelte";
   import TapTooltip from "../../lib/components/TapTooltip.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
@@ -58,7 +61,7 @@
       /** The room's notice at the foot of the screen ("Convite enviado"). */
       notice?: (text: string) => void;
     };
-    /** Under a person's row (the sidebar: their agents; Equipe: "Conectar agent" under yours). */
+    /** Under a person's row (the sidebar: their agents; Equipe: "Adicionar agent" under yours). */
     agents?: Snippet<[string]>;
     /** On the right of a person's row (Equipe): their agents' chip (AgentMarks). */
     marks?: Snippet<[string]>;
@@ -85,6 +88,11 @@
     closedRoom(room.id) || !room.members.includes(room.me)
       ? null
       : corporateDomain(room.me),
+  );
+  /** A member of an open-able room: "Aberta para membros da organização" shows when the room has an organization.
+   *  Only with ?preview=orgs (web/features/orgs/flag.ts). */
+  const inRoom = $derived(
+    ORGS_PREVIEW && !closedRoom(room.id) && room.members.includes(room.me),
   );
   /** A smart Inbox is only for its owner: nobody to invite. */
   const solo = $derived(isSmartInboxId(room.id));
@@ -123,16 +131,18 @@
   /** You are always online to yourself: the page you are looking at is connected. */
   const isOnline = (email: string) =>
     room.online.includes(email) || email === room.me;
-  const issueText = (issue: string) =>
+  /** Never the server's text (snackbar/errors.ts): a known issue, else the action's line. */
+  const issueText = (
+    issue: string,
+    action = "Não deu para atualizar a equipe.",
+  ) =>
     issue === "invalid-email"
       ? vb.t("Email inválido.")
       : issue === "already-member"
         ? vb.t("Esta pessoa já está na sala.")
         : issue === "unconfirmed"
-          ? vb.t(
-              "Ainda não recebi a confirmação. Confira antes de tentar de novo.",
-            )
-          : issue;
+          ? vb.t("Não sabemos se deu certo. Confira.")
+          : vb.t(errorText(issue, action));
   $effect(() => {
     session.sync(room);
     if (
@@ -194,6 +204,10 @@
       {domain}
       t={vb.t}
       class={members ? "px-3" : "px-2 pt-3"}
+    />{/if}{#if inRoom}<OpenToOrg
+      roomId={room.id}
+      t={vb.t}
+      class={members ? "px-3" : "px-2 pt-3"}
     />{/if}{/snippet}
 {#snippet outcomes()}
   {#each Object.entries($view.pending) as [email]}{#if $view.issues[email] !== "unconfirmed"}<p
@@ -204,7 +218,7 @@
       </p>{/if}{/each}
   {#each Object.entries($view.issues) as [email, issue]}<p
       role="alert"
-      class="m-0 px-2 whitespace-pre-wrap break-words text-xs text-destructive"
+      class="m-0 px-2 whitespace-pre-wrap break-words text-xs text-destructive-text"
     >
       {email} · {issueText(issue)}
     </p>{/each}
@@ -215,10 +229,7 @@
       data-invite-clipboard={$view.clipboard.status}
     >
       {$view.clipboard.status === "failed"
-        ? vb.t(
-            'Não consegui copiar. Use "copiar" ao lado de {email} em Equipe.',
-            { email: $view.clipboard.email },
-          )
+        ? vb.t("Não deu para copiar.")
         : vb.t(
             "Copiei a mensagem com o link da sala e o setup do agent para {name}: cola no WhatsApp.",
             { name: vb.name($view.clipboard.email) },
@@ -608,7 +619,7 @@
   )}
   confirmDisabled={!!(deletion && $view.pending[deletion.email])}
   error={deletion && $view.issues[deletion.email]
-    ? issueText($view.issues[deletion.email])
+    ? issueText($view.issues[deletion.email], "Não deu para remover da sala.")
     : ""}
   onconfirm={() => {
     void remove();

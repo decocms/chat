@@ -7,15 +7,20 @@
   import type { SidebarBridge } from "../../app/sidebar";
   import { suggestionAt, threadTitle } from "../room-sidebar/model";
   import type { RoomMutations } from "../room-sidebar/session";
-  import EpicActions from "../room-sidebar/EpicActions.svelte";
   import MutationStatus from "../room-sidebar/MutationStatus.svelte";
   import { dmPeer } from "../room-scope/model";
   import Icon from "../../lib/studio/Icon.svelte";
+  import Badge from "../../lib/studio/Badge.svelte";
   import { localTimes } from "../chat/time";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import RoomCrumbLink from "./RoomCrumbLink.svelte";
   import StateBadge from "../waits/StateBadge.svelte";
   import type { ApplicationRoomList } from "../application/shellTypes";
   import { targetHref } from "../home/model";
+  import {
+    roomMenuTrigger,
+    type OpenRoomMenu,
+  } from "../app-navigation/roomMenuTrigger";
   import {
     canRenameThread,
     renamedTitle,
@@ -23,8 +28,8 @@
   } from "../room-sidebar/threadActions";
   /**
    * The desktop top bar names the room, then the thread when one is open.
-   * The room's name links back to the main thread, and its thread's status
-   * follows the title (EpicActions).
+   * The room's name links back to the main thread. The thread's status is
+   * the first of the bar's buttons on the right (RoomHeader, Gimenes msg 3102).
    * Beside the Home's list a click on the title opens the thread in its room,
    * and only the pencil right after it renames. In the room a click on the
    * title renames it, as the pencil does (Gimenes #12231). The pencil shows on
@@ -41,6 +46,8 @@
     list,
     roomIcon = null,
     lang = "pt",
+    threads,
+    onmenu,
   }: {
     room: Room;
     thread: string;
@@ -49,10 +56,19 @@
     /** The main thread has an unsent draft while a different thread is open. */
     mainDraft?: boolean;
     /** Beside the Home's list (no room sidebar names the room): the room's name (a link to the room) before the title,
-     *  and the title is a link to the thread in its room, without the list (Gimenes #12194). Its Done moves the list on. */
+     *  and the title is a link to the thread in its room, without the list (Gimenes #12194). */
     list?: ApplicationRoomList;
     roomIcon?: string | null;
     lang?: "pt" | "en";
+    /** The threads bar closed (B, RoomHeader): the room's name shows it over the chat when the pointer rests on it. A
+     *  click still opens the room. */
+    threads?: {
+      enter(event: PointerEvent): void;
+      leave(event: PointerEvent): void;
+    };
+    /** A right-click, a long press or Shift+F10 on the room's name opens the room's menu, the rail's RoomMenu
+     *  (Pamela, mock 4, deco.chat room b1e9be13fb69, thread 13af137f, msg 10221): "Editar sala…" is there. */
+    onmenu?: OpenRoomMenu;
   } = $props();
   const t = $derived(vb.t);
   const peer = $derived(dmPeer(room));
@@ -108,7 +124,13 @@
     editing = false;
     const next = save ? renamedTitle(draft, title ?? "") : null;
     if (next && epic)
-      void renameThread(owner, epic, next, (text) => vb.notice?.(text), t);
+      void renameThread(
+        owner,
+        epic,
+        next,
+        (text, action) => vb.notice?.(text, action),
+        t,
+      );
   }
   // A DM or a group conversation is the room already: no room name before it, and its title is no link.
   const roomHeading = $derived(!room.book.dm && !isGroupBook(room.book));
@@ -120,39 +142,41 @@
 
 <div
   data-room-bar-title
-  class={[
-    "@container flex min-w-0 flex-1 items-center gap-1 font-sans text-sm text-foreground",
-    "@max-xl/room-topbar:[--epic-status-width:calc(var(--spacing)*8)]",
-    "@max-xl/room-topbar:[--epic-status-padding:0px]",
-    "@max-xl/room-topbar:[--epic-status-detail:none]",
-  ]}
+  class="@container flex min-w-0 flex-1 items-center gap-1 font-sans text-sm text-foreground"
 >
-  {#if crumb}<!-- The room's icon and name link to the room itself, its main view without the list (Gimenes). --><a
-      data-nav
-      data-room-home
-      data-inbox-crumb-link={list ? "" : undefined}
-      title={room.book.title}
-      href={targetHref({ roomId: room.id })}
-      class="flex min-w-0 max-w-56 shrink cursor-pointer items-center rounded-md text-muted-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      ><RoomAvatar
+  {#if crumb}<!-- The room's icon and name open the room, on its threads list, as a tap on a room does (Gimenes, msg
+       4096). The phone's top bar uses the same link on the room's icon (RoomCrumbLink). --><span
+      class="contents"
+      data-room-bar-menu
+      use:roomMenuTrigger={onmenu}
+      ><RoomCrumbLink
+        roomId={room.id}
+        data-room-home
+        data-inbox-crumb-link={list ? "" : undefined}
         title={room.book.title}
-        icon={roomIcon}
-        {lang}
-        size="xs"
-        surface="background"
-      /><span
-        data-inbox-crumb-room
-        data-main-unread={mainUnread ? "" : undefined}
-        class={["min-w-0 truncate px-1", mainUnread && "font-bold"]}
-        >{room.book.title}</span
-      >{#if mainDraft}<span
-          data-main-draft
-          role="img"
-          aria-label={t("Rascunho não enviado")}
-          class="flex shrink-0 text-warning"
-          ><Icon icon="pencil-01" size={14} /></span
-        >{/if}<!-- No red badge on the room's crumb, in the room or the Inbox (Gimenes, 2026-12-18): the thread rows
-        and the rail carry it. --></a
+        class="flex min-w-0 max-w-56 shrink items-center rounded-md text-muted-foreground"
+        onpointerenter={threads?.enter}
+        onpointerleave={threads?.leave}
+        ><RoomAvatar
+          title={room.book.title}
+          icon={roomIcon}
+          {lang}
+          size="xs"
+          surface="background"
+        /><span
+          data-inbox-crumb-room
+          data-main-unread={mainUnread ? "" : undefined}
+          class={["min-w-0 truncate px-1", mainUnread && "font-bold"]}
+          >{room.book.title}</span
+        >{#if mainDraft}<span
+            data-main-draft
+            role="img"
+            aria-label={t("Rascunho não enviado")}
+            class="flex shrink-0 text-warning"
+            ><Icon icon="pencil-01" size={14} /></span
+          >{/if}<!-- No red badge on the room's crumb, in the room or the Inbox (Gimenes, 2026-12-18): the thread rows
+        and the rail carry it. --></RoomCrumbLink
+      ></span
     ><Icon
       icon="chevron-right"
       size={14}
@@ -160,7 +184,11 @@
     />{/if}
   <h2
     data-thread-title
+    data-room-bar-menu={roomHeading && !crumb && onmenu ? "" : undefined}
+    use:roomMenuTrigger={roomHeading && !crumb ? onmenu : undefined}
     {title}
+    onpointerenter={roomHeading && !crumb ? threads?.enter : undefined}
+    onpointerleave={roomHeading && !crumb ? threads?.leave : undefined}
     class="m-0 flex min-w-0 items-center gap-2 text-sm font-medium"
   >
     {#if roomHeading && !crumb}<RoomAvatar
@@ -258,6 +286,12 @@
           >{/if}</span
       >{/if}
   </h2>
+  {#if room.book.private}<!-- A Sala privada (shared/privateRoom.ts): said beside its name, in the room and its threads. --><Badge
+      variant="muted"
+      data-private-room-badge
+      title={t("Fora da busca e dos outros agents. Só o dono convida.")}
+      ><Icon icon="lock-01" />{t("Sala privada")}</Badge
+    >{/if}
   {#if roomHeading && !crumb}<StateBadge
       input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
       {t}
@@ -266,11 +300,5 @@
       class="min-w-0 shrink-[2] truncate text-xs text-muted-foreground"
       >✦ {t("sugestão do chat")}</span
     >{/if}
-  {#if epic}<EpicActions
-      {epic}
-      {owner}
-      {t}
-      ondone={list ? () => list.ondone(epic.id) : undefined}
-    />{/if}
   <MutationStatus {owner} {t} />
 </div>

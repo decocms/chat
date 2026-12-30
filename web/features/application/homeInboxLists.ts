@@ -1,3 +1,4 @@
+import { broadcastWaitLabel } from "../broadcasts/model";
 import type { InboxResult, MeResult } from "../../../shared/schemas";
 import { threadWait, type ThreadWait } from "../../../shared/threadWait";
 import type { InboxTask, Wait } from "../../app/types";
@@ -100,7 +101,10 @@ export function homeInboxLists({
     where: message.topic || "",
     author: message.author,
     authorName: message.authorName,
-    text: message.text,
+    // A broadcast's wait text is machine-readable (mode|due): who sent it and when it is due, in words.
+    text:
+      (message.wait && broadcastWaitLabel(message.wait, t, lang)) ||
+      message.text,
     about: message.kind === "reply" ? (message.wait?.about ?? "") : "",
     ts: message.ts,
     wait: message.wait,
@@ -300,7 +304,7 @@ export const homeInboxSaid = (card: HomeInboxCard) =>
   card.kind === "claude"
     ? card.text
         .replace(
-          /^(⏸|❓) (Seu Claude|Seu agent|Your agent)( (pede permissão|quer seguir com este plano|espera você no terminal|is waiting for you in the terminal):| pergunta( · \*\*[^*\n]*\*\*)?:?)\s*/,
+          /^(⏸|❓) (Seu Claude|Seu agent|Your agent)( (pede permissão|quer seguir com este plano|precisa de você na tela dele|needs you on its screen|espera você no terminal|is waiting for you in the terminal):| pergunta( · \*\*[^*\n]*\*\*)?:?)\s*/,
           "",
         )
         .trim() || card.text

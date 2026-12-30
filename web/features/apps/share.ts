@@ -1,6 +1,7 @@
 // "Compartilhar" on a room app's card: a public link to the app (src/share.ts), copied, with what it means and a way to
 // turn it off again. Only room apps (apps/<name>.html); an MCP connection's app has no such link.
-import { client } from "../../lib/client/api";
+import { errorText } from "../snackbar/errors";
+import { client, coded } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
 import {
   ErrorBody,
@@ -9,6 +10,7 @@ import {
   ShareState,
 } from "../../../shared/schemas";
 import { writable } from "svelte/store";
+import { appRouteHash } from "./model";
 import { copyChatText } from "../chat/clipboard";
 import type { NoticeAction } from "../room-sidebar/threadActions";
 
@@ -22,8 +24,10 @@ async function answer<T>(
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const failure = ErrorBody.safeParse(value);
-    throw Error(
-      failure.success ? failure.data.error : `HTTP ${response.status}`,
+    throw coded(
+      Error(failure.success ? failure.data.error : `HTTP ${response.status}`),
+      value,
+      response.status,
     );
   }
   return schema.parse(value);
@@ -73,19 +77,15 @@ export async function shareRoomApp(
   try {
     link = await api.share(roomId, fileId);
   } catch (error) {
-    say(
-      t("Não consegui criar o link: {error}", {
-        error: error instanceof Error ? error.message : String(error),
-      }),
-    );
+    say(t(errorText(error, "Não deu para criar o link.")));
     return null;
   }
   const off: NoticeAction = {
     label: t("Desativar link"),
     run: () =>
       void api.revoke(link.token).then(
-        () => say(t("Link desativado")),
-        () => say(t("Não consegui desativar o link.")),
+        () => (setShareLink(fileId, null), say(t("Link desativado"))),
+        () => say(t("Não deu para desativar o link.")),
       ),
   };
   try {
@@ -102,16 +102,37 @@ export async function shareRoomApp(
               t("Link copiado. Qualquer pessoa com o link vê este app."),
               off,
             ),
-          () => say(t("Não consegui copiar o link.")),
+          () => say(t("Não deu para copiar o link.")),
         ),
     });
     return link;
   }
 }
 
+/** The two links of "Compartilhar" on a room app: the room with the app open beside the chat (members only, the room's
+ *  own access page for anyone else), and the app alone, full page. A public app's direct link is its public link
+ *  (/s/<token>, anyone); a private one's is /b/<room>/apps/<name> (src/index.ts: members only). */
+export function appShareLinks(
+  origin: string,
+  roomId: string,
+  tool: string,
+  publicLink: ShareResult | null | undefined,
+) {
+  const room = `${origin}/b/${encodeURIComponent(roomId)}`;
+  return {
+    room: `${room}${appRouteHash({ connection: "room", tool }) ?? ""}`,
+    app: publicLink?.url ?? `${room}/apps/${encodeURIComponent(tool)}`,
+  };
+}
+
 /** The "Privado / Público" select in a room app's top bar: reads the state, Público makes and copies the link,
  *  Privado turns it off (the public page then shows "Ops, nada aqui ainda"). */
 export type AppShare = {
+  roomId: string;
+  /** A Sala privada (shared/privateRoom.ts): its apps never get a public link (src/share.ts), so no "Quem vê". */
+  private: boolean;
+  /** Copies a link and says "Link copiado" (or why not). */
+  copy(url: string): Promise<boolean>;
   state(fileId: string): Promise<ShareResult | null>;
   publish(fileId: string): Promise<ShareResult | null>;
   unpublish(token: string): Promise<boolean>;
@@ -123,22 +144,68 @@ export function createAppShare(
     fetcher?: FetchLike;
     t: (text: string, vars?: Record<string, string | number>) => string;
     say: (text: string, action?: NoticeAction) => void;
+    private?: boolean;
   },
 ): AppShare {
   const api = createShareApi(ports.fetcher);
+  const priv = !!ports.private;
   return {
-    state: (fileId) => api.state(roomId, fileId).catch(() => null),
+    roomId,
+    private: priv,
+    copy: (url) =>
+      copyChatText(url).then(
+        () => (ports.say(ports.t("Link copiado")), true),
+        () => (ports.say(ports.t("Não deu para copiar o link.")), false),
+      ),
+    // A Sala privada's app has no public link: nothing to ask.
+    state: (fileId) =>
+      priv
+        ? Promise.resolve(null)
+        : api.state(roomId, fileId).catch(() => null),
     publish: (fileId) => shareRoomApp(roomId, fileId, ports),
     unpublish: (token) =>
       api.revoke(token).then(
         () => (ports.say(ports.t("Link desativado")), true),
-        () => (ports.say(ports.t("Não consegui desativar o link.")), false),
+        () => (ports.say(ports.t("Não deu para desativar o link.")), false),
       ),
   };
 }
 
+/** The "Quem vê este app" choice of the popover: none in a Sala privada (one muted line instead, ShareButton). */
+export const appShareVisibility = (
+  share: Pick<AppShare, "private">,
+  t: (text: string) => string,
+) =>
+  share.private
+    ? []
+    : [
+        {
+          value: "private" as const,
+          icon: "lock-01" as const,
+          label: t("Privado"),
+          hint: t("Só quem está na sala"),
+        },
+        {
+          value: "public" as const,
+          icon: "globe-02" as const,
+          label: t("Público"),
+          hint: t("Qualquer pessoa com o link"),
+        },
+      ];
+
 /** Each app's public link as last seen in this tab, by file id: the card's and the top bar's link buttons read and
- *  write it, so switching one updates the other. `undefined`: not asked yet. */
+ *  write it, so switching one updates the other. `undefined`: not known yet. */
 export const shareLinks = writable<Record<string, ShareResult | null>>({});
 export const setShareLink = (fileId: string, link: ShareResult | null) =>
   shareLinks.update((all) => ({ ...all, [fileId]: link }));
+
+/** The files whose link this tab asked for, also while the answer is on its way. */
+const asked = new Set<string>();
+/** The one way a link button reads its app's state: one GET /api/share per file in a tab, however many cards show the
+ *  file and however often they draw. After that only a share action (setShareLink) changes it. Before, each button
+ *  asked again on each change of `shareLinks` while its own answer was out: 10 cards sent 85 requests, 20 sent 290. */
+export function askShareLink(share: AppShare, fileId: string) {
+  if (asked.has(fileId)) return;
+  asked.add(fileId);
+  void share.state(fileId).then((found) => setShareLink(fileId, found));
+}

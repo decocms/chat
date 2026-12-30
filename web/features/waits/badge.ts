@@ -1,9 +1,9 @@
 // The one state badge (StateBadge.svelte) of a thread, a room, a DM or the tray (Gimenes, 04/12: notification =
-// unread). Pure. Three states: a red number (the conversations unread for you, shared/needsYou.ts), bold (unread but
+// unread). Pure. Three states: a red number (the conversations unread for you, the state module's `badge`), bold (unread but
 // not for you: the row's own `strong`, not a badge), or nothing. Every number is red (Gimenes #8854).
 // A thread's row with your notification level (`level`, Gimenes 2026-12-18): the same red badge holds an @ when someone
-// mentioned you there (an m wait), else the number; at "Só menções" only the @.
-import { needsYou } from "../../../shared/needsYou";
+// mentioned you there (an m wait), else the number, at every level: the level decides which messages make a u wait
+// (src/book.ts unreadWaits), and a row never hides a number that its room's tile and the Inbox count.
 import type { NotificationLevel } from "../../../shared/schemas";
 import type { IconName } from "../../lib/studio/icons";
 
@@ -13,14 +13,14 @@ export type BadgeWait = { ref: string; text: string; author: string };
 export type StateBadgeInput = {
   /** The waits on you here (MeWait, with the optimistic overlay). */
   waits?: readonly BadgeWait[];
-  /** The number to show (shared/needsYou.ts: /api/me's counts, which have no cap); left out: counted from `waits`. */
-  count?: number;
+  /** The red number: the state module's `badge` (shared/state/select.ts). */
+  count: number;
   /** Unread messages here, or "dot" when only agents wrote: only the tooltip's line (the row is bold). */
   unread?: number | "dot" | null;
   /** New messages in a thread that is not for you: only the tooltip's line (the row is bold). */
   news?: boolean;
   /** Your notification level (/api/me, absent = "mentions"), on a thread's row only: an @ for a mention, else the
-   *  number; at "mentions", only the @. Left out (a room's tile, a folder, the tray): the number. */
+   *  number. Left out (a room's tile, a folder, the tray): the number. */
   level?: NotificationLevel;
 };
 export type StateBadgeModel =
@@ -35,16 +35,16 @@ export const BADGE_ICON: Record<BadgeKind, IconName> = {
 };
 
 /** The badge in three states (Gimenes, 04/12: notification = unread): a red number of the conversations unread for
- *  you (shared/needsYou.ts: 1 per conversation), else nothing. A conversation that is unread but not for you is bold
+ *  you (shared/state/facts.ts: 1 per conversation), else nothing. A conversation that is unread but not for you is bold
  *  on its row (the caller's `strong`), never a badge. No glyph, ring or pulse. */
 export function stateBadge(input: StateBadgeInput): StateBadgeModel | null {
   // A mention: an m<message> wait (src/book.ts saveWaits: who a message @tags, or who Jev reads it as asking);
   // reading past it or replying clears it.
   if (input.level && input.waits?.some((wait) => wait.ref.startsWith("m")))
     return { kind: "mention" };
-  if (input.level === "mentions") return null;
-  const count = input.count ?? needsYou(input.waits ?? []);
-  return count > 0 ? { kind: "wait", count } : null;
+  // No "mentions → nothing": the tile counts every u wait, so its row shows it. At "mentions" a u wait is an @mention
+  // or a reply to you (with its m wait: the @ above), or a DM, @room, a reminder or your Claude's question (the number).
+  return input.count > 0 ? { kind: "wait", count: input.count } : null;
 }
 
 /** The badge's tooltip: why the number is there, in the app's language; a bold row says it has new messages. */

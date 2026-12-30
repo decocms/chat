@@ -1,53 +1,65 @@
 <script lang="ts">
+  import ListTopBar from "../list-pills/ListTopBar.svelte";
+  import HomeSearch from "../home/HomeSearch.svelte";
+  import ListPills from "../list-pills/ListPills.svelte";
+  import { ROOM_PILLS, ROOM_TOP_BAR, roomPillRow } from "./listHead";
+  import {
+    arrangeList,
+    listCounts,
+    roomFilter,
+    roomPills,
+    type ListRowFacts,
+    type RoomPill,
+  } from "../list-pills/model";
+  import { pillMemory } from "../list-pills/memory";
   import Avatar from "../../lib/components/Avatar.svelte";
   import AvatarStack from "../../lib/components/AvatarStack.svelte";
-  import InboxSearchField from "./InboxSearchField.svelte";
   import InboxSearchResults from "./InboxSearchResults.svelte";
-  import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
-  import FilterChip from "../../lib/components/FilterChip.svelte";
-  import SidebarBarButton from "../../lib/components/SidebarBarButton.svelte";
   // The room's threads as an inbox: chips, then one row per thread (inbox.ts).
   import type { Room } from "../../../shared/room";
   import { agentVia } from "../../lib/components/agent";
   import { cn } from "../../lib/studio/utils";
   import type { SidebarBridge } from "../../app/sidebar";
-  import { epicStatusLook } from "./model";
   import { isBot } from "../chat/model";
-  import InboxRow from "./InboxRow.svelte";
+  import ThreadRow from "./ThreadRow.svelte";
+  import { rowShortcut, type ThreadRowAbout } from "./threadRow";
+  import { dismissSeenId, inboxAsk } from "./threadAsk";
+  import { digitTarget } from "./rowKeys";
+  import { macKeys } from "../app-navigation/shortcut";
   import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
   import InboxSkeleton from "./InboxSkeleton.svelte";
-  import { tick, untrack, type Snippet } from "svelte";
+  import { tick, untrack, type ComponentProps, type Snippet } from "svelte";
   import { windowStyle } from "./windowStyle";
   import { createFlipList } from "../../lib/components/flipList";
-  import Icon from "../../lib/studio/Icon.svelte";
   import Button from "../../lib/studio/Button.svelte";
+  import { FOOT_AT_REST, nearEnd } from "./nearEnd";
   import type { RoomSearchResult } from "../../../shared/schemas";
-  import { NO_SEARCH, type SearchFilter } from "../chat/roomSearch";
+  import {
+    NO_SEARCH,
+    searchActive,
+    type SearchFilter,
+  } from "../chat/roomSearch";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
+  import { MediaQuery } from "svelte/reactivity";
   import {
     DIGIT_ROWS,
     INBOX_ROW_HEIGHT,
-    digitRow,
     inboxCache,
-    inboxCreatorAvatar,
     inboxReveal,
     inboxWindow,
     inboxDiff,
-    inboxChips,
-    inboxLanding,
     inboxLoading,
     openThreads,
     type InboxFace,
     keepForYou,
     nextTask,
-    waitKinds,
     withLeaving,
+    heldPlace,
+    heldRow,
+    type HeldRow,
     type InboxRow as InboxRowData,
     inboxRows,
-    inboxTaskCount,
-    inboxUnreadOnly,
     inboxView,
-    type InboxFilter,
     scopedForYou as inScope,
     scopedForYouPreview,
     type ScopedForYou,
@@ -57,6 +69,7 @@
     scopedForYou,
     thread,
     vb,
+    lang,
     drafts,
     sending,
     onopen,
@@ -66,11 +79,21 @@
     beforeRows,
     onmenu,
     menuThread,
+    action,
+    place,
+    most,
   }: {
+    /** Draw at most this many rows: a picture of the list's first screen (room-shell/ThreadsPreview). */
+    most?: number;
+    /** The bar's + (Sidebar: Nova thread in this room), after the search; on a phone (`true`), the home's floating +. */
+    action?: Snippet<[boolean?]>;
+    /** The room as the bar's header names it, in its color (ListTopBar `place`); a computer only. */
+    place?: ComponentProps<typeof ListTopBar>["place"];
     room: Room;
     scopedForYou?: ScopedForYou;
     thread: string;
     vb: SidebarBridge;
+    lang: "pt" | "en";
     /** The threads with an unsent draft on this device, each with its line (composer/drafts.ts `unsent`). */
     drafts?: ReadonlyMap<string, string>;
     /** When you last sent in each thread, before the room's copy (composer/drafts.ts `sending`): its row goes up at once. */
@@ -83,7 +106,7 @@
     ) => Promise<RoomSearchResult>;
     /** Open a message hit in its thread. */
     onjump?: (id: number, thread: string) => void;
-    /** The room's pinned items (PinnedItems), drawn at the top while the pin button is on. */
+    /** The room's pinned items (PinnedItems), in the list's place under the Fixados pill. */
     pinned?: Snippet;
     /** A live call, between the sidebar header and thread rows. */
     beforeRows?: Snippet;
@@ -92,7 +115,6 @@
     /** The thread whose menu is open. */
     menuThread?: string;
   } = $props();
-  let filter = $state<InboxFilter>("you");
   // The threads seen as for you in this room (keepForYou): a row never flickers out when a select reloads messages.
   let keptRoom = "";
   let kept = new Set<string>();
@@ -106,16 +128,44 @@
       cache = inboxCache();
     }
     return keepForYou(
-      inboxRows(room, (id) => vb.waitsIn(id).length > 0, sending, cache),
+      inboxRows(
+        room,
+        (id) => vb.waitsIn(id).length > 0,
+        sending,
+        cache,
+        vb.readPoint?.(),
+      ),
       kept,
     );
   });
   // Sort once. The server page and the bounded preview share the room's display order.
   const all = $derived(inboxView(allRows, "all"));
+  // Pra você's next page (Gimenes, df22340d msg 3381: no click, the list's foot asks for it): first more of the
+  // room's threads from its local copy (the bounded preview grows by a page), then the server's next page.
+  let localPages = $state(0);
+  let pagedRoom = "";
+  $effect(() => {
+    const id = room.id;
+    untrack(() => {
+      if (pagedRoom !== id) localPages = 0;
+      pagedRoom = id;
+    });
+  });
   const preview = $derived(
     scopedForYou
-      ? scopedForYouPreview(all.rows, scopedForYou)
+      ? scopedForYouPreview(all.rows, {
+          ...scopedForYou,
+          previewLimit: scopedForYou.previewLimit * (1 + localPages),
+        })
       : new Set<string>(),
+  );
+  // The local copy has more threads for you than the preview draws.
+  const localMore = $derived(
+    !!scopedForYou &&
+      !scopedForYou.complete &&
+      all.rows.filter(
+        (row) => row.forYou && !row.need && !row.done && !row.dismissed,
+      ).length > preview.size,
   );
   const whole = $derived.by(() => {
     const scope = scopedForYou;
@@ -134,7 +184,7 @@
     if (scope && !scope.replicaChanged) return;
     const missing = scope
       ? [...preview]
-          .filter((id) => !scope.ids.has(id) && !scope.dismissals?.has(id))
+          .filter((id) => !scope.ids.has(id) && !scope.dismissed?.has(id))
           .sort()
           .join(",")
       : "";
@@ -143,220 +193,99 @@
     missingPreview = missing;
   });
   const scopeLoading = $derived(!!scopedForYou?.loading && !whole.counts.you);
-  // The two chips always show (inboxChips). A room opens on the chip you last picked, or on "Todas" when "Pra você"
-  // has nothing (inboxLanding): once per room, when its threads are there. Later changes in the room (you close its
-  // last thread for you) do not move you: "Pra você" then shows its empty state.
-  let picked = $state<InboxFilter>("you");
-  // The room whose landing chip is decided: from then on `filter` is the chip.
-  let landed = $state("");
-  const landing = $derived(
-    inboxLoading(room) || scopeLoading || scopedForYou?.retry
-      ? picked
-      : inboxLanding(picked, whole.counts),
-  );
-  $effect(() => {
-    const id = room.id,
-      wait = inboxLoading(room) || scopeLoading || scopedForYou?.retry,
-      chip = landing;
-    untrack(() => {
-      if (wait || landed === id) return;
-      landed = id;
-      filter = chip;
-    });
-  });
-  function pick(key: InboxFilter) {
-    landed = room.id;
-    filter = picked = key;
+  // The pills (version B; Gimenes, deco.chat df22340d msgs 4726, 4745): Pra você and Todas (the room's chips, inboxChips),
+  // Não lidas (the room's threads with something new for you, list-pills/model.ts) and, on a computer, Fixados (the
+  // room's pinned items in the list's place: the pin button is gone, msg 4726, and pins have no other way in on a
+  // computer). A room opens on "Pra você" (Pamela, deco.chat b1e9be13fb69 thread c0078524, m6025), also when it has
+  // nothing for you: its empty state points to Todas. Once you click a pill in a room, that room opens on it, after a
+  // reload too (Gimenes, 2026-12-22; list-pills/memory.ts).
+  let picks = $state(0);
+  function pick(key: RoomPill) {
+    pillMemory.saveRoom(room.id, key);
+    picks++;
   }
-  const active = $derived(landed === room.id ? filter : landing);
+  // A phone's threads panel has no Fixados (msg 3381): the room's pinned items are its own section there.
+  const phone = new MediaQuery(MOBILE_QUERY, false);
+  const pills = $derived(roomPills(!!pinned && !phone.current));
+  const active = $derived.by<RoomPill>(() => {
+    void picks;
+    return pillMemory.room(room.id, pills);
+  });
   // "Pra você" with nothing in it: the room's open threads, and who posted in them last (openThreads).
   const open = $derived(
     active === "you" && !whole.counts.you
       ? openThreads(whole.rows, room.messages, isBot)
       : null,
   );
-  // A chip filters the rows' data, and the list draws only the part on screen (inboxWindow): a switch makes about 30
+  // A pill filters the rows' data, and the list draws only the part on screen (inboxWindow): a switch makes about 30
   // rows, whatever the room's size (Gimenes: the chips felt slow; a room with 600 threads crashed the tab).
-  const passes = (row: InboxRowData, key: InboxFilter) =>
-    key === "all" ? true : row.forYou;
-  // The "Não lidas" toggle beside the search: on, only the unread threads of the chip (inboxUnreadOnly). One choice
-  // for every room, kept in this browser like the pins.
-  const unreadKey = "vb:inboxUnreadOnly";
-  let unreadOnly = $state(false);
-  try {
-    unreadOnly = localStorage.getItem(unreadKey) === "1";
-  } catch {
-    unreadOnly = false;
-  }
-  function toggleUnread() {
-    unreadOnly = !unreadOnly;
-    try {
-      localStorage.setItem(unreadKey, unreadOnly ? "1" : "0");
-    } catch {
-      /* Disabled storage: the toggle lasts this page. */
-    }
-  }
-  const view = $derived({
-    rows: inboxUnreadOnly(
-      whole.rows.filter((row) => passes(row, active)),
-      unreadOnly,
-    ),
+  const facts = (row: InboxRowData): ListRowFacts => ({
+    at: row.at,
+    unread: vb.boldIn(row.epic.id),
+    waitsOnYou: !!askOf(row),
+    open: !row.done,
   });
-
-  // The pinned items at the top, on or off per room (this browser).
-  const pinsKey = $derived(`vb:inboxPins:${room.id}`);
-  let pinsOpen = $state(false);
-  $effect(() => {
-    const key = pinsKey;
-    untrack(() => {
-      try {
-        pinsOpen = localStorage.getItem(key) === "1";
-      } catch {
-        pinsOpen = false;
-      }
-    });
-  });
-  function togglePins() {
-    pinsOpen = !pinsOpen;
-    try {
-      localStorage.setItem(pinsKey, pinsOpen ? "1" : "0");
-    } catch {
-      /* Disabled storage: the toggle lasts this page. */
-    }
-  }
-
-  // The magnifier (or /) opens the field over the bar. The list shows thread and message hits.
-  let searching = $state(false),
-    searchValue = $state(NO_SEARCH),
-    searchSurface = $state<HTMLDivElement | null>(null),
-    searchTrigger = $state<HTMLButtonElement | null>(null);
-  function openSearch() {
-    searching = true;
-  }
-  function closeSearch() {
-    searching = false;
-    searchValue = NO_SEARCH;
-    void tick().then(() => searchTrigger?.focus({ preventScroll: true }));
-  }
-  // ⌘1 to ⌘8 (digitRow) open the first rows of the list as it is drawn now: the open chip's rows, in their order.
-  // Not in the search results (another list), not on a phone, and not under a dialog.
-  const mac =
-    typeof navigator !== "undefined" &&
-    /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
-  const digits = $derived(
-    new Map(
-      view.rows
-        .slice(0, DIGIT_ROWS)
-        .map((row, index) => [row.epic.id, index + 1] as const),
-    ),
-  );
-  function digitKeys(digit: number) {
+  const counts = $derived(listCounts(whole.rows, facts));
+  // Newest first (msg 4594), through the pill. The open thread stays where it was drawn when it opened (heldPlace),
+  // read or not, in the pill or not, until another one opens (Gui, thread 000df478). `drawn` is the list as last drawn
+  // (the effect below).
+  let held: HeldRow = null;
+  const view = $derived.by(() => {
+    const rows =
+      active === "pins"
+        ? []
+        : arrangeList(
+            whole.rows.filter((row) => active !== "you" || row.forYou),
+            roomFilter(active),
+            facts,
+            (row) => row.epic.id === thread,
+          );
+    held = heldPlace(
+      held,
+      thread,
+      drawn?.room === room.id && drawn.filter === active ? drawn.rows : [],
+    );
     return {
-      hint: mac ? `⌘${digit}` : `Ctrl+${digit}`,
-      aria: mac ? `Meta+${digit} Control+${digit}` : `Control+${digit}`,
-      tip: vb.t("Atalho: {keys}", {
-        keys: mac ? `⌘${digit}, ⌃${digit}` : `Ctrl+${digit}`,
-      }),
+      rows: active === "pins" ? rows : heldRow(rows, whole.rows, held),
     };
-  }
-  function openDigit(event: KeyboardEvent) {
-    const index = digitRow(event, mac);
-    if (index === null) return false;
-    if (
-      event.defaultPrevented ||
-      event.repeat ||
-      searching ||
-      loading ||
-      matchMedia(MOBILE_QUERY).matches ||
-      document.querySelector(
-        "dialog[open], [data-dialog-content], [data-alert-dialog-content]",
-      )
-    )
-      return true;
-    const id = [...digits.keys()][index];
-    if (!id) return true;
-    event.preventDefault();
-    onopen(id);
-    return true;
-  }
+  });
+
+  // The search, always open in the bar (ListTopBar; "/" focuses it): words in it put the thread and message hits in
+  // the list's place.
+  let searchValue = $state(NO_SEARCH);
+  const searching = $derived(searchActive(searchValue));
+  // ⌘1 to ⌘8 (rowKeys.ts) open the first rows of the list as it is drawn now: the open chip's rows, in their order.
+  // Not in the search results (another list).
+  const digits = $derived(
+    view.rows.slice(0, DIGIT_ROWS).map((row) => row.epic.id),
+  );
   function onwindowkey(event: KeyboardEvent) {
-    if (openDigit(event)) return;
-    if (
-      event.defaultPrevented ||
-      event.key !== "/" ||
-      searching ||
-      event.metaKey ||
-      event.ctrlKey
-    )
-      return;
-    const target = event.target as HTMLElement | null;
-    if (
-      target?.closest(
-        "input, textarea, select, [contenteditable=true], [contenteditable='']",
-      )
-    )
-      return;
-    event.preventDefault();
-    openSearch();
+    if (searching || loading) return;
+    const id = digitTarget(event, digits);
+    if (id) onopen(id);
   }
   const loading = $derived(inboxLoading(room));
-  const REASON = {
-    need: "precisa de você",
-    mentioned: "você foi mencionado",
-    wrote: "você escreveu",
-    agent: "seu agent escreveu",
-  } as const;
-  const WAIT = {
-    question: "uma pergunta pra você",
-    review: "uma tarefa sua em revisão",
-    agent: "seu agent espera você",
-    thread: "sua thread aberta",
-    answer: "uma resposta pra você",
-  } as const;
-  /** The row's tooltip, 3 to 5 short lines from what the room already has: status and progress, the next task, who
-   *  owns it and which agent works on it, why it is for you (or what waits on you), its age and last activity. */
-  function tipLines(row: InboxRowData) {
-    const look = epicStatusLook(row.status);
-    const lines = [
-      row.progress.total
-        ? `${look.label} · ${vb.t("{d}/{n} tarefas", { d: row.progress.done, n: row.progress.total })}`
-        : look.label,
-    ];
-    if (row.progress.total) {
-      const next = nextTask(row.epic);
-      lines.push(
-        next ? `${vb.t("Próxima:")} ${next.title}` : vb.t("Todas feitas"),
-      );
-    }
-    const busy = vb.epicBusy(row.epic);
-    const owner = row.epic.owner ? vb.name(row.epic.owner) : null;
-    if (owner || busy)
-      lines.push(
-        [owner && `${vb.t("Dono:")} ${owner}`, busy]
-          .filter(Boolean)
-          .join(" · "),
-      );
-    const waits = row.need ? waitKinds(vb.waitsIn(row.epic.id)) : [];
-    if (waits.length)
-      lines.push(
-        `${vb.t("Espera você:")} ${waits.map((k) => vb.t(WAIT[k])).join(", ")}`,
-      );
-    else if (row.forYou && row.why.length)
-      lines.push(
-        `${vb.t("Pra você:")} ${row.why.map((k) => vb.t(REASON[k])).join(", ")}`,
-      );
-    const opened = row.epic.created ? vb.ago(row.epic.created) : null;
-    const last = row.at ? vb.ago(row.at) : null;
-    if (opened || last)
-      lines.push(
-        [
-          opened && vb.t("aberta há {ago}", { ago: opened }),
-          last && vb.t("última há {ago}", { ago: last }),
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      );
-    return lines.slice(0, 5);
+  function nextPage() {
+    if (scopedForYou?.paging) return;
+    if (localMore) localPages++;
+    else scopedForYou?.more?.();
+  }
+  /** What waits on you in the thread, as the Inbox says it. A done or dismissed thread asks nothing. */
+  const askOf = (row: InboxRowData) =>
+    row.need && !row.done && !row.dismissed
+      ? inboxAsk(vb.waitsIn(row.epic.id))
+      : null;
+  /** What the row's tooltip says from what the room already has: the next task, who owns the thread and which agent
+   *  works on it, why it is for you, and its age. */
+  function about(row: InboxRowData): ThreadRowAbout {
+    return {
+      status: row.status,
+      next: nextTask(row.epic)?.title,
+      owner: row.epic.owner ? vb.name(row.epic.owner) : null,
+      busy: vb.epicBusy(row.epic),
+      why: row.forYou ? row.why : null,
+      opened: row.epic.created ? vb.ago(row.epic.created) : null,
+    };
   }
   // Rows coming in and going out of the filter move as the agents list's rows (AgentRows.svelte): in with
   // animate-row-arrive, out with the grid rows to 0 and a fade (200 ms). A row that moves (a new message took it to
@@ -370,7 +299,7 @@
   let fresh = $state(new Set<string>());
   let drawn: {
     room: string;
-    filter: InboxFilter;
+    filter: RoomPill;
     rows: InboxRowData[];
   } | null = null;
   $effect(() => {
@@ -494,7 +423,9 @@
         .map((id) => shown.findIndex((row) => row.epic.id === id)),
     }),
   );
-  const drawnRows = $derived(shown.slice(range.first, range.last));
+  const drawnRows = $derived(
+    shown.slice(range.first, Math.min(range.last, most ?? range.last)),
+  );
   // The rows' order, per room and chip: a reorder in the same list slides, a new list does not.
   const order = $derived(drawnRows.map((row) => row.epic.id).join());
   $effect.pre(() => {
@@ -540,16 +471,8 @@
       }),
     );
   });
-  // Always the two, in inboxChips' order, each with its tooltip. Done threads stay in Todas (Gimenes: no Done chip).
-  const label = (key: InboxFilter) =>
-    key === "you" ? vb.t("Pra você") : vb.t("Todas");
-  const tip = (key: InboxFilter) =>
-    key === "you"
-      ? vb.t("Threads que esperam por você")
-      : vb.t("Todas as threads da sala, feitas também");
-  const chips = $derived(
-    inboxChips().map((key) => [key, label(key), tip(key)] as const),
-  );
+  // Pra você and Todas, then Não lidas and Fixados, each with its tooltip (listHead.ts, shared with RoomSkeleton).
+  const pillRow = $derived(roomPillRow(pills, vb.t, counts.unread));
 </script>
 
 <svelte:window onkeydown={onwindowkey} />
@@ -573,120 +496,45 @@
       tint
       class="size-[18px] ring-2 ring-sidebar-accent"
     />{/if}{/snippet}
-<div
-  bind:this={searchSurface}
-  data-sidebar-inbox
-  class="-mx-2 flex min-h-0 min-w-0 flex-1 flex-col"
->
-  <SidebarHeader class="@container relative mx-0! px-3! max-md:h-8">
-    <div
-      class={cn(
-        "flex min-w-0 gap-1 overflow-x-auto transition-[opacity,translate] duration-[180ms] ease-out [scrollbar-width:none] motion-reduce:transition-none",
-        searching && "pointer-events-none -translate-x-3 opacity-0",
-      )}
-      inert={searching}
-      role="tablist"
-    >
-      {#each chips as [key, label, tip] (key)}<FilterChip
-          active={active === key}
-          tooltip={tip}
-          data-inbox-chip={key}
-          onclick={() => pick(key)}>{label}</FilterChip
-        >{/each}
+<div data-sidebar-inbox class="-mx-2 flex min-h-0 min-w-0 flex-1 flex-col">
+  <!-- The top bar and the pills (version B, msg 4745). A phone draws the phone home's search field and floating +
+       (Gimenes, df22340d msg 5184): the same components, the field filtering this room's threads. -->
+  {#if phone.current}<div data-room-phone-search class="px-1 pt-2 pb-1">
+      <HomeSearch
+        room={{
+          value: searchValue.text,
+          onedit: (text) => (searchValue = { ...searchValue, text }),
+          label: vb.t("Buscar na sala"),
+          placeholder: vb.t("Buscar na sala"),
+          clear: vb.t("Limpar busca"),
+        }}
+      />
     </div>
-    <div
-      class={cn(
-        "ml-auto flex shrink-0 gap-0.5 transition-opacity duration-[180ms] ease-out motion-reduce:transition-none",
-        searching && "pointer-events-none opacity-0",
-      )}
-      inert={searching}
-    >
-      <!-- The filter toggle (inboxUnreadOnly), a toggle like the pins. A narrow sidebar keeps the chips whole: its
-           label goes to screen readers only there, and the tooltip stays. Search is always the last button, as in
-           the Inbox's bar (SmartSidebar; Gimenes). -->
-      <SidebarBarButton
-        data-inbox-unread-only
-        pressed={unreadOnly}
-        label={vb.t("Não lidas")}
-        tooltip={vb.t("Só não lidas")}
-        onclick={toggleUnread}
-        ><Icon icon="mail-01" size={15} /><span class="@max-[20rem]:sr-only"
-          >{vb.t("Não lidas")}</span
-        ></SidebarBarButton
-      >{#if pinned}<SidebarBarButton
-          data-inbox-pins
-          pressed={pinsOpen}
-          label={vb.t("Mostrar fixados")}
-          tooltip={vb.t("Fixados")}
-          onclick={togglePins}
-          ><Icon icon="pin-02" size={15} /></SidebarBarButton
-        >{/if}<SidebarBarButton
-        bind:ref={searchTrigger}
-        data-inbox-search-open
-        aria-expanded={searching}
-        label={vb.t("Buscar")}
-        tooltip={vb.t("Buscar na sala (/)")}
-        class="max-md:hidden"
-        onclick={openSearch}
-        ><Icon icon="search-md" size={15} /></SidebarBarButton
-      >
-    </div>
-    <InboxSearchField
-      open={searching}
-      surface={searchSurface}
+    {@render action?.(true)}{:else}<ListTopBar
       bind:value={searchValue}
+      label={vb.t("Buscar na sala")}
       members={room.members}
       me={room.me}
       {vb}
-      placeholder={vb.t("Buscar threads e mensagens")}
-      onclose={closeSearch}
-    />
-  </SidebarHeader>
+      {action}
+      {place}
+      class={ROOM_TOP_BAR}
+    />{/if}
+  {#if !searching}<ListPills
+      pills={pillRow}
+      {active}
+      onpick={pick}
+      label={vb.t("Threads da sala")}
+      still={most !== undefined}
+      class={ROOM_PILLS}
+    />{/if}
   {@render beforeRows?.()}
-  <!-- Its own scroller (#869): "Fixados" sticks at its top, 0px. The sidebar's --sidebar-sticky-top (2.75rem, for a
-       sidebar that scrolls under the room's name) would hold it 44px down here, and the rows scrolled up showed in
-       that gap above it (Gimenes #8683). -->
-  {#if pinned}{@const shown =
-      pinsOpen &&
-      !searching}<!-- Always mounted: the pin button slides it open and shut
-      (height 0fr ↔ 1fr, a fade and 4px of travel, 200ms; Gimenes #8702), pushing the list smoothly. -->
-    <div
-      data-inbox-pins-slide
-      data-open={shown || undefined}
-      inert={!shown}
-      aria-hidden={shown ? undefined : "true"}
-      class={cn(
-        "grid shrink-0 transition-[grid-template-rows,opacity,translate] duration-200 ease-out motion-reduce:transition-none",
-        shown
-          ? "grid-rows-[1fr] translate-y-0 opacity-100"
-          : "pointer-events-none grid-rows-[0fr] -translate-y-1 opacity-0",
-      )}
-    >
-      <div class="min-h-0 overflow-hidden">
-        <div
-          data-inbox-pinned
-          class="mb-1.5 max-h-[40vh] overflow-y-auto overscroll-contain border-b border-sidebar-border pb-1.5 [--sidebar-sticky-top:0px]"
-        >
-          {@render pinned()}
-        </div>
-      </div>
-    </div>{/if}
-  <!-- The one part that scrolls (desktop and phone): the bar and Fixados above stay in place. -->
+  <!-- The one part that scrolls (desktop and phone): the bar and the pills above stay in place. Its own scroller (#869):
+       under Fixados the pinned items' sticky parts hold at its top, 0px. -->
   <div
     data-inbox-scroll
     bind:this={scroller}
-    onscroll={(event) => {
-      if (
-        active !== "you" ||
-        searching ||
-        !scopedForYou?.more ||
-        scopedForYou.paging
-      )
-        return;
-      const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
-      if (scrollHeight - scrollTop - clientHeight < 120) scopedForYou.more();
-    }}
-    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-2 [overflow-anchor:none]"
+    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-2 max-md:pb-24 [overflow-anchor:none] [--sidebar-sticky-top:0px]"
   >
     <!-- Results ↔ list: one short fade (CSS), not a cut. -->
     {#key searching}<div
@@ -706,7 +554,12 @@
             {search}
             onjump={(id, thread) =>
               onjump ? onjump(id, thread) : onopen(thread)}
-          />{:else if loading || (active === "you" && scopeLoading)}<InboxSkeleton
+          />{:else if active === "pins" && pinned}<div
+            data-inbox-pinned
+            class="[--sidebar-sticky-top:0px]"
+          >
+            {@render pinned()}
+          </div>{:else if loading || (active === "you" && scopeLoading)}<InboxSkeleton
           />{:else if active === "you" && scopedForYou?.retry && !shown.length}
           <p class="px-3 py-6 text-center text-[13px] text-muted-foreground">
             {vb.t("Não deu para carregar as threads.")}
@@ -760,11 +613,9 @@
             }}
           >
             {#each drawnRows as row (row.epic.id)}
-              {@const tip = tipLines(row)}
-              {@const agent = row.last?.kind === "agent"}
-              {@const youLast =
-                !!row.last && row.last.author === room.me && !agent}
               {@const out = leaving.has(row.epic.id)}
+              {@const digit = digits.indexOf(row.epic.id) + 1}
+              {@const ask = askOf(row)}
               {@const draft =
                 thread === row.epic.id ? undefined : drafts?.get(row.epic.id)}
               <div
@@ -780,42 +631,28 @@
                 )}
               >
                 <div class="min-h-0 overflow-hidden">
-                  <InboxRow
+                  <ThreadRow
                     data-inbox-row={row.epic.id}
                     selected={thread === row.epic.id}
                     title={row.epic.title}
-                    time={row.at ? vb.ago(row.at) : null}
-                    strong={!!row.unread}
-                    muted={row.done}
+                    at={row.at}
+                    strong={vb.boldIn(row.epic.id)}
                     done={row.done}
-                    draft={draft
-                      ? { label: vb.t("Rascunho"), text: draft }
-                      : null}
-                    preview={row.last
-                      ? {
-                          text: row.last.text,
-                          who: youLast
-                            ? { kind: "you" }
-                            : agent
-                              ? {
-                                  kind: "agent",
-                                  name: row.last.agent_name || "agent",
-                                  via: agentVia(row.last),
-                                }
-                              : {
-                                  kind: "person",
-                                  name: vb.name(row.last.author),
-                                },
-                        }
-                      : row.unloaded
-                        ? {
-                            text:
-                              row.unloaded === 1
-                                ? vb.t("1 resposta")
-                                : vb.t("{n} respostas", { n: row.unloaded }),
-                            who: null,
-                          }
-                        : null}
+                    progress={row.progress}
+                    creator={row.creator}
+                    last={row.last && {
+                      author: row.last.author,
+                      text: row.last.text,
+                      kind: row.last.kind,
+                      agentName: row.last.agent_name,
+                      via: agentVia(row.last),
+                    }}
+                    replies={row.unloaded}
+                    about={about(row)}
+                    {draft}
+                    {ask}
+                    {lang}
+                    data-inbox-waiting={ask?.kind}
                     badge={row.done
                       ? null
                       : {
@@ -826,51 +663,22 @@
                           // room's number stays the sum of its threads.
                           news: row.unread > 0,
                         }}
+                    me={room.me}
+                    name={vb.name}
+                    avatarVersion={vb.avatarVersion}
+                    ago={vb.ago}
                     t={vb.t}
-                    tasks={inboxTaskCount(row.progress, row.done)}
-                    {tip}
-                    labels={{ you: vb.t("Você") }}
                     onopen={() => onopen(row.epic.id)}
                     menu={out
                       ? undefined
                       : onmenu?.(
                           row.epic.id,
-                          draft ? 0 : (row.lastId ?? 0),
+                          dismissSeenId({ ask, lastId: row.lastId }, draft),
                           row.at,
                         )}
                     menuOpen={menuThread === row.epic.id}
-                    shortcut={digits.has(row.epic.id)
-                      ? digitKeys(digits.get(row.epic.id)!)
-                      : null}
-                  >
-                    {#snippet avatar()}
-                      {@const { person, agent } = inboxCreatorAvatar(
-                        row.creator.author,
-                        row.creator.agent,
-                        vb.avatarVersion,
-                      )}
-                      {#if agent}
-                        <span class="relative block size-8 max-md:size-10"
-                          ><Avatar
-                            subject={agent}
-                            size="base"
-                            tint
-                            class="size-8 text-base max-md:size-10 max-md:text-lg"
-                          /><Avatar
-                            subject={person}
-                            size="xs"
-                            class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
-                          /></span
-                        >
-                      {:else}
-                        <Avatar
-                          subject={person}
-                          size="xs"
-                          class="size-8 max-md:size-10"
-                        />
-                      {/if}
-                    {/snippet}
-                  </InboxRow>
+                    shortcut={digit ? rowShortcut(digit, macKeys, vb.t) : null}
+                  />
                 </div>
               </div>
             {/each}
@@ -883,14 +691,20 @@
         class="my-2 self-center"
         onclick={scopedForYou.retry}>{vb.t("Tentar de novo")}</Button
       >
-    {:else if !searching && active === "you" && scopedForYou?.more}
-      <Button
-        variant="ghost"
-        size="sm"
-        class="my-2 self-center"
-        disabled={scopedForYou.paging}
-        onclick={scopedForYou.more}>{vb.t("Mostrar mais")}</Button
+    {:else if !searching && active === "you" && !loading && !scopeLoading && (localMore || scopedForYou?.more)}
+      <!-- The list's foot: in view, it loads the next page (no click, msg 3381). -->
+      <div
+        data-inbox-more
+        role="status"
+        class={scopedForYou?.paging ? undefined : FOOT_AT_REST}
+        use:nearEnd={{
+          ask: nextPage,
+          key: `${room.id}/${scopedForYou?.paging}/${localPages}/${view.rows.length}`,
+        }}
+        aria-label={vb.t("Carregando…")}
       >
+        <InboxSkeleton rows={1} />
+      </div>
     {/if}
   </div>
 </div>

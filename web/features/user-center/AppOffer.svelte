@@ -4,6 +4,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
+  import { browserAppOffer } from "../download/platform";
   /**
    * "Instale o app", a notice of the user center on desktop (Gimenes #5843):
    * it shows while none of your computers runs the deco.chat menu bar app
@@ -19,6 +20,10 @@
    * Terminal line), for people who won't open a terminal. The row has one
    * button (Copiar, or Baixar on Windows) and the × shows in the icon's place,
    * so the words are never cut at the sidebar's width: they wrap.
+   * Only on a computer (appOfferFor): a phone or a tablet never gets the
+   * desktop app's row, even in the desktop layout (an iPad says "Macintosh");
+   * Android has its own Play offer (InstallCard), iPhone and iPad nothing
+   * (Pamela, deco.chat thread bb0e1b19, 2026-12-21).
    */
   let {
     installed,
@@ -34,6 +39,7 @@
   /** The download page (web/features/download): the right file for this computer, and the first-open steps. */
   const DOWNLOAD = "/download";
   const en = $derived(lang === "en");
+  const computer = browserAppOffer() === "computer";
   const windows = /^win|windows/i.test(
     navigator.platform || navigator.userAgent,
   );
@@ -84,7 +90,7 @@
   );
 </script>
 
-<Notice show={installed === false && !hidden}
+<Notice show={computer && installed === false && !hidden}
   ><div
     data-app-offer
     role="region"
