@@ -90,7 +90,12 @@ export type Receipt = {
   /** What needed you then (BriefNeed refs and back): a new ask, or a new "voltou", brings it back (cameBack). */
   refs?: string[];
   back?: BriefBack;
+  /** A batch: what each of its `n` rows needed then, so each comes back on its own (returnedKeys). Absent on one saved
+   *  before this: it only counts. */
+  rows?: ReceiptRow[];
 };
+/** One row of a batch's receipt. */
+export type ReceiptRow = Pick<Receipt, "refs" | "back"> & { key: string };
 
 /** The local state of one summary (its message): kept per message in this tab, so a reply in a thread and back finds
  *  the triage where it was. */
@@ -247,7 +252,9 @@ export function returnedKeys(
   local: Pick<BriefLocal, "gone" | "receipts">,
 ): string[] {
   const gone = new Set(local.gone);
-  const last = new Map(local.receipts.map((r) => [r.key, r]));
+  const last = new Map(
+    receiptsOf(local.receipts, local.gone).map((r) => [r.key, r]),
+  );
   return triageRows(brief, []).flatMap((row) => {
     const r = last.get(row.key);
     return gone.has(row.key) && r && cameBack(row, r) ? [row.key] : [];
@@ -465,18 +472,100 @@ export function focusHere(
   return !!now && !!sent && now.keys === sent.keys && onScreen === key;
 }
 
+/** What needed you in a row: a later ask, or a new "voltou", brings it back (cameBack). */
+export const needOf = (
+  row: BriefNeed | BriefDone | BriefStuck | BriefSweep,
+): Pick<Receipt, "refs" | "back"> =>
+  "refs" in row
+    ? {
+        refs: [...row.refs],
+        ...("back" in row && row.back ? { back: row.back } : {}),
+      }
+    : {};
+
+/** One receipt for a batch ("Concluir todas", "Dispensar N"): it counts each row (doneToday), and each comes back on
+ *  its own (returnedKeys). */
+export const batchReceipt = (
+  kind: "batch" | "sweep",
+  title: string,
+  rows: readonly (BriefDone | BriefSweep)[],
+  did: Receipt["did"],
+  now = Date.now(),
+): Receipt => ({
+  key: `${kind}:${rows.length}:${now}`,
+  title,
+  did,
+  n: rows.length,
+  at: now,
+  rows: rows.map((row) => ({ key: row.key, ...needOf(row) })),
+});
+
+/** What you did with each of `keys`, one receipt a thread (a batch's row as its own). */
+export function receiptsOf(
+  receipts: readonly Receipt[],
+  keys: readonly string[],
+): Receipt[] {
+  const want = new Set(keys);
+  return receipts.flatMap((r): Receipt[] => {
+    if (!r.rows) return want.has(r.key) ? [r] : [];
+    const { did, at } = r;
+    return r.rows
+      .filter((row) => want.has(row.key))
+      .map((row) => ({
+        ...row,
+        title: "",
+        did,
+        ...(at === undefined ? {} : { at }),
+      }));
+  });
+}
+
+/** `receipts` without what you did with `keys`: a batch keeps, and counts, its other rows. */
+export function withoutReceipts(
+  receipts: readonly Receipt[],
+  keys: readonly string[],
+): Receipt[] {
+  const out = new Set(keys);
+  return receipts.flatMap((r) => {
+    if (!r.rows) return out.has(r.key) ? [] : [r];
+    const rows = r.rows.filter((row) => !out.has(row.key));
+    if (rows.length === r.rows.length) return [r];
+    return rows.length ? [{ ...r, n: rows.length, rows }] : [];
+  });
+}
+
+/** The rows of `keys` leave the summary, with what you did (`receipts`) in place of what you did with them before: a
+ *  thread that came back counts once. */
+export const leaveLocal = (
+  local: Pick<BriefLocal, "gone" | "receipts">,
+  keys: readonly string[],
+  receipts: readonly Receipt[],
+): Pick<BriefLocal, "gone" | "receipts"> => ({
+  gone: [...new Set([...local.gone, ...keys])],
+  receipts: [...withoutReceipts(local.receipts, keys), ...receipts],
+});
+
+/** The server refused what leaveLocal did: the rows are open again, with what you did with them `before` (receiptsOf). */
+export function putBackLocal(
+  local: Pick<BriefLocal, "gone" | "receipts">,
+  keys: readonly string[],
+  receipts: readonly Receipt[],
+  before: readonly Receipt[],
+): Pick<BriefLocal, "gone" | "receipts"> {
+  const refused = new Set(receipts.map((r) => r.key));
+  return {
+    gone: local.gone.filter((k) => !keys.includes(k)),
+    receipts: [...local.receipts.filter((r) => !refused.has(r.key)), ...before],
+  };
+}
+
 /** The summary's state once you settle an item in the triage, or change what you did with it: it is out of the queue,
  *  and its one receipt is the new one. */
 export function settleLocal(
   local: Pick<BriefLocal, "gone" | "receipts">,
   receipt: Receipt,
 ): Pick<BriefLocal, "gone" | "receipts"> {
-  return {
-    gone: local.gone.includes(receipt.key)
-      ? local.gone
-      : [...local.gone, receipt.key],
-    receipts: [...local.receipts.filter((r) => r.key !== receipt.key), receipt],
-  };
+  return leaveLocal(local, [receipt.key], [receipt]);
 }
 
 /** Back to what was there before a settle that the server refused: its earlier receipt, or open again. */
@@ -485,7 +574,7 @@ export function unsettleLocal(
   key: string,
   before: Receipt | null,
 ): Pick<BriefLocal, "gone" | "receipts"> {
-  const others = local.receipts.filter((r) => r.key !== key);
+  const others = withoutReceipts(local.receipts, [key]);
   return before
     ? { gone: local.gone, receipts: [...others, before] }
     : { gone: local.gone.filter((k) => k !== key), receipts: others };
