@@ -47,7 +47,8 @@ const OTEL_EVENTS = new Set([
 
 type OtelEnv = { OTEL_ENDPOINT?: string; OTEL_AUTH_TOKEN?: string; DECO_ENV_NAME?: string };
 
-function emitOtelLog(env: OtelEnv, name: string, user: string | null | undefined): Promise<void> {
+/** A copy of the event to the collector. Never rejects; it can take 3 s. */
+export function emitOtelLog(env: OtelEnv, name: string, user: string | null | undefined): Promise<void> {
   if (!env.OTEL_ENDPOINT || !env.OTEL_AUTH_TOKEN) return Promise.resolve();
   if (!OTEL_EVENTS.has(name) || !user) return Promise.resolve();
   const now = Date.now();

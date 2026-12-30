@@ -397,9 +397,6 @@ export async function avatarEmail(
   return shares ? u.email : null;
 }
 
-/** A new users.uid in SQL: 13 random bytes as 26 lowercase hex (shared/inline/urls.ts UID_RE), set on insert. */
-export const USER_UID = "lower(hex(randomblob(13)))";
-
 /** Where /u/<uid> goes for `viewer`: the person's /u/<handle>, only when the viewer may see that profile (public, their
  *  own, or someone they share a room with, as avatarEmail); null = 404. The uid never says whose it is otherwise. */
 export async function uidHandle(db: Db, viewer: string | null, uid: string) {

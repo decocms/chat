@@ -6,6 +6,7 @@ import type { Context } from "hono";
 import type { Env } from "./index";
 import { track } from "./track";
 import { syncStudioAvatar } from "./studioAvatar";
+import { ensureUser } from "./users";
 import { DEFAULT_ORIGIN, mailFrom, publicOrigin } from "./host";
 import type { AuthFail, AuthServices } from "./api";
 import type { LoginStep } from "../shared/schemas";
@@ -409,13 +410,10 @@ auth.get("/studio/callback", async (c) => {
     return c.redirect(hop.to);
   }
   await startSession(c, email, studioTokens);
-  c.executionCtx.waitUntil(track(c.env, "login", { user: email, dims: { method: "studio" } }));
-  const name = (who.name || "").trim().slice(0, 60);
-  if (name)
-    await c.env.DB.prepare(`INSERT INTO users (email, created_at, name, uid) VALUES (?, ?, ?, lower(hex(randomblob(13)))) ON CONFLICT(email) DO UPDATE SET name = COALESCE(users.name, excluded.name)`)
-      .bind(email, Date.now(), name)
-      .run()
-      .catch(() => {});
+  // Wait only for the row (with its signup event); the login and the collector's copies come after the answer. A failed row does not stop the sign-in: the first page makes it.
+  const ready = ensureUser(c.env, email, { name: (who.name || "").trim().slice(0, 60) }).catch((e) => void console.error("ensureUser", String(e)));
+  c.executionCtx.waitUntil(ready.then((r) => r?.sent).then(() => track(c.env, "login", { user: email, dims: { method: "studio" } })));
+  await ready;
   const picture = who.picture || who.profile;
   if (picture)
     c.executionCtx.waitUntil(
@@ -459,7 +457,9 @@ auth.get("/invite", async (c) => {
   const used = !known && (await c.env.DB.prepare(`INSERT INTO invite_used (sig, ts) VALUES (?, ?) ON CONFLICT DO NOTHING`).bind(sig, Date.now()).run()).meta.changes === 0;
   if (known || used) return c.redirect(`/login?next=${encodeURIComponent(next)}`);
   await startSession(c, t.e);
-  c.executionCtx.waitUntil(track(c.env, "login", { user: t.e, dims: { method: "invite" } }));
+  const ready = ensureUser(c.env, t.e).catch((e) => void console.error("ensureUser", String(e)));
+  c.executionCtx.waitUntil(ready.then((r) => r?.sent).then(() => track(c.env, "login", { user: t.e, dims: { method: "invite" } })));
+  await ready;
   return c.redirect(safeNext(next));
 });
 
