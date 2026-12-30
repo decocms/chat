@@ -1028,7 +1028,9 @@
         locale={$view.sidebar.locale}
       />
     </div>{:else}<AgentFootSkeleton
-      title={services.language === "en" ? "Your agents" : "Seus agents"}
+      lang={services.language === "en" ? "en" : "pt"}
+      room={captured.roomId}
+      summary={smartRoom}
     />{/if}{/snippet}
 <!-- Decisões inside the Doc pane (chat-desktop #156): DocumentPanel draws it in place of the doc. -->
 {#snippet decisionLog()}{#if $view}{#if Decisions}<Decisions
@@ -1175,7 +1177,13 @@
         panes={panelItems}
         hasPanel={panelItems.length > 0}
         onopenlist={openPanelList}
-        agents={smartRoom && $view.trigger ? smartAgentsButton : undefined}
+        agents={!$view.trigger
+          ? undefined
+          : smartRoom
+            ? smartAgentsButton
+            : conversation
+              ? undefined
+              : agentFaces}
         oninvite={!conversation &&
         !isSmartInboxId(captured.roomId) &&
         $view.sidebar.room.members.includes($view.sidebar.room.me)
@@ -1557,7 +1565,20 @@
     lang={services.language === "en" ? "en" : "pt"}
     phone={$geometry.mobile}
   />{/if}
-<!-- Phone: the bar's button for "Seus agents" (a computer has the box over your name). -->
+<!-- Phone: a room's top bar has your agents' marks; a tap opens them in a sheet (a computer has the sidebar's list). -->
+{#snippet agentFaces()}{#if $view?.trigger}<AgentFoot
+      owner={$view.trigger.owner}
+      onopen={$view.trigger.onopen}
+      origin={$view.trigger.origin ?? ""}
+      lang={$view.trigger.lang}
+      queue={$view.trigger.queue}
+      ago={$view.sidebar.vb.ago}
+      room={$view.sidebar.room.book.title}
+      phone
+      {queuePanel}
+      faces
+    />{/if}{/snippet}
+<!-- Phone: the smart Inbox's button for "Seus agents" (a computer has the box over your name). -->
 {#snippet smartAgentsButton()}<IconButton
     label={homeText(services.language, "smartAgentButton")}
     tooltipSide="bottom"

@@ -8,7 +8,7 @@
    * The prompt to paste in your AI, on one line, and "Copiar prompt": the onboarding's prompt card, and the same line in
    * the app's "Adicionar agent" and Ajustes (Pamela, thread 84a670d1). A click on the line selects the whole prompt
    * (select-all); when copying fails it shows whole, selected, to copy by hand.
-   * `box`: the prompt in a box two lines high that scrolls, with "Copiar prompt" over its corner, and a click on the
+   * `box`: the prompt in a box, up to four lines high and then it scrolls, with "Copiar prompt" under it, and a click on the
    * box copies too (Pamela, thread 0d4fa0f9 msg 10589: the sheet of "Adicionar agent").
    */
   let {
@@ -16,11 +16,14 @@
     prompt,
     copied = $bindable("idle"),
     box: boxed = false,
+    share = "",
   }: {
     lang: ApplicationLanguage;
     prompt: string;
     copied?: "idle" | "done" | "failed";
     box?: boolean;
+    /** With `box`, on a phone: the button's text, and it opens the share sheet with it in place of copying. */
+    share?: string;
   } = $props();
   const say = (key: "copyPrompt" | "copied" | "copyFailed") =>
     welcomeText(lang, key);
@@ -33,7 +36,17 @@
     selection?.removeAllRanges();
     selection?.addRange(range);
   }
+  const shares = $derived(!!share && typeof navigator.share === "function");
   async function copy() {
+    if (shares) {
+      try {
+        await navigator.share({ text: prompt });
+        copied = "done";
+      } catch {
+        // Closed the share sheet: nothing to do.
+      }
+      return;
+    }
     try {
       if (!navigator.clipboard) throw Error("unavailable");
       await navigator.clipboard.writeText(prompt);
@@ -47,27 +60,24 @@
 </script>
 
 {#if boxed && copied !== "failed"}<div
-    class="relative w-full min-w-0 [contain:inline-size]"
+    class="w-full min-w-0 [contain:inline-size]"
     data-prompt-box
   >
     <button
       type="button"
       data-welcome-prompt
       onclick={copy}
-      class="block w-full cursor-pointer rounded-control bg-muted py-2 pr-40 pl-3 text-left font-mono text-xs/[1.375rem] text-foreground"
+      class="block w-full cursor-pointer rounded-control bg-muted px-3 py-2 text-left font-mono text-xs/[1.375rem] text-foreground"
       ><span
         bind:this={box}
-        class="block h-11 overflow-y-auto break-words whitespace-pre-wrap"
+        class="block max-h-22 min-h-11 overflow-y-auto break-words whitespace-pre-wrap"
         >{prompt}</span
       ></button
-    ><Button
-      size="sm"
-      class="absolute top-1.5 right-1.5"
-      data-prompt-copy
-      onclick={copy}
-      ><Icon icon={copied === "done" ? "check" : "copy-01"} size={14} />{say(
-        copied === "done" ? "copied" : "copyPrompt",
-      )}</Button
+    ><Button size="sm" class="mt-2 w-full" data-prompt-copy onclick={copy}
+      >{#if shares}<Icon icon="share-06" size={14} />{share}{:else}<Icon
+          icon={copied === "done" ? "check" : "copy-01"}
+          size={14}
+        />{say(copied === "done" ? "copied" : "copyPrompt")}{/if}</Button
     >
   </div>{:else}<div
     class={[
