@@ -47,6 +47,8 @@
     // MCP tool `metrics` (src/reports.ts) works only in these rooms; the daily posts are reminders/*.md there.
     "METRICS_ROOMS": "c635b3ffbf93,f94aedb83899,b1e9be13fb69",
     "ISSUES_ROOM": "f94aedb83899",
+    // "Mandar feedback" (src/feedback.ts) opens its threads in "Feedback do deco.chat" (Pamela, deco.chat thread b4b2017f).
+    "FEEDBACK_ROOM": "3f54a56ab206",
     // Not read since Dec 2026: no room pauses (src/agentRun.ts), so no room needs an exception. A human may remove it.
     "AGENT_STREAK_OFF": "8517909cec03",
     "CF_ACCOUNT_ID": "c95fc4cec7fc52453228d9db170c372c",

@@ -28,7 +28,7 @@
   import { macKeys } from "../app-navigation/shortcut";
   import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
   import InboxSkeleton from "./InboxSkeleton.svelte";
-  import { tick, untrack, type Snippet } from "svelte";
+  import { tick, untrack, type ComponentProps, type Snippet } from "svelte";
   import { windowStyle } from "./windowStyle";
   import { createFlipList } from "../../lib/components/flipList";
   import Button from "../../lib/studio/Button.svelte";
@@ -80,12 +80,15 @@
     onmenu,
     menuThread,
     action,
+    place,
     most,
   }: {
     /** Draw at most this many rows: a picture of the list's first screen (room-shell/ThreadsPreview). */
     most?: number;
     /** The bar's + (Sidebar: Nova thread in this room), after the search; on a phone (`true`), the home's floating +. */
     action?: Snippet<[boolean?]>;
+    /** The room as the bar's header names it, in its color (ListTopBar `place`); a computer only. */
+    place?: ComponentProps<typeof ListTopBar>["place"];
     room: Room;
     scopedForYou?: ScopedForYou;
     thread: string;
@@ -514,6 +517,7 @@
       me={room.me}
       {vb}
       {action}
+      {place}
       class={ROOM_TOP_BAR}
     />{/if}
   {#if !searching}<ListPills

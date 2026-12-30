@@ -183,8 +183,8 @@ import {
   type HostChoice,
 } from "./terminalHost";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.221" */
-const VERSION = "1.10.221";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.225" */
+const VERSION = "1.10.225";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -326,6 +326,7 @@ function repoRoot() {
   if (!gitUsable()) return process.cwd();
   try {
     return execSync("git rev-parse --show-toplevel", {
+      windowsHide: true,
       stdio: ["ignore", "pipe", "ignore"],
     })
       .toString()
@@ -362,6 +363,7 @@ function codexOpen() {
   try {
     return codexOpenIn(
       execFileSync("ps", ["-axo", "command="], {
+        windowsHide: true,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
       }).split("\n"),
@@ -833,7 +835,7 @@ function statusline() {
     .trim();
   if (rest)
     process.stdout.write(
-      execSync(rest, { input, stdio: ["pipe", "pipe", "ignore"] }),
+      execSync(rest, { windowsHide: true, input, stdio: ["pipe", "pipe", "ignore"] }),
     );
 }
 const sessionStatus = (sid: string): Status | undefined => {
@@ -1569,7 +1571,7 @@ function gitExclude(folder: string): string | undefined {
     const p = execFileSync(
       "git",
       ["-C", folder, "rev-parse", "--git-path", "info/exclude"],
-      { stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 },
+      { windowsHide: true, stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 },
     )
       .toString()
       .trim();
@@ -1620,7 +1622,7 @@ function hostApp(): string | null {
   try {
     let p = String(process.ppid);
     for (let i = 0; i < 15 && p && p !== "1" && p !== "0"; i++) {
-      const [ppid, ...cmd] = execFileSync("ps", ["-o", "ppid=,comm=", "-p", p])
+      const [ppid, ...cmd] = execFileSync("ps", ["-o", "ppid=,comm=", "-p", p], { windowsHide: true })
         .toString()
         .trim()
         .split(/\s+/);
@@ -1898,6 +1900,7 @@ function spawnMaintain() {
   if (!(due(UPDATE, 6 * 3600_000) || due(BACKFILL, 3600_000) || usageScanDue())) return;
   maintainAt = Date.now();
   spawn(process.execPath, [...SELF, "maintain"], {
+    windowsHide: true,
     detached: true,
     stdio: "ignore",
     env: process.env,
@@ -2316,6 +2319,7 @@ function agentCalls(e: Tended, d: DesiredAgent) {
             JSON.stringify({ room_id: d.room_id, ...args }),
           ],
           {
+            windowsHide: true,
             encoding: "utf8",
             stdio: ["ignore", "pipe", "ignore"],
             env,
@@ -2495,6 +2499,7 @@ function psTable(): ProcessRow[] {
         "ps",
         ["-A", "-ww", "-o", "pid=,ppid=,stat=,etime=,command="],
         {
+          windowsHide: true,
           encoding: "utf8",
           stdio: ["ignore", "pipe", "ignore"],
           maxBuffer: 64 << 20,
@@ -2516,6 +2521,7 @@ function pidAlive(pid: number): boolean {
   try {
     return !/^Z/.test(
       execFileSync("ps", ["-o", "stat=", "-p", String(pid)], {
+        windowsHide: true,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
       }).trim(),
@@ -2623,6 +2629,7 @@ function markedProcesses(table: ProcessRow[]): Map<number, string> | null {
       "ps",
       ["-A", "-E", "-ww", "-o", "pid=,command="],
       {
+        windowsHide: true,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
         maxBuffer: 64 << 20,
@@ -3104,6 +3111,7 @@ function codexListenerLive(thread: string, room: string): boolean {
       pid > 1 &&
       /(deco-chat|cli\.mjs).*listen.*--codex-wake/.test(
         execFileSync("ps", ["-p", String(pid), "-o", "command="], {
+          windowsHide: true,
           encoding: "utf8",
         }),
       )
@@ -3120,6 +3128,7 @@ function terminalCodexPid(address: string, kind: Kind = "codex"): number | undef
     foreground?: { pid?: unknown } | null;
   };
   const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,comm="], {
+    windowsHide: true,
     encoding: "utf8",
   })
     .split("\n")
@@ -3236,7 +3245,7 @@ function claudeWakerLive(agent: string): boolean {
     return (
       pid > 1 &&
       /listen.*--claude-wake/.test(
-        execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
+        execFileSync("ps", ["-p", String(pid), "-o", "command="], { windowsHide: true, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
       )
     );
   } catch {
@@ -3253,7 +3262,7 @@ function stopClaudeWaker(agent: string) {
 /** Whether a listen of the Claude's own runs under its pid (cli/claudeWake.ts IN_CLAUDE_LISTEN). */
 function inClaudeListen(claudePid: number): boolean {
   try {
-    const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+    const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { windowsHide: true, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
       .split("\n")
       .flatMap((line) => {
         const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
@@ -3294,7 +3303,7 @@ function ensureClaudeWaker(d: DesiredAgent, t: CoreTerminal, e: Tended, label: s
     const child = spawn(
       process.execPath,
       [...SELF, "listen", "--claude-wake", t.address, `--room=${d.room_id}`, `--agent-pid=${pid}`],
-      { cwd: t.cwd ?? folderFor(d.room_id, d.title), env, detached: true, stdio: ["ignore", out, out] },
+      { windowsHide: true, cwd: t.cwd ?? folderFor(d.room_id, d.title), env, detached: true, stdio: ["ignore", out, out] },
     );
     child.unref();
     child.once("error", (err) => {
@@ -4138,7 +4147,7 @@ function ensureCodex() {
 /** `claude <args>`, quiet, up to 2 minutes. Throws when it fails. */
 function claudeSync(args: string[]) {
   const a = agentCmd("claude", args);
-  execFileSync(a.file, a.args, { stdio: "ignore", timeout: 120_000, shell: a.shell });
+  execFileSync(a.file, a.args, { windowsHide: true, stdio: "ignore", timeout: 120_000, shell: a.shell });
 }
 /** `codex <args>` without blocking the runner. */
 const codexAsync = (args: string[], timeout: number) =>
@@ -4147,7 +4156,7 @@ const codexAsync = (args: string[], timeout: number) =>
     execFile(
       a.file,
       a.args,
-      { encoding: "utf8", timeout, maxBuffer: 16 << 20, shell: a.shell },
+      { windowsHide: true, encoding: "utf8", timeout, maxBuffer: 16 << 20, shell: a.shell },
       (e, out) => (e ? fail(e) : ok(out)),
     );
   });
@@ -4358,6 +4367,7 @@ async function ensureHub(): Promise<number | null> {
   if (port) return port;
   // The binary can be missing for a moment (setup.sh swaps the app's bundle): the next try starts it.
   spawn(process.execPath, [...SELF, "hub"], {
+    windowsHide: true,
     detached: true,
     stdio: "ignore",
     env: process.env,
@@ -4425,6 +4435,7 @@ function spawnCodexListener(
   const log = runnerLog("codex-wake");
   try {
     const child = spawn(process.execPath, [...SELF, ...args], {
+      windowsHide: true,
       cwd,
       env: childEnv,
       detached: true,
@@ -5260,6 +5271,7 @@ async function main() {
         try {
           const a = agentCmd("codex", ["queue", "--help"]);
           execFileSync(a.file, a.args, {
+            windowsHide: true,
             stdio: "ignore",
             timeout: 15_000,
             shell: a.shell,
@@ -5318,7 +5330,7 @@ async function main() {
           running =
             pid > 1 &&
             /listen.*--claude-wake/.test(
-              execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
+              execFileSync("ps", ["-p", String(pid), "-o", "command="], { windowsHide: true, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
             );
         } catch {}
         if (running) {
@@ -5381,6 +5393,7 @@ async function main() {
           ended = "cli updated";
           if (waker) {
             spawn(process.execPath, [...SELF, ...process.argv.slice(2)], {
+              windowsHide: true,
               detached: true,
               stdio: "ignore",
               env: process.env,
@@ -5427,6 +5440,7 @@ async function main() {
         const cmd =
           old > 1 && old !== process.pid
             ? execFileSync("ps", ["-p", String(old), "-o", "command="], {
+                windowsHide: true,
                 encoding: "utf8",
                 stdio: ["ignore", "pipe", "ignore"],
               })
@@ -5671,6 +5685,7 @@ async function main() {
               "codex",
               ["queue", "--thread", wake, "--message", text, "--resume"],
               {
+                windowsHide: true,
                 stdio: ["ignore", "ignore", "pipe"],
                 timeout: 60_000,
                 cwd: process.cwd(),

@@ -93,6 +93,17 @@ export type ComposerProps = {
   /** What waits for you here, for the slot over the field (Composer.svelte makes it), and the open request. */
   needs?: readonly SlotNeedView[];
   card?: Snippet<[SlotCard]>;
+  /** "Programar envio" (features/schedule): the room's own composer has it. */
+  scheduling?: boolean;
+  /** Composer.svelte makes it from `scheduling`: how many wait in this thread, and what opens over the box. */
+  schedule?: {
+    count: number;
+    openList: () => void;
+    openPicker: () => void;
+    /** Hears how to schedule what is in the box: null when it is done, else why not (already translated). */
+    attach: (send: (at: number) => Promise<string | null>) => () => void;
+    scheduled: (at: number) => void;
+  };
   /** The draft answers your Claude's request: the slot's row says so, in place of the reply's quote. */
   answering?: boolean;
   /** A phone's sheet is over the composer: its results show at the foot of the screen. */

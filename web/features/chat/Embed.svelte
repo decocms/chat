@@ -204,6 +204,9 @@
               <q class="block break-words text-xs text-muted-foreground"
                 >{intent.detail}</q
               >
+              {#if intent.cut}<p class="m-0 text-xs text-muted-foreground">
+                  {vb.t("O texto foi cortado. Só o começo aparece aqui.")}
+                </p>{/if}
               <div class="flex flex-wrap gap-2">
                 <Button
                   size="sm"

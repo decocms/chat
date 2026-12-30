@@ -13,6 +13,7 @@ import {
   RoomIconResult,
   SearchResult,
   SmartInboxResult,
+  BriefRefreshResult,
   RoomSearchResult,
   StartRoomResult,
   TINTS,
@@ -124,16 +125,34 @@ export function createHomeApi(fetcher?: FetchLike) {
       thread: string,
       until: number,
       signal?: AbortSignal,
+      undo?: boolean,
     ) =>
       api["smart-inbox"].snooze
-        .$post({ json: { book_id, thread, until } }, { init: { signal } })
+        .$post(
+          { json: { book_id, thread, until, ...(undo ? { undo } : {}) } },
+          { init: { signal } },
+        )
         .then((response) => read(response, OkResult)),
     /** "Não fechar" on a "parece concluída" row of your smart Inbox's summary: not offered as done again until a
      *  newer line (POST /api/smart-inbox/keep). */
-    smartKeep: (book_id: string, thread: string, signal?: AbortSignal) =>
+    smartKeep: (
+      book_id: string,
+      thread: string,
+      signal?: AbortSignal,
+      undo?: boolean,
+    ) =>
       api["smart-inbox"].keep
-        .$post({ json: { book_id, thread } }, { init: { signal } })
+        .$post(
+          { json: { book_id, thread, ...(undo ? { undo } : {}) } },
+          { init: { signal } },
+        )
         .then((response) => read(response, OkResult)),
+    /** The continuous triage: the summary of the day built again now (POST /api/smart-inbox/brief); the card changes
+     *  in place, through the room. */
+    smartBrief: (signal?: AbortSignal) =>
+      api["smart-inbox"].brief
+        .$post({}, { init: { signal } })
+        .then((response) => read(response, BriefRefreshResult)),
     /** The triage's focus mode: the summary, last lines, pull requests and files of each row, in one request (POST
      *  /api/smart-inbox/triage). */
     smartTriage: (

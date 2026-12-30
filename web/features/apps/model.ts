@@ -86,6 +86,7 @@ export function appIdentity(
         app.tool,
         connection.auth,
         connection.signed_in,
+        connection.studio_session,
       ])
     : null;
 }

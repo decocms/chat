@@ -23,7 +23,13 @@ export const BRIEF_STATE_KEY = "inbox_brief";
 /** An open thread where you wrote last is stuck after this long with no answer. */
 export const STUCK_MS = 2 * 864e5;
 /** The most rows of each group that the brief keeps (its card state must stay under 20 KB, shared/card.ts). */
-export const BRIEF_MAX = { needs: 12, done: 40, stuck: 5, sweep: 30 } as const;
+export const BRIEF_MAX = {
+  needs: 12,
+  done: 40,
+  stuck: 5,
+  sweep: 30,
+  dismissed: 20,
+} as const;
 /** "Dispensar N paradas…" offers a row only when its newest ask is at least this old: a floor under the signals of
  *  sweepWhy, not the rule (Dex, thread 732daf8a: a fixed 3 days alone does not survive a long weekend). */
 export const SWEEP_QUIET_MS = 2 * 864e5;
@@ -98,10 +104,17 @@ type Place = {
   /** ms: the oldest ask (needs), the last line (done, stuck). */
   since: number;
 };
-/** Why a thread you dismissed came back (src/book.ts restoreForNeed, restoreThreadFollowing): a mention of you, your
- *  agent's ask, a task of yours in review, a task given to you, a reminder or a broadcast for you. */
+/** Why a thread you dismissed came back (src/book.ts restoreForNeed, restoreThreadFollowing, undismissThread): a
+ *  mention of you, your agent's ask, a task of yours in review, a task given to you, a reminder or a broadcast for you,
+ *  or you brought it back yourself ("Trazer de volta" in "N dispensadas"). */
 export type BriefBack =
-  "mention" | "agent" | "review" | "task" | "reminder" | "broadcast";
+  | "mention"
+  | "agent"
+  | "review"
+  | "task"
+  | "reminder"
+  | "broadcast"
+  | "restored";
 const BACKS: readonly BriefBack[] = [
   "mention",
   "agent",
@@ -109,6 +122,7 @@ const BACKS: readonly BriefBack[] = [
   "task",
   "reminder",
   "broadcast",
+  "restored",
 ];
 export type BriefNeed = Place & {
   verb: BriefVerb;
@@ -140,6 +154,10 @@ export type BriefSweep = Place & {
   /** The waits it clears on a room's main (shared/schemas.ts ResolveWaitBody refs); a thread is dismissed instead. */
   refs: string[];
 };
+/** A thread you dismissed privately today ("Dispensar até precisar de você") that did not come back yet: the
+ *  summary's "N dispensadas · ver" lists it with "Trazer de volta" (deco.chat thread 1bc9d93e). `since`: when you
+ *  dismissed it (ms). */
+export type BriefDismissed = Place;
 export type InboxBrief = {
   v: 1;
   /** São Paulo's day (briefDay). */
@@ -155,6 +173,9 @@ export type InboxBrief = {
   /** "Dispensar N paradas…" (deco.chat thread 732daf8a, C): the rows of "Precisa de você" that the rule offers, also
    *  those past the card's 12, oldest first. Absent on a brief from before it. */
   sweep?: BriefSweep[];
+  /** "N dispensadas · ver": what you dismissed privately today and is still out, newest first (at most
+   *  BRIEF_MAX.dismissed). Absent on a brief from before it. */
+  dismissed?: BriefDismissed[];
 };
 
 /** The day of the summary, in São Paulo (UTC-3, no DST), as the catch-up e-mail's (src/digest.ts): "2026-12-17". */
@@ -411,6 +432,7 @@ export const briefSig = (brief: InboxBrief) =>
     brief.stuck.map((s) => `${s.key}:${s.who?.email ?? ""}`),
     brief.total,
     (brief.sweep ?? []).map((s) => s.key),
+    (brief.dismissed ?? []).map((d) => d.key),
   ]);
 
 /** The brief of a message's card (its state), or null: not a brief. The web draws it as SmartBrief. */
@@ -583,5 +605,7 @@ export function fitBrief(brief: InboxBrief, max = 18_000): InboxBrief {
     };
   if (JSON.stringify(out).length > max && (out.sweep?.length ?? 0) > 10)
     out = { ...out, sweep: out.sweep!.slice(0, 10) };
+  if (JSON.stringify(out).length > max && (out.dismissed?.length ?? 0) > 5)
+    out = { ...out, dismissed: out.dismissed!.slice(0, 5) };
   return out;
 }
