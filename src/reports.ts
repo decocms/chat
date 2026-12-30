@@ -253,7 +253,12 @@ export function sharedGrowth(env: Env, window: InfraWindow, filter: GrowthFilter
   const since = filter.since != null && Number.isFinite(filter.since) ? Math.floor(filter.since) : "";
   const key = `growth_${window}_${filter.segment ?? "all"}_${since}`;
   const report = () => sharedReport(env.DB, key, () => growthMetrics(env, window, Date.now(), filter), () => 600_000, { waitUntil });
-  const running = growthInflight.get(key);
+  return joinRead(growthInflight, key, report, waitUntil);
+}
+
+/** One read per key in this isolate: the first call's waitUntil keeps it alive, a joiner waits at most JOIN_MS. */
+export function joinRead<T>(inflight: Map<string, Promise<T>>, key: string, report: () => Promise<T>, waitUntil?: (p: Promise<unknown>) => void): Promise<T> {
+  const running = inflight.get(key);
   if (running) {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), JOIN_MS)));
@@ -261,8 +266,8 @@ export function sharedGrowth(env: Env, window: InfraWindow, filter: GrowthFilter
       .then((r) => (r === "late" ? report() : r))
       .finally(() => timer && clearTimeout(timer));
   }
-  const p = report().finally(() => growthInflight.delete(key));
-  growthInflight.set(key, p);
+  const p = report().finally(() => inflight.delete(key));
+  inflight.set(key, p);
   waitUntil?.(p.catch(() => {}));
   return p;
 }

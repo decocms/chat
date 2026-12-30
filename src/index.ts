@@ -64,6 +64,7 @@ import { connect, providerFor } from "./connect";
 import { handleMcp, isAdminMcp } from "./mcp";
 import { startRoom } from "./start-room";
 import { growthReport, productReport } from "./reports";
+import { expireExternalPeople } from "./externalPeople";
 import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
@@ -1843,6 +1844,12 @@ export default {
       ensureSchema(env.DB)
         .then(() => pruneRum(env))
         .catch((e) => console.error("rum prune", String(e))),
+    );
+    // The stored list of external people has names and e-mails: it goes when nobody refreshes it (src/externalPeople.ts).
+    ctx.waitUntil(
+      ensureSchema(env.DB)
+        .then(() => expireExternalPeople(env))
+        .catch((e) => console.error("external people", String(e))),
     );
   },
 } satisfies ExportedHandler<Env>;
