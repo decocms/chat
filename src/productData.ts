@@ -1,6 +1,7 @@
-// Product data about people that used to be read from the metrics (`events` and `event_totals`): the sign-in list, the
-// last times (catch-up e-mail, agent use, agent connected, last seen) and the daily cap of mention e-mails. track()
-// (src/track.ts) writes these rows with the event, in one transaction. No imports from the Worker: track() reads this.
+// Product data that used to be read from the metrics (`events` and `event_totals`): the sign-in list, the last times of
+// a person (catch-up e-mail, agent use, agent connected, last seen), the daily cap of mention e-mails and what the agents
+// report (MCP report_issue). track() (src/track.ts) writes these rows with the event, in one transaction. No imports
+// from the Worker: track() reads this.
 //
 // TEMPORARY: each reader also reads the old rows and compares (`checked`). The follow-up of the pull request that added
 // this file removes the old reads and `checked`, after the backfill ran two times, the direct SQL comparison in that pull
@@ -14,7 +15,14 @@ export const PRODUCT_SCHEMA = [
   // The mention e-mails of the last day (src/book.ts MAIL_DAY_MAX); the cron deletes older rows.
   `CREATE TABLE IF NOT EXISTS mention_mails (email TEXT NOT NULL, ts INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS mention_mails_email ON mention_mails (email, ts)`,
+  // The product report's list (src/reports.ts issuesLine); the cron keeps ISSUES_KEEP_DAYS. `what` stays empty for a
+  // Sala privada (shared/privateRoom.ts).
+  `CREATE TABLE IF NOT EXISTS agent_issues (id INTEGER PRIMARY KEY, user TEXT, kind TEXT NOT NULL, book_id TEXT, message_id INTEGER, model TEXT, client TEXT, what TEXT NOT NULL, ts INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS agent_issues_ts ON agent_issues (ts)`,
 ];
+
+/** As long as `events` kept the same text (src/eventRetention.ts). */
+export const ISSUES_KEEP_DAYS = 91;
 
 /** person_last: how far (ms) each time may be behind, so a busy person does not write a row per event. */
 export const LAST = { digest_mail: 0, agent_connected: 0, agent_call: 60_000, seen: 3600_000 } as const;
@@ -40,6 +48,13 @@ export function productWrites(name: string, email: string | null | undefined, di
       binds: [email, typeof dims.method === "string" ? dims.method : "email", ts],
     });
   if (name === "mention_mail") writes.push({ sql: `INSERT INTO mention_mails (email, ts) VALUES (?1, ?2)`, binds: [email, ts] });
+  if (name === "agent_issue") {
+    const text = (key: string) => (typeof dims[key] === "string" ? dims[key] : "");
+    writes.push({
+      sql: `INSERT INTO agent_issues (user, kind, book_id, message_id, model, client, what, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      binds: [email, text("kind") || "other", text("book"), typeof dims.message_id === "number" ? dims.message_id : null, text("model"), text("client"), text("what"), ts],
+    });
+  }
   return writes;
 }
 
@@ -47,9 +62,12 @@ export const SIGN_INS_SQL = `SELECT method, last, n FROM sign_ins WHERE email = 
 export const LAST_SQL = `SELECT ts FROM person_last WHERE email = ?1 AND what = ?2`;
 export const MENTION_MAILS_SQL = `SELECT count(*) AS n FROM mention_mails WHERE email = ?1 AND ts > ?2`;
 
-/** Deletes the mention e-mails that no cap counts any more. */
-export const pruneMentionMails = (db: Pick<D1Database, "prepare">, now = Date.now()) =>
-  db.prepare(`DELETE FROM mention_mails WHERE ts < ?`).bind(now - 2 * 86_400_000).run();
+/** Deletes the mention e-mails that no cap counts any more, and the old reports of the agents. */
+export const pruneProductData = (db: Pick<D1Database, "prepare" | "batch">, now = Date.now()) =>
+  db.batch([
+    db.prepare(`DELETE FROM mention_mails WHERE ts < ?`).bind(now - 2 * 86_400_000),
+    db.prepare(`DELETE FROM agent_issues WHERE ts < ?`).bind(now - ISSUES_KEEP_DAYS * 86_400_000),
+  ]);
 
 /** True when person_last says the same as the events: 0 = never, and it may be behind by less than LAST[what]. */
 export const sameLast = (what: LastKind, now: number, old: number) =>
@@ -61,3 +79,13 @@ export function checked<T>(what: string, now: T, old: T, same: boolean): T {
   console.warn("product data differs", { what });
   return old;
 }
+
+export type Issue = { ts: number; kind: string; model: string; what: string };
+/** The same reports: a `what` that the table keeps empty (a Sala privada), or that the event cut at 512 characters of
+ *  JSON, is no difference. */
+export const sameIssues = (now: Issue[], old: Issue[]) =>
+  now.length === old.length &&
+  now.every((x, i) => {
+    const o = old[i]!;
+    return x.ts === o.ts && x.kind === o.kind && x.model === o.model && (!x.what || x.what.startsWith(o.what.replace(/…$/, "")));
+  });

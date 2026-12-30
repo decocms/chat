@@ -11,9 +11,10 @@ import {
   SIGN_INS_SQL,
   checked,
   productWrites,
-  pruneMentionMails,
+  pruneProductData,
   sameLast,
 } from "../src/productData";
+import { issuesLine } from "../src/reports";
 import { track } from "../src/track";
 
 const EVENTS = `CREATE TABLE events (id INTEGER PRIMARY KEY, name TEXT NOT NULL, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER NOT NULL)`;
@@ -119,10 +120,12 @@ test("without the new tables the event is still written, once; another failure w
   }
 });
 
-test("the cron keeps the mention e-mails that the cap counts", async () => {
+test("the cron keeps what the readers count", async () => {
   const now = Date.now();
   for (const h of [1, 23, 49]) db.run(`INSERT INTO mention_mails VALUES (?, ?)`, [A, now - h * HOUR]);
-  await pruneMentionMails(env.DB, now);
+  for (const d of [90, 92]) db.run(`INSERT INTO agent_issues (kind, what, ts) VALUES ('other', 'x', ?)`, [now - d * 24 * HOUR]);
+  await pruneProductData(env.DB, now);
+  expect(rows(`SELECT count(*) AS n FROM agent_issues`)).toEqual([{ n: 1 }]);
   expect(rows(`SELECT count(*) AS n FROM mention_mails`)).toEqual([{ n: 2 }]);
 });
 
@@ -143,6 +146,33 @@ test("external people: the last times come from the new rows, and from the old o
     db.run(`DELETE FROM person_last`);
     expect((await externalPeople(env)).people).toEqual(same.people);
     expect(warn).toHaveBeenCalledTimes(2);
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("the agents' reports: the same line from the new table, the whole text kept, the old rows when they differ", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const line = () => issuesLine(env as never, Date.now() - 24 * HOUR, Date.now() + HOUR);
+  try {
+    const long = "the tool \"failed\" ".repeat(27);
+    await track(env, "agent_issue", { user: A, dims: { kind: "tool_failed", book: "b", message_id: 7, model: "m", client: "c", what: long } });
+    await track(env, "agent_issue", { user: A, dims: { kind: "other", book: "", what: "short" } });
+    expect(rows(`SELECT kind, book_id, message_id, model, client, what FROM agent_issues`)).toEqual([
+      { kind: "tool_failed", book_id: "b", message_id: 7, model: "m", client: "c", what: long },
+      { kind: "other", book_id: "", message_id: null, model: "", client: "", what: "short" },
+    ]);
+    await Bun.sleep(2); // the report reads up to now, not the same millisecond
+    const now = await line();
+    expect(now).toContain("tool_failed");
+    expect(now).toContain("short");
+    // A Sala privada keeps no text here: still no difference.
+    db.run(`UPDATE agent_issues SET what = '' WHERE id = 2`);
+    expect(await line()).not.toContain("short");
+    expect(warn).not.toHaveBeenCalled();
+    db.run(`DELETE FROM agent_issues`);
+    expect(await line()).toBe(now);
+    expect(warn).toHaveBeenCalledTimes(1);
   } finally {
     warn.mockRestore();
   }
