@@ -29,6 +29,7 @@
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.2.4",
+    "@decocms/blocks": "8.40.1",
     "@dnd-kit/dom": "0.5.3",
     "@dnd-kit/svelte": "0.5.3",
     "@mediapipe/tasks-vision": "1.2.3",

@@ -10494,3 +10494,20 @@ an image somewhere else.
 - Risk: low
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-30 · feat/deco-analytics-browser · Usage numbers to Deco Analytics, with no content
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked that deco.chat send visits, errors, page speed, messages sent, threads opened and apps opened to Deco Analytics, with the client of `@decocms/blocks`. Rooms are private, and some details were not given.
+- Decision:
+  - New dependency: `@decocms/blocks`, exact version. Only `@decocms/blocks/analytics/client` goes to the browser. Its peer `react` is installed, but it is not in the bundle.
+  - Only the `vitals` module. The `errors` module sends messages and stacks, and an error message can hold the text of a chat message. The app sends its own `client_error`: the class, the file in `/assets/` and the line. Browser RUM keeps the normalized message in our D1.
+  - `routeTemplate` lists the paths that can leave. A path that is not listed is `/other`.
+  - "Thread opened" counts each thread that comes on screen, also from a direct link. "Message sent" counts when the room's copy arrives. "App opened" has no app name.
+  - A browser with Global Privacy Control or "Do Not Track" sends nothing. The client does not read these signals.
+  - The sign-in pages, the shared app links and the native apps send nothing.
+  - The public key is a constant, empty now. It is not a secret, and a constant needs no change in `wrangler.jsonc`.
+- Other options: our own sender (Gimenes chose the client). The key in a Worker variable (one more read at each page, for a public value). Errors with a normalized message (it can still hold text).
+- Risk: medium. It is a new destination for data about the use of private rooms.
+- Undo: empty `PUBLIC_KEY`, or revert the pull request.
+- Status: open

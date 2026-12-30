@@ -1,3 +1,4 @@
+import { trackUse } from "../analytics/client";
 import { issueOf } from "../snackbar/errors";
 import { createAppPinOwner } from "./pin";
 import { get, writable } from "svelte/store";
@@ -263,6 +264,7 @@ export function createAppsSession(
       if (!current()) return;
       const value = get(state);
       if (!value.room) return;
+      trackUse("app_opened");
       const known =
         value.connections && appIdentity(value.room, value.connections, target);
       state.update((s) => ({

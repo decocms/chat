@@ -1,6 +1,7 @@
 <script lang="ts">
   import { CALL_THREAD } from "../../../shared/call";
   import { onMount } from "svelte";
+  import { threadGone, threadShown } from "../analytics/client";
   import { chatData, chatGone, chatRendered, markBoot } from "../rum/browser";
   import { SvelteSet } from "svelte/reactivity";
   import {
@@ -166,10 +167,16 @@
   });
   $effect(() => {
     if (rows.length) markBoot("room");
-    if (rum) chatRendered(room.id, thread, list.length ? rows.length : 0, live);
+    if (rum) {
+      chatRendered(room.id, thread, list.length ? rows.length : 0, live);
+      threadShown(room.id, thread);
+    }
   });
   onMount(() => () => {
-    if (rum) chatGone(room.id, thread);
+    if (rum) {
+      chatGone(room.id, thread);
+      threadGone(room.id, thread);
+    }
   });
   // The rows that pop in: appended after the first draw of this room and thread (arrivals.ts). `settled`: their
   // motion ended, so the row is a plain row again (no clip).

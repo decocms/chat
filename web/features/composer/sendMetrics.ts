@@ -2,6 +2,7 @@ import { client } from "../../lib/client/api";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { SEND_REPORT_MAX, type SendRecord } from "../../../shared/schemas";
 import { CONFIRM_MS } from "../../../shared/sendMetrics";
+import { trackUse } from "../analytics/client";
 import { realtimeState } from "../home/realtimeState";
 /**
  * Each message send, phase by phase, as this browser saw it: submit, the command's start and answer (ok, refused, or
@@ -219,6 +220,7 @@ export function createSendRecorder(env: SendEnvironment): SendRecorder {
       };
       e.done = true;
       change(e, true);
+      trackUse("message_sent");
     },
     failed(sid, error) {
       const e = entries.get(sid);
