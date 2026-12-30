@@ -10617,3 +10617,13 @@ an image somewhere else.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-30 · fix/schema-read-transient · A failed read of the schema mark gives 500, not DDL
+
+- Agent: claude-opus-5-6
+- Context: `ensureSchema` handled each failed read of `schema_v` as a new database and ran all the DDL. A D1 that was overloaded got more load.
+- Decision: Only "no such table: schema_v" starts the migration. Any other read error rejects, and the isolate reads the mark again after `SCHEMA_RETRY_MS` (1 second). Requests in that time get 500.
+- Other options: Serve the requests while the mark is unknown. After a deploy, the new code could then run on the old schema: a new column is missing, or a new trigger that keeps the text of a private room out of the shared tables is not there yet.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

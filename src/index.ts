@@ -589,7 +589,12 @@ const checkSchema = (db: D1Database): Promise<void> =>
   db
     .prepare(`SELECT v FROM schema_v WHERE k = 'main'`)
     .first<{ v: string }>()
-    .catch(() => null)
+    .catch((error) => {
+      // Only a new database has no mark table. Any other error (D1 is overloaded) says nothing about the schema: a
+      // migration then would add its DDL to the load.
+      if (/no such table: schema_v\b/.test(String(error))) return null;
+      throw error;
+    })
     .then((row) => (row?.v === schemaKey(ALTERS) ? undefined : migrate(db)))
     .catch((error) => {
       console.error("SCHEMA", String(error));
