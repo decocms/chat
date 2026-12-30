@@ -200,6 +200,7 @@ export function runHook(name: string): Promise<never> {
       process.exit(0);
     }
     const child = spawn(node || "sh", [script], {
+      windowsHide: true,
       stdio: "inherit",
     });
     // permission.sh and question.sh close their room question when Codex ends them.
