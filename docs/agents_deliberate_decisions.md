@@ -10630,7 +10630,7 @@ an image somewhere else.
   - A bot reads less than a member sees: what people and agents say in the open room, with no email and with only the name, type and size of a file.
   - It reads the history too, also the lines from before the permission. The login that it replaces reads them today.
   - The permission belongs to the room. It does not end when the member who gave it leaves the room. To end it, a member removes the bot. A pause does not end it, because only the server pauses a bot, when its URL fails.
-  - The room gets no line about it, as for the install of a bot today. The bot's row says it, and the event `channel_bot_read_allowed` keeps who, when, the room and the bot.
+  - The room gets no line about it, as for the install of a bot or a person who joins (`src/vibePosts.ts`). The bot's row says it, and the event `channel_bot_read_allowed` keeps who, when, the room and the bot. The desktop, iOS and Android apps list the bots too, and must show it on the row (`Bot.reads`).
   - The token of a bot that reads gives the history of the room. Thus only its creator, or someone who has the token, can get a new one, also when the bot is in one room. Before, any member could.
   - A bot that reads the room can also ask if the person who wrote a line is at some email domains (`author_of`). It answers yes or no. Many questions can find the company of an author, and the README says that a bot can ask.
   - The route takes 30 domains, not 10. The lists of the system that asks have up to 30, and `all_match` needs the full list in one call.
