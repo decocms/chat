@@ -10606,8 +10606,7 @@ an image somewhere else.
 - Other options: `--vb-brand-lime-text` on the light theme (a dark olive, not the lime of the mock).
 - Risk: low. On the light theme the filled part is hard to see for some people.
 - Undo: Change `low` in web/features/agents/AgentGauge.svelte.
-
-- Status: reverted on 2026-12-30: Gimenes did not like how it looked in production
+- Status: open
 
 ### 2026-12-30 · fix/schema-ready-retry · A failed schema run is tried again after 1 second
 
