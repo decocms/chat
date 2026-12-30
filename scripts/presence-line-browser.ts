@@ -486,7 +486,7 @@ try {
         await page
           .locator('[data-pane-people] [data-self-agents="chevron"]')
           .click();
-      } else await page.locator("[data-agent-summary]:visible").first().click();
+      }
       await expect(
         page
           .locator("[data-agent]:visible", { hasText: "@claude" })

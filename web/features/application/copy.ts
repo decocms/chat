@@ -1654,6 +1654,10 @@ const EN: Readonly<Record<string, string>> = {
   "Este app quer {what}, como você:": "This app wants to {what}, as you:",
   "Abrir este app pode executar ferramentas na sua conta.":
     "Opening this app may run tools on your account.",
+  "O texto foi cortado. Só o começo aparece aqui.":
+    "The text was cut. Only the beginning is shown here.",
+  "Os apps daqui usam a sua conta do deco Studio.":
+    "The apps here use your deco Studio account.",
   "App não aberto.": "App not opened.",
   "Entre pra abrir este app": "Sign in to open this app",
   "{conn} pede que você entre com a sua conta do {host}. Depois o app abre aqui.":
@@ -1939,6 +1943,8 @@ const EN: Readonly<Record<string, string>> = {
   "Abrir o guia": "Open the guide",
   "Ver o tour": "Show the tour",
   "Rever onboarding": "Replay onboarding",
+  Novidades: "What's new",
+  "Mandar feedback": "Send feedback",
   // Where a message was sent from (shared/sentVia.ts): the app's name is the same in both languages.
   "via {app}": "via {app}",
   "Avisos de threads paradas": "Stalled thread alerts",

@@ -36,6 +36,7 @@ export function executables(cmd: string, dirs: string[]): string[] {
 /** Where the person's login shell finds `cmd`, or "". An app opened from Finder has a short PATH, not the person's. */
 export function loginShellFinds(cmd: string, shell: string): string {
   const r = spawnSync(shell, ["-ilc", `command -v ${cmd}`], {
+    windowsHide: true,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
     timeout: 8_000,
@@ -132,8 +133,9 @@ export function chooseTerminalHost(o: {
   return o.shipped ? herdr(o.shipped) : n;
 }
 
-/** herdr's own processes: its core and what holds its terminals. */
-const HERDR_CORE = /^(?:.*[\\/])?(?:hc|herdr-core)(?:\.exe)?\s+(?:serve|hold)\b/;
+/** herdr's own processes: its core and what holds its terminals. On macOS a core that an app started runs in a launchd
+ *  job as `hc --hc-launchd <socket>`: its command line never says `serve`. */
+const HERDR_CORE = /^(?:.*[\\/])?(?:hc|herdr-core)(?:\.exe)?\s+(?:serve\b|hold\b|--hc-launchd\s)/;
 
 /** herdr runs here, and the runner's agents in it. null: it cannot be known, which is never "no". */
 export type HerdrState = { runs: boolean | null; agents: boolean | null };

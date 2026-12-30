@@ -15,6 +15,10 @@ export const CONNECT_POLL = 4000,
 export const SANDBOX_POLL = 5000,
   AGENT_REQUEST_TIMEOUT = 20_000,
   SETUP_TIMEOUT = 300_000;
+/** The line a person pastes into their own agent to bring it to this room: public/llms.txt has the steps ("Adicionar
+ *  agent", Gimenes, thread 0d4fa0f9 msg 11305). */
+export const connectPrompt = (origin: string, roomId?: string) =>
+  `Read ${origin}/llms.txt and set up deco.chat for this project.${roomId ? ` Room: ${origin}/b/${roomId}` : ""}`;
 /** Every @name you call in this room, one row per name (shared/callable.ts, Gimenes #6546). The server sends it; an
  *  answer from an older server (or a test) gets the same rows from the same function. */
 export const callableOf = (
@@ -229,6 +233,11 @@ export function agentMark(
         : status;
   return { state, count, on: on || state === "blocked" };
 }
+
+/** The color of the gauge of "Seus agents" (AgentGauge): low (green), high from 60% (amber), full from 85% (red). */
+export type GaugeTone = "low" | "high" | "full";
+export const gaugeTone = (pct: number): GaugeTone =>
+  pct >= 85 ? "full" : pct >= 60 ? "high" : "low";
 
 /** One meter of an agent's plan usage (shared/subscriptionUsage.ts): its window, % used, its reset time as text, and
  *  its pace and projection when the reading allows one. */

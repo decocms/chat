@@ -1041,11 +1041,16 @@ export const Connection = z.object({
   created_at: z.nullable(z.number()),
   auth: z.literal("identity"),
   signed_in: z.boolean(),
+  /** true: this person has no sign-in of their own there, and their calls can carry their deco Studio session. */
+  studio_session: z.optional(z.boolean()),
   apps: z.array(ConnectionApp),
   tools: z.array(ConnectionTool),
   context: z.record(z.string(), ConnectionContext),
 });
 export type Connection = z.infer<typeof Connection>;
+/** The page sends it on a call that the person chose or allowed. Without it a call never carries their deco Studio session
+ *  (src/auth.ts studioSession). */
+export const STUDIO_SESSION_HEADER = "x-deco-chat-studio-session";
 export const ConnectionsResult = z.object({ connections: z.array(Connection) });
 export type ConnectionsResult = z.infer<typeof ConnectionsResult>;
 /** `token` is refused with a message (connections no longer take one); kept so that error still reaches the person. */
@@ -1241,6 +1246,38 @@ export const MePerson = z.object({
 });
 export type MePerson = z.infer<typeof MePerson>;
 /** Writing to someone: `id` = the DM, open now; no id = it went as a message request. */
+/** POST /api/feedback (the guide menu's "Mandar feedback", src/feedback.ts): what kind, the text, and the app's
+ *  version and where it was sent from, so the team can reproduce it. */
+export const FEEDBACK_KINDS = ["problem", "idea", "praise"] as const;
+export const FEEDBACK_TEXT_MAX = 4000;
+/** Prints and videos in one send. */
+export const FEEDBACK_FILES_MAX = 5;
+/** What a feedback attachment can be: a print or a video. */
+export const isFeedbackFileType = (type: string) =>
+  type.startsWith("image/") || type.startsWith("video/");
+export const FeedbackBody = z.object({
+  kind: z.enum(FEEDBACK_KINDS),
+  text: z.string().check(z.minLength(1), z.maxLength(FEEDBACK_TEXT_MAX)),
+  version: z.optional(z.string().check(z.maxLength(40))),
+  via: z.optional(z.string().check(z.maxLength(40))),
+  page: z.optional(z.string().check(z.maxLength(300))),
+  /** "Incluir versão e sistema": the app's version and the system, when the person left it checked. */
+  system: z.optional(z.string().check(z.maxLength(120))),
+  /** Prints and videos sent before with POST /api/feedback/files, in the Feedback room. */
+  files: z.optional(
+    z
+      .array(z.string().check(z.regex(/^[0-9a-f]{16}$/)))
+      .check(z.maxLength(FEEDBACK_FILES_MAX)),
+  ),
+  client_id: z.optional(z.string().check(z.regex(/^[A-Za-z0-9_-]{8,64}$/))),
+});
+export type FeedbackBody = z.infer<typeof FeedbackBody>;
+export const FeedbackResult = z.object({
+  ok: z.literal(true),
+  /** The person's own copy in their Inbox's chat ("Ver no chat"). */
+  inbox: z.optional(z.string()),
+});
+export type FeedbackResult = z.infer<typeof FeedbackResult>;
 export const ConnectBody = z.object({
   email: z.string(),
   text: z.optional(z.string()),

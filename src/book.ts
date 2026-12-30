@@ -9,6 +9,8 @@ import { roomListenAt } from "./agentEntity";
 import { agentLoop, type Rows } from "./agentRun";
 import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
+/** Feedback sends an hour from one person (Book.feedbackThread). */
+const FEEDBACK_PER_HOUR = 10;
 /** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
 const HTTP_HERE_MS = 75_000;
 const PARTICIPATION_SQL = `deleted IS NULL AND for_who IS NULL AND quiet_line IS NULL`;
@@ -260,6 +262,7 @@ const ACK_REQUEST_MS = 10 * 60_000;
 /** The error of the triggers that keep one thread per message (Book.requireOneThreadPerMessage). */
 export const ONE_THREAD_PER_MESSAGE = "this message already has a thread";
 import { type Card, cardOf, cardText } from "./card";
+import { issueCard } from "./reportCard";
 import { poke, pokeBatch } from "./person";
 import { channelBotId } from "../shared/channelBot";
 import {
@@ -3718,14 +3721,51 @@ export class Book extends DurableObject<Env> {
     const m = this.vibeSay("notice", thread || "main", text);
     return m ? (m.id as number) : null;
   }
-  /** A Claude's report_issue, shown in deco.chat's product room (ISSUES_ROOM): one @vibe line, tag issue, the app folds
-   *  consecutive ones into one line. Quiet: no unread dot, no inbox bump, so listening Claudes don't wake for it. */
-  issuePost(bookId: string, head: string, what: string) {
+  /** A Claude's report_issue, shown in deco.chat's product room (ISSUES_ROOM) as a card (src/reportCard.ts). It has no
+   *  tag "issue": the app folds that tag into one small line. Unread for people, but no push and no agent wakes. */
+  issuePost(bookId: string, a: Parameters<typeof issueCard>[1]) {
     this.bind(bookId);
-    this.vibeSay("issue", "main", `⚠ ${head}\n\n${what}`, {
-      tag: "issue",
-      quiet: true,
+    const { text, card } = issueCard(bookId, a);
+    this.vibeSay("issue", "main", text, { card, noWake: true, noPush: true });
+  }
+  /** A person's feedback from the guide menu (src/feedback.ts) in the team's Feedback room: one thread per send, opened
+   *  by chat with the kind, the text and where it came from, no owner (the team's triage picks it up). Who sent it is
+   *  kept (`feedback_from:<thread>`), so the answer can go back to them. `key` (the send's client id) makes a retry
+   *  answer the first thread. At most FEEDBACK_PER_HOUR sends an hour from one person. */
+  feedbackThread(
+    bookId: string,
+    a: {
+      email: string;
+      key: string;
+      title: string;
+      text: string;
+      card: Card;
+      files?: string[];
+    },
+  ):
+    | { ok: true; thread: string; repeat?: true }
+    | { ok: false; error: string; limited?: true } {
+    this.bind(bookId);
+    if (this.archived || this.isDm) return { ok: false, error: ROOM_ARCHIVED };
+    const k = `feedback_key:${a.email}:${a.key}`;
+    const had = this.get(k);
+    if (had) return { ok: true, thread: had, repeat: true };
+    if (!this.hourBudget(`feedback:${a.email}`, FEEDBACK_PER_HOUR))
+      return { ok: false, limited: true, error: "rate limited" };
+    // The first message carries the prints and videos (sent before, POST /api/feedback/files, into this room).
+    const files = a.files?.length
+      ? this.files().filter((f) => a.files?.includes(f.id))
+      : [];
+    const { text, card } = a; // raw-text: the feedback's first message, as sent (src/feedback.ts made it)
+    const origin = this.addMessage("main", "ai", text, { files, card });
+    const thread = this.createEpic(a.title, [], [], "", undefined, {
+      from: origin.id,
+      by: { author: "ai", kind: "agent" },
+      unowned: true,
     });
+    this.set(k, thread);
+    this.set(`feedback_from:${thread}`, a.email);
+    return { ok: true, thread };
   }
   /** Someone joined the room, or a person's agent started or stopped listening: one @vibe line in main per event
    *  (tag presence, shared/presenceLine.ts). quiet: no unread, no wake, no push. Not in a DM, not for the call's
@@ -9632,11 +9672,12 @@ export class Book extends DurableObject<Env> {
     const want = [
       ...new Set(ids.map((x) => Math.trunc(x)).filter((x) => x > 0)),
     ].slice(0, 100);
+    // The ids go as one JSON parameter: a Durable Object's SQLite takes at most 100, and the viewer is one more.
     const rows = want.length
       ? this.sql
           .exec(
-            `SELECT * FROM messages WHERE id IN (${want.map(() => "?").join(",")}) AND ${VISIBLE_SQL()} ORDER BY id`,
-            ...want,
+            `SELECT * FROM messages WHERE id IN (SELECT value FROM json_each(?)) AND ${VISIBLE_SQL()} ORDER BY id`,
+            JSON.stringify(want),
             viewer,
           )
           .toArray()

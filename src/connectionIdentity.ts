@@ -5,7 +5,7 @@ export type ConnectionIdentityFailure = {
   error: string;
   status: 400 | 403 | 404 | 429 | 502;
 };
-/** Request-bound effects. No token decryption, OAuth refresh or remote MCP call is needed. */
+/** Request-bound effects. No OAuth refresh or remote MCP call is needed. */
 export interface ConnectionIdentityPorts {
   email: string;
   member(room: string): Promise<boolean>;

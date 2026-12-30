@@ -13,10 +13,14 @@
     RoomAgentRow,
   } from "../../../shared/schemas";
   import type { RoomAgentSession } from "./room";
-  import { callableOf } from "./model";
+  import { callableOf, usageMeters } from "./model";
   import { agentStopped, stoppedAgents } from "../chat/stopped";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import AgentLogo from "./AgentLogo.svelte";
+  import AgentGauge from "./AgentGauge.svelte";
+  import CardPopover from "../profile/CardPopover.svelte";
+  import { agentLive, agentRoom, provideAgentRoom } from "../profile/agentLive";
+  import { prettyModel } from "../chat/model";
   import { agentAvatarUrl } from "../../../shared/avatar";
   import { KIND_NAME, machineLabel } from "./wizard";
   import { agentStage, type AgentStage } from "../../../shared/agentStage";
@@ -30,11 +34,15 @@
     agentStatusCommand,
     agentStatusCopies,
     agentStatusText,
+    agentStatusWord,
   } from "../../../shared/agentStageText";
   /**
    * Your agents in this room (Gimenes #6283, #6288), one flat list in the "Seus agents" accordion: each agent like a
-   * person, with its kind's logo, its name (its @ in this room), one short line for its status (shared/agentStatus.ts:
-   * ouvindo, reconectando sozinho…, não conseguiu reconectar) with at most one button, and its switch for this room.
+   * person, with its kind's logo, its name (its @ in this room) with its status in one word, its model, computer and
+   * CLI or app under it (or what it needs from you, shared/agentStatus.ts, with at most one button), and how much of
+   * its plan's week it used (AgentGauge). With the mouse over it, the gauge is its switch for this room, and edit and
+   * remove take the status's place; a click opens its card (Gimenes, thread 0d4fa0f9 msgs 11528, 11545, 11569, 11579).
+   * An agent you turned off is muted and its logo black and white.
    * The switch is your intent only (Pamela, thread 7320b629): a drop never turns it off (#1589). Every agent of yours
    * here (owner, Dec 2026): the ones your machines' runners open and the ones a session opened by hand, each with edit
    * and remove; then your cloud sandboxes. Every pencil opens the agent dialog (`onedit`: picture and name, and the repo
@@ -46,6 +54,7 @@
     lang = "pt",
     fresh = null,
     phone = false,
+    ago,
     onretry,
     onedit,
   }: {
@@ -54,8 +63,10 @@
     lang?: "pt" | "en";
     /** The name of the agent just added in the wizard. */
     fresh?: string | null;
-    /** A phone: each row names its computer. */
+    /** A phone: a status about the computer names it. */
     phone?: boolean;
+    /** "há 3 h": when an agent's offline computer was last seen. */
+    ago?: (ts: number) => string;
     /** "Tentar de novo": turn the agent off and on again (a new launch). */
     onretry?: (agent: string) => void;
     /** The pencil of your agent: open the agent dialog (AgentAddWizard `edit`) for this agent id. */
@@ -115,6 +126,17 @@
   );
   const name = (raw: string | null) =>
     machineLabel(raw ?? text("computer"), lang);
+  // Its card reads the room's own roster (RoomScene). In the smart Inbox there is no room around it: this list's.
+  if (!agentRoom())
+    provideAgentRoom({
+      live: (email, agent) =>
+        agentLive({ presence: data, me: owner.account, now }, email, agent),
+      get me() {
+        return owner.account;
+      },
+      toggle: (agent, on) => deliver({ agent }, on),
+      ago: (ts) => ago?.(ts) ?? "",
+    });
 
   type Tone = AgentStatusTone;
   /** The line is muted while the app handles it alone; strong only when it needs you. Its dot carries the tone. */
@@ -130,7 +152,7 @@
     off: "bg-muted-foreground",
     bad: "bg-destructive",
   };
-  /** Name the computer only when you have more than one, or on a phone (Pamela, thread 7320b629). */
+  /** A status about the computer names it only when you have more than one, or on a phone (Pamela, thread 7320b629). */
   const named = $derived(
     phone ||
       new Set((data.mine ?? []).map((p) => p.machine).filter(Boolean)).size > 1,
@@ -140,8 +162,10 @@
   const agentStatus = (
     p: RoomAgentRow & { taken: boolean },
   ): {
+    word: string;
     label: string;
     tone: Tone;
+    asleep: boolean;
     stage: AgentStage;
     spin: boolean;
     action?: AgentStatusAction;
@@ -153,6 +177,8 @@
       now,
     );
     return {
+      word: agentStatusWord(lang, st.kind),
+      asleep: st.kind === "asleep",
       label: agentStatusText(lang, st.kind, {
         agent: KIND_NAME[p.kind],
         ...(named ? { machine: name(p.machine_name) } : {}),
@@ -164,15 +190,34 @@
       down: st.kind === "closed",
     };
   };
-  /** After "ouvindo": its kind, "sessão" when opened by hand, and its computer when the row names computers. */
-  const line = (p: RoomAgentRow & { taken: boolean }) =>
-    p.taken
-      ? text("agentSandboxName")
-      : [
-          KIND_NAME[p.kind],
-          ...(p.managed ? [] : [text("rowSession")]),
-          ...(named ? [name(p.machine_name)] : []),
-        ].join(" · ");
+  /** Under its name: its model (its client while no session of it runs), its computer, and what runs it there: the
+   *  desktop app, the CLI, or a session opened by hand. An offline computer says when it was last seen instead. */
+  const line = (p: RoomAgentRow & { taken: boolean }, asleep: boolean) => {
+    if (p.taken) return text("agentSandboxName");
+    const at = rows.find((row) => row.id === p.id)?.process;
+    const who = data.agents.find((a) => at && a.id === at)?.who;
+    const machine = machines.find((m) => m.id === p.machine);
+    const seen = asleep ? (p.down_at ?? machine?.seen_at) : null;
+    return [
+      who && who !== p.kind
+        ? prettyModel(who).replace(/^Claude /, "")
+        : KIND_NAME[p.kind],
+      name(p.machine_name),
+      seen && ago
+        ? ago(seen)
+        : !p.managed
+          ? text("rowSession")
+          : machine?.kind === "herdr-app"
+            ? "app"
+            : "CLI",
+    ].join(" · ");
+  };
+  /** How much of its plan's week it used, as its card says; null = its runner did not say. */
+  const week = (p: RoomAgentRow) => {
+    const u = usageMeters(p.usage, lang, now || undefined);
+    const m = u?.meters.find((x) => x.key === "seven_day");
+    return u && m ? { pct: m.pct, stale: u.stale } : null;
+  };
   /** The one button of a row: start it again, or copy the command its computer needs. */
   let copiedId = $state<string | null>(null),
     copyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -303,27 +348,23 @@
   url?: string,
 )}
   <span class="relative flex shrink-0"
-    ><AgentLogo {kind} {url} size="md" {dim} /><span
-      class={cn(
-        "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
-        DOT_TONE[tone],
-      )}
-    ></span></span
+    ><span class={cn("flex", dim && "grayscale")}
+      ><AgentLogo {kind} {url} size="md" {dim} /></span
+    >{#if !dim}<span
+        class={cn(
+          "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
+          DOT_TONE[tone],
+        )}
+      ></span>{/if}</span
   >
 {/snippet}
-<!-- Its status under its name: one line, cut with … when the sidebar is narrow, its full text on hover (Pamela, thread
-     7320b629). Muted while the app handles it, strong only when it needs you; a spinner while it opens or reconnects. -->
-{#snippet sub(label: string, tone: Tone, rest: string, spin: boolean)}
+<!-- Its status beside its name, one word: muted, a spinner while it opens or reconnects. Its full text on hover. -->
+{#snippet status(word: string, label: string, spin: boolean)}
   <span
     data-agent-status
-    title={rest ? `${label} · ${rest}` : label}
-    class={cn(
-      "flex min-w-0 items-center gap-1 text-xs leading-4",
-      STATUS_TONE[tone],
-    )}
-    >{#if spin}<Spinner size="2xs" />{/if}<span class="truncate"
-      >{label}{rest ? ` · ${rest}` : ""}</span
-    ></span
+    title={label}
+    class="flex shrink-0 items-center gap-1 text-xs leading-5 text-muted-foreground"
+    >{#if spin}<Spinner size="2xs" />{/if}{word}</span
   >
 {/snippet}
 
@@ -331,6 +372,11 @@
   {#each agents as p (p.id)}
     {@const s = agentStatus(p)}
     {@const isFresh = p.name === fresh}
+    {@const meta = !p.taken && s.tone === "bad" ? s.label : line(p, s.asleep)}
+    {@const usage = week(p)}
+    {@const used = usage
+      ? text("rowWeek", { pct: String(Math.round(usage.pct)) })
+      : ""}
     <div
       data-agent-row-wrap={p.id}
       data-agent-stage={s.stage}
@@ -340,74 +386,111 @@
         isFresh && "animate-row-arrive motion-reduce:animate-none",
       )}
     >
-      <!-- The name with edit, remove and the switch on its right; the status on the whole width under it, one line cut
-           with … (its full text in its title); the one button on its own line. Edit and remove never squeeze the
-           status (Viktor's review of #1551). -->
+      <!-- The whole row opens its card: the button lies under the row's content, and the switch, edit, remove and the
+           one button are over it. -->
       <div
         data-agent={p.id}
         data-agent-on={p.on}
         data-agent-tone={s.tone}
         class={cn(
-          "group grid min-h-11 min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 rounded-lg py-1.5 pr-1 pl-2.5 font-sans text-sm text-foreground hover:bg-sidebar-accent",
-          !p.on && "text-muted-foreground",
+          "group relative grid min-h-12 min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 rounded-lg py-1.5 pr-1.5 pl-2.5 font-sans text-sm text-foreground hover:bg-sidebar-accent",
+          (!p.on || s.asleep) && "text-muted-foreground",
           isFresh && "animate-row-flash motion-reduce:animate-none",
         )}
       >
-        <span class="row-span-2 self-center"
+        <CardPopover
+          email={owner.account}
+          agent={{ name: p.name, kind: p.kind }}
+          {lang}
+          side="right"
+          label={[`@${p.name}`, s.label, used].filter(Boolean).join(", ")}
+          title={[s.label, meta].join(" · ")}
+          class="absolute inset-0 rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          >{#snippet children()}{/snippet}</CardPopover
+        >
+        <span class="pointer-events-none relative"
           >{@render tile(p.kind, s.tone, !p.on, picture(p))}</span
-        ><span class="col-start-2 truncate text-sm font-medium">@{p.name}</span
-        ><!-- As tall as the name: its 28 px buttons overflow into the row's padding, so the row stays two lines high. -->
-        <span class="col-start-3 flex h-5 items-center gap-1">
-          <!-- Edit and remove on hover or focus, no ⋮ (Gimenes #6487); always shown where there is no hover. -->
-          <span
-            class={cn(
-              "shrink-0 items-center",
-              s.down
-                ? "flex"
-                : "hidden group-hover:flex group-has-focus-visible:flex [@media(hover:none)]:flex",
-            )}
-          >
-            <IconButton
-              variant="ghost"
-              size="icon-sm"
-              label={`${text("agentEdit")} @${p.name}`}
-              data-agent-edit={p.id}
-              onclick={() => {
-                error = "";
-                onedit(p.id);
-              }}><Icon icon="pencil-01" /></IconButton
-            ><IconButton
-              variant="ghost"
-              size="icon-sm"
-              label={`${text("agentRemove")} @${p.name}`}
-              data-agent-remove={p.id}
-              disabled={busy}
-              class="hover:text-destructive-text"
-              onclick={() => void remove(p)}
-              ><Icon icon="trash-01" /></IconButton
+        ><span class="pointer-events-none relative grid min-w-0"
+          ><!-- As tall as the name: its 28 px buttons overflow into the row's padding, so the row stays two lines high. -->
+          <span class="flex h-5 min-w-0 items-center gap-1.5">
+            <span class="truncate text-sm font-medium">@{p.name}</span>
+            <span
+              class={cn(
+                "flex shrink-0",
+                !s.down &&
+                  "[@media(hover:hover)]:group-hover:hidden [@media(hover:hover)]:group-has-focus-visible:hidden",
+              )}>{@render status(s.word, s.label, s.spin)}</span
             >
-          </span>
-          {#if !s.down}<Switch
-              checked={p.on}
-              onCheckedChange={(on) => deliver({ agent: p.id }, on)}
-              aria-label={text("agentSwitch", { name: `@${p.name}` })}
-            />{/if}</span
-        ><span class="col-span-2 col-start-2 min-w-0"
-          >{#if p.taken}<span
-              title={line(p)}
-              class="block truncate text-xs text-foreground">{line(p)}</span
-            >{:else}{@render sub(
-              s.label,
-              s.tone,
-              s.tone === "on" ? line(p) : "",
-              s.spin,
-            )}{/if}</span
-        >{#if !p.taken && s.action}{@const action = s.action}<span
-            class="col-span-2 col-start-2 pt-1"
+            <!-- Edit and remove on hover or focus, no ⋮ (Gimenes #6487); always shown where there is no hover. -->
+            <span
+              class={cn(
+                "pointer-events-auto ml-auto shrink-0 items-center",
+                s.down
+                  ? "flex"
+                  : "hidden group-hover:flex group-has-focus-visible:flex [@media(hover:none)]:flex",
+              )}
+            >
+              <IconButton
+                variant="ghost"
+                size="icon-sm"
+                label={`${text("agentEdit")} @${p.name}`}
+                data-agent-edit={p.id}
+                onclick={() => {
+                  error = "";
+                  onedit(p.id);
+                }}><Icon icon="pencil-01" /></IconButton
+              ><IconButton
+                variant="ghost"
+                size="icon-sm"
+                label={`${text("agentRemove")} @${p.name}`}
+                data-agent-remove={p.id}
+                disabled={busy}
+                class="hover:text-destructive-text"
+                onclick={() => void remove(p)}
+                ><Icon icon="trash-01" /></IconButton
+              >
+            </span></span
+          ><!-- Its model and where it runs; strong words in their place when it needs you. -->
+          <span
+            data-agent-line
+            class={cn(
+              "truncate text-xs leading-4",
+              p.taken
+                ? "text-foreground"
+                : STATUS_TONE[s.tone === "bad" ? "bad" : "off"],
+            )}>{meta}</span
+          ></span
+        >{#if !s.down}<!-- One place: the gauge, and the switch over it with the mouse or the keyboard on the row. With no
+             usage known, the switch alone. No hover (a phone): the gauge, and the switch is in the card. -->
+          <span
+            class="pointer-events-none relative grid size-9 place-items-center"
+            >{#if usage}<AgentGauge
+                pct={usage.pct}
+                quiet={!p.on || s.asleep}
+                label={used}
+                class={cn(
+                  "col-start-1 row-start-1 transition-opacity duration-100 motion-reduce:transition-none [@media(hover:hover)]:group-hover:opacity-0 [@media(hover:hover)]:group-has-focus-visible:opacity-0",
+                  (!p.on || usage.stale) && "opacity-60",
+                )}
+              />{/if}<span
+              class={cn(
+                "pointer-events-auto col-start-1 row-start-1 flex",
+                usage &&
+                  "opacity-0 transition-opacity duration-100 group-hover:opacity-100 group-has-focus-visible:opacity-100 motion-reduce:transition-none [@media(hover:none)]:hidden",
+              )}
+              ><Switch
+                checked={p.on}
+                onCheckedChange={(on) => deliver({ agent: p.id }, on)}
+                aria-label={text("agentSwitch", { name: `@${p.name}` })}
+              /></span
+            ></span
+          >{/if}{#if !p.taken && s.action}{@const action = s.action}<span
+            class="pointer-events-none relative col-span-2 col-start-2 pt-1"
             ><Button
               variant="outline"
               size="xs"
               data-agent-action={action}
+              class="pointer-events-auto"
               title={action === "retry"
                 ? undefined
                 : agentStatusCopies(lang, command(p, action))}
@@ -489,10 +572,17 @@
   {/each}
 
   {#each sandboxes as b (b.id)}
+    {@const state = !b.on
+      ? text("rowOff")
+      : b.listening
+        ? text("rowListening")
+        : b.paused
+          ? text("footPaused")
+          : text("rowOpening")}
     <div
       data-agent-machine={b.machine}
       data-agent-sandbox={b.id}
-      class="flex min-w-0 items-center gap-1 rounded-lg pr-1 pl-1.5 hover:bg-sidebar-accent"
+      class="flex min-w-0 items-center gap-1 rounded-lg pr-1.5 pl-1.5 hover:bg-sidebar-accent"
     >
       <div class={cn(ROW, !b.on && "text-muted-foreground")}>
         {@render tile(
@@ -500,29 +590,22 @@
           b.listening ? "on" : b.on && !b.paused ? "wait" : "off",
           !b.on,
         )}<span class="grid min-w-0 flex-1"
-          ><span class="truncate text-sm font-medium">@{b.name}</span
-          >{@render sub(
-            !b.on
-              ? text("rowOff")
-              : b.listening
-                ? text("rowListening")
-                : b.paused
-                  ? text("footPaused")
-                  : text("rowOpening"),
-            b.listening ? "on" : b.on && !b.paused ? "wait" : "off",
-            !b.on && b.paused
-              ? `${text("rowCloud")} · ${text("footPaused")}`
-              : text("rowCloud"),
-            false,
-          )}</span
+          ><span class="flex h-5 min-w-0 items-center gap-1.5"
+            ><span class="truncate text-sm font-medium">@{b.name}</span
+            >{@render status(state, state, false)}</span
+          ><span class="truncate text-xs leading-4 text-muted-foreground"
+            >{text("rowCloud")}</span
+          ></span
         >
       </div>
-      <Switch
-        checked={b.on}
-        onCheckedChange={(on) =>
-          b.machine && deliver({ machine: b.machine }, on)}
-        aria-label={text("agentSwitch", { name: `@${b.name}` })}
-      />
+      <span class="grid size-9 shrink-0 place-items-center"
+        ><Switch
+          checked={b.on}
+          onCheckedChange={(on) =>
+            b.machine && deliver({ machine: b.machine }, on)}
+          aria-label={text("agentSwitch", { name: `@${b.name}` })}
+        /></span
+      >
     </div>
   {/each}
 

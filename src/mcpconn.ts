@@ -7,7 +7,7 @@ import type { ErrorCode } from "../shared/errorCodes";
 // as a tab of the doc panel.
 // - Scope: "room" = every member (and their Claudes) sees it, each signed in with their own account; "me" = only the
 //   owner and their Claudes. No pasted tokens: every call carries the caller's identity seal (and, when the server asks,
-//   their own OAuth sign-in).
+//   their own OAuth sign-in, or the Studio session of a person for a server that takes Studio's login).
 // - The app's HTML (`ui://` resource) is served with a CSP built from the resource's own `_meta.ui.csp` and runs in an
 //   iframe of the sandbox proxy (https://<hash>.apps.decocms.com/sandbox.html, repo decocms/sandbox); its tools/call go
 //   through the host page to /call here.
@@ -15,6 +15,7 @@ import type { ErrorCode } from "../shared/errorCodes";
 import * as z from "zod/mini";
 import { toolList, cachedTools, type Tool } from "./mcpTools";
 import type { Context, Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { ConnectionContext } from "../shared/schemas";
 import { record } from "../shared/validation";
 import type { Ctx, Env } from "./index";
@@ -25,8 +26,11 @@ import { bookStub, isMember } from "./rooms";
 import { connectionIdentity } from "./connectionIdentity";
 import { AuthNeeded, finishAuth, forget, identityJwt, signedInTo, startAuth, tokenFor } from "./mcpauth";
 
-/** Who is looking: every call carries their identity seal, and their own sign-in when the server wants one. */
-export type Who = { email: string; room: string; origin: string };
+/** Who is looking: every call carries their identity seal, and their own sign-in when the server wants one. `studio`: the
+ *  Studio session of their deco.chat sign-in. An agent has none. */
+export type Who = { email: string; room: string; origin: string; studio?: StudioSession };
+/** For the servers that take Studio's login (src/auth.ts studioSession): does this one, and the person's token for it. */
+export type StudioSession = { takenBy(url: string): Promise<boolean>; token(url: string): Promise<string | null> };
 
 export type Conn = StoredConnection;
 // A server's tools as it lists them (external input): checked when listed and again when read back from D1, so the
@@ -112,32 +116,39 @@ export async function readMcpAnswer(r: Response, id: number): Promise<unknown> {
   }
   throw new Error("o servidor MCP não respondeu essa chamada");
 }
-/** 401: this person has to sign in there (the app shows "Entrar"). */
-function needsSignIn(r: Response, url: string) {
-  if (r.status !== 401) return;
+/** 401: this person has to sign in there (the app shows "Entrar"). A 403 to their Studio session too: that account may not
+ *  use the server, and with a sign-in of their own there they can choose another one. */
+function needsSignIn(r: Response, url: string, studio: boolean) {
+  if (r.status !== 401 && !(studio && r.status === 403)) return;
   const e = new AuthNeeded(new URL(url).host) as AuthNeeded & { wwwAuth?: string | null };
   e.wwwAuth = r.headers.get("www-authenticate");
   r.body?.cancel();
   throw e;
 }
-async function init(url: string, token: string | null, identity?: string) {
+async function init(url: string, token: string | null, identity?: string, studio = false) {
   const id = ++rpcId;
   const r = await post(url, token, { jsonrpc: "2.0", id, method: "initialize", params: { protocolVersion: PROTOCOL, capabilities: { extensions: { [UI_EXT]: { mimeTypes: [MIME_APP] } } }, clientInfo: { name: "deco-chat", version: "1" } } }, null, identity);
-  needsSignIn(r, url);
+  needsSignIn(r, url, studio);
   const session = r.headers.get("mcp-session-id");
   const result = await readMcpAnswer(r, id);
   await post(url, token, { jsonrpc: "2.0", method: "notifications/initialized" }, session, identity).then((x) => x.body?.cancel()).catch(() => {});
   return { session, result };
 }
+/** The person's token for a server: their own sign-in there, else their Studio session when the server takes it. The MCP
+ *  session is per person and sign-in: `key` names it. */
+async function signedWith(env: Env, c: Pick<Conn, "id" | "url">, who: Who) {
+  const own = await tokenFor(env, who.origin, who.email, c.url);
+  const studio = own ? null : ((await who.studio?.token(c.url)) ?? null);
+  return { token: own ?? studio, key: `${c.id}:${who.email}${studio ? ":studio" : ""}`, studio: !!studio };
+}
 export async function rpc(env: Env, c: Pick<Conn, "id" | "url">, method: string, params: unknown, who: Who) {
-  const token = await tokenFor(env, who.origin, who.email, c.url);
+  const { token, key, studio } = await signedWith(env, c, who);
   const identity = await identityJwt(env, who.origin, { email: who.email, room: who.room, aud: c.url });
-  const key = `${c.id}:${who.email}`; // sessions per person: each one signs in on their own
   for (let attempt = 0; ; attempt++) {
-    if (!sessions.has(key)) sessions.set(key, (await init(c.url, token, identity)).session);
+    if (!sessions.has(key)) sessions.set(key, (await init(c.url, token, identity, studio)).session);
     const id = ++rpcId;
     const r = await post(c.url, token, { jsonrpc: "2.0", id, method, params }, sessions.get(key), identity);
-    needsSignIn(r, c.url);
+    needsSignIn(r, c.url, studio);
     if ((r.status === 404 || r.status === 400) && attempt === 0 && sessions.get(key)) { sessions.delete(key); await r.body?.cancel(); continue; }
     return readMcpAnswer(r, id);
   }
@@ -160,7 +171,7 @@ export async function callTool(env: Env, c: Conn, name: string, args: unknown, w
 }
 
 /** Links a remote MCP server to a room (the app's Conectar MCP, MCP connect_mcp, `deco-chat connect`). Throws a user-facing Error. */
-export async function createConn(env: Env, book: string, email: string, b: { url?: unknown; token?: unknown; scope?: unknown; title?: unknown }, wait: (p: Promise<unknown>) => void, track: (env: Env, name: string, o: object) => Promise<unknown>, origin = DEFAULT_ORIGIN) {
+export async function createConn(env: Env, book: string, email: string, b: { url?: unknown; token?: unknown; scope?: unknown; title?: unknown }, wait: (p: Promise<unknown>) => void, track: (env: Env, name: string, o: object) => Promise<unknown>, origin = DEFAULT_ORIGIN, studio?: StudioSession) {
   const raw = String(b.url ?? "").trim();
   // Local dev may point at a loopback MCP (the test server); prod only reaches public hosts.
   const local = env.DEV_EMAIL && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(raw);
@@ -172,14 +183,16 @@ export async function createConn(env: Env, book: string, email: string, b: { url
   if ((n?.n ?? 0) >= MAX_CONNS) throw new Error(`no máximo ${MAX_CONNS} conexões por sala`);
   const cid = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   const sealed = { enc: null, iv: null };
-  const who: Who = { email, room: book, origin };
+  const who: Who = { email, room: book, origin, studio };
   // A server that asks its own sign-in is linked anyway: the tools come after this person signs in (needs_sign_in).
   let result: unknown = null, tools: Tool[] = [], needsAuth = false;
   try {
-    const first = await init(ok.url, null, await identityJwt(env, origin, { email, room: book, aud: ok.url }));
+    const c = { id: cid, url: ok.url };
+    const as = (await studio?.takenBy(ok.url)) ? await signedWith(env, c, who) : { token: null, key: `${cid}:${email}`, studio: false };
+    const first = await init(ok.url, as.token, await identityJwt(env, origin, { email, room: book, aud: ok.url }), as.studio);
     result = first.result;
-    sessions.set(`${cid}:${email}`, first.session);
-    tools = await listTools(env, { id: cid, url: ok.url }, who);
+    sessions.set(as.key, first.session);
+    tools = await listTools(env, c, who);
   } catch (e) {
     if (!(e instanceof AuthNeeded)) throw e;
     needsAuth = true;
@@ -288,15 +301,22 @@ export function mountConnections(app: Hono<Ctx>, deps: { isMember: (db: D1Databa
 /** The typed routes' side (src/api.ts): the signed-in person's view of a room's connections. Room membership
  *  is checked by the route; a failure is { error, status } (401 + sign_in = sign in on that server first). */
 export type ConnFail = { error: string; status: 400 | 401 | 403 | 404 | 429 | 502; sign_in?: true; code?: ErrorCode };
-export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, email: string, origin: string, track: (env: Env, name: string, o: object) => Promise<unknown>) {
-  const who = (room: string): Who => ({ email, room, origin });
-  const fail = (e: unknown, status: 400 | 502 = 502): ConnFail =>
-    e instanceof AuthNeeded ? { error: e.message, status: 401, sign_in: true } : { error: e instanceof Error ? e.message : String(e), status };
+export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, email: string, origin: string, track: (env: Env, name: string, o: object) => Promise<unknown>, studio?: StudioSession) {
+  const who = (room: string): Who => ({ email, room, origin, studio });
+  const fail = (e: unknown, status: 400 | 502 = 502): ConnFail => {
+    if (e instanceof HTTPException) throw e; // the answer itself: the browser repeats the request (src/auth.ts studioSession)
+    return e instanceof AuthNeeded ? { error: e.message, status: 401, sign_in: true } : { error: e instanceof Error ? e.message : String(e), status };
+  };
   const missing: ConnFail = { error: "conexão não encontrada", status: 404 };
   return {
     async list(room: string) {
       const signed = await signedInTo(env, email);
-      return ConnectionsResult.parse({ connections: (await listConns(env, room, email)).map((x) => publicConn(x, email, signed)) });
+      const connections = await Promise.all((await listConns(env, room, email)).map(async (x) => {
+        // Studio did not answer: yes, so that the page asks first. The call finds out.
+        const session = !signed.has(x.url) && (await studio?.takenBy(x.url).catch(() => true));
+        return { ...publicConn(x, email, signed), ...(session ? { studio_session: true } : {}) };
+      }));
+      return ConnectionsResult.parse({ connections });
     },
     identity(room: string, cid: string) {
       return connectionIdentity(room, cid, {
@@ -304,14 +324,14 @@ export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void },
         member: (id) => isMember(env.DB, id, email),
         connection: (id, connectionId) => getConn(env, id, connectionId, email),
         allowed: async () => (await env.AGENT_LIMIT.limit({ key: `ident:${email}` })).success,
-        signedIn: async (url) => !!(await env.DB.prepare("SELECT 1 FROM mcp_grants WHERE email = ? AND resource = ?").bind(email, url).first()),
+        signedIn: async (url) => !!(await env.DB.prepare("SELECT 1 FROM mcp_grants WHERE email = ? AND resource = ?").bind(email, url).first()) || !!(await studio?.takenBy(url)),
         sign: (id, url) => identityJwt(env, origin, { email, room: id, aud: url }),
         track: (id, url) => ctx.waitUntil(track(env, "mcp_identity", { user: email, dims: { book: id, host: new URL(url).host } })),
       });
     },
     async create(room: string, b: { url?: string; scope?: string; title?: string; token?: unknown }) {
       if (!(await env.LOGIN_LIMIT.limit({ key: `mcp:${email}` })).success) return { error: "Muitas tentativas. Espera um minuto.", status: 429 } satisfies ConnFail;
-      try { return { ok: true as const, connection: await createConn(env, room, email, b, (p) => ctx.waitUntil(p), track, origin) }; }
+      try { return { ok: true as const, connection: await createConn(env, room, email, b, (p) => ctx.waitUntil(p), track, origin, studio) }; }
       catch (e) { return fail(e, 400); }
     },
     async remove(room: string, cid: string) {

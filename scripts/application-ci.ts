@@ -317,6 +317,13 @@ try {
               args: [],
               output: resolve(reportDirectory, "phone-slide"),
             },
+            // An address that opens an app with the person's deco Studio account asks first.
+            {
+              name: "question before the deco Studio account",
+              script: "scripts/studio-session-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "studio-session"),
+            },
           ]
         : [
             {

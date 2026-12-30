@@ -3742,9 +3742,10 @@ async function call(
           },
         }),
       );
+      const plainName = (s: string) => s.replace(/[^\p{L}\p{N} .:_-]/gu, "");
       // Every report also lands in deco.chat's product room, so the team sees it (test people left out).
       // Posted as @vibe in a room people trust: only for members of that room (anyone else's report is just counted).
-      // Not while @vibe's posts are off (src/vibePosts.ts): the report is still counted above.
+      // It also posts while @vibe's other posts are off (VIBE_POSTS_ALWAYS in src/vibePosts.ts).
       const member =
         vibeMayPost("issue") &&
         env.ISSUES_ROOM &&
@@ -3755,11 +3756,18 @@ async function call(
       if (env.ISSUES_ROOM && member && !isTestEmail(me.email))
         ctx.waitUntil(
           bookStub(env, env.ISSUES_ROOM)
-            .issuePost(
-              env.ISSUES_ROOM,
-              `**${kind}** · ${(model || me.client || "Claude").replace(/[^\p{L}\p{N} .:_-]/gu, "")} · ${me.email.split("@")[0]}`,
+            .issuePost(env.ISSUES_ROOM, {
+              kind,
               what,
-            )
+              who: me.email.split("@")[0],
+              model: plainName(model || "Claude"),
+              client: plainName(me.client || ""),
+              // A link works only to a message of that same room.
+              messageId:
+                id === env.ISSUES_ROOM && Number(a.message_id) > 0
+                  ? Math.trunc(Number(a.message_id))
+                  : undefined,
+            })
             .catch(() => {}),
         );
       return {
