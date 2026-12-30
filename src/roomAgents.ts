@@ -23,7 +23,10 @@ import { CHANNEL_KIND } from "../shared/channelBot";
 
 /** The table in its shape after the agent entity (owner, Dec 2026). agent_id is the agent (`agents`, a real foreign key,
  *  one row per agent). */
-export const ROOM_AGENTS_TABLE = `(id TEXT PRIMARY KEY, email TEXT NOT NULL, book_id TEXT NOT NULL, machine_id TEXT, agent_id TEXT NOT NULL REFERENCES agents (id), name TEXT NOT NULL, kind TEXT, role TEXT, persona_id TEXT, on_ INTEGER NOT NULL DEFAULT 0, switched_at INTEGER, runner_at INTEGER, started_at INTEGER, off_reason TEXT, off_at INTEGER, removed_at INTEGER, avatar INTEGER, off_detail TEXT, retries INTEGER)`;
+export const ROOM_AGENTS_TABLE = `(id TEXT PRIMARY KEY, email TEXT NOT NULL, book_id TEXT NOT NULL, machine_id TEXT, agent_id TEXT NOT NULL REFERENCES agents (id), name TEXT NOT NULL, kind TEXT, role TEXT, persona_id TEXT, on_ INTEGER NOT NULL DEFAULT 0, switched_at INTEGER, runner_at INTEGER, started_at INTEGER, off_reason TEXT, off_at INTEGER, removed_at INTEGER, avatar INTEGER, off_detail TEXT, retries INTEGER, reads INTEGER)`;
+/** 1: a member let this channel bot read the room (src/channelBot.ts `letRead`). NULL: it gets only the lines sent to
+ *  it. Each call of a bot reads the column, so src/index.ts checks it (CHECKED_COLUMNS). */
+export const ROOM_AGENTS_READS_ALTER = `ALTER TABLE room_agents ADD COLUMN reads INTEGER`;
 /** Why its agent last failed, and when (src/switchSettle.ts settleSwitches); NULL: none since its person last
  *  switched it. Older rows: why the server turned the switch off (it no longer does). In ROOM_AGENTS_TABLE, and added by these ALTERs (src/index.ts) to a table rebuilt before them. */
 export const ROOM_AGENTS_ALTERS = [
@@ -38,6 +41,7 @@ export const ROOM_AGENTS_ALTERS = [
   // How many times in a row the server opened its runner's agent again after it failed (src/switchSettle.ts); 0 when it
   // listens, or its person or its machine's return turns it on again.
   `ALTER TABLE room_agents ADD COLUMN retries INTEGER`,
+  ROOM_AGENTS_READS_ALTER,
 ];
 /** The @name is unique per person and room among the live seats: a removed agent's name can be used again. */
 export const ROOM_AGENTS_NAME_INDEX = `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_name_live ON room_agents (email, book_id, name) WHERE removed_at IS NULL`;

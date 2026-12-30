@@ -911,6 +911,7 @@ const EN: Readonly<Record<string, string>> = {
   Bots: "Bots",
   "Adicionar bot": "Add bot",
   "Bot instalado nesta sala": "Bot installed in this room",
+  "Lê as mensagens desta sala": "Reads this room's messages",
   "Este bot recebe o que for dirigido a ele nesta sala (só mensagens públicas).":
     "This bot receives what is addressed to it in this room (public messages only).",
   "Nome do bot": "Bot name",

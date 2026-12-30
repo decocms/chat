@@ -4,6 +4,7 @@ import {
   botAvatar,
   botImageRoute,
   botMembersRoute,
+  botMessagesRoute,
   botPostRoute,
   botThreadRoute,
 } from "./channelBot";
@@ -123,6 +124,7 @@ export { Person } from "./person";
 import { markListening, poke, pokeRoom, SESSION_UNTIL } from "./person";
 import {
   ROOM_AGENTS_ALTERS,
+  ROOM_AGENTS_READS_ALTER,
   ROOM_AGENTS_NAME_INDEX,
   ROOM_AGENTS_SCHEMA,
   ROOM_SESSIONS_INDEXES,
@@ -393,6 +395,10 @@ const CHECKED_COLUMNS = [
   { probe: `SELECT archived_by FROM books LIMIT 0`, alter: ARCHIVED_BY_ALTER },
   { probe: `SELECT read_id FROM for_you LIMIT 0`, alter: FOR_YOU_READ_ALTER },
   { probe: `SELECT icon_tint FROM books LIMIT 0`, alter: ICON_TINT_ALTER },
+  {
+    probe: `SELECT reads FROM room_agents LIMIT 0`,
+    alter: ROOM_AGENTS_READS_ALTER,
+  },
 ];
 // Columns added after launch; ALTER fails harmlessly once they exist.
 const ALTERS = [
@@ -1082,6 +1088,7 @@ app.post("/hooks/:id/:token", hookRoute);
 app.post("/hooks/:id", hookRoute);
 // A channel bot's answer: public, its token (Bearer) is the key (src/channelBot.ts).
 app.get("/bot/:id/rooms/:room/members", botMembersRoute);
+app.get("/bot/:id/rooms/:room/messages", botMessagesRoute);
 app.post("/bot/:id/rooms/:room/post", botPostRoute);
 app.post("/bot/:id/rooms/:room/image", botImageRoute);
 app.post("/bot/:id/rooms/:room/ack", botAckRoute);

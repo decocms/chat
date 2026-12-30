@@ -700,6 +700,7 @@ export interface ApiServices {
       botId: string,
       proof?: string,
     ): Promise<InstalledBot | BotFail>;
+    allowRead(roomId: string, botId: string): Promise<Bot | BotFail>;
     resume(roomId: string, botId: string): Promise<Bot | BotFail>;
     setAvatar(
       roomId: string,
@@ -3587,6 +3588,18 @@ export const botsApi = hooksApi
     return "error" in r
       ? c.json(botFail(r), r.status)
       : c.json(r satisfies InstalledBot, 200, noStore);
+  })
+  // You let a bot that is already here read the room; an install says it with `reads`.
+  .post("/api/books/:id/bots/:botId/reads", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.bots.allowRead(id, c.req.param("botId"));
+    return "error" in r
+      ? c.json(botFail(r), r.status)
+      : c.json(r satisfies Bot, 200, noStore);
   })
   .post("/api/books/:id/bots/:botId/resume", async (c) => {
     const svc = c.get("svc"),

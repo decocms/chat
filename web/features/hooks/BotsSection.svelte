@@ -345,7 +345,14 @@
             onclick={() => void removeImage(bot)}
             ><Icon icon="trash-01" /></IconButton
           >{/if}
-        <span class="min-w-0 flex-1 truncate">{bot.name}</span>
+        <span class="min-w-0 flex-1">
+          <span class="block truncate">{bot.name}</span>
+          {#if bot.reads}<span
+              data-bot-reads
+              class="block truncate text-xs text-muted-foreground"
+              >{t("Lê as mensagens desta sala")}</span
+            >{/if}
+        </span>
         <BotTag label={t("Bot instalado nesta sala")} />
         <IconButton
           variant="ghost-destructive"

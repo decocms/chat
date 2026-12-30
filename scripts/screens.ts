@@ -11,6 +11,7 @@ import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { $ } from "bun";
+import { openRoomPane } from "./browser-fixtures";
 import { galleryPath, serveBuiltGallery } from "./browser-static-gallery";
 import { dmId } from "../src/dm";
 import { MIN_CLI } from "../src/minCli";
@@ -9199,9 +9200,9 @@ async function webhookMessageScreens(
 
 /**
  * The channel bot's picture (--bot-avatar): a new room with two bots on the local Worker, one with a picture and one
- * without, and a line from the first. It saves People's Bots section and the "Adicionar bot" dialog with the picker
- * at 1440 px, and the bot's line (picture and BOT tag) at 1440 px and 390 px, light and dark. Test data only: the
- * picture is drawn here and the bots' URL is a made-up https one (nothing calls it).
+ * without, which reads the room, and a line from the first. It saves the bot's line (picture and BOT tag) and People's
+ * Bots section at 1440 px and 390 px, and the "Adicionar bot" dialog with the picker at 1440 px, light and dark. Test
+ * data only: the picture is drawn here and the bots' URL is a made-up https one (nothing calls it).
  */
 async function botAvatarScreens(
   browser: import("playwright").Browser,
@@ -9224,16 +9225,20 @@ async function botAvatarScreens(
     body: JSON.stringify({ title: "Sala com bots" }),
   });
   const { id } = (await made.json()) as { id: string };
-  const install = async (name: string) =>
+  const install = async (name: string, reads = false) =>
     (await (
       await call(`/api/books/${id}/bots`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name, url: "https://bot.example.com/deco" }),
+        body: JSON.stringify({
+          name,
+          url: "https://bot.example.com/deco",
+          reads,
+        }),
       })
     ).json()) as { id: string; token: string };
   const deploy = await install("Deploy bot");
-  await install("Alertas");
+  await install("Alertas", true);
   // A 128 px picture drawn in the browser, so no file is kept.
   const draw = await browser.newPage();
   const png = Buffer.from(
@@ -9294,17 +9299,15 @@ async function botAvatarScreens(
       const message = `bot-message-${scheme}-${width}.png`;
       await page.screenshot({ path: join(out, message) });
       shots.push(message);
+      await openRoomPane(page, "people");
+      const bots = page.locator("[data-bots]:visible");
+      await bots.locator("[data-bot-image] img").first().waitFor();
+      await bots.locator("[data-bot-reads]").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+      const section = `bot-section-${scheme}-${width}.png`;
+      await page.screenshot({ path: join(out, section) });
+      shots.push(section);
       if (!phone) {
-        const pane = page.locator('[data-room-pane-button="people"]');
-        if ((await pane.getAttribute("aria-pressed")) !== "true")
-          await pane.click();
-        const bots = page.locator("[data-bots]");
-        await bots.waitFor();
-        await bots.locator("[data-bot-image] img").first().waitFor();
-        await page.waitForTimeout(500);
-        const section = `bot-section-${scheme}-${width}.png`;
-        await page.screenshot({ path: join(out, section) });
-        shots.push(section);
         await bots.locator("[data-bot-add]").click();
         const dialog = page.locator("[data-bot-dialog]");
         await dialog.waitFor();

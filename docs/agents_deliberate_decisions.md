@@ -10617,3 +10617,20 @@ an image somewhere else.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-30 · feat/bot-reads-its-room · A channel bot reads its room when a member lets it
+
+- Agent: claude-opus-5-6
+- Context: Viktor asked that a system that has its bot in a room reads the room with the bot. Today it must keep the login of a person who is in the room, which has that person's full access and stops when they leave. The maintainer confirms the points below in the review.
+- Decision:
+  - The permission is for one bot in one room (`room_agents.reads`). A member gives it, with `reads` at the install or with `POST .../bots/:botId/reads` for a bot that is already there. Any member can, as any member can install a bot or remove it, and the bot's row in Pessoas says to everybody that it reads the room.
+  - The bots that are installed today read nothing new. No migration turns it on. A system that already reads a room with a member's login can turn it on with that login, and then stop using the login.
+  - The dialog "Adicionar bot" does not offer it: a bot that is added there gets the lines sent to it, as before.
+  - A private room is never read by a bot.
+  - A bot reads less than a member sees: what people and agents say in the open room, with no email and with only the name, type and size of a file.
+  - A bot that reads the room can also ask if the person who wrote a line is at some email domains (`author_of`). It answers yes or no.
+  - An app that only puts a bot in a room still needs a login with the person's full access. A narrower login is left for later.
+- Other options: let all bots read (a bot that was accepted for the lines sent to it would get more); send each line of the room to the bot's URL (each system would have to keep a copy of the room); ask the room to approve (one more step, for something that each member can already read).
+- Risk: medium. After a member lets it, an outside system gets what is said in that room.
+- Undo: revert the pull request. The column stays, with no use.
+- Status: open
