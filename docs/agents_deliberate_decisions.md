@@ -10507,3 +10507,19 @@ an image somewhere else.
 - Risk: low. From the release on, the signup numbers go up to the real ones, so they do not compare with the days before.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-30 · feat/agent-add-dialog · Your agents always in view, and one "Adicionar agent" dialog
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for "Adicionar agent" always at the bottom, a dialog in place of the popover, no cloud option, and a "gif" of opening Claude Code and typing the prompt. He approved the mock (thread 0d4fa0f9, msgs 11150, 11287 and 11288). Some details of the build were left to the agent.
+- Decision:
+  - The "gif" is drawn in code (`AgentTutorial.svelte`, with its times in `tutorial.ts`), not an image file. It is sharp at every size, is in Portuguese and English, and shows the person's own prompt. With reduced motion it is the last picture, still.
+  - One click on an agent of a computer adds it with the next free name. The name and the folder are not asked: the pencil of its row changes them. When the server says that the name is in use (409), the next name is tried, up to 5 times.
+  - A browser remembers how many agents a room had (`footShape.ts`), so the loading list has as many rows and nothing jumps.
+  - On a phone, the room's top bar has your agents' marks. They open the list, or the dialog when you have no agent.
+  - A cloud agent that a room already has stays in the list with its switch. Only the way to add one left the dialog.
+  - New components: `AgentAddRow` (the same row in the list and in its skeleton) and `AgentTutorial`.
+- Other options: a recorded GIF or video (one language, blurry on some screens, and a new recording for each change of the prompt); keep the name and folder step (one more step for each agent).
+- Risk: medium. The way to connect the first agent changes for everyone.
+- Undo: Revert the commit.
+- Status: open

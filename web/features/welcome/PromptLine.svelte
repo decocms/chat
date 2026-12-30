@@ -22,7 +22,7 @@
     prompt: string;
     copied?: "idle" | "done" | "failed";
     box?: boolean;
-    /** With `box`, on a phone: the button's text, and it opens the share sheet with the prompt in place of copying. */
+    /** With `box`, on a phone: the button's text, under the prompt, and it opens the share sheet with it in place of copying. */
     share?: string;
   } = $props();
   const say = (key: "copyPrompt" | "copied" | "copyFailed") =>
@@ -67,7 +67,10 @@
       type="button"
       data-welcome-prompt
       onclick={copy}
-      class="block w-full cursor-pointer rounded-control bg-muted py-2 pr-40 pl-3 text-left font-mono text-xs/[1.375rem] text-foreground"
+      class={[
+        "block w-full cursor-pointer rounded-control bg-muted py-2 pl-3 text-left font-mono text-xs/[1.375rem] text-foreground",
+        shares ? "pr-3" : "pr-40",
+      ]}
       ><span
         bind:this={box}
         class="block h-11 overflow-y-auto break-words whitespace-pre-wrap"
@@ -75,7 +78,7 @@
       ></button
     ><Button
       size="sm"
-      class="absolute top-1.5 right-1.5"
+      class={shares ? "mt-2 w-full" : "absolute top-1.5 right-1.5"}
       data-prompt-copy
       onclick={copy}
       >{#if shares}<Icon icon="share-06" size={14} />{share}{:else}<Icon
