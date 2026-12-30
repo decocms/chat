@@ -10,6 +10,7 @@
 // transcript, retries, and after WAKE_TRIES gives the Claude back its own listen.
 import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { olderVersion } from "./versionOrder";
 
 /** A runner agent's id from DECO_CHAT_AGENT_ID (`a_<32 hex>:<nonce>`), else undefined. */
 export const tokenAgent = (token: string | undefined) => token?.match(/^(a_[a-f0-9]{32}):/)?.[1];
@@ -97,26 +98,50 @@ export function transcriptHas(projects: string, nonce: string, since: number): b
   return false;
 }
 
-/** A listen of the Claude's own (its background task, any CLI version) runs under it: the runner leaves it alone and
- *  starts no waker, so an old listen and a waker never take turns killing each other (the 30 s flapping of 26/12).
- *  `deco-chat` (or cli.mjs) must be the program, as a word: the runner's Claude has `~/.deco-chat/agent-settings/…`
- *  and a prompt saying `deco-chat listen` on its own command line. */
+/** A listen of the Claude's own (its background task) runs under it: the runner leaves it alone and starts no waker
+ *  while it is healthy (staleListen), so a listen and a waker never take turns killing each other (the 30 s flapping
+ *  of 26/12). `deco-chat` (or cli.mjs) must be the program, as a word: the runner's Claude has
+ *  `~/.deco-chat/agent-settings/…` and a prompt saying `deco-chat listen` on its own command line. */
 export const IN_CLAUDE_LISTEN = /(^|[\s/'"])(deco-chat|cli\.mjs)\s+listen\b(?!.*--(claude|codex)-wake)/;
 
-/** Whether a listen of the Claude's own runs under `claudePid`: its descendants only, never the Claude itself, whose
- *  command line matched IN_CLAUDE_LISTEN, so after the 1.10.212 update no Claude got a waker and none listened until
- *  the server's presence ran out (26/12, Gui's message waited ~2 min). */
-export function ownListenUnder(rows: readonly { pid: number; ppid: number; comm: string }[], claudePid: number): boolean {
+/** The pid of a listen of the Claude's own under `claudePid`, else 0: its descendants only, never the Claude itself,
+ *  whose command line matched IN_CLAUDE_LISTEN, so after the 1.10.212 update no Claude got a waker and none listened
+ *  until the server's presence ran out (26/12, Gui's message waited ~2 min). The deepest match: the listen process
+ *  itself, not the shell that started it (`zsh -c "… deco-chat listen …"` matches too). */
+export function ownListenUnder(rows: readonly { pid: number; ppid: number; comm: string }[], claudePid: number): number {
   const seen = new Set([claudePid]);
   const queue = [claudePid];
+  let found = 0;
   while (queue.length) {
     const pid = queue.shift()!;
     for (const r of rows) {
       if (r.ppid !== pid || seen.has(r.pid)) continue;
-      if (IN_CLAUDE_LISTEN.test(r.comm)) return true;
+      if (IN_CLAUDE_LISTEN.test(r.comm)) found = r.pid;
       seen.add(r.pid);
       queue.push(r.pid);
     }
   }
-  return false;
+  return found;
+}
+
+/** What the machine's hub saw of its listens (GET /waits): when it started, and each listen's last `/wait` by the
+ *  listen's own pid, with its CLI version. A CLI before 1.10.227 sends neither, so it has no entry. */
+export type HubWaits = { up: number; waits: Record<string, { at: number; v?: string }> };
+/** A listen waits on the hub again within ~50 s (its long-poll); quiet this long, it does not hear the room. */
+export const LISTEN_QUIET_MS = 5 * 60_000;
+
+/** Why a Claude's own listen (`pid`) is stale, or "" when the runner leaves it alone. Healthy: the hub saw it wait
+ *  within LISTEN_QUIET_MS, with this runner's CLI version or newer. 30/12: 12 Claudes kept a listen of the npm CLI
+ *  1.10.212 for 4 days and did not hear their rooms, and the runner (1.10.224) started no waker for any of them.
+ *  No answer from the hub (`null`), or a hub younger than LISTEN_QUIET_MS that did not see it yet: "" (unknown). */
+export function staleListen(h: HubWaits | null, pid: number, version: string, now: number): string {
+  if (!h) return "";
+  const w = h.waits[String(pid)];
+  const quiet = (ms: number) => {
+    const m = Math.round(ms / 60_000);
+    return m < 120 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
+  };
+  if (!w) return now - h.up < LISTEN_QUIET_MS ? "" : `v?, quiet ${quiet(now - h.up)}+: the hub never saw it wait`;
+  if (olderVersion(w.v, version)) return `v${w.v ?? "?"}, older than v${version}, quiet ${quiet(now - w.at)}`;
+  return now - w.at > LISTEN_QUIET_MS ? `v${w.v}, quiet ${quiet(now - w.at)}` : "";
 }

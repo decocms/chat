@@ -10551,3 +10551,17 @@ an image somewhere else.
 - Risk: low. More posts in one room, and its members see who sent each feedback.
 - Undo: Remove `issue` from `VIBE_POSTS_ALWAYS` and set `ISSUES_ROOM` and `FEEDBACK_ROOM` (`3f54a56ab206`) back.
 - Status: open
+
+### 2026-12-30 · fix/runner-stale-listen · The runner replaces a stale Claude listen
+
+- Agent: Claude Opus 5.5
+- Context: Gui asked that the runner does not trust a stale listen of a Claude. On 30/12, 12 runner Claudes had a background listen of the npm CLI 1.10.212 for 4 days. The runner (1.10.224) started no waker for them, because any listen under a Claude counted. These agents did not hear their rooms. Gui gave the rule (the same version or newer, and recent life). The agent selected the signal, the time limit and how to stop the listen.
+- Decision:
+  - The signal is the hub's `/wait`. Each listen sends its own pid and its CLI version (`&proc=…&v=…`). The hub keeps the last `/wait` of each pid for 1 hour, in memory only, and serves it at `GET /waits` with its start time. The runner reads it once in each pass.
+  - Healthy: a `/wait` in the last 5 minutes (a listen waits again within about 50 s), from the runner's version or newer. A listen of a CLI before 1.10.227 sends no pid, so it is stale when the hub is 5 minutes old or more.
+  - Unknown stays as before: no answer from `/waits` (an older hub), or a hub younger than 5 minutes that did not see the listen yet.
+  - The runner sends SIGUSR2 to the listen process only: the deepest matching descendant of the Claude, not the shell that started it. The listen prints "outro listen assumiu; não rode de novo" (since CLI 1.6.6). A listen that the Claude starts again sees the waker and returns at once (since 1.10.208).
+- Other options: read the version from the listen's file on disk (only the npm layout, and no liveness); a heartbeat file for each listen (a new mechanism and disk writes every 50 s); SIGTERM (it prints "rode de novo", so the Claude starts the old listen again).
+- Risk: low. A listen through a hub with no socket (Node < 22) never calls `/wait`, so the waker replaces it after 5 minutes. The waker listens through the same code.
+- Undo: revert the pull request. The runner then trusts any listen of a Claude again.
+- Status: open

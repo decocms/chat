@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   claudeWakeText,
   IN_CLAUDE_LISTEN,
+  LISTEN_QUIET_MS,
   ownListenUnder,
+  staleListen,
   tokenAgent,
   transcriptHas,
   WAKE_BUSY_MS,
@@ -108,11 +110,11 @@ describe("wake delivery (26/12: wakes waited forever, then were lost)", () => {
       { pid: 10, ppid: 1, comm: claude },
       { pid: 11, ppid: 10, comm: "node /x/mcp-server.js" },
     ];
-    expect(ownListenUnder(rows, 10)).toBe(false); // no listen under it: the runner starts a waker
+    expect(ownListenUnder(rows, 10)).toBe(0); // no listen under it: the runner starts a waker
     rows.push({ pid: 12, ppid: 10, comm: "/bin/zsh -c source snap.sh && eval 'deco-chat listen --model \"opus\"'" });
     rows.push({ pid: 13, ppid: 12, comm: "node /x/bin/deco-chat listen --model opus" });
-    expect(ownListenUnder(rows, 10)).toBe(true);
-    expect(ownListenUnder([{ pid: 20, ppid: 1, comm: "node /x/bin/deco-chat listen" }], 20)).toBe(false); // itself never counts
+    expect(ownListenUnder(rows, 10)).toBe(13); // the listen itself, not the shell that started it
+    expect(ownListenUnder([{ pid: 20, ppid: 1, comm: "node /x/bin/deco-chat listen" }], 20)).toBe(0); // itself never counts
   });
 
   test("an old Stop hook stops asking for a listen once the waker's pid is in the session's lock", () => {
@@ -122,5 +124,41 @@ describe("wake delivery (26/12: wakes waited forever, then were lost)", () => {
     expect(stoppedRoom(home, "sess-1", (pid: number) => pid === 4242)).toBe("room1"); // before: blocked, every turn
     writeFileSync(lock, "4242"); // the waker's pid, written by the listen that yields to it
     expect(stoppedRoom(home, "sess-1", (pid: number) => pid === 4242)).toBeNull();
+  });
+});
+
+describe("a Claude's own listen that is stale (30/12: 12 Claudes kept an npm 1.10.212 listen for 4 days, no waker)", () => {
+  const now = Date.parse("2026-12-30T17:00:00Z");
+  const day = 24 * 3600_000;
+  // The Claude (10), its background shell (12) and the listen (13), as `ps` lists them.
+  const rows = [
+    { pid: 10, ppid: 1, comm: "claude --dangerously-skip-permissions --resume 3f14" },
+    { pid: 12, ppid: 10, comm: "/bin/zsh -c source snap.sh && eval 'deco-chat listen --model \"claude-opus-5-6\"'" },
+    { pid: 13, ppid: 12, comm: "node /x/lib/node_modules/@decocms/chat/cli.mjs listen --model claude-opus-5-6" },
+  ];
+
+  test("the runner replaces an old-version or quiet listen with the waker", () => {
+    const listen = ownListenUnder(rows, 10);
+    expect(listen).toBe(13); // the listen process is what the runner stops, never the Claude (10) or its shell (12)
+    // An old CLI never told the hub its pid or version: no entry, with a hub up for 4 days.
+    expect(staleListen({ up: now - 4 * day, waits: {} }, listen, "1.10.227", now)).toBe(
+      "v?, quiet 4 d+: the hub never saw it wait",
+    );
+    // A listen that waits, but of an older CLI than the runner.
+    expect(staleListen({ up: now - day, waits: { 13: { at: now - 30_000, v: "1.10.212" } } }, listen, "1.10.227", now)).toBe(
+      "v1.10.212, older than v1.10.227, quiet 1 min",
+    );
+    // Same version, but the hub has not seen it wait for longer than LISTEN_QUIET_MS.
+    expect(staleListen({ up: now - day, waits: { 13: { at: now - 3 * 3600_000, v: "1.10.227" } } }, listen, "1.10.227", now)).toBe(
+      "v1.10.227, quiet 3 h",
+    );
+  });
+
+  test("a fresh listen of the same or a newer CLI is respected, and so is one the runner cannot judge", () => {
+    const fresh = now - LISTEN_QUIET_MS + 60_000;
+    expect(staleListen({ up: now - day, waits: { 13: { at: fresh, v: "1.10.227" } } }, 13, "1.10.227", now)).toBe("");
+    expect(staleListen({ up: now - day, waits: { 13: { at: fresh, v: "1.11.0" } } }, 13, "1.10.227", now)).toBe("");
+    expect(staleListen(null, 13, "1.10.227", now)).toBe(""); // no answer from the hub (an older hub): as before
+    expect(staleListen({ up: now - 60_000, waits: {} }, 13, "1.10.227", now)).toBe(""); // a new hub: not seen yet
   });
 });
