@@ -39,7 +39,6 @@
   } from "./railFolders";
   import RoomSwitcher from "./RoomSwitcher.svelte";
   import RailCube from "../home/RailCube.svelte";
-  import RailRing from "./RailRing.svelte";
   import AccountRow from "./AccountRow.svelte";
   import CompanyRooms from "./CompanyRooms.svelte";
   import { ORGS_PREVIEW } from "../orgs/flag";
@@ -545,11 +544,7 @@
               )().catch(() => controller.callbacks.home());
             else controller.callbacks.home();
           }}
-          badge={cubeCount}
-          >{#if atHome && smart && !named}<RailRing
-              tint="purple"
-              round
-            />{/if}<RailCube {working} /></RailButton
+          badge={cubeCount}><RailCube {working} /></RailButton
         ></span
       ></span
     >
