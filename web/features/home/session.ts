@@ -1,10 +1,10 @@
 import { get, writable } from "svelte/store";
+import { issueOf } from "../snackbar/errors";
 import type { ArchivedResult } from "../../../shared/schemas";
 import type { PersonalSession } from "./personal";
 import type { RoomTarget } from "./model";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
-const issue = (error: unknown) =>
-  error instanceof Error ? error.message : "network";
+const issue = (error: unknown) => issueOf(error, "network");
 const roomId = (value: string) => {
   if (!/^[a-z0-9]{6,40}$/.test(value)) throw Error("invalid-response");
   return value;
@@ -92,8 +92,15 @@ export function createNewRoomSession(
         busy: false,
       }));
     },
-    /** `org`: the deco organization picked in the dialog (none = a room of no organization). */
-    submit(expected?: NewRoomBinding, org?: string) {
+    /** `org`: the deco organization picked in the dialog (none = a room of no organization). `priv`: "Sala privada"
+     *  is on (shared/privateRoom.ts). `made`: called with the new room's id before the app opens it (the icon picked
+     *  in "Nova sala" uploads then). */
+    submit(
+      expected?: NewRoomBinding,
+      org?: string,
+      priv?: boolean,
+      made?: (id: string) => void,
+    ) {
       const binding = get(state).binding;
       if (
         !binding ||
@@ -109,13 +116,14 @@ export function createNewRoomSession(
       }
       state.update((value) => ({ ...value, busy: true, error: "" }));
       return owner.run(
-        (signal) => personal.api.startRoom(text, signal, org),
+        (signal) => personal.api.startRoom(text, signal, org, priv),
         (created) => {
           if (!owns(binding)) return;
           const id = roomId(created.id);
           if (get(personal.draft).create.trim() === text)
             personal.editCreate("");
           if (created.unknown.length) personal.notice(id, created.unknown);
+          made?.(id);
           state.set({
             open: false,
             inline: false,

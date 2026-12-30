@@ -1,5 +1,7 @@
 <script lang="ts">
   import { prefersReducedMotion } from "svelte/motion";
+  import { railNames } from "../app-navigation/railNames";
+  import { placeLook } from "../app-navigation/tints";
   import AgentFootSkeleton from "../agents/AgentFootSkeleton.svelte";
   import { dmFoot } from "./dmFoot";
   import { onMount, onDestroy, untrack } from "svelte";
@@ -14,9 +16,12 @@
     ApplicationTheme,
   } from "./shellTypes";
   import { createApplicationShellEffects } from "./shellBrowser";
-  import { createApplicationInbox } from "./inbox";
+  import { BACK_AT_LIST_MS, createApplicationInbox } from "./inbox";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
+  import RoomSkeleton from "../room-shell/RoomSkeleton.svelte";
+  import ThreadsPreview from "../room-shell/ThreadsPreview.svelte";
   import { watchKeyboard } from "../app-navigation/keyboard";
+  import { historyStep } from "../navigation/historyKeys";
   import DmNav from "../app-navigation/DmNav.svelte";
   import PaneLoading from "../../lib/components/PaneLoading.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
@@ -24,27 +29,37 @@
   import type { ComposerDrafts } from "../composer/drafts";
   import InboxNav from "./InboxNav.svelte";
   import NewMessage from "../app-navigation/NewMessage.svelte";
+  import IconButton from "../../lib/studio/IconButton.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
+  import { homeText } from "../home/copy";
   import {
     broadcastComposerOpen,
     openBroadcastComposer,
   } from "../broadcasts/composer";
   import BroadcastComposer from "../broadcasts/BroadcastComposer.svelte";
+  import NewThreadLauncher from "../app-navigation/NewThreadLauncher.svelte";
+  import {
+    isLauncherShortcut,
+    newThreadTarget,
+    openNewThread,
+  } from "../app-navigation/newThreadLauncher";
+  import { macKeys, newThreadShortcut } from "../app-navigation/shortcut";
+  import { applicationLocale } from "./copy";
   import { createBroadcastApi } from "../broadcasts/api";
   import PinnedRooms from "./PinnedRooms.svelte";
   import ChatPinned from "../smart-inbox/ChatPinned.svelte";
   import SmartSidebar, {
     type SmartSidebarTab,
   } from "../smart-inbox/SmartSidebar.svelte";
-  import {
-    inboxChatRow,
-    isConversationRoom,
-    personName,
-    personVersion,
-  } from "../home/model";
+  import { isConversationRoom, personName, personVersion } from "../home/model";
   import InboxSearchResults from "../room-sidebar/InboxSearchResults.svelte";
   import type { SearchFilter } from "../chat/roomSearch";
   import { isSmartInboxId } from "../../../shared/dm";
-  import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
+  import PhoneTabs, {
+    keptPhoneTab,
+    SMART_TAB_KEY,
+    type PhoneTab,
+  } from "../home/PhoneTabs.svelte";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
   import type { Room } from "../../../shared/room";
   import {
@@ -53,7 +68,6 @@
   } from "../smart-inbox/inboxId";
   import SettingsNav from "../app-navigation/SettingsNav.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
-  import AccountRow from "../app-navigation/AccountRow.svelte";
   import UserCenter from "../user-center/UserCenter.svelte";
   import NotifyOffer from "../notifications/NotifyOffer.svelte";
   import AppOffer from "../user-center/AppOffer.svelte";
@@ -102,8 +116,12 @@
   import { callHub } from "../call/hub";
   import { holdMusic } from "../call/holdMusic";
   import { createAppBadge } from "../notifications/appBadge";
-  import { badge } from "../../../shared/state/select";
+  import { badge, roomRows } from "../../../shared/state/select";
+  import { conversationFacts, inboxFilter } from "../list-pills/model";
+  import { pillMemory } from "../list-pills/memory";
+  import { inboxCounts, inboxThreadRows, threadKey } from "./threadInbox";
   import { rowAgo } from "../room-sidebar/inbox";
+  import ComposerSlot from "../composer/ComposerSlot.svelte";
   let {
     services,
     roomSnippet,
@@ -117,6 +135,7 @@
     drafts?: ComposerDrafts;
   } = $props();
   const application = untrack(() => services.state),
+    pagePreview = untrack(() => services.pagePreview),
     personal = untrack(() => services.personal.state),
     facts = untrack(() => services.personal.facts),
     room = untrack(() => services.rootRoom.state),
@@ -257,7 +276,8 @@
     route.kind === "home" ||
     (listRoom(route) && !phone.current) ||
     // Conversas lists the Inbox's threads beside the smart Inbox and the DMs.
-    smartFramed(route);
+    smartFramed(route) ||
+    homeKept;
   // The rooms that are drawn as rooms (the room's own frame and sidebar), not inside the Home.
   const roomPage = $derived($application.route.kind === "room" && !listRoute);
   const homeInbox = $derived(
@@ -271,10 +291,44 @@
   const phoneHome = $derived(
     $application.route.kind === "home" && phone.current && !homeInbox,
   );
+  // A phone keeps its lists under the page they opened, not drawn: building them again on Back was a skeleton until the
+  // network answered. Started in a room (a link, the foot bar's Inbox), they are built once your account is here and the
+  // page is quiet, so the first way back, or a tap on Threads, finds them too.
+  const HOME_READY_MS = 2000;
+  let homeBuilt = $state(false);
+  const homeKept = $derived((homeBuilt || phoneHome) && phone.current);
+  $effect(() => {
+    if (homeBuilt || !phone.current) return;
+    if (phoneHome) {
+      homeBuilt = true;
+      return;
+    }
+    if (!$personal.me) return;
+    const timer = setTimeout(() => {
+      void homeModule.ensure();
+      homeBuilt = true;
+    }, HOME_READY_MS);
+    return () => clearTimeout(timer);
+  });
+  // Back at the kept list: a change that no event told it (a thread deleted or done in a room) comes with a new read,
+  // as before the list was kept. The rows stay drawn, and the read waits for the slide.
+  let homeLeft = false;
+  $effect(() => {
+    if (!homeKept) return;
+    if (!phoneHome) homeLeft = true;
+    else if (homeLeft) {
+      homeLeft = false;
+      untrack(() => {
+        const binding = $inboxView.binding;
+        if (binding) inbox.refreshSoon(binding, BACK_AT_LIST_MS);
+      });
+    }
+  });
   const pageInbox = $derived(
     homeInbox ||
       phoneHome ||
       smartFramed($application.route) ||
+      homeKept ||
       // The welcome's sidebar (its Boas-vindas row over the Inbox's list) on a computer: the list is read even with no
       // room yet, so it says it is empty instead of loading forever.
       (welcomeOn && $application.route.kind === "home" && !phone.current),
@@ -332,19 +386,10 @@
       !$personal.error &&
       !$application.sessionDenied,
   );
-  // The smart Inbox's sidebar: Todas, DMs or Não lidas (Gimenes #12814), the last one you picked (this browser). A thread
-  // that a list opened (`?inbox=1`) and `/?inbox` keep that list (Todas when DMs was picked).
-  const SMART_SIDEBAR_KEY = "vb:smart-sidebar";
-  let smartPick = $state<SmartSidebarTab>(
-    untrack(() => {
-      try {
-        const kept = localStorage.getItem(SMART_SIDEBAR_KEY);
-        return kept === "dms" ? "dms" : "all";
-      } catch {
-        return "all";
-      }
-    }),
-  );
+  // The smart Inbox's sidebar pill (version B: Pra você, DMs, Não lidas, Esperando você, Abertas), the last one you
+  // picked (list-pills/memory.ts). A thread that a list opened (`?inbox=1`) and `/?inbox` keep that list (Pra você when DMs
+  // was picked).
+  let smartPick = $state<SmartSidebarTab>(pillMemory.inbox());
   const smartMode = $derived<SmartSidebarTab>(
     (listRoute ||
       ($application.route.kind === "home" && !!$application.route.inbox)) &&
@@ -352,14 +397,25 @@
       ? "all"
       : smartPick,
   );
+  // The numbers of the pills Não lidas and Esperando você: Pra você's rows (the threads you follow and your DMs), as
+  // InboxNav lists them, counted by list-pills/model.ts listCounts. A phone has no SmartSidebar.
+  const smartCounts = $derived(
+    phone.current || !$personal.me
+      ? undefined
+      : inboxCounts(
+          inboxThreadRows(
+            $facts,
+            "threads",
+            new Set($inboxView.threads.map((thread) => threadKey(thread))),
+            $personal.me.notification_level,
+          ),
+          roomRows($facts, "dms", null).map(conversationFacts),
+        ),
+  );
   function pickSmart(tab: SmartSidebarTab) {
     if (!current()) return;
     smartPick = tab;
-    try {
-      localStorage.setItem(SMART_SIDEBAR_KEY, tab);
-    } catch {
-      /* No storage: the tab resets on the next load. */
-    }
+    pillMemory.saveInbox(tab);
     // Out of a thread that a list opened, or `/?inbox`: the home, with the DMs. A computer's `/` lands in the smart
     // Inbox (below), so the DMs are beside it, as the rail's cube opens it (Pamela: not the old Inbox landing).
     if (
@@ -487,17 +543,7 @@
   // and of the smart Inbox, Inbox · Threads · Salas · DMs. Inbox is the smart Inbox's room; Threads, Salas (your rooms)
   // and DMs (your DMs and groups: Dex, 05315d44; Gimenes, df22340d msg 3438) are the home's lists (HomePanel
   // `smartTab`), the last one picked kept in this browser; Threads before any pick.
-  const SMART_TAB_KEY = "vb:smart-tab";
-  let smartTab = $state<Exclude<PhoneTab, "inbox">>(
-    untrack(() => {
-      try {
-        const kept = localStorage.getItem(SMART_TAB_KEY);
-        return kept === "rooms" || kept === "dms" ? kept : "threads";
-      } catch {
-        return "threads";
-      }
-    }),
-  );
+  let smartTab = $state<Exclude<PhoneTab, "inbox">>(untrack(keptPhoneTab));
   // The smart Inbox's room, its main thread: in one of its threads the foot bar is the thread's (RoomHeader, A, Gimenes
   // df22340d msg 2985), not the tabs.
   const smartPhoneRoom = $derived(
@@ -512,17 +558,14 @@
   );
   function pickPhone(tab: PhoneTab) {
     if (!current()) return;
-    if (tab === "inbox") {
-      void services.navigation.callbacks.smartInbox?.().catch(() => {});
-      return;
-    }
-    smartTab = tab;
+    // Inbox is the threads for you with "chat" pinned on top (Escada, Gui 2026-12-27; the old Threads tab).
+    smartTab = tab === "inbox" ? "threads" : tab;
     try {
-      localStorage.setItem(SMART_TAB_KEY, tab);
+      localStorage.setItem(SMART_TAB_KEY, smartTab);
     } catch {
       /* No storage: the tab resets on the next load. */
     }
-    if ($application.route.kind !== "home") services.actions.home();
+    if ($application.route.kind !== "home") services.actions.upHome();
     else scrollTo({ top: 0 });
   }
   // Phones: Settings has only a back in its bar (Gimenes #4068). It returns to the page you came
@@ -670,7 +713,8 @@
         )
       : "connect",
   );
-  const hasChannel = $derived(!!inboxChatRow($personal.me));
+  // The welcome ended as your DM with @chat, open now: the pinned "chat" (ChatPinned) is its row.
+  const welcomeDmHere = $derived(welcomeShown && welcomeRow === "dm");
   const welcomeFirstRun = $derived(
     welcomeFirst &&
       $application.route.kind === "home" &&
@@ -758,7 +802,12 @@
       if (current()) services.navigation.openMenu(id, trigger, point);
     },
     inbox,
-    smartTab: phoneTabs ? smartTab : undefined,
+    smartTab: phoneTabs || homeKept ? smartTab : undefined,
+    oninbox: () => {
+      if (current())
+        void services.navigation.callbacks.smartInbox?.().catch(() => {});
+    },
+    away: homeKept && !phoneHome,
     onsearch: () => {
       if (current()) services.navigation.openSearch();
     },
@@ -799,10 +848,34 @@
       event.preventDefault();
       services.actions.navigate(anchor.href);
     });
+    // ⌥⌘N (Ctrl+Alt+N): "Nova thread" from anywhere, with the room picker (the room on screen first).
+    const newThreadKey = (event: KeyboardEvent) => {
+      if (
+        !current() ||
+        !get(personal).me ||
+        event.defaultPrevented ||
+        !isLauncherShortcut(event, macKeys)
+      )
+        return;
+      event.preventDefault();
+      if (!get(newThreadTarget)) openNewThread({ mode: "inbox" });
+    };
+    // ⌘[ / ⌘] on a Mac: the history's Back and Forward (Alt+← / Alt+→ stay the browser's).
+    const historyKey = (event: KeyboardEvent) => {
+      const step = current() ? historyStep(event, macKeys) : null;
+      if (!step) return;
+      event.preventDefault();
+      if (step < 0) history.back();
+      else history.forward();
+    };
+    document.addEventListener("keydown", newThreadKey);
+    document.addEventListener("keydown", historyKey);
     services.start();
     return () => {
       stopTheme();
       stopNavigation();
+      document.removeEventListener("keydown", newThreadKey);
+      document.removeEventListener("keydown", historyKey);
     };
   });
   onDestroy(() => {
@@ -817,9 +890,10 @@
   });
 </script>
 
-<!-- One "chat" row: once the welcome is your DM with @chat, a chat channel you already have (src/chatChannel.ts, in
-     the DM list) is that row, and this one goes. -->
-{#snippet welcomeTop()}{#if $welcomeView && !(welcomeRow === "dm" && hasChannel)}<WelcomeRow
+<!-- One "chat" row: once the welcome is your DM with @chat, the pinned "chat" (ChatPinned, always drawn since #1379,
+     with a stand-in before the Inbox has a line) is that row, and this one goes. It used to wait for the Inbox's row in
+     /api/me, so a new account (an Inbox with no line yet) had two "chat" rows. -->
+{#snippet welcomeTop()}{#if $welcomeView && welcomeRow !== "dm"}<WelcomeRow
       lang={services.language}
       state={welcomeRow}
       current={welcomeShown}
@@ -856,7 +930,7 @@
     >
       <div class="max-w-md">
         <ErrorState
-          title={services.t("Não foi possível abrir o Inbox.")}
+          title={services.t("Não deu para abrir o Inbox.")}
           onretry={() => openSmartLanding()}
           retryLabel={services.t("Tentar de novo")}
         />
@@ -871,12 +945,14 @@
 <div
   data-app-shell
   class={[
+    // The rail's column: 68 px, 232 px with the rooms' names (railNames.ts, ◧ at its foot or ⌘⇧D).
+    $railNames ? "[--rail-w:232px]" : "[--rail-w:68px]",
     roomPage
       ? [
           "grid h-dvh min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden md:bg-sidebar",
           dmRoute
-            ? "md:grid-cols-[68px_273px_minmax(0,1fr)]"
-            : "md:grid-cols-[68px_minmax(0,1fr)]",
+            ? "md:grid-cols-[var(--rail-w)_273px_minmax(0,1fr)]"
+            : "md:grid-cols-[var(--rail-w)_minmax(0,1fr)]",
         ]
       : // Desktop: the same frame as a room, the rail outside it and the page scrolling inside; the home has your DM list beside it.
         [
@@ -884,10 +960,10 @@
           reveal === 0
             ? "md:grid-cols-[0px_0px_minmax(0,1fr)]"
             : reveal === 1 || reveal === 2
-              ? "md:grid-cols-[68px_0px_minmax(0,1fr)]"
+              ? "md:grid-cols-[var(--rail-w)_0px_minmax(0,1fr)]"
               : paged
-                ? "md:grid-cols-[68px_273px_minmax(0,1fr)]"
-                : "md:grid-cols-[68px_minmax(0,1fr)]",
+                ? "md:grid-cols-[var(--rail-w)_273px_minmax(0,1fr)]"
+                : "md:grid-cols-[var(--rail-w)_minmax(0,1fr)]",
         ],
     // The welcome's first run (web/features/welcome): the rail and the sidebar come in around the conversation,
     // sliding and fading in 300 ms (none with reduced motion).
@@ -931,7 +1007,7 @@
     {#if $personal.me}<AppNavigation
         controller={services.navigation}
         inRoom={roomPage}
-        accountInSidebar={framed}
+        accountCurrent={settings}
         away={reveal === 0 || phoneWelcome}
         onback={settings ? settingsBack : undefined}
         lang={services.language}
@@ -968,7 +1044,9 @@
           // Nor under the phone's Threads (HomeInbox, `/?inbox`): the DMs are the foot bar's DMs (smartTab), and under the list they
           // jumped down when it loaded (Gimenes, df22340d msg 3296).
           "max-md:group-has-[[data-home-phone-inbox]]/shell:hidden",
-          "max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overscroll-contain md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2",
+          "max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overscroll-contain md:rounded-l-surface md:bg-sidebar md:px-2 md:py-2",
+          // The Inbox's list: its whole outline in the Inbox's color (Gui, sidebar "C · topo"); the settings: the divider.
+          settings ? "md:border-r md:border-border" : placeLook("inbox").edge,
           // The settings' sections scroll with the aside; the home's lists scroll themselves (SmartSidebar), one scroll
           // each, with the user center pinned under them.
           settings
@@ -989,14 +1067,12 @@
             mode={smartMode}
             t={services.t}
             onpick={pickSmart}
+            counts={smartCounts}
             top={welcome && $welcomeView ? welcomeTop : undefined}
             search={inboxSearch}
             searchLabel={searchInbox
               ? services.t("Buscar no Inbox")
               : services.t("Buscar na conversa")}
-            searchTooltip={searchInbox
-              ? services.t("Buscar no Inbox (/)")
-              : services.t("Buscar na conversa (/)")}
             searchPeople={{
               me: smartSearchRoom?.me ?? $personal.me?.email ?? "",
               members: smartSearchRoom?.members ?? [],
@@ -1012,7 +1088,7 @@
             >{#snippet pinned()}<ChatPinned
                 me={$personal.me}
                 facts={$facts}
-                selected={smartRoomDesk}
+                selected={smartRoomDesk || welcomeDmHere}
                 lang={services.language === "en" ? "en" : "pt"}
                 now={$personal.now}
                 onopen={() => {
@@ -1028,8 +1104,11 @@
                   ondismiss={services.navigation.callbacks.dismiss}
                   ongroup={services.navigation.callbacks.group}
                   onbroadcast={openBroadcastComposer}
+                  onthread={() => openNewThread({ mode: "inbox" })}
+                  shortcut={newThreadShortcut}
                 />{/if}{/snippet}{#snippet chats()}<InboxNav
                 owner={inbox}
+                filter={inboxFilter(smartMode)}
                 {services}
                 {drafts}
               />{/snippet}{#snippet dms()}<DmNav
@@ -1088,25 +1167,41 @@
                       : "Seus agents"}
                   />
                 </div>{/if}
-            </div>{/if}<AccountRow
-            me={$personal.me}
-            current={settings}
-          /></UserCenter
+            </div>{/if}</UserCenter
         >
       </aside>{/if}
     {#if deskListLoading}<!-- A computer before your account answers: the list's skeleton where the list will be, the one
-      loading state of the load (Gimenes, df22340d msg 4121). The rail and the page stay empty until then. -->
+      loading state of the load (Gimenes, df22340d msg 4121). The rail and the page stay empty until then. The sidebar
+      around it is the loaded one (SmartSidebar: the top bar, the pills and the pinned "chat"), inert, so the skeleton
+      never shows an older sidebar than the one that lands (Pamela, deco.chat thread 88c30e5a). -->
       <aside
         data-home-dms-loading
-        class="hidden md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2"
+        class="hidden md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overflow-hidden md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2"
       >
-        <!-- pt-29: where InboxNav's list starts, under SmartSidebar's pills and the pinned "chat" (116 px). -->
-        <div class="-mx-2 pt-29">
-          <ThreadInboxSkeleton
-            label={services.language === "en" ? "Loading…" : "Carregando…"}
-          />
+        <div inert class="flex min-h-0 flex-1 flex-col">
+          <SmartSidebar mode={smartMode} t={services.t} onpick={() => {}}
+            >{#snippet pinned()}<ChatPinned
+                me={null}
+                facts={$facts}
+                selected={false}
+                lang={services.language === "en" ? "en" : "pt"}
+                now={$personal.now}
+                onopen={() => {}}
+              />{/snippet}{#snippet action()}<IconButton
+                size="icon-xs"
+                label={homeText(
+                  services.language === "en" ? "en" : "pt",
+                  "newMessage",
+                )}><Icon icon="plus" /></IconButton
+              >{/snippet}{#snippet chats()}{@render listLoading()}{/snippet}{#snippet dms()}{@render listLoading()}{/snippet}</SmartSidebar
+          >
         </div>
       </aside>{/if}
+    {#snippet listLoading()}<div class="-mx-2">
+        <ThreadInboxSkeleton
+          label={services.language === "en" ? "Loading…" : "Carregando…"}
+        />
+      </div>{/snippet}
     <div
       data-application-route
       class={roomPage
@@ -1127,6 +1222,12 @@
                 : "md:col-start-2 md:ml-px md:rounded-surface md:bg-background md:shadow-edge",
             ]}
     >
+      {#if homeKept && Home && !welcomeShown && !welcomeFirstRun}<div
+          data-home-kept={phoneHome ? undefined : ""}
+          class={phoneHome ? "contents" : "hidden"}
+        >
+          <Home {...home} />
+        </div>{/if}
       {#if welcomeShown && welcome && $personal.me}<WelcomeChat
           session={welcome}
           me={$personal.me}
@@ -1163,7 +1264,7 @@
             }}
             {current}
           />{/if}
-      {:else if $application.route.kind === "home"}{#if Home}<Home
+      {:else if $application.route.kind === "home"}{#if homeKept && Home}<!-- Drawn above. -->{:else if Home}<Home
             {...home}
           />{:else if $homeModuleView.phase !== "error"}<HomeSkeleton
             page
@@ -1223,14 +1324,39 @@
           data-room-root
           class="h-full min-h-0 min-w-0 overflow-hidden"
         >
-          {@render roomSnippet({ services })}
+          {@render roomSnippet({
+            services,
+            oninbox: () => pickPhone("inbox"),
+          })}
         </div>{/if}
     </div>
   {/if}
+  {#snippet threadsPicture()}{#if $pagePreview?.list}<ThreadsPreview
+        room={$pagePreview.list}
+        {services}
+        {drafts}
+      />{/if}{/snippet}
+  <!-- A phone: the picture of the thread that slides in, over the page that it leaves. The thread
+    itself is built under it and takes its place (services `pagePreview`). -->
+  {#if $pagePreview}<div
+      inert
+      aria-hidden="true"
+      data-page-preview
+      class="fixed inset-0 z-50 bg-background"
+    >
+      {#key $pagePreview}<RoomSkeleton
+          roomId={$pagePreview.roomId}
+          thread={$pagePreview.thread}
+          kept={$pagePreview.saved}
+          panel={$pagePreview.list ? threadsPicture : undefined}
+          {services}
+          onhome={() => {}}
+        />{/key}
+    </div>{/if}
   <!-- The bar draws while your account loads too (its counts and your face land later), so the home's loading state
     and the smart Inbox's have the real bar, not a copy (Gimenes, df22340d msg 3437). -->
   {#if phoneTabs && !phoneWelcome}<PhoneTabs
-      current={smartPhoneRoom ? "inbox" : smartTab}
+      current={smartPhoneRoom || smartTab === "threads" ? "inbox" : smartTab}
       facts={$personal.me ? $facts : undefined}
       t={services.t}
       onpick={pickPhone}
@@ -1257,6 +1383,23 @@
       lang={services.language === "en" ? "en" : "pt"}
     />{/if}
   <!-- "Novo comunicado" (the + of a new DM): one dialog over any page, its draft kept until it is sent. -->
+  <!-- "Nova thread" (the Inbox's + menu, a room's +, ⌥⌘N): one dialog over any page, a drawer on a phone. -->
+  {#if $personal.me}<NewThreadLauncher
+      me={$personal.me}
+      t={services.t}
+      locale={applicationLocale(services.language === "en" ? "en" : "pt")}
+      phone={phone.current}
+      mac={macKeys}
+      shortcut={newThreadShortcut}
+      onScreen={$application.route.kind === "room"
+        ? $application.route.target.roomId
+        : null}
+      run={services.actions.newThreadRoom.run}
+      readRoom={services.actions.newThreadRoom.read}
+      readAgents={services.actions.newThreadRoom.agents}
+      upload={services.actions.newThreadRoom.upload}
+      openThread={services.actions.openInboxThread}
+    />{/if}
   {#if $personal.me}<BroadcastComposer
       bind:open={$broadcastComposerOpen}
       me={$personal.me}
@@ -1265,4 +1408,11 @@
       api={broadcastApi}
       onsent={openSentBroadcast}
     />{/if}
+  <!-- No composer on screen (the home, a phone's sheet, a room you only read): the slot at the foot, over the foot bar. What
+       stands in the composer's place with a button of its own ("Ligue seu agent", "Restaurar") has its own slot. -->
+  <ComposerSlot
+    t={services.t}
+    place="foot"
+    class="fixed bottom-22 z-60 max-md:bottom-[calc(4.375rem+env(safe-area-inset-bottom))]"
+  />
 </div>

@@ -2,6 +2,7 @@
   import type { AuthPageMetadata } from "../../../shared/authPage";
   import { createAuthApi, type AuthApi } from "./api";
   import { authText } from "./copy";
+  import { resolveApplicationLanguage } from "../application/copy";
   import AuthFrame from "./AuthFrame.svelte";
   import LoginPage from "./LoginPage.svelte";
   import AccessPage from "./AccessPage.svelte";
@@ -32,7 +33,12 @@
 
 {#key metadata ? metadata.page + url.origin + url.pathname + url.search + url.hash + String(metadata.autoAccess) + String(metadata.consentFailure) : "invalid"}
   {#if !metadata}<AuthFrame title="deco.chat"
-      ><p role="alert">{authText("en", "configError")}</p></AuthFrame
+      ><p role="alert">
+        {authText(
+          resolveApplicationLanguage(document.cookie, navigator.language),
+          "configError",
+        )}
+      </p></AuthFrame
     >
   {:else if metadata.page === "login"}<LoginPage
       {api}

@@ -2,6 +2,7 @@
 // scores before and after in the pull request. A score must not go down. New behavior gets new bench cases.
 // The router's fixed rules (src/router.ts), apart so scripts/router-check.ts can run them without the Worker.
 import { agentFullName } from "../shared/refs/format";
+import { LOOP_MESSAGES, LOOP_WINDOW_MS } from "./agentRun";
 export type RuleMsg = {
   author: string;
   agent: boolean;
@@ -16,16 +17,16 @@ export type RuleMsg = {
   reply_own_agent?: boolean;
   /** Your message @mentions a person, not only in a "cc" (src/router-jev.ts peopleTagged). */
   tags_people?: boolean;
-  /** Agent posts right before it in its thread, since the last message of a person (src/book.ts routerInput). */
-  agents_before?: number;
-};
-/** The loop limit (Gimenes #9195): the AGENT_RUN-th agent post in a row in a thread wakes no agent; a person's message
- *  starts the count again. */
-export const AGENT_RUN = 5;
-/** The agent posts at the end of a thread, back to the last message of a person: `before` is newest first. */
-export const agentsBefore = (before: readonly { kind: string | null }[]) => {
-  const i = before.findIndex((x) => x.kind !== "agent");
-  return i < 0 ? before.length : i;
+  /** An agent's message in a loop of agents (src/agentRun.ts agentLoop): it wakes no agent. */
+  looped?: boolean;
+  /** Another person's message that calls their own agent by its @name (its refs address it, src/book.ts addrInput
+   *  at_ids). */
+  their_agent?: boolean;
+  /** It replies to one of your agents' messages, or your agent owns its thread (src/book.ts addrInput reply_agent,
+   *  thread_owner): it is for your agent even without a mention. */
+  yours?: boolean;
+  /** The text as the router reads it (src/book.ts routerInput). Empty = files only. */
+  text?: string;
 };
 /** Decisions that need no model: whose message it is, and what it answers. null = ask the arm. */
 export function rule(
@@ -55,11 +56,11 @@ export function rule(
           ? "você respondeu ao seu agent"
           : null;
   if (m.agent && !m.mentions_you && !call) return "skip"; // an agent's post that calls none of your agents
-  if (m.agent && (m.agents_before ?? 0) >= AGENT_RUN - 1)
+  if (m.agent && m.looped)
     return {
       arm: "rule",
       decision: "ignore",
-      why: `${AGENT_RUN} mensagens seguidas de agents; espera uma pessoa`,
+      why: `${LOOP_MESSAGES} mensagens de agents em ${LOOP_WINDOW_MS / 60_000} min sem uma pessoa`,
     };
   if (call) return { arm: "rule", decision: "wake", why: call };
   if (m.author === email) return null;
@@ -75,6 +76,15 @@ export function rule(
       };
     if (m.epic_owner && m.epic_owner !== email)
       return { arm: "rule", decision: "ignore", why: "épico de outra pessoa" };
+    // Gui, 26/12 (thread 56ae7dc4): fewer useless wakes. The transcripts of his room agent showed both of these waking
+    // it for nothing: "@gimenes-codex arruma os checks" is for Gimenes's agent, and images posted with no text in
+    // someone else's thread wait for a person to say what they are for.
+    if (!m.yours && m.epic_owner !== email) {
+      if (m.their_agent)
+        return { arm: "rule", decision: "ignore", why: "pro agent de quem escreveu" };
+      if (m.text !== undefined && !m.text.trim()) // raw-text: RuleMsg text comes flat from Book.routerInput
+        return { arm: "rule", decision: "ignore", why: "só arquivo, sem texto" };
+    }
   }
   return null;
 }
@@ -148,7 +158,7 @@ const routable = (s: AddrSeat) => s.on && (s.online || !!s.resumes);
 /** The person's agents that get this message, in this order: 1. @name (only the person's own messages and their
  *  agents' messages: another person's @claude is their Claude); 2. it replies to one of the agents; 3. the agent that
  *  owns the thread; 4. else all live agents. A message of one of the person's agents gets only 1 and 2 (an agent's
- *  post is not work for the others unless it names or answers one; src/router-rule.ts AGENT_RUN stops a loop), and
+ *  post is not work for the others unless it names or answers one; src/agentRun.ts stops a loop), and
  *  never goes to the agent that wrote it. 1 needs a seat that is on (an offline
  *  one gets it when it comes back: it waits in its queue); 2 and 3 a seat that is on and online, or offline with its
  *  computer online (it resumes). 4 skips role agents: a role gets only what is for its role (shared/roles.ts forRole).

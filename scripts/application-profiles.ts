@@ -552,6 +552,8 @@ async function applicationGeometry(page: Page) {
       navigation: read("[data-app-navigation]"),
       // Phones: a Home with conversations draws its own bar (data-home-bar) instead.
       homeBar: read("[data-home-bar]"),
+      // The Threads list's pills ride in that sticky bar, under its search (#1574).
+      homePills: read("[data-home-bar] [data-list-pills]"),
       route: read("[data-application-route]"),
       room: read("[data-room-layout]"),
       chat: read("[data-room-chat]"),
@@ -633,10 +635,28 @@ export async function auditApplicationProfiles(
               const bar = homeBar
                 ? homeGeometry.homeBar
                 : homeGeometry.navigation;
+              // The pills row is part of the sticky bar (#1574, df22340d msg 4928): the compact header is what sits
+              // above it, and the pills are one horizontal row that stays inside the bar.
+              const pills = homeBar ? homeGeometry.homePills : null;
+              const controls =
+                bar && pills && pills.height > 0
+                  ? pills.top - bar.top
+                  : bar?.height;
               assert(
-                bar && bar.height > 0 && bar.height <= 80,
+                bar &&
+                  bar.height > 0 &&
+                  controls &&
+                  controls > 0 &&
+                  controls <= 80,
                 "Mobile Home keeps reachable navigation controls in a compact horizontal header",
               );
+              if (pills && pills.height > 0)
+                assert(
+                  pills.height <= 52 &&
+                    pills.top >= bar.top &&
+                    pills.bottom <= bar.bottom + 0.5,
+                  "Mobile Home's list pills are one row inside the sticky header",
+                );
             } else
               assert.equal(
                 homeGeometry.navigation?.width,

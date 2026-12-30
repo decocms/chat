@@ -46,7 +46,16 @@ export type AppNavigationCallbacks = {
   /** Opens your smart Inbox, made the first time (rejects on failure). `replace`: in place of the page in the
    *  history (the desktop's `/` lands there), and only if that page is still the one open when the room answers. */
   smartInbox?: (replace?: boolean) => Promise<void>;
+  /** The rail's cube: on a computer, out of your DMs, the DM or group you had open last (Viktor, 2026-12-21); else
+   *  the smart Inbox, as `smartInbox` (rejects on failure). */
+  cube?: () => Promise<void>;
   rename?: (id: string, title: string) => Promise<CommandOutcome>;
+  /** "Criar com o seu agent" in "Ícone da sala": you send, in the room, a message that asks your own agent for three
+   *  icon options (rooms/iconIdeas.ts iconRequestText). "off": no agent of yours is on there. */
+  askAgentIcon?: (
+    id: string,
+    lang: "pt" | "en",
+  ) => Promise<"sent" | "off" | "failed">;
   /** Answers a message request: accept opens the DM with their first message, decline closes it (rejects on failure). */
   answerRequest?: (email: string, accept: boolean) => Promise<void>;
   /** Answers a room invite: yes joins and opens the room. */
@@ -107,6 +116,9 @@ export function createAppNavigationSession(
     renameBusy: false,
     renameError: "",
     renameSubmitted: false,
+    /** The room whose "Ícone da sala" is open (from "Editar sala…" or the banner of a new room): over the edit
+     *  dialog when that is open too. */
+    iconId: null as string | null,
     /** The folder whose menu is open (a right-click on it, like a room's). */
     folderMenu: null as FolderMenuAnchor | null,
     /** The folder whose name field is open on the rail: "Renomear pasta" (F2, a double click), or a folder just made
@@ -243,6 +255,7 @@ export function createAppNavigationSession(
       renameError: "",
       renameDraft: "",
       renameSubmitted: false,
+      iconId: null,
     }));
   function openEdit(id: string) {
     const room = get(personal.state).me?.books.find((room) => room.id === id);
@@ -370,6 +383,8 @@ export function createAppNavigationSession(
     document.addEventListener("visibilitychange", companyBack, true);
   // "Instale o app" (Gimenes #5843): null until known, read once per signed-in person; a failed read stays null.
   const appInstalled = writable<boolean | null>(null);
+  // "Abrir links de sala no app?" (download/DesktopAsk.svelte): the same read's `desktop`.
+  const desktopApp = writable<boolean | null>(null);
   let appEmail = "",
     appLoad: AbortController | null = null;
   const stopApp = personal.state.subscribe((value) => {
@@ -378,12 +393,15 @@ export function createAppNavigationSession(
     appEmail = value.me.email;
     appLoad?.abort();
     appInstalled.set(null);
+    desktopApp.set(null);
     const abort = (appLoad = new AbortController());
     Promise.resolve(abort.signal)
       .then(load)
       .then(
         (result) => {
-          if (appLoad === abort) appInstalled.set(result.app);
+          if (appLoad !== abort) return;
+          appInstalled.set(result.app);
+          desktopApp.set(result.desktop);
         },
         () => {},
       );
@@ -404,6 +422,7 @@ export function createAppNavigationSession(
       callbacks.navigate({ roomId: main });
     },
     appInstalled: { subscribe: appInstalled.subscribe },
+    desktopApp: { subscribe: desktopApp.subscribe },
     joinCompany,
     refreshCompany,
     openCompany,
@@ -429,9 +448,10 @@ export function createAppNavigationSession(
       editAfterOpen = null;
       if (edit && roomIdFromPath(url.pathname) === edit) openEdit(edit);
     },
-    openSearch(element?: HTMLElement) {
+    /** Opens Cmd+K; `only`: just these rooms (the rail's "Outras salas (N)"), each with "Ligar agent". */
+    openSearch(element?: HTMLElement, only?: readonly string[]) {
       trigger = element ?? null;
-      search.open();
+      search.open(false, only);
     },
     openCreate(element?: HTMLElement) {
       trigger = element ?? null;
@@ -571,7 +591,7 @@ export function createAppNavigationSession(
     },
     /** The notice's time is up, or its × closed it. */
     forgetDeleted,
-    /** "Marcar pasta como lida": each of its rooms, as "Marcar como lido" does one. */
+    /** "Marcar pasta como lida": each of its rooms, as "Marcar como lida" does one. */
     markFolderRead(id: string) {
       if (!active) return;
       for (const room of get(personal.state).me?.books ?? [])
@@ -615,12 +635,19 @@ export function createAppNavigationSession(
       state.update((s) => ({ ...s, menu: null, deleteId: id }));
     },
     /** The star: the room joins or leaves your Favoritos on top of the desktop sidebar (yours only). */
+    agentOn(id: string) {
+      if (active) void rooms.agentOn(id);
+    },
     favorite(id: string, on: boolean) {
       if (active) void rooms.favorite(id, on);
     },
     /** The room's dot goes now; the server keeps it for your other tabs and devices. */
     markRead(id: string) {
       if (active) void rooms.read(id);
+    },
+    /** "Marcar como não lida": the room's own conversation is unread for you again until you open it. */
+    markUnread(id: string) {
+      if (active) void rooms.threadRead(id, "main", true);
     },
     confirmArchive() {
       const id = get(state).archiveId;
@@ -667,6 +694,25 @@ export function createAppNavigationSession(
       editAfterOpen = id;
       state.update((s) => ({ ...s, menu: null }));
       callbacks.navigate({ roomId: id });
+    },
+    /** "Ícone da sala" of the open room: "Mudar ícone" in "Editar sala…", or "Ver opções" in the banner. */
+    askIcon(id: string) {
+      if (
+        !active ||
+        get(state).roomId !== id ||
+        !get(personal.state).me?.books.some((room) => room.id === id)
+      )
+        return;
+      state.update((s) => ({ ...s, menu: null, iconId: id }));
+    },
+    /** "Criar com o seu agent": the request to your agent, as a message of yours in the room. */
+    async askAgentIcon(id: string, lang: "pt" | "en") {
+      if (!active || !callbacks.askAgentIcon) return "failed" as const;
+      return callbacks.askAgentIcon(id, lang).catch(() => "failed" as const);
+    },
+    /** Closes "Ícone da sala" only: "Editar sala…" under it stays open. */
+    closeIcon() {
+      state.update((s) => (s.iconId ? { ...s, iconId: null } : s));
     },
     editRename(value: string) {
       state.update((s) => ({ ...s, renameDraft: value }));

@@ -3,6 +3,7 @@
 // open tasks of the newest-opened 30 rooms. Each of these reads joins `members`, so no other room is in the answer.
 // It also has `threads`: the Inbox's "Pra você" (D1 for_you, src/forYou.ts), the list the human sees, each with the
 // state that chat's summary gives it (shared/inboxBrief.ts): needs_you, looks_done (with its proof), stuck, open.
+import { waitMessage } from "../shared/reviewAsk";
 import { isSmartInboxId } from "../shared/dm";
 import { parseUsage, USAGE_CLIENTS } from "../shared/subscriptionUsage";
 import { isUnreadWait } from "../shared/threadForYou";
@@ -83,15 +84,23 @@ async function paceOf(env: Env, email: string, now = Date.now()) {
 
 /** `my_work` for `email`. */
 export async function myWork(env: Env, email: string, origin: string) {
-  const [all, open] = await Promise.all([
+  const [all, open, hidden] = await Promise.all([
     inbox(env, email),
     env.DB.prepare(FOR_YOU_READ_SQL)
       .bind(email, 0, THREADS_MAX)
       .all<ForYouRow>()
       .then((r) => r.results.map(inboxThread))
       .catch(() => []),
+    // A Sala privada (shared/privateRoom.ts) is not in my_work: the smart Inbox's agent is not on there.
+    env.DB.prepare(
+      `SELECT m.book_id AS id FROM members m JOIN books b ON b.id = m.book_id WHERE m.email = ? AND b.private = 1`,
+    )
+      .bind(email)
+      .all<{ id: string }>()
+      .then((r) => new Set(r.results.map((row) => row.id))),
   ]);
-  const elsewhere = (room: string) => !isSmartInboxId(room);
+  const elsewhere = (room: string) =>
+    !isSmartInboxId(room) && !hidden.has(room);
   // The same reading as chat's summary in the Inbox (no person lookup: a stuck thread here is one where your human
   // wrote last 2 days ago or more).
   const brief = classifyBrief({
@@ -132,7 +141,7 @@ export async function myWork(env: Env, email: string, origin: string) {
               ? `${broadcastWaitLine(b, w.author_name || w.author, true)} (only your human marks it done)`
               : w.text)(threadWait(w), broadcastWait(w)), // raw-text: waits.text, flattened when written
         since: new Date(w.ts).toISOString(),
-        url: link(origin, w.book_id, w.thread),
+        url: link(origin, w.book_id, w.thread, w.ref.startsWith("t") ? waitMessage(w) : undefined),
       })),
     mentions: all.mentions
       .filter((m) => elsewhere(m.book_id))

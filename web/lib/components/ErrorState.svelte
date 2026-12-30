@@ -24,7 +24,7 @@
   <Icon
     icon="alert-triangle"
     size={16}
-    class="mt-0.5 shrink-0 text-destructive"
+    class="mt-0.5 shrink-0 text-destructive-text"
   />
   <div class="min-w-0 flex-1 space-y-1">
     <p class="m-0 font-medium">{title}</p>

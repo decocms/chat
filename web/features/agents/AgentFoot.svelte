@@ -16,6 +16,7 @@
   import CollapsibleTrigger from "../../lib/studio/CollapsibleTrigger.svelte";
   import Popover from "../../lib/studio/Popover.svelte";
   import PopoverContent from "../../lib/studio/PopoverContent.svelte";
+  import PopoverTrigger from "../../lib/studio/PopoverTrigger.svelte";
   import Drawer from "../../lib/studio/Drawer.svelte";
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import { cn } from "../../lib/studio/utils";
@@ -31,14 +32,24 @@
   } from "./model";
   import AgentRows from "./AgentRows.svelte";
   import { agentStage } from "../../../shared/agentStage";
+  import {
+    agentStatus as statusOf,
+    agentStatusCounts,
+    needsYou,
+  } from "../../../shared/agentStatus";
+  import {
+    agentStatusSummary,
+    agentStatusText,
+  } from "../../../shared/agentStageText";
+  import { agentStopped, stoppedAgents } from "../chat/stopped";
   import AgentAddWizard from "./AgentAddWizard.svelte";
-  import { openingClient } from "./wizard";
+  import { KIND_NAME, openingClient } from "./wizard";
   import { agentMark as AGENT_MARK_OF } from "../../lib/components/agent";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import type { AgentsResult } from "../../../shared/schemas";
   /**
-   * "Seus agents" at the foot of the room's sidebar, in one row: are they answering here. The row opens in place (an
-   * accordion, no popover): your agents in this room, each with its switch, and "Adicionar agent", which opens the
+   * "Seus agents" at the foot of the room's sidebar, in one row: are they answering here. On a computer the row opens
+   * a card above it (a popover, as the desktop app); on a phone it opens in place (an accordion): your agents in this room, each with its switch, and "Adicionar agent", which opens the
    * wizard (AgentAddWizard). With none yet, the row says so and has one button, "Conectar" (no accordion). The pencil of
    * each agent of yours opens the same dialog to edit it (its picture and name, and the room's repo folder when it
    * runs on this computer).
@@ -67,11 +78,11 @@
     ago?: (ts: number) => string;
     /** The wizard is a bottom drawer on a phone. */
     phone?: boolean;
-    /** The Equipe pane, under your name: the list always open, no summary row, and "Conectar agent" at its end. */
+    /** The Equipe pane, under your name: the list always open, no summary row, and "Adicionar agent" at its end. */
     inline?: boolean;
     /** The smart Inbox: the row opens "Seus agents" (SmartAgents), not the accordion. */
     onsummary?: () => void;
-    /** Equipe, under your name: only a quiet "Conectar agent" row that opens the wizard. Your agents are marks on your
+    /** Equipe, under your name: only a quiet "Adicionar agent" row that opens the wizard. Your agents are marks on your
      *  row, and their switches stay in "Seus agents" at the foot of the sidebar (Pamela, mock v3). */
     connect?: boolean;
     /** With `connect`: your agents with their switches here, open (Equipe: a click on your row, Pamela, mock v4). A
@@ -148,7 +159,8 @@
     working: "bg-brand",
     listening: "bg-brand",
     opening: "bg-warning",
-    down: "bg-warning",
+    // Its computer sleeps: it comes back on its own, grey as its rows (Pamela, thread 7320b629).
+    down: "bg-muted-foreground",
     paused: "bg-muted-foreground",
   };
   const percent = (a: Agent) =>
@@ -186,61 +198,13 @@
       }
     }
   });
-  /** The agent just added in the wizard: it grows into the list, then says why if it does not listen in a minute. */
-  const OPEN_WAIT = 60_000;
+  /** The agent just added in the wizard: it grows into the list. Its status line says how it opens. */
   let open = $state(false),
     adding = $state(false),
     /** The agent whose pencil opened the dialog (edit), or null (add). */
     editing = $state<string | null>(null),
     fresh = $state<string | null>(null),
-    late = $state(false),
-    copied = $state(""),
-    timer: ReturnType<typeof setTimeout> | undefined,
-    wait: ReturnType<typeof setTimeout> | undefined,
     active = true;
-  function watch(name: string) {
-    fresh = name;
-    late = false;
-    clearTimeout(wait);
-    wait = setTimeout(() => {
-      if (active) late = true;
-    }, OPEN_WAIT);
-  }
-  // Listening: no error to show, and the highlight is done.
-  const freshListening = $derived(
-    fresh !== null && rows.some((row) => row.name === fresh && row.listening),
-  );
-  $effect(() => {
-    if (!freshListening) return;
-    clearTimeout(wait);
-    late = false;
-  });
-  /** "Tentar de novo": off and on again, a new launch (src/seatSwitch.ts): its runner opens it fresh. */
-  async function retry(agent: string) {
-    if (!owner.current()) return;
-    watch(fresh ?? "");
-    await owner.delivery({ agent }, false);
-    if (active && owner.current()) await owner.delivery({ agent }, true);
-  }
-  /** An agent whose computer is offline: copy the command that starts its runner. */
-  async function copyFix() {
-    if (!active || !owner.current()) return;
-    try {
-      await navigator.clipboard.writeText("deco-chat watch");
-      if (active) copied = "fix";
-    } catch {
-      if (active) copied = "fail:fix";
-    }
-    clearTimeout(timer);
-    timer = setTimeout(() => (copied = ""), 1500);
-  }
-  const fixLabel = $derived(
-    copied === "fix"
-      ? roomAgentText(lang, "copied")
-      : copied === "fail:fix"
-        ? text("copyFailed")
-        : text("copyCmd"),
-  );
   const L = (pt: string, en: string) => (lang === "en" ? en : pt);
   /** The agent that answers here (the first row listening, else the first on), for its mark and color: its kind, as
    *  the @ list and its messages show it. */
@@ -254,28 +218,37 @@
       ? L("Seus agents", "Your agents")
       : L("Seu agent", "Your agent"),
   );
-  /** Your agents in their opening stages (shared/agentStage.ts): "abrindo". One that failed is not counted. */
-  const openingCount = $derived(
-    (data?.mine ?? []).filter((p) =>
-      ["sending", "opening", "starting", "waiting"].includes(
-        agentStage(p, $view.now).stage,
-      ),
-    ).length,
+  /** The agents that stopped at a question, from the room (chat/stopped.ts). */
+  const stopped = $derived(
+    $view.room ? stoppedAgents($view.room, $view.now) : new Map(),
   );
+  /** Each of your agents' status (shared/agentStatus.ts), for the line under "Seus agents". */
+  const statuses = $derived(
+    (data?.mine ?? []).map((p) =>
+      statusOf(
+        { ...p, stopped: agentStopped(stopped, owner.account, p) },
+        $view.now,
+      ),
+    ),
+  );
+  /** One of your agents needs you: the face's dot is red and the line is strong. */
+  const needs = $derived(statuses.some(needsYou));
+  /** "1 ouvindo · 1 reconectando · 1 precisa de você" (Pamela, thread 7320b629); "desligados nesta sala" only when you
+   *  turned them all off. One agent: its own line ("reconectando sozinho…"). Listening alone: "ouvindo · 42%". */
   const rowSub = $derived.by(() => {
-    if (foot === "listening" && (live.length > 1 || openingCount)) {
-      const parts = [text("footListeningCount", { n: live.length })];
-      if (openingCount)
-        parts.push(text("footOpeningCount", { n: openingCount }));
-      return parts.join(" · ");
-    }
-    if (foot === "listening") {
+    const only = statuses.length === 1 ? statuses[0]! : null;
+    if (foot === "listening" && only && only.tone === "on") {
       const p = live[0] ? percent(live[0]) : null;
       return p === null
         ? text("footListening")
         : `${text("footListening")} · ${p}%`;
     }
-    return summary;
+    if ((foot === "working" && !needs) || !statuses.length) return summary;
+    if (only && only.kind !== "off")
+      return agentStatusText(lang, only.kind, {
+        agent: KIND_NAME[data?.mine?.[0]?.kind ?? "claude"],
+      });
+    return agentStatusSummary(lang, agentStatusCounts(statuses)) ?? summary;
   });
   function startAdd() {
     editing = null;
@@ -289,8 +262,6 @@
   }
   onDestroy(() => {
     active = false;
-    clearTimeout(wait);
-    clearTimeout(timer);
   });
 </script>
 
@@ -311,16 +282,17 @@
         aria-hidden="true"
         class={cn(
           "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
-          DOT[foot],
+          needs ? "bg-destructive" : DOT[foot],
         )}
       ></span></span
     >{/if}<span class={FOOT_TEXT}
     ><span data-foot-title class={FOOT_TITLE}>{rowTitle}</span><span
       data-foot-sub
+      title={rowSub}
       class={cn(
         FOOT_SUB,
-        // Down: its dot is the warning colour; the words stay readable (the warning colour fails AA as small text).
-        foot === "down" ? "text-foreground" : "text-muted-foreground",
+        // It needs you: strong words next to the red dot. Else muted: the app handles it alone.
+        needs ? "font-medium text-foreground" : "text-muted-foreground",
       )}>{rowSub}</span
     ></span
   >{/snippet}
@@ -352,10 +324,8 @@
           data={data!}
           {lang}
           {fresh}
-          {late}
-          onretry={(id) => void retry(id)}
-          oncopyfix={() => void copyFix()}
-          {fixLabel}
+          {phone}
+          onretry={(id) => void owner.restart(id)}
           onedit={startEdit}
         />{/if}{@render addRow(text("connectAgent"))}
     </div>
@@ -400,10 +370,8 @@
         {data}
         {lang}
         {fresh}
-        {late}
-        onretry={(id) => void retry(id)}
-        oncopyfix={() => void copyFix()}
-        {fixLabel}
+        {phone}
+        onretry={(id) => void owner.restart(id)}
         onedit={startEdit}
       />{/if}{@render addRow(text("connectAgent"))}
   </div>
@@ -442,6 +410,59 @@
       /></button
     >
   </div>
+{:else if !phone}
+  <!-- A computer: the row stays one row, and your agents open in a card of their own above it (a popover), as the
+       desktop app has them. Inline under the row they read as a second agent in the room (Pamela, m6941). -->
+  <Popover bind:open>
+    <div
+      data-agent-foot="here"
+      data-agent-status={foot}
+      data-agent-open={open}
+      class="grid min-w-0 animate-in grid-cols-[minmax(0,1fr)] duration-150 fade-in motion-reduce:animate-none"
+    >
+      <PopoverTrigger>
+        {#snippet child({ props })}<button
+            {...props}
+            type="button"
+            data-agent-summary
+            class={cn(
+              FOOT_ROW,
+              "cursor-pointer rounded-lg border-0 bg-transparent text-left hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-sidebar-accent",
+            )}
+            >{@render face()}<Icon
+              icon="chevron-selector-vertical"
+              class="size-4 shrink-0 text-muted-foreground"
+            /></button
+          >{/snippet}
+      </PopoverTrigger>
+    </div>
+    <PopoverContent
+      side="top"
+      align="start"
+      sideOffset={8}
+      data-agent-panel
+      aria-label={text("mineTitle")}
+      class="grid w-(--bits-popover-anchor-width) max-w-[calc(100vw-16px)] min-w-64 gap-1 p-1.5 font-sans text-foreground"
+    >
+      <p class="m-0 px-2.5 pt-1 text-xs text-muted-foreground">
+        {text("mineTitle")}
+      </p>
+      <div
+        class="grid max-h-[min(28rem,50dvh)] grid-cols-[minmax(0,1fr)] gap-px overflow-y-auto"
+      >
+        <AgentRows
+          {owner}
+          {data}
+          {lang}
+          {fresh}
+          {phone}
+          onretry={(id) => void owner.restart(id)}
+          onedit={startEdit}
+        />
+        {@render addRow(text("agentAdd"))}
+      </div>
+    </PopoverContent>
+  </Popover>
 {:else}
   <Collapsible bind:open>
     <div
@@ -479,10 +500,8 @@
             {data}
             {lang}
             {fresh}
-            {late}
-            onretry={(id) => void retry(id)}
-            oncopyfix={() => void copyFix()}
-            {fixLabel}
+            {phone}
+            onretry={(id) => void owner.restart(id)}
             onedit={startEdit}
           />
           {@render addRow(text("agentAdd"))}
@@ -504,7 +523,7 @@
     {queuePanel}
     onadded={(name) => {
       open = true;
-      watch(name);
+      fresh = name;
     }}
   />
 {/if}

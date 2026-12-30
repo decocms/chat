@@ -42,7 +42,7 @@
   const rows = $derived(presenceRows(presence, email, me));
   // The Studio bar paints its current color: green, yellow from 60%, red from 80%.
   const METERS = {
-    hot: "[&_progress]:text-destructive",
+    hot: "[&_progress]:text-destructive-text",
     mid: "[&_progress]:text-warning",
     ok: "[&_progress]:text-brand",
   } as const;

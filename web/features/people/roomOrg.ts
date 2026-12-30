@@ -1,3 +1,4 @@
+import { issueOf } from "../snackbar/errors";
 import { get, writable, type Readable } from "svelte/store";
 import { createRoomOrgApi } from "./api";
 import type { RoomOrgResult } from "../../../shared/schemas";
@@ -96,7 +97,7 @@ export function useRoomOrg(roomId: string): RoomOrg {
           ...s,
           org: before.org,
           busy: false,
-          error: error instanceof Error ? error.message : String(error),
+          error: issueOf(error, "failed"),
         }));
       }
     },
@@ -112,7 +113,7 @@ export function useRoomOrg(roomId: string): RoomOrg {
           ...s,
           orgOpen: before.orgOpen,
           busy: false,
-          error: error instanceof Error ? error.message : String(error),
+          error: issueOf(error, "failed"),
         }));
       }
     },

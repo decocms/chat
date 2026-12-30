@@ -193,7 +193,7 @@
             role={$view.note ? "alert" : undefined}
             class={[
               "m-0 mt-0.5 text-xs leading-4",
-              $view.note ? "text-destructive" : "text-muted-foreground",
+              $view.note ? "text-destructive-text" : "text-muted-foreground",
             ]}
           >
             {#if $view.note === "taken"}{t("@{handle} já está em uso.", {
@@ -213,9 +213,9 @@
         </div>
         {#if $view.error}<p
             role="alert"
-            class="m-0 mt-2 text-xs leading-4 text-destructive"
+            class="m-0 mt-2 text-xs leading-4 text-destructive-text"
           >
-            {homeIssue(lang, $view.error)}
+            {homeIssue(lang, $view.error, "Não deu para salvar.")}
           </p>{/if}
       </form>
       <DialogFooter class="mt-6 flex-row justify-end gap-2">
@@ -268,7 +268,9 @@
                 sub={who
                   ? `${people(room.people)} · ${t("aberta por {name}", { name: who })}`
                   : people(room.people)}
-                failed={state === "failed" ? t("Não deu pra entrar.") : ""}
+                failed={state === "failed"
+                  ? t("Não deu para entrar na sala.")
+                  : ""}
               >
                 {#snippet action()}{#if state === "joined"}<span
                       data-onboarding-joined
@@ -319,9 +321,9 @@
         </div>{/if}
       {#if $view.error}<p
           role="alert"
-          class="m-0 mt-2 text-xs leading-4 text-destructive"
+          class="m-0 mt-2 text-xs leading-4 text-destructive-text"
         >
-          {homeIssue(lang, $view.error)}
+          {homeIssue(lang, $view.error, "Não deu para salvar.")}
         </p>{/if}
       <DialogFooter class="mt-6 flex-row justify-end gap-2">
         <Button variant="ghost" disabled={$view.busy} onclick={act("back")}

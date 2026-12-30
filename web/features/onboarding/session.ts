@@ -1,3 +1,4 @@
+import { issueOf } from "../snackbar/errors";
 import { get, writable } from "svelte/store";
 import type { OrgRoom } from "../../../shared/schemas";
 import { corporateDomain } from "../../../shared/dm";
@@ -165,6 +166,8 @@ export function createOnboardingSession(
       }
       return;
     }
+    // The account's saved copy can be from before your first room: only an /api/me answer says that you are new.
+    if (data.fromCopy) return;
     if (onboardingEligible(me, dismissed)) begin(me.email, me.name ?? "");
   });
   /** Whether the rooms step has something: rooms to join (or on their way), or you have no room yet. */
@@ -246,7 +249,7 @@ export function createOnboardingSession(
         state.update((s) => ({
           ...s,
           busy: false,
-          error: error instanceof Error ? error.message : "network",
+          error: issueOf(error, "network"),
         }));
     }
   }

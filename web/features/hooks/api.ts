@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { client } from "../../lib/client/api";
+import { client, coded } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
 import {
   Hook,
@@ -66,8 +66,12 @@ export function createHooksApi(
     const value: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       const error = z.object({ error: z.string() }).safeParse(value);
-      throw new HooksFailure(
-        error.success ? error.data.error : `HTTP ${response.status}`,
+      throw coded(
+        new HooksFailure(
+          error.success ? error.data.error : `HTTP ${response.status}`,
+          response.status,
+        ),
+        value,
         response.status,
       );
     }

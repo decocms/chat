@@ -14,7 +14,11 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
   import { createApplicationCopy } from "../application/copy";
-  import { copyThreadLink } from "../room-sidebar/threadActions";
+  import {
+    copyThreadLink,
+    type NoticeAction,
+  } from "../room-sidebar/threadActions";
+  import { snackbar } from "../snackbar/store";
   import { openBroadcastComposer } from "../broadcasts/composer";
   import { closedRoom } from "../../../shared/dm";
   import { homeIssue, type HomeLanguage } from "../home/copy";
@@ -95,22 +99,30 @@
         }
       : null,
   );
-  // What an item did, said briefly at the screen's foot: "Copied", or why a change didn't go through.
-  let notice = $state(""),
-    noticeTimer: ReturnType<typeof setTimeout> | undefined,
-    watching = $state<string | null>(null);
-  function say(text: string) {
-    clearTimeout(noticeTimer);
-    notice = text;
-    noticeTimer = setTimeout(() => (notice = ""), 2500);
+  // What an item did, in the app's one snackbar (ds-aviso v4: one at a time): "Copiado", or the action that did not
+  // go (the menu has closed, so it has no place on screen).
+  let watching = $state<string | null>(null);
+  function say(text: string, action?: NoticeAction) {
+    snackbar.notice(text, action ? 8_000 : 2_500, action);
   }
   $effect(() => {
-    const issue = watching ? $mutations.issues[watching] : undefined;
-    if (!issue) return;
+    const key = watching,
+      issue = key ? $mutations.issues[key] : undefined;
+    if (!key || !issue) return;
     watching = null;
-    say(homeIssue(lang, issue));
+    snackbar.notice(
+      homeIssue(
+        lang,
+        issue,
+        key.startsWith("read:")
+          ? "Não deu para marcar como lida."
+          : key.startsWith("thread-read:")
+            ? "Não deu para marcar como não lida."
+            : "Não deu para mover a sala.",
+      ),
+      8_000,
+    );
   });
-  onDestroy(() => clearTimeout(noticeTimer));
   // The room whose main-thread Webhooks dialog is open. The dialog is loaded on first use: the rail stays light.
   let hooksFor = $state<string | null>(null);
   let HooksDialog = $state<
@@ -123,7 +135,7 @@
       HooksDialog = (await import("../hooks/HooksDialog.svelte")).default;
     } catch {
       if (hooksFor === id) hooksFor = null;
-      say(t("Não deu pra carregar os webhooks."));
+      say(t("Não deu para abrir os webhooks."));
     }
   }
   const ago = (ts: number) => shortAgo(ts, Date.now(), lang === "en");
@@ -164,15 +176,29 @@
           controller.returnFocus(null)?.focus({ preventScroll: true });
         }}
       >
-        <DropdownMenuItem
-          class={itemClass}
-          disabled={!roomUnread($facts, id)}
-          onSelect={() => {
-            watching = `read:${id}`;
-            controller.markRead(id);
-          }}
-          ><Icon icon="check-circle" />{t("Marcar como lido")}</DropdownMenuItem
-        >
+        <!-- One read item, never a disabled one (Pamela, deco.chat thread 04b8d09e msg 6266): read, it marks the
+             room's own conversation unread for you until you open it. -->
+        {#if roomUnread($facts, id)}<DropdownMenuItem
+            class={itemClass}
+            data-room-menu-read="read"
+            onSelect={() => {
+              watching = `read:${id}`;
+              controller.markRead(id);
+            }}
+            ><Icon icon="check-circle" />{t(
+              "Marcar como lida",
+            )}</DropdownMenuItem
+          >{:else}<DropdownMenuItem
+            class={itemClass}
+            data-room-menu-read="unread"
+            onSelect={() => {
+              watching = `thread-read:${id}/main`;
+              controller.markUnread(id);
+            }}
+            ><Icon icon="mail-01" />{t(
+              "Marcar como não lida",
+            )}</DropdownMenuItem
+          >{/if}
         {#if !room.dm}<DropdownMenuSeparator />
           {#if controller.callbacks.rename}<DropdownMenuItem
               class={itemClass}
@@ -348,10 +374,3 @@
       {t}
       {ago}
     />{/key}{/if}
-{#if notice}<p
-    role="status"
-    data-room-menu-notice
-    class="fixed bottom-4 left-1/2 z-50 m-0 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-full bg-foreground px-4 py-2 font-sans text-sm text-background shadow-lg"
-  >
-    {notice}
-  </p>{/if}

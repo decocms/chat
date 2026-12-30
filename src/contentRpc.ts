@@ -2,6 +2,7 @@
 // Pure: the Worker gives it the signed-in person's ports. The reads (messages.*, events.since, room.get, room.agents) are safe to
 // retry; room.command is as safe as the same command on the room socket (a message send carries its client_id).
 import { JSONRPC, RpcErrorCode, RpcId } from "../shared/jsonRpc";
+import type { ErrorCode } from "../shared/errorCodes";
 import {
   CONTENT_MAX_BATCH,
   ContentErrorCode,
@@ -17,6 +18,7 @@ import {
 import type { Message, Ack } from "../shared/room";
 import type { PersonEvent } from "../shared/person";
 import type { RoomCommand } from "../shared/commands";
+import type { ScheduledItem } from "../shared/schedule";
 
 export type ContentPorts = {
   isMember(room: string): Promise<boolean>;
@@ -36,12 +38,14 @@ export type ContentPorts = {
     command: RoomCommand,
   ): Promise<
     | { ok: true; events: unknown[]; dismiss_revision?: number }
-    | { ok: false; error: string; status?: number }
+    | { ok: false; error: string; status?: number; code?: ErrorCode }
   >;
   /** Book.roomHere: the app shows the room (or left it). peek: only a look from the Home. */
   here(room: string, thread: string, here: boolean, peek: boolean, reads?: boolean, visible?: boolean): Promise<{ online: string[] }>;
   /** Book.callState: the room's `call` event. */
   call(room: string): Promise<unknown>;
+  /** Book.scheduledUnsent: the caller's own, of a room that exists. No membership (shared/contentRpc.ts). */
+  unsent(room: string): Promise<ScheduledItem[]>;
   /** Not a member: your DM, opened for the first time, or a room open to your company (src/rooms.ts openRoom, as
    *  /ws/:id). Only for room.get, and only for the app (a CLI hub's grant has none). True when you are a member now. */
   openRoom?(room: string): Promise<boolean>;
@@ -110,6 +114,8 @@ const handlers: Handlers = {
         {
           room: p.room,
           command: p.command.t,
+          // The stable reason (shared/errorCodes.ts), for the client's text.
+          ...(out.code ? { code: out.code } : {}),
         },
       );
     return {
@@ -122,6 +128,9 @@ const handlers: Handlers = {
   async "room.here"(p, ports) {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);
     return ports.here(p.room, p.thread, p.here, p.peek ?? false, (p.peek && p.reads) ?? false, p.visible ?? true);
+  },
+  async "scheduled.unsent"(p, ports) {
+    return { items: await ports.unsent(p.room) };
   },
   async "call.get"(p, ports) {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);

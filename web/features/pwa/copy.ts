@@ -8,23 +8,21 @@ const en = {
   playStore: "Get it on Google Play",
   benefits:
     "Receive alerts when someone mentions you or your agent asks for permission; open your rooms from the app.",
-  unavailable: "Push notifications are not configured on this server.",
-  storage:
-    "This browser could not save the preference. It applies only to this tab.",
+  unavailable: "Notifications unavailable here.",
+  storage: "Saved for this tab only.",
   notifications: "Notifications",
   notificationsHint:
     "Get notified on this device when someone talks to you, even with the tab closed.",
   sound: "Sound",
   soundHint: "Play a sound for new messages while the app is open.",
-  denied:
-    "Blocked in your browser. Allow notifications in this site's settings.",
+  denied: "Notifications blocked in the browser.",
   howAllow: "How to allow",
   allowSteps:
     "Click the lock or settings icon next to the address, open Notifications and choose Allow. Then turn this switch on. On a phone app, use the system settings for deco.chat.",
   iosHint: "Add deco.chat to your Home Screen to get notifications.",
   unsupported: "This browser doesn't support notifications.",
   enabling: "Turning on…",
-  enableFailed: "Couldn't turn on notifications on this device.",
+  enableFailed: "Notifications not turned on.",
   tryAgain: "Try again",
   offer: "Notify you when someone talks to you?",
   offerOn: "Turn on",
@@ -41,22 +39,21 @@ const pt: Record<keyof typeof en, string> = {
   playStore: "Baixar no Google Play",
   benefits:
     "Receba avisos quando alguém te marcar ou seu agent pedir permissão; abra suas salas pelo app.",
-  unavailable: "As notificações push não estão configuradas neste servidor.",
-  storage: "O navegador não salvou a preferência. Ela vale só nesta aba.",
+  unavailable: "Notificações indisponíveis aqui.",
+  storage: "Preferência salva só nesta aba.",
   notifications: "Notificações",
   notificationsHint:
     "Receba avisos neste aparelho quando falarem com você, mesmo com a aba fechada.",
   sound: "Som",
   soundHint: "Toca um som para novas mensagens enquanto o app está aberto.",
-  denied:
-    "Bloqueadas no navegador. Permita as notificações nas configurações deste site.",
+  denied: "Notificações bloqueadas no navegador.",
   howAllow: "Como permitir",
   allowSteps:
     "Clique no cadeado ou no ícone de configurações ao lado do endereço, abra Notificações e escolha Permitir. Depois ligue esta chave. No app do celular, use os ajustes do sistema para o deco.chat.",
   iosHint: "Adicione o deco.chat à Tela de Início para receber notificações.",
   unsupported: "Este navegador não tem notificações.",
   enabling: "Ativando…",
-  enableFailed: "Não deu para ativar as notificações neste aparelho.",
+  enableFailed: "Notificações não ativadas.",
   tryAgain: "Tentar de novo",
   offer: "Avisar quando falarem com você?",
   offerOn: "Ativar",
@@ -67,9 +64,10 @@ export const pwaText = (lang: string, key: keyof typeof en) =>
   lang.startsWith("en") ? en[key] : pt[key];
 export const pwaLogoutWarning = (lang: string) =>
   lang.startsWith("en")
-    ? "Notification cleanup on this device was not confirmed. Signing out will continue. Check this site's notification permission in browser settings if needed."
-    : "A limpeza das notificações neste aparelho não foi confirmada. Você continuará saindo. Se precisar, confira a permissão de notificações deste site nas configurações do navegador.";
+    ? "Notifications may still arrive here."
+    : "Notificações podem continuar chegando aqui.";
 export const pwaLogoutFailure = (lang: string) =>
-  lang.startsWith("en")
-    ? "Sign-out was not confirmed. The app will reload to check your session before updating notification settings."
-    : "A saída não foi confirmada. O app vai recarregar para conferir sua sessão antes de atualizar as configurações de notificações.";
+  lang.startsWith("en") ? "Couldn't sign out." : "Não deu para sair.";
+/** The snackbar's button for a sign-out that was not confirmed. */
+export const pwaReload = (lang: string) =>
+  lang.startsWith("en") ? "Reload" : "Recarregar";

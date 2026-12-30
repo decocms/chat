@@ -2,7 +2,10 @@
 // its message): each one is the state module's intent, so the thread leaves every list at once and comes back in every
 // list when the server refuses it.
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
-import { dismissThreadNotification } from "../room-sidebar/threadActions";
+import {
+  dismissThreadNotification,
+  type NoticeAction,
+} from "../room-sidebar/threadActions";
 import type { StateModule } from "./index";
 import * as intents from "./intents";
 
@@ -17,9 +20,11 @@ export async function dismissThread(
   ) => Promise<CommandOutcome>,
   row: { book_id: string; thread: string; ts: number },
   seenId: number,
-  say: (text: string) => void,
+  say: (text: string, action?: NoticeAction) => void,
   t: (text: string) => string,
 ): Promise<Extract<CommandOutcome, object> | null> {
+  // "Tentar de novo": the same intent again, so the thread leaves the lists again.
+  const retry = () => void dismissThread(state, request, row, seenId, say, t);
   let answer: Awaited<ReturnType<typeof dismissThreadNotification>> | null =
     null;
   const { error } = await state.act({
@@ -31,6 +36,7 @@ export async function dismissThread(
         seenId,
         say,
         t,
+        retry,
       );
       if (answer.ok)
         state.setDismissed(
@@ -42,7 +48,10 @@ export async function dismissThread(
     },
   });
   if (!answer && error !== undefined)
-    say(t("Não deu pra dispensar as notificações. Tente de novo."));
+    say(t("Não deu para dispensar as notificações."), {
+      label: t("Tentar de novo"),
+      run: retry,
+    });
   return answer;
 }
 

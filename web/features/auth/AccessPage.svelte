@@ -3,6 +3,9 @@
   import type { AuthApi } from "./api";
   import { authIssue, authText, type AuthLanguage } from "./copy";
   import { createAccessSession } from "./session";
+  import { createApplicationCopy } from "../application/copy";
+  import UnsentMessages from "../schedule/UnsentMessages.svelte";
+  import type { ScheduledItem } from "../../../shared/schedule";
   import AuthFrame from "./AuthFrame.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import { buttonVariants } from "../../lib/studio/button";
@@ -45,6 +48,21 @@
   const loginURL = $derived(
     `/login?next=${encodeURIComponent(fileId ? roomURL : roomURL + "?pedir=1")}`,
   );
+  // You are signed in and out of this room: a message of yours that waited in it was not sent.
+  const out = $derived(
+    !$view.signedOut &&
+      ["ask", "asked", "invited"].includes($view.context?.state ?? ""),
+  );
+  const t = $derived(createApplicationCopy(lang));
+  let unsent = $state<readonly ScheduledItem[]>([]);
+  $effect(() => {
+    if (!out) return;
+    let current = true;
+    void api.unsent(id).then((items) => {
+      if (current) unsent = items;
+    });
+    return () => (current = false);
+  });
   onMount(() => {
     void session.load();
     return () => session.dispose();
@@ -117,13 +135,17 @@
       ✓ {text("asked")}
     </p>
     <p class="m-0 text-muted-foreground">{text("askedBody")}</p>{/if}
-  {#if $view.error}<p role="alert" class="m-0 break-words text-destructive">
-      {authIssue(lang, $view.error)}
+  {#if $view.error}<p
+      role="alert"
+      class="m-0 break-words text-destructive-text"
+    >
+      {authIssue(lang, $view.error, "Não deu para abrir o convite.")}
     </p>
     {#if $view.context?.state !== "ask" && $view.context?.state !== "invited"}<Button
         variant="outline"
         onclick={() => session.load()}>{text("retry")}</Button
       >{/if}{/if}
+  {#if out}<UnsentMessages {t} items={unsent} />{/if}
   {#if $view.context && $view.context.state !== "missing"}<p
       class="m-0 break-words text-xs text-muted-foreground"
     >

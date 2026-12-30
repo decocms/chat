@@ -1,4 +1,5 @@
 import { dataflowOn, meFlags } from "./flags";
+import { sendFeedback, storeFeedbackFile } from "./feedback";
 import { botOps } from "./channelBot";
 import { hookOps } from "./hooks";
 import { CONTENT_READS, type ContentPorts } from "./contentRpc";
@@ -20,12 +21,14 @@ import {
   LISTEN_FRESH,
   ME_CACHE_LANGUAGE,
   ME_PEOPLE_AT,
+  ME_PGEN,
   poke,
   pokeRoom,
   pokeRoommates,
 } from "./person";
 import { EMAIL_RE } from "./auth";
 import { asLang, cookieLang, reqLang } from "./lang";
+import { triagePeek, triageThread } from "./triagePeek";
 import {
   MeBook,
   MeData,
@@ -40,10 +43,12 @@ import {
   NotificationLevel,
 } from "../shared/schemas";
 import { startRoom } from "./start-room";
+import { isPrivateRoom } from "../shared/privateRoom";
 import type { OrgsAnswer } from "./studioOrgs";
 import { ORG_MAIN_ROOMS, syncOrgMains } from "./orgMain";
 import { ARCHIVED_DMS_SQL } from "./archived";
 import { canDm, dmIds, openDmWith } from "./dm";
+import { keptMembers, MEMBERS_OF_SQL } from "./meKeep";
 import { openSmartInbox } from "./smartInbox";
 import {
   broadcastDetail,
@@ -116,7 +121,7 @@ import { connOps } from "./mcpconn";
 import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
 import { setHandle, setProfilePublic } from "./profile";
-import { aiSpend, growthMetrics, infraMonitor, recordSends } from "./reports";
+import { aiSpend, infraMonitor, recordSends, sharedGrowth } from "./reports";
 import { externalPeople } from "./externalPeople";
 import { recordRum } from "./rum";
 import { costsReport } from "./costs";
@@ -143,6 +148,7 @@ import type { HubSocket } from "./agentPresence";
 import { autoApproveOn } from "./privateAsk";
 import { createShare, findShare, revokeShare } from "./share";
 import { STALE_ALERTS_SQL } from "./notificationSettings";
+import { AGENT_ON_SQL } from "./railActivity";
 
 // The app shell's version, per isolate (a deploy is a new isolate): open tabs compare it to reload.
 let appVersion: string | undefined;
@@ -224,6 +230,29 @@ export function sharedPeople(rows: SharedRow[]): SharedPerson[] {
     }));
 }
 
+/** Each room's `members` from the kept answer (src/meKeep.ts); a room it does not list (a DM whose first line just
+ *  came) is read, by its key. */
+async function fillMembers(
+  db: D1Database,
+  books: Record<string, unknown>[],
+  kept: Map<string, string | null>,
+) {
+  const missing: string[] = [];
+  for (const b of books) {
+    const id = String(b.id);
+    if (kept.has(id)) b.members = kept.get(id) ?? null;
+    else missing.push(id);
+  }
+  if (!missing.length) return;
+  const read = await db
+    .prepare(MEMBERS_OF_SQL)
+    .bind(JSON.stringify(missing))
+    .all<{ book_id: string; members: string | null }>();
+  const by = new Map(read.results.map((r) => [r.book_id, r.members]));
+  for (const b of books)
+    if (!kept.has(String(b.id))) b.members = by.get(String(b.id)) ?? null;
+}
+
 export async function meFor(
   env: Env,
   ctx: { waitUntil(p: Promise<unknown>): void },
@@ -254,15 +283,27 @@ export async function meFor(
         flags: meFlags(env, email),
       };
   }
-  // A miss after activity pokes only (a message, an unread, a read: src/person.ts): the Person DO kept the `people`
-  // list, at most 5 min old. A message in a big room pokes every member at once, and this list is the costliest read
-  // here, so it is reused, not read again.
+  // A miss after activity pokes only (a message, an unread, a read, a ✻: src/person.ts, src/meKeep.ts): the Person DO
+  // kept the last answer, its structure at most 5 min old. A message in a big room pokes every member at once, and the
+  // `people` list and each room's `members` are the costliest reads here, so they are reused, not read again.
   const keptAt = Number(cached?.headers.get(ME_PEOPLE_AT));
-  const kept =
+  const keptBody: unknown =
     cached?.status === 404 && keptAt > 0
-      ? z.array(MePerson).safeParse(await cached.json().catch(() => null))
+      ? await cached.json().catch(() => null)
       : null;
+  // An older Person DO sent the `people` list alone.
+  const kept =
+    keptBody === null
+      ? null
+      : z
+          .array(MePerson)
+          .safeParse(
+            Array.isArray(keptBody)
+              ? keptBody
+              : (keptBody as { people?: unknown }).people,
+          );
   const keptPeople = kept?.success ? kept.data : null;
+  const keptRooms = keptPeople ? keptMembers(keptBody) : null;
   // Colleagues for "Nova mensagem": everyone with an account and your company email domain (shared/dm.ts), after the
   // people from your rooms. Free providers (gmail.com…) have none (Gimenes #5006).
   const domain = keptPeople ? null : await orgDomain(db, email);
@@ -296,7 +337,7 @@ export async function meFor(
     db
       .prepare(
         // raw-text: books.last_text, flattened when written (Book.touch)
-        `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.grp AS "group", b.org_id, b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.favorite_at, m.opened_at, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
+        `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.grp AS "group", b.private, b.org_id, b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.favorite_at, m.opened_at, ${AGENT_ON_SQL} AS agent_on, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
          coalesce(b.last_news_id, 0) AS last_news_id,
          coalesce(r.last_id, 0) AS read_id, b.last_by, b.last_text, b.last_deleted, b.last_agent,
          -- The last agent's current name by its id (a rename shows at once), the stored one for a row with no id.
@@ -305,7 +346,7 @@ export async function meFor(
          (SELECT count(*) FROM sandboxes s WHERE s.book_id = b.id AND s.state = 'running') AS sandboxes_running,
          -- Who is in the room's call now (books.in_call, Book.saveCallRoster): their names, for the rail's speaker.
          CASE WHEN b.in_call IS NULL THEN NULL ELSE (SELECT json_group_array(coalesce(u.name, substr(c.value, 1, instr(c.value, '@') - 1))) FROM json_each(b.in_call) c LEFT JOIN users u ON u.email = c.value) END AS in_call,
-         (SELECT group_concat(email) FROM members m2 WHERE m2.book_id = b.id) AS members,
+         ${keptRooms ? "NULL" : "(SELECT group_concat(email) FROM members m2 WHERE m2.book_id = b.id)"} AS members,
          -- A DM's other person, whom your other lists may not know (no shared room, no connection): name + picture.
          (SELECT u.name FROM members p JOIN users u ON u.email = p.email WHERE b.dm IS NOT NULL AND p.book_id = b.id AND p.email != m.email) AS peer_name,
          (SELECT u.avatar FROM members p JOIN users u ON u.email = p.email WHERE b.dm IS NOT NULL AND p.book_id = b.id AND p.email != m.email) AS peer_avatar
@@ -384,6 +425,7 @@ export async function meFor(
     railFolders(db, email),
     waitCountsFor(db, email),
   ]);
+  if (keptRooms) await fillMembers(db, books.results, keptRooms);
   const inRooms = new Set(people.map((r) => r.email));
   // Remember the language for emails sent later (mentions, invites): an explicit choice wins, else the browser's, once.
   // Your DM with each friend and your own ("Você"): src/dm.ts. An empty DM is left out of `books` above.
@@ -417,6 +459,8 @@ export async function meFor(
     }
   // `group` is sent only for a group conversation (1): every other room leaves the field out, as older clients expect.
   for (const b of books.results) if (b.group !== 1) delete b.group;
+  // `private` the same way: only a Sala privada (shared/privateRoom.ts) has it.
+  for (const b of books.results) if (b.private !== 1) delete b.private;
   // Every D1 column is nullable: the columns a legacy row may leave empty get their neutral value, then each row is
   // checked on its own. A row that still doesn't fit is dropped and logged (never served or cached unchecked), so one
   // bad row costs that row, not the whole home.
@@ -495,6 +539,7 @@ export async function meFor(
   });
   if (dropped.length) console.error("/api/me dropped rows off schema", dropped);
   const gen = cached?.headers.get("x-gen");
+  const pgen = cached?.headers.get(ME_PGEN) ?? null;
   if (gen) {
     // An explicit preference can use a tagged hit after the account row records that language.
     const cacheLanguage =
@@ -512,6 +557,7 @@ export async function meFor(
             headers: {
               "x-gen": gen,
               ...(lang ? { [ME_CACHE_LANGUAGE]: lang } : {}),
+              ...(pgen !== null ? { [ME_PGEN]: pgen } : {}),
               // A reused list keeps its own age: it is read again 5 min after it was read, not after this answer.
               ...(keptPeople ? { [ME_PEOPLE_AT]: String(keptAt) } : {}),
             },
@@ -607,6 +653,10 @@ export function services(
       callClose(env, roomId, email, session, mids, names),
     callLeave: (roomId, session) =>
       bookStub(env, roomId).callLeave(email, session),
+    agentStopped: (roomId, agent) =>
+      bookStub(env, roomId).agentStopped(roomId, email, agent),
+    noticeSeen: (roomId, msgId) =>
+      bookStub(env, roomId).noticeSeen(roomId, email, msgId),
     callDecline: (roomId) => bookStub(env, roomId).callDecline(roomId, email),
     humanPost: (roomId, text, thread, clientId, extra) =>
       bookStub(env, roomId).humanPost(roomId, email, text, thread, en, {
@@ -664,20 +714,24 @@ export function services(
             )
               .bind(Date.now(), roomId, email)
               .run()
-              .then(() =>
-                poke(env, [email], { t: "me" }, { activity: true }),
-              ),
+              .then(() => poke(env, [email], { t: "me" }, { activity: true })),
           );
         return { online: out.online };
       },
       call: (roomId) => bookStub(env, roomId).callState(roomId),
+      // Only a room that exists wakes its Book: an id that someone made up does not make one.
+      unsent: async (roomId) =>
+        (await env.DB.prepare(`SELECT 1 FROM books WHERE id = ?`)
+          .bind(roomId)
+          .first())
+          ? bookStub(env, roomId).scheduledUnsent(roomId, email)
+          : [],
       // As /ws/:id: the first open of your DM makes it, a room open to your company lets you in. Not for a CLI hub's
       // grant (it only reads).
       ...(opts.agentRpc
         ? {}
         : {
-            openRoom: (roomId: string) =>
-              openRoom(env, roomId, email, myOrgs),
+            openRoom: (roomId: string) => openRoom(env, roomId, email, myOrgs),
           }),
     },
     roomState: (roomId, query) =>
@@ -768,6 +822,8 @@ export function services(
       bookStub(env, bookId)
         .readThreadFor(bookId, email, thread)
         .catch((e) => console.error("thread read", String(e))),
+    threadUnread: (bookId, thread) =>
+      bookStub(env, bookId).markThreadUnread(bookId, email, thread),
     waitCleared: (bookId, ref) =>
       ctx.waitUntil(
         bookStub(env, bookId)
@@ -863,6 +919,9 @@ export function services(
     // Writing to someone (the + "Nova mensagem"): their request to you → accept it (their first message lands in the DM);
     // someone you can DM (a room in common, a connection, yourself) → the DM opens now; anyone else → a message request
     // that waits for their yes. The answer never says whether that email has an account.
+    feedback: (body) => sendFeedback(env, ctx, email, body),
+    feedbackFile: (type, body, name) =>
+      storeFeedbackFile(env, email, type, body, name, en),
     connect: async (who, text) => {
       const msg = (text ?? "").trim().slice(0, 2000);
       if (msg && findSecret(msg))
@@ -870,6 +929,7 @@ export function services(
           error: en
             ? "Not sent: it looks like a secret. Secrets don't go in the conversation."
             : "Não enviei: parece um segredo. Segredo não entra na conversa.",
+          code: "secret",
         };
       // Sharing a room already lets you talk: an old request between you is moot and its message isn't replayed.
       const shared = await canDm(env.DB, email, who);
@@ -965,7 +1025,7 @@ export function services(
         );
       return done;
     },
-    invite: (roomId, who) =>
+    invite: (roomId, who, confirmed) =>
       inviteMember(
         env,
         ctx,
@@ -974,7 +1034,14 @@ export function services(
         roomId,
         who,
         reqLang(req0),
+        { confirmed },
       ),
+    privateRoom: (roomId) =>
+      env.DB.prepare(
+        `SELECT owner, title FROM books WHERE id = ? AND private = 1 AND deleted_at IS NULL`,
+      )
+        .bind(roomId)
+        .first<{ owner: string; title: string }>(),
     deleteRoom: async (roomId) => {
       const r = await deleteRoom(env, roomId, email, en);
       if (!("ok" in r)) return r;
@@ -1028,8 +1095,6 @@ export function services(
       ),
     pokeListeners: (roomId) =>
       ctx.waitUntil(poke(env, [email], { t: "me", book: roomId })),
-    pokeFocus: (roomId) =>
-      ctx.waitUntil(poke(env, [email], { t: "focus", book: roomId })),
     requestAccess: (roomId) =>
       requestAccess(
         {
@@ -1113,7 +1178,9 @@ export function services(
     orgDomain: () => orgDomain(env.DB, email),
     seeOrgRooms: (until) => seeOrgRooms(env.DB, email, until),
     decideRequest: async (roomId, who, approve) => {
-      if (closedRoom(roomId)) return false;
+      // A Sala privada (shared/privateRoom.ts) takes no access request (src/orgRooms.ts requestAccess).
+      if (closedRoom(roomId) || (await isPrivateRoom(env.DB, roomId)))
+        return false;
       const req = await env.DB.prepare(
         `SELECT email FROM access_requests WHERE book_id = ? AND email = ? AND denied = 0`,
       )
@@ -1149,10 +1216,10 @@ export function services(
       });
       return true;
     },
-    createRoom: async (title, orgId) => {
+    createRoom: async (title, orgId, priv) => {
       if (orgId && !(await myOrgs()).some((o) => o.id === orgId))
         return "not_in_org";
-      return createBook(env, email, title, orgId);
+      return createBook(env, email, title, orgId, priv);
     },
     openSmartInbox: () => openSmartInbox(env, email, en, ctx),
     snoozeBrief: async (book, thread, until) => {
@@ -1164,10 +1231,23 @@ export function services(
         until,
       );
     },
-    keepBrief: async (book, thread) => {
+    keepBrief: async (book, thread, undo) => {
       const id = await openSmartInbox(env, email, en);
-      return bookStub(env, id).briefKeep(id, email, `${book}/${thread}`);
+      return bookStub(env, id).briefKeep(
+        id,
+        email,
+        `${book}/${thread}`,
+        Date.now(),
+        undo === true,
+      );
     },
+    refreshBrief: async () => {
+      const id = await openSmartInbox(env, email, en);
+      return bookStub(env, id).briefRefresh(id, email);
+    },
+    triagePeek: (items) => triagePeek(env, email, items),
+    triageThread: (book_id, thread) =>
+      triageThread(env, email, book_id, thread),
     broadcasts: {
       preview: async (audience) => {
         const r = await resolveAudience(env.DB, email, audience);
@@ -1233,7 +1313,7 @@ export function services(
         );
       return out;
     },
-    startRoom: async (text, orgId) => {
+    startRoom: async (text, orgId, priv) => {
       if (orgId && !(await myOrgs()).some((o) => o.id === orgId))
         return "not_in_org";
       if (!(await env.AI_LIMIT.limit({ key: email })).success) return false;
@@ -1245,6 +1325,7 @@ export function services(
         text,
         reqLang(req0),
         orgId,
+        priv,
       );
       ctx.waitUntil(
         track(env, "book_created", {
@@ -1255,6 +1336,7 @@ export function services(
             invited: out.invited.length,
             unknown: out.unknown.length,
             cost: out.cost,
+            ...(priv ? { private: true } : {}),
           },
         }),
       );
@@ -1366,7 +1448,7 @@ export function services(
       return true;
     },
     growthMetrics: (window, segment, since) =>
-      growthMetrics(env, window, Date.now(), { segment, since }),
+      sharedGrowth(env, window, { segment, since }, (p) => ctx.waitUntil(p)),
     externalPeople: (since) => externalPeople(env, since),
     costs: (window) =>
       costsReport(env, window, Date.now(), (p) => ctx.waitUntil(p)),

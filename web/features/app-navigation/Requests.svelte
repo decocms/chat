@@ -227,7 +227,7 @@
     {#if failed === key}<p
         role="alert"
         class={[
-          "m-0 pb-1 text-xs text-destructive",
+          "m-0 pb-1 text-xs text-destructive-text",
           cards ? "px-3 pt-1" : small ? "pr-2 pl-10" : "pr-2 pl-14",
         ]}
       >

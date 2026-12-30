@@ -14,6 +14,7 @@ import {
 } from "./broadcast";
 import { AGENT_STAGE_REASONS } from "./agentStage";
 import { ClientIdSchema } from "./commands";
+import { ERROR_CODES } from "./errorCodes";
 import { HOOK_NOTIFY, HOOK_SCOPE } from "./webhookBot";
 import { AckSchema, MessageSchema } from "./room";
 import {
@@ -53,7 +54,11 @@ export type PostMessageBody = z.infer<typeof PostMessageBody>;
 // Responses the browser reads back: validated at the boundary with the same schemas the types come from.
 export const PostMessageResult = z.union([
   z.object({ ok: z.literal(true), id: z.number(), thread: z.string() }),
-  z.object({ ok: z.literal(false), error: z.string() }),
+  z.object({
+    ok: z.literal(false),
+    error: z.string(),
+    code: z.optional(z.enum(ERROR_CODES)),
+  }),
 ]);
 export type PostMessageResult = z.infer<typeof PostMessageResult>;
 
@@ -82,8 +87,12 @@ export const UploadFileResult = z.extend(AttachmentSchema, {
 });
 export type UploadFileResult = z.infer<typeof UploadFileResult>;
 
-/** Any error answer of the app's routes. */
-export const ErrorBody = z.object({ error: z.string() });
+/** Any error answer of the app's routes. `code`: the stable reason (shared/errorCodes.ts), for the client's text;
+ *  `error` stays as before for the clients that read only it. */
+export const ErrorBody = z.object({
+  error: z.string(),
+  code: z.optional(z.enum(ERROR_CODES)),
+});
 
 // Small account/room mutations. Lenient: an unknown tint is none, non-string ids are dropped.
 export const TINTS = [
@@ -156,6 +165,9 @@ export const RailFolderBody = z.object({
 export const TintBody = z.object({ tint: z.optional(z.nullable(z.string())) });
 /** The star on a room (POST /api/books/:id/favorite): yours only. Your favorite rooms are pinned on top of your sidebar. */
 export const FavoriteBody = z.object({ favorite: z.boolean() });
+/** "Marcar como lida" / "Marcar como não lida" on one conversation (POST /api/books/:id/threads/:thread/read): read
+ *  false makes it unread for you again until you open it; "main" is the room's own conversation. */
+export const ThreadReadBody = z.object({ read: z.boolean() });
 /** "Arquivar" (POST /api/books/:id/archive). scope "room": for everyone (a room, not a DM or a group); no scope or
  *  "me": only for you, as the released desktop and iOS apps send it. archived: false restores. */
 export const ArchiveBody = z.object({
@@ -206,6 +218,12 @@ export type ErrorBody = z.infer<typeof ErrorBody>;
 
 // Account and room lists. Database rows are parsed against these before they leave the Worker.
 export const EmailBody = z.object({ email: z.string() });
+/** POST /api/books/:id/members. `confirm`: the room's name, typed by the owner of a Sala privada (shared/privateRoom.ts)
+ *  in the app's confirmation; any other room ignores it. */
+export const InviteBody = z.object({
+  email: z.string(),
+  confirm: z.optional(z.string().check(z.maxLength(200))),
+});
 export const ArchivedRoom = z.object({
   id: z.string(),
   title: z.string(),
@@ -349,8 +367,10 @@ export const LoginsResult = z.object({
   ),
 });
 export type LoginsResult = z.infer<typeof LoginsResult>;
-/** GET /api/me/app: whether you run the deco.chat menu bar app on a computer (its runner checked in, Gimenes #5843). */
-export const MeAppResult = z.object({ app: z.boolean() });
+/** GET /api/me/app: whether you run the deco.chat menu bar app on a computer (its runner checked in, Gimenes #5843).
+ *  desktop: the deco.chat desktop app (decocms/chat-desktop) is signed in to your account and used it within 30 days
+ *  (src/grantMetadata.ts `usesDesktopApp`): the web asks once to open room links there (web/features/download). */
+export const MeAppResult = z.object({ app: z.boolean(), desktop: z.boolean() });
 export type MeAppResult = z.infer<typeof MeAppResult>;
 
 // The room's "Ligar Claude" toggle and access requests.
@@ -519,6 +539,8 @@ export const CreateRoomBody = z.object({
   title: z.optional(z.string()),
   /** One of your deco organizations (Studio's id): the room belongs to it, private until opened to its members. */
   org_id: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
+  /** true = a "Sala privada" (shared/privateRoom.ts). Only when the room is made: it never changes after. */
+  private: z.optional(z.boolean()),
 });
 export const CreateRoomResult = z.object({ id: z.string() });
 export type CreateRoomResult = z.infer<typeof CreateRoomResult>;
@@ -691,6 +713,8 @@ export const TextBody = z.object({ text: z.optional(z.string()) });
 export const StartRoomBody = z.object({
   text: z.optional(z.string()),
   org_id: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
+  /** true = a "Sala privada" (shared/privateRoom.ts): no model reads the text, and nobody named in it is invited. */
+  private: z.optional(z.boolean()),
 });
 export const StartRoomResult = z.object({
   id: z.string(),
@@ -810,6 +834,12 @@ export const RoomAgentRow = z.object({
   off_reason: z.optional(z.enum(AGENT_STAGE_REASONS)),
   /** With off_reason: the last lines its terminal showed when its runner gave up opening it (src/desiredState.ts). */
   off_detail: z.optional(str),
+  /** A runner's agent that is on and failed since it last listened: how many times the server opened it again
+   *  (src/switchSettle.ts, past RELAUNCH_MAX it waits for its person), and why its last start failed. */
+  retries: z.optional(z.number()),
+  fail_reason: z.optional(z.enum(AGENT_STAGE_REASONS)),
+  /** With fail_reason `missing`: its machine's platform (`win32`, `darwin`, `linux`), for the install command. */
+  fail_detail: z.optional(str),
   /** A live session runs it (it bound its agent with its launch token, or opened by hand). */
   bound: z.optional(z.boolean()),
   /** The connection that runs it now (its context and process), when one does. */
@@ -1090,6 +1120,7 @@ export type ConnectionContextBody = z.infer<typeof ConnectionContextBody>;
 export const ConnectionError = z.object({
   error: z.string(),
   sign_in: z.optional(z.literal(true)),
+  code: z.optional(z.enum(ERROR_CODES)),
 });
 export type ConnectionError = z.infer<typeof ConnectionError>;
 
@@ -1122,6 +1153,8 @@ export const MeBook = z.object({
   /** 1 = a private group conversation (src/rooms.ts openGroup, books.grp): an ordinary room, listed with your DMs
    *  ("Conversas"), not with the rooms. Absent for every other room and for a DM. */
   group: z.optional(z.literal(1)),
+  /** 1 = a "Sala privada" (shared/privateRoom.ts): its badge, and Search leaves it out. Absent for every other room. */
+  private: z.optional(z.literal(1)),
   /** A DM's other person's name and picture version (null in rooms and your own DM): your other lists may not know them. */
   peer_name: z.optional(str),
   peer_avatar: z.optional(num),
@@ -1139,6 +1172,9 @@ export const MeBook = z.object({
   org_id: z.optional(str),
   /** When you starred the room (yours only): set = it is in your Favoritos, on top of the desktop sidebar. */
   favorite_at: z.optional(num),
+  /** 1 = one of your agents is switched on in the room (room_agents.on_): the rail keeps it among the active rooms.
+   *  Absent from an older server. */
+  agent_on: z.optional(z.number()),
   /** A call is on in the room: the names of who is in it, as a JSON array (null = no call). */
   in_call: z.optional(str),
 });
@@ -1205,6 +1241,38 @@ export const MePerson = z.object({
 });
 export type MePerson = z.infer<typeof MePerson>;
 /** Writing to someone: `id` = the DM, open now; no id = it went as a message request. */
+/** POST /api/feedback (the guide menu's "Mandar feedback", src/feedback.ts): what kind, the text, and the app's
+ *  version and where it was sent from, so the team can reproduce it. */
+export const FEEDBACK_KINDS = ["problem", "idea", "praise"] as const;
+export const FEEDBACK_TEXT_MAX = 4000;
+/** Prints and videos in one send. */
+export const FEEDBACK_FILES_MAX = 5;
+/** What a feedback attachment can be: a print or a video. */
+export const isFeedbackFileType = (type: string) =>
+  type.startsWith("image/") || type.startsWith("video/");
+export const FeedbackBody = z.object({
+  kind: z.enum(FEEDBACK_KINDS),
+  text: z.string().check(z.minLength(1), z.maxLength(FEEDBACK_TEXT_MAX)),
+  version: z.optional(z.string().check(z.maxLength(40))),
+  via: z.optional(z.string().check(z.maxLength(40))),
+  page: z.optional(z.string().check(z.maxLength(300))),
+  /** "Incluir versão e sistema": the app's version and the system, when the person left it checked. */
+  system: z.optional(z.string().check(z.maxLength(120))),
+  /** Prints and videos sent before with POST /api/feedback/files, in the Feedback room. */
+  files: z.optional(
+    z
+      .array(z.string().check(z.regex(/^[0-9a-f]{16}$/)))
+      .check(z.maxLength(FEEDBACK_FILES_MAX)),
+  ),
+  client_id: z.optional(z.string().check(z.regex(/^[A-Za-z0-9_-]{8,64}$/))),
+});
+export type FeedbackBody = z.infer<typeof FeedbackBody>;
+export const FeedbackResult = z.object({
+  ok: z.literal(true),
+  /** The person's own copy in their Inbox's chat ("Ver no chat"). */
+  inbox: z.optional(z.string()),
+});
+export type FeedbackResult = z.infer<typeof FeedbackResult>;
 export const ConnectBody = z.object({
   email: z.string(),
   text: z.optional(z.string()),
@@ -1223,13 +1291,80 @@ export const BriefSnoozeBody = z.object({
   book_id: z.string().check(z.minLength(1), z.maxLength(64)),
   thread: z.string().check(z.minLength(1), z.maxLength(128)),
   until: z.number(),
+  /** The 5 s "Desfazer" of a snooze (until = now): counted apart (deco.chat thread 1bc9d93e). */
+  undo: z.optional(z.boolean()),
 });
 /** POST /api/smart-inbox/keep: "Não fechar" on a "parece concluída" row of the summary (shared/inboxBrief.ts): that
  *  thread is not offered as done again until it has a newer line. Only in your own smart Inbox. */
 export const BriefKeepBody = z.object({
   book_id: z.string().check(z.minLength(1), z.maxLength(64)),
   thread: z.string().check(z.minLength(1), z.maxLength(128)),
+  /** The triage's 5 s "Desfazer" (deco.chat thread 1bc9d93e): the thread can be offered as done again. */
+  undo: z.optional(z.boolean()),
 });
+/** POST /api/smart-inbox/brief: the continuous triage asks for the summary of the day again, so a thread that got a
+ *  new answer joins its queue (Book.briefRefresh). The card changes in place; the answer only says how. */
+export const BriefRefreshResult = z.object({
+  brief: z.enum(["posted", "updated", "same", "skip"]),
+});
+export type BriefRefreshResult = z.infer<typeof BriefRefreshResult>;
+/** POST /api/smart-inbox/triage: what the triage's focus mode shows of each row, in one request (shared/triagePeek.ts).
+ *  Only threads of rooms you are in; at most TRIAGE_PEEK_MAX rows. */
+export const TriagePeekBody = z.object({
+  items: z
+    .array(
+      z.object({
+        book_id: z.string().check(z.minLength(1), z.maxLength(64)),
+        thread: z.string().check(z.minLength(1), z.maxLength(128)),
+      }),
+    )
+    .check(z.maxLength(20)),
+});
+export const TriagePeekPr = z.object({
+  url: z.string(),
+  repo: z.string(),
+  n: z.number(),
+});
+export const TriagePeekFile = z.object({
+  id: z.string(),
+  name: z.string(),
+  type: z.string(),
+});
+export const TriagePeekItem = z.object({
+  book_id: z.string(),
+  thread: z.string(),
+  /** The thread doc's **Agora:** (**Now:**) paragraph, as markdown text; null: the doc has none. */
+  summary: z.nullable(z.string()),
+  /** When the doc last changed (ms); null: unknown. */
+  summary_ts: z.nullable(z.number()),
+  /** The thread's last line (ms). */
+  last_ts: z.number(),
+  /** The summary is older than the thread's last line by TRIAGE_STALE_MS or more. */
+  stale: z.boolean(),
+  /** The GitHub pull requests the thread or its doc names (newest first). */
+  prs: z.array(TriagePeekPr),
+  /** The files of the thread (newest first). */
+  files: z.array(TriagePeekFile),
+});
+export type TriagePeekItem = z.infer<typeof TriagePeekItem>;
+export const TriagePeekResult = z.object({ items: z.array(TriagePeekItem) });
+export type TriagePeekResult = z.infer<typeof TriagePeekResult>;
+export const TriageThreadBody = z.object({
+  book_id: z.string().check(z.minLength(1), z.maxLength(64)),
+  thread: z.string().check(z.minLength(1), z.maxLength(128)),
+});
+/** The thread of one triage row (POST /api/smart-inbox/triage/thread, Book.triageThread): its newest messages as the
+ *  room sends them, oldest first (shared/triagePeek.ts triageThreadCount). */
+export const TriageThreadResult = z.object({
+  messages: z.array(MessageSchema),
+  /** The display names of the people who wrote them, by email. */
+  names: z.record(z.string(), z.string()),
+  /** You (the reader): your @mentions are tinted as in the room. */
+  me: z.string(),
+  /** The thread has older messages than these. */
+  more: z.boolean(),
+});
+export type TriageThreadResult = z.infer<typeof TriageThreadResult>;
 export const InviteAnswerBody = z.object({ yes: z.boolean() });
 export type MeFriendRequest = z.infer<typeof MeFriendRequest>;
 export const MeWait = z.object({
@@ -1252,6 +1387,8 @@ export const MeWait = z.object({
   via: z.optional(str),
   /** The person still has the wait, but the thread is hidden from their Inbox. */
   thread_dismissed: z.optional(z.nullable(z.literal(1))),
+  /** The thread came back after you dismissed it (last 7 days): why (shared/inboxBrief.ts BriefBack). */
+  thread_back: z.optional(str),
 });
 export const NotificationLevel = z.enum(["mentions", "activity", "verbose"]);
 export type NotificationLevel = z.infer<typeof NotificationLevel>;
@@ -1301,12 +1438,15 @@ export const MeResult = z.extend(MeData, {
   v: z.string(),
   /** Your feature flags, decided by the server (src/flags.ts). dataflow "wsme": the ws-me data flow. calls true: the
    *  native desktop app may join calls (phase 1, decocms/chat-desktop). smart_inbox true: everyone, since
-   *  2026-12-15 (POST /api/smart-inbox); kept for the clients that read it. */
+   *  2026-12-15 (POST /api/smart-inbox); kept for the clients that read it.
+   *  native_back true: everyone, since 2026-12-23; kept for open tabs with an older web app, which read it (src/flags.ts
+   *  says when it can go). */
   flags: z.optional(
     z.object({
       dataflow: z.optional(z.literal("wsme")),
       calls: z.optional(z.literal(true)),
       smart_inbox: z.optional(z.literal(true)),
+      native_back: z.optional(z.literal(true)),
     }),
   ),
   cached: z.optional(z.literal(true)),
@@ -1437,8 +1577,14 @@ export type RoomIconResult = z.infer<typeof RoomIconResult>;
 /** The answers the Worker's global middleware gives before any route runs (src/index.ts), so they are not in AppType:
  *  every /api call can get them. 401 = signed out; 403 = a write from another site (the cross-site guard). Routes'
  *  own 403s ({ error: "forbidden" }) are in AppType. */
-export const UNAUTHENTICATED = { error: "unauthenticated" } as const;
-export const CROSS_SITE = { error: "cross-site request refused" } as const;
+export const UNAUTHENTICATED = {
+  error: "unauthenticated",
+  code: "signed_out",
+} as const;
+export const CROSS_SITE = {
+  error: "cross-site request refused",
+  code: "forbidden",
+} as const;
 export const GLOBAL_FAILURE_STATUSES = [401, 403] as const;
 export type GlobalFailure = {
   status: (typeof GLOBAL_FAILURE_STATUSES)[number];
@@ -1479,13 +1625,17 @@ export const AppRelease = z.object({
   cli: z.optional(z.string()),
   /** What is new, release by release, newest first (decocms/chat-desktop's release.json `notes`: the newest versions up to
    *  this one, 1-3 short lines each in pt and en). The app's update card shows those above the installed version.
-   *  Absent when release.json has none (a tray-v release, an older release, or it could not be read). */
+   *  `pt_desc`/`en_desc` (optional, Pam, thread 1497d9bb): one sentence under each line, by position, for the "O que há
+   *  de novo" dialog; "" or a missing one is a line with no sentence. Absent when release.json has none (a tray-v
+   *  release, an older release, or it could not be read). */
   notes: z.optional(
     z.array(
       z.object({
         version: z.string(),
         pt: z.array(z.string()),
         en: z.array(z.string()),
+        pt_desc: z.optional(z.array(z.string())),
+        en_desc: z.optional(z.array(z.string())),
       }),
     ),
   ),
@@ -2032,6 +2182,12 @@ export const SettingsUsageBody = z.union([
     section: z.enum(["agents", "cloud"]),
     kind: z.enum(["view", "navigate", "action"]),
   }),
+  /** The rail's names (web railNames.ts): ◧ at its foot or ⌘⇧D showed or hid them. A layout choice, kept per device. */
+  z.object({
+    section: z.literal("rail_names"),
+    kind: z.enum(["show", "hide"]),
+    via: z.enum(["button", "keys"]),
+  }),
 ]);
 export type SettingsUsage = z.infer<typeof SettingsUsageBody>;
 export const ReadReceiptsResult = z.object({ on: z.boolean() });
@@ -2198,6 +2354,13 @@ export const BotAckBody = z.object({
 export type BotAckBody = z.infer<typeof BotAckBody>;
 export const BotPostBody = z.object({
   text: z.string(),
+  thread: z.optional(z.string()),
+  reply_to: z.optional(z.int()),
+  client_id: z.optional(z.string()),
+});
+/** The `meta` field of a channel bot's image (POST /bot/:id/rooms/:room/image): a post's fields, the text is the caption. */
+export const BotImageMeta = z.object({
+  text: z.optional(z.string()),
   thread: z.optional(z.string()),
   reply_to: z.optional(z.int()),
   client_id: z.optional(z.string()),

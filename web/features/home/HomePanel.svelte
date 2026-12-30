@@ -1,9 +1,13 @@
 <script lang="ts">
+  import { openNewThread } from "../app-navigation/newThreadLauncher";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { onMount, onDestroy, untrack, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import Button from "../../lib/studio/Button.svelte";
+  import ListPills from "../list-pills/ListPills.svelte";
+  import { pillMemory } from "../list-pills/memory";
+  import { inboxFilter, type InboxPill } from "../list-pills/model";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { setFaviconBadge } from "../notifications/favicon";
   import InstallCard from "../pwa/InstallCard.svelte";
@@ -11,7 +15,7 @@
   import Heading from "../../lib/ui/Heading.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
   import type { HomeBridge } from "./types";
-  import { homeText, homeIssue } from "./copy";
+  import { homeText, homeIssue, homeIssueKnown } from "./copy";
   import {
     roomIcon,
     roomIconById,
@@ -48,6 +52,7 @@
     HOME_BAR,
     HOME_FAB,
     HOME_FAB_ALONE,
+    HOME_FAB_BUTTON,
     HOME_FAB_OVER_TABS,
     HOME_SEARCH,
   } from "./shape";
@@ -57,13 +62,16 @@
   import { openBroadcastComposer } from "../broadcasts/composer";
   import { createApplicationCopy } from "../application/copy";
   import ThreadInbox from "../application/ThreadInbox.svelte";
+  import ChatPinned from "../smart-inbox/ChatPinned.svelte";
   import { setupPrompt } from "../smart-inbox/agents";
   import {
     inboxTarget,
     mentionedRooms,
+    inboxCounts,
     inboxThreadRows,
     threadKey,
   } from "../application/threadInbox";
+  import { inboxFoot } from "../application/inbox";
   let {
     pwa,
     personal,
@@ -91,6 +99,8 @@
     oncompanyclose,
     inbox,
     smartTab,
+    oninbox,
+    away = false,
   }: HomeBridge = $props();
   const account = $derived(personal.state),
     facts = $derived(personal.facts);
@@ -163,6 +173,38 @@
         )
       : [],
   );
+  // The Threads tab's pills (version B, msg 4745): Pra você and its filters, as the computer's Inbox. No DMs pill: the
+  // foot bar's DMs is that list on a phone (PhoneTabs, kept as is).
+  // The last one you clicked, the computer's too (list-pills/memory.ts); its DMs is Pra você here.
+  const savedPill = pillMemory.inbox();
+  let threadsPill = $state<Exclude<InboxPill, "dms">>(
+    savedPill === "dms" ? "all" : savedPill,
+  );
+  const threadsCounts = $derived(inboxCounts(threadRows, []));
+  const threadsPills = $derived([
+    {
+      id: "all" as const,
+      label: appText("Pra você"),
+      tooltip: appText("Threads e conversas para você, de todas as salas"),
+    },
+    {
+      id: "unread" as const,
+      label: appText("Não lidas"),
+      tooltip: appText("Só o que tem novidade para você"),
+      count: threadsCounts.unread,
+    },
+    {
+      id: "waiting" as const,
+      label: appText("Esperando você"),
+      tooltip: appText("Pedem algo a você"),
+      count: threadsCounts.waiting,
+    },
+    {
+      id: "open" as const,
+      label: appText("Abertas"),
+      tooltip: appText("Threads abertas, sem as DMs"),
+    },
+  ]);
   // The rooms where a thread unread for you mentions you: their rows get the "@" badge in Todas.
   const mentionRooms = $derived(mentionedRooms(threadRows));
   // The desk home: what waits on you as a hand of cards, most important in the middle.
@@ -171,7 +213,9 @@
   const installed = new MediaQuery(INSTALLED_QUERY, false);
   // The tab's icon carries a red dot while the title shows "(n)".
   const waiting = $derived(badge($facts, "all"));
-  $effect(() => setFaviconBadge(waiting > 0));
+  $effect(() => {
+    if (!away) setFaviconBadge(waiting > 0);
+  });
   onDestroy(() => setFaviconBadge(false));
   // Triage filters over the cards; a filter with nothing in it hides. Picking
   // one scrolls down to the cards, so they deal out already filtered.
@@ -326,7 +370,9 @@
     void personal.refresh();
     const poll = () => {
       if (!mounted) return;
-      if (!$account.agents?.agents.length) void personal.refreshAgents();
+      // Not while a phone keeps this list under another page: a person with no agent would ask in every room.
+      if (!away && !$account.agents?.agents.length)
+        void personal.refreshAgents();
       agentTimer = setTimeout(poll, 15_000);
     };
     poll();
@@ -334,6 +380,15 @@
       mounted = false;
       clearTimeout(agentTimer);
     };
+  });
+  // Back on screen: your account again, as when the page is built.
+  let left = false;
+  $effect(() => {
+    if (away) left = true;
+    else if (left) {
+      left = false;
+      untrack(() => void personal.refresh());
+    }
   });
   const setup = $derived(setupPrompt(location.origin));
   async function copy() {
@@ -382,7 +437,7 @@
         class={[
           "m-0 text-xs",
           copyStatus === "copyFailed"
-            ? "text-destructive"
+            ? "text-destructive-text"
             : "text-muted-foreground",
         ]}
       >
@@ -391,7 +446,8 @@
   </div>{/snippet}
 
 <svelte:head
-  ><title>{tabTitle("", waiting, installed.current)}</title></svelte:head
+  >{#if !away}<title>{tabTitle("", waiting, installed.current)}</title
+    >{/if}</svelte:head
 >
 {#if mobile.current && ((!$account.me && !$account.error) || threadsLoading)}
   <!-- A phone while your account loads, and on Threads until the list's first page too: the search, rows and + where
@@ -423,14 +479,14 @@
         {smartTab
           ? appText(
               smartTab === "threads"
-                ? "Threads"
+                ? "Inbox"
                 : smartTab === "dms"
                   ? "DMs"
                   : "Salas",
             )
           : text("chatsTitle")}
       </h1>
-      {#if search}<HomeSearch {search} {lang} />{:else}<button
+      {#if search}<HomeSearch {search} {lang} {away} />{:else}<button
           type="button"
           data-home-search
           class={[
@@ -442,6 +498,18 @@
             class="min-w-0 truncate">{text("searchPlaceholder")}</span
           ></button
         >{/if}
+      <!-- The pills are in the sticky bar: they stay on top with the search while the list scrolls (Gimenes,
+        df22340d msg 4928). -->
+      {#if listShown === "foryou"}<ListPills
+          pills={threadsPills}
+          active={threadsPill}
+          onpick={(pill) => {
+            threadsPill = pill;
+            pillMemory.saveInbox(pill);
+          }}
+          label={appText("Lista da barra lateral")}
+          class={found ? "hidden" : "-mx-4 mt-1 px-4"}
+        />{/if}
     </header>
     <!-- The announcements (the phone's user center, Gimenes step 4): the desktop sidebar's rows, in its order, under
       the search, then "Salas da empresa" (rooms open to your company: the old 2×2 button of the top bar). Room invites
@@ -498,6 +566,7 @@
         {ondismiss}
         {ongroup}
         onbroadcast={openBroadcastComposer}
+        onthread={() => openNewThread({ mode: "inbox" })}
         onroom={(trigger) => {
           if (trigger?.isConnected) onnew(trigger);
           else onnew();
@@ -506,8 +575,7 @@
             {...props}
             data-home-new
             aria-label={text("newMessage")}
-            class="size-14 shrink-0 rounded-full p-0 shadow-lg"
-            ><Icon icon="plus" class="size-6" /></Button
+            class={HOME_FAB_BUTTON}><Icon icon="plus" class="size-6" /></Button
           >{/snippet}</NewMessage
       >{#if !smartTab}<AccountRow me={$account.me} row={false} />{/if}
     </div>
@@ -542,6 +610,18 @@
         aria-label={appText("Pra você")}
         class="w-full px-2"
       >
+        <!-- The phone's Inbox (Escada, Gui 2026-12-27): "chat" pinned over the threads for you, as in the approved demo. -->
+        <!-- ChatPinned pulls itself out to a sidebar's edges (-mx-4 on a phone): px-4 lines it up with the rows. -->
+        {#if oninbox}<div class="px-4">
+            <ChatPinned
+              me={$account.me}
+              facts={$facts}
+              selected={false}
+              {lang}
+              now={$account.now}
+              onopen={oninbox}
+            />
+          </div>{/if}
         <ThreadInbox
           rows={threadRows}
           me={$account.me.email}
@@ -554,13 +634,15 @@
           roomIcon={roomIconById($account.me)}
           {lang}
           onopen={(row) => onnavigate(inboxTarget(row))}
-          more={!!$inboxView?.next}
-          onmore={() => {
-            const binding = $inboxView?.binding;
-            if (inbox && binding && inbox.owns(binding))
-              void inbox.loadMore(binding);
-          }}
-          empty={appText("Nada pra você agora.")}
+          {...inboxFoot(inbox, $inboxView)}
+          empty={threadsPill === "unread"
+            ? appText("Nada novo agora.")
+            : threadsPill === "waiting"
+              ? appText("Nada esperando você agora.")
+              : threadsPill === "open"
+                ? appText("Nenhuma thread aberta.")
+                : appText("Nada pra você agora.")}
+          filter={inboxFilter(threadsPill)}
           menuOwner={inbox}
         />
       </nav>{/if}
@@ -614,11 +696,11 @@
             >{text("deskLoadFailed")}</Heading
           >
           <!-- A known issue gets its sentence; a raw server code stays out of the way. -->
-          {#if homeIssue(lang, $account.error) !== $account.error}<p
+          {#if homeIssueKnown(lang, $account.error)}<p
               class="m-0 mt-2 text-muted-foreground"
               role="alert"
             >
-              {homeIssue(lang, $account.error)}
+              {homeIssueKnown(lang, $account.error)}
             </p>{/if}
           <Button
             class="mt-5"
@@ -664,9 +746,9 @@
             </p>{/if}
           {#if $account.error}<p
               role="alert"
-              class="m-0 text-xs break-words text-destructive"
+              class="m-0 text-xs break-words text-destructive-text"
             >
-              {homeIssue(lang, $account.error)}
+              {homeIssue(lang, $account.error, "Não deu para atualizar.")}
               <button
                 type="button"
                 class="cursor-pointer p-0 text-foreground underline underline-offset-4"
@@ -722,7 +804,7 @@
                     "tabular-nums",
                     filter !== option.kind &&
                       (option.kind === "claude"
-                        ? "text-destructive"
+                        ? "text-destructive-text"
                         : "text-muted-foreground"),
                   ]}>{option.count}</span
                 ></Button
@@ -808,7 +890,7 @@
                         size="2xs"
                         class="text-[10px]"
                       /><span
-                        class="min-w-0 flex-1 truncate font-medium text-destructive"
+                        class="min-w-0 flex-1 truncate font-medium text-destructive-text"
                         >{who(wait)} · {text("needsYou")}</span
                       >{:else if wait.author === "ai"}<Avatar
                         subject={{ kind: "chat" }}

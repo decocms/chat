@@ -3,6 +3,8 @@
   import Button from "../../lib/studio/Button.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import RoomSkeleton from "./RoomSkeleton.svelte";
+  import UnsentMessages from "../schedule/UnsentMessages.svelte";
+  import type { ScheduledItem } from "../../../shared/schedule";
   import type { RootRoomSnapshot } from "../root-room/session";
   import type { BrowserApplicationServices } from "../application/browser";
   let {
@@ -31,6 +33,21 @@
       .closest("[data-room-status]")
       ?.getAttribute("data-room-generation") ===
       String(services.rootRoom.read().generation);
+  // A message of yours that waited in this room: it was not sent, and its text is still yours.
+  let unsent = $state<readonly ScheduledItem[]>([]);
+  $effect(() => {
+    const lost =
+      snapshot.phase === "removed" || snapshot.phase === "unavailable"
+        ? roomId
+        : null;
+    unsent = [];
+    if (!lost) return;
+    let current = true;
+    void services.actions.unsentScheduled(lost).then((items) => {
+      if (current) unsent = items;
+    });
+    return () => (current = false);
+  });
   const home = (event: MouseEvent) => {
     if (current(event)) services.actions.home();
   };
@@ -49,15 +66,29 @@
       title={services.t(
         snapshot.phase === "removed"
           ? "Você foi removido desta sala."
-          : "Sem acesso a esta sala. Peça para alguém de dentro te convidar.",
+          : "Você não tem acesso a esta sala.",
       )}
     />
+    <UnsentMessages t={services.t} items={unsent} />
     {#if snapshot.phase === "unavailable"}<Button
         variant="outline"
         onclick={(event) => {
           if (current(event)) services.actions.retryRoom();
-        }}>{services.t("Verificar acesso novamente")}</Button
+        }}>{services.t("Tentar de novo")}</Button
       >{/if}
+    <Button variant="ghost" onclick={home}>{services.t("suas salas")}</Button>
+  </main>{:else if snapshot.phase === "stalled"}<main
+    data-room-status={snapshot.phase}
+    data-room-generation={snapshot.generation}
+    class="mx-auto flex min-h-[50dvh] w-full max-w-xl flex-col justify-center gap-4 p-6 font-sans text-sm leading-6 text-foreground"
+  >
+    <ErrorState title={services.t("Não deu para abrir a thread.")} />
+    <Button
+      variant="outline"
+      onclick={(event) => {
+        if (current(event)) services.actions.retryRoom();
+      }}>{services.t("Tentar de novo")}</Button
+    >
     <Button variant="ghost" onclick={home}>{services.t("suas salas")}</Button>
   </main>{:else}<div
     data-room-status={snapshot.phase}

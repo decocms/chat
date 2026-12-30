@@ -103,12 +103,18 @@ function cardDocument(version: number) {
       },
     },
   };
+  // A broken ```card fence is refused by update_doc (#1552, shared/cardFence.ts docCardFenceError), so the literal
+  // HTML that must stay code goes in a plain fence; the refusal itself is checked once (BROKEN_CARD_DOCUMENT).
   return (
     "# Controlled live answer\n\n```card\n" +
     JSON.stringify(spec) +
-    '\n```\n\n```card\n{invalid:"<img src=x onerror=evil()>"}\n```\n'
+    '\n```\n\n```json\n{invalid:"<img src=x onerror=evil()>"}\n```\n'
   );
 }
+
+/** A document whose ```card fence is not a card: update_doc refuses it and the document keeps its text. */
+const BROKEN_CARD_DOCUMENT =
+  '# Broken card\n\n```card\n{invalid:"<img src=x onerror=evil()>"}\n```\n';
 
 export async function auditDocumentAnswers(
   fixture: Pick<
@@ -313,6 +319,18 @@ export async function auditDocumentAnswers(
       await second.close();
       result.phase = "return-from-room-doc-to-same-epic";
       opened.parse(await agent("open_doc", { room_id: roomId, epic_id: epic }));
+      await expect(preview(page)).toContainText(epicText);
+      result.phase = "broken-card-fence-refusal";
+      const beforeBroken = result.openDocEvents;
+      // update_doc throws (src/agent.ts): an MCP error with no structured result.
+      await agent(
+        "update_doc",
+        { room_id: roomId, epic_id: epic, markdown: BROKEN_CARD_DOCUMENT },
+        "refusal",
+      );
+      result.refusals++;
+      await quietWindow(page);
+      assert.equal(result.openDocEvents, beforeBroken);
       await expect(preview(page)).toContainText(epicText);
       for (const version of [1, 2]) {
         result.phase = `live-readonly-card-${version}`;

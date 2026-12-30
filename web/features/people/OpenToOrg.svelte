@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import { onDestroy, untrack } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Switch from "../../lib/studio/Switch.svelte";
@@ -56,8 +57,10 @@
     </label>
     {#if $orgState.error}<p
         role="alert"
-        class="m-0 pb-2 text-xs text-destructive"
+        class="m-0 pb-2 text-xs text-destructive-text"
       >
-        {$orgState.error}
+        {t(
+          errorText($orgState.error, "Não deu para mudar quem entra na sala."),
+        )}
       </p>{/if}
   </div>{/if}

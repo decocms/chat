@@ -6,6 +6,8 @@
   import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps/app-bridge";
   import type { AppsProps, AppBridgeModule } from "./types";
   import { APP_FILE_TIMEOUT, AppsFailure } from "./api";
+  import { failureText, isRateLimited } from "../snackbar/model";
+  import { snackbar } from "../snackbar/store";
   import { appIdentity, roomApps, signinUrl } from "./model";
   import type { RoomAppBridge } from "./bridge";
   import { createAppConsent, type AppQuestion } from "./consent";
@@ -146,6 +148,8 @@
             signinNeeded = true;
             props.owner.load();
           }
+          // Too many calls (HTTP 429): the room's snackbar says so, not the app's "429 Too Many Requests".
+          if (current() && isRateLimited(error)) snackbar.show("rate");
           throw error;
         });
     const result = documentRequest
@@ -269,10 +273,7 @@
           openingConsent.cancel();
           consent.cancel();
           loading = false;
-          error =
-            props.lang === "en"
-              ? "This app was closed. Reopen it to continue."
-              : "O app foi fechado. Abra de novo para continuar.";
+          error = props.t("O app foi fechado.");
         },
         context: () => ({ ...context(), toolInfo: { tool } }),
         tools: isRoom ? roomTools : [],
@@ -328,8 +329,9 @@
         if (failure instanceof AppsFailure && failure.signIn)
           signinNeeded = true;
         loading = false;
-        error =
-          failure instanceof Error ? failure.message : "App failed to load";
+        // Never the server's text (the warnings standard): it goes to the console.
+        console.warn("app failed to load", failure);
+        error = props.t(failureText(failure, "Não deu para abrir o app."));
       }
     }
   }
@@ -378,7 +380,7 @@
     </div>
   {:else if error}<div
       role="alert"
-      class="space-y-2 p-3 text-sm text-destructive"
+      class="space-y-2 p-3 text-sm text-destructive-text"
     >
       <p>{error}</p>
       <Button

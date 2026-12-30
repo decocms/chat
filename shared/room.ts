@@ -31,6 +31,8 @@ export const BookMetaSchema = z.object({
   dm: maybe(z.boolean()),
   /** Archived for everyone (shared/roomArchive.ts): when, and the email of the member who did it. Absent = not. */
   archived: maybe(z.object({ at: num, by: str })),
+  /** A "Sala privada" (shared/privateRoom.ts): set when the room is made, never changed. Absent = an ordinary room. */
+  private: maybe(z.boolean()),
 });
 export type BookMeta = z.infer<typeof BookMetaSchema>;
 export const SuggestionSchema = z.object({
@@ -103,6 +105,16 @@ export const TaskSchema = z.object({
   due: maybe(str),
   flags: opt(strings),
   epic_id: opt(str),
+  /** A task in doing (Pamela, thread 99c40a62): since when, whose (the agent's human or the person who moved it), and
+   *  the agent's @name and kind when an agent moved it. Absent: not doing, or doing from before it was recorded. */
+  doing: opt(
+    z.object({
+      at: num,
+      by: maybe(str),
+      name: maybe(str),
+      kind: maybe(str),
+    }),
+  ),
 });
 export type Task = z.infer<typeof TaskSchema>;
 export const EpicSchema = z.object({
@@ -135,6 +147,9 @@ export const EpicSchema = z.object({
   broadcast: opt(z.object({ mode: str, due: maybe(str), sender: str })),
 });
 export type Epic = z.infer<typeof EpicSchema>;
+/** A voice message's sound as the app draws it: how long it is, and its levels (0 to 100) from start to end. */
+export const VoiceSchema = z.object({ ms: num, wave: z.array(num) });
+export type Voice = z.infer<typeof VoiceSchema>;
 export const AttachmentSchema = z.object({
   id: str,
   name: str,
@@ -143,6 +158,9 @@ export const AttachmentSchema = z.object({
   author: str,
   ts: num,
   embed: opt(bool),
+  /** Recorded in the composer (commands.ts msg `voice`): a voice message, not an audio file someone attached. Only on
+   *  a message's own copy of the file; a client that does not know it shows a normal audio file. */
+  voice: opt(VoiceSchema),
 });
 export type Attachment = z.infer<typeof AttachmentSchema>;
 /** Only the files that changed (Book.filesSince): the app upserts `changed` by id and drops `removed` from the list it
@@ -370,6 +388,9 @@ export type Room = z.infer<typeof RoomSnapshotSchema> & {
   history?: Record<number, MessageVersion[]>;
   /** The message an agent's upload came with, by file id (fileAdd's msg): a room app of the file waits for it. */
   fileMsgs?: Record<string, { id: number; thread: string }>;
+  /** Messages that a whole state did not have and this copy kept (replica/sync.ts keepHeld): they can have an edit or
+   *  a delete that this device missed, until they are read once (checkKept). */
+  kept?: number[];
 };
 
 export type {

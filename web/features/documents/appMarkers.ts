@@ -1,6 +1,7 @@
 import type { AppTarget } from "../apps/model";
 import { markdownSource } from "../rich-text/markdownSource";
 import { formatAppArgs, parseAppArgs } from "../../../shared/appArgs";
+import { APP_MARKER } from "../../../shared/appMarker";
 export type DocumentAppSize = "p" | "m" | "g";
 export type DocumentAppMarker = AppTarget & {
   size: DocumentAppSize;
@@ -12,8 +13,7 @@ export type DocumentAppMarker = AppTarget & {
   paragraphEnd: number;
 };
 // Optional default args: [[app:<connection>/<tool>?org=acme&site=shop|m]]
-const marker =
-  /^\[\[app:([\w-]+)\/([\w.-]+)(?:\?([^\s|\]]{1,1000}))?(?:\|([pmg]))?\]\]$/i;
+const marker = APP_MARKER;
 export const documentAppKey = (marker: DocumentAppMarker) =>
   JSON.stringify([
     marker.connection,

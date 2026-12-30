@@ -1,4 +1,4 @@
-import { client } from "../../lib/client/api";
+import { client, coded } from "../../lib/client/api";
 import {
   ErrorBody,
   HandleTaken,
@@ -50,7 +50,11 @@ export function createOnboardingApi(
         };
       }
       if (r.status === 400) return { error: "invalid" };
-      throw Error(body.success ? body.data.error : `HTTP ${status}`);
+      throw coded(
+        Error(body.success ? body.data.error : `HTTP ${status}`),
+        value,
+        status,
+      );
     },
     orgRooms: () => account.orgRooms(timeout()),
     join: (room) => account.joinOrg(room, timeout()).then(() => {}),

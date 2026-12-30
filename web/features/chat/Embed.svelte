@@ -165,21 +165,17 @@
       </p>{/if}
     {#if bridgeFailed}<p role="alert" class="m-0 text-sm text-muted-foreground">
         {bridgeRevoked
-          ? vb.locale?.startsWith("en")
-            ? "This app document closed. Reopen the app to continue."
-            : "O documento deste app foi fechado. Abra o app de novo para continuar."
-          : vb.t(
-              "Não foi possível iniciar o app. Abra o arquivo para tentar de novo.",
-            )}
+          ? vb.t("O app foi fechado.")
+          : vb.t("Não deu para abrir o app.")}
       </p>
       {#if actions.mountEmbed && !bridgeDenied}{#key frameGeneration}<Snapshot
             value={frameGeneration}
             >{#snippet children(generation)}<Button
                 variant="outline"
                 onclick={(event) => retry(event, generation)}
-                >{vb.locale?.startsWith("en")
-                  ? "Reopen app"
-                  : "Abrir app de novo"}</Button
+                >{bridgeRevoked
+                  ? vb.t("Abrir app de novo")
+                  : vb.t("Tentar de novo")}</Button
               >{/snippet}</Snapshot
           >{/key}{/if}{/if}
   </div>

@@ -133,7 +133,7 @@
     >
   </div>
   {#if $view.loading && !$view.data}<p role="status">{text("loading")}</p>{/if}
-  {#if $view.readError}<p role="alert" class="text-destructive">
+  {#if $view.readError}<p role="alert" class="text-destructive-text">
       {text("readFailed")}
     </p>{/if}
   {#if $view.data}
@@ -204,7 +204,7 @@
       </p>{/if}
     {#if $credentialView.phase === "error"}<p
         role="alert"
-        class="text-destructive"
+        class="text-destructive-text"
       >
         {text("failed")}
       </p>{/if}
@@ -234,8 +234,11 @@
                 { style: "currency", currency: "USD" },
               ).format(card.rate)}/h
             </p>
-            {#if card.error}<p class="m-0 break-words text-xs text-destructive">
-                {sandboxLog(card.error)}
+            <!-- The sandbox's own error stays in its log ("Ver log"), never on the card. -->
+            {#if card.error}<p
+                class="m-0 break-words text-xs text-destructive-text"
+              >
+                {text("cardFailed")}
               </p>{/if}
           </div>
           <span class="text-xs"
@@ -247,11 +250,14 @@
                 }).format(card.cost)}</span
           >
         </div>
-        {#if $view.logs[card.id] || (!card.ready && card.log)}<details>
+        {#if $view.logs[card.id] || card.error || (!card.ready && card.log)}<details
+          >
             <summary class="cursor-pointer">{text("log")}</summary>
             <pre
               class="max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{sandboxLog(
-                $view.logs[card.id] || card.log,
+                [$view.logs[card.id] || card.log, card.error]
+                  .filter(Boolean)
+                  .join("\n"),
               )}</pre>
           </details>{/if}
         <div class="flex flex-wrap gap-2">
@@ -305,8 +311,18 @@
       >
         {text($view.operation === "setup" ? "setupPending" : "pending")}
       </p>{/if}
-    {#if $view.phase === "error"}<p role="alert" class="text-destructive">
-        {text("failed")}
+    {#if $view.phase === "error"}<p role="alert" class="text-destructive-text">
+        {text(
+          $view.operation === "create"
+            ? "createFailed"
+            : $view.operation === "start"
+              ? "startFailed"
+              : $view.operation === "pause"
+                ? "pauseFailed"
+                : $view.operation === "setup"
+                  ? "setupFailed"
+                  : "removeFailed",
+        )}
       </p>{/if}
     {#if $view.phase === "unconfirmed"}<p role="status">
         {text("unconfirmed")}

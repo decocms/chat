@@ -7,7 +7,9 @@ import { execFile, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
+import type { HostChoice } from "./terminalHost";
 import { olderVersion } from "./versionOrder";
+import { agentCmd } from "./winShim";
 
 export type Status = "ok" | "warn" | "fail" | "skip";
 /** What `--fix` can install. */
@@ -24,8 +26,8 @@ export type DoctorContext = {
   /** The deco.chat login: read from session.json by the CLI. Only the account's e-mail, never the token. */
   login: { state: "none" | "ok" | "expired" | "refused"; who?: string; origin?: string };
   hubPort: number | null;
-  /** herdr-core's hc, or "". */
-  hc: string;
+  /** The host for new agent sessions of `deco-chat watch` (cli/terminalHost.ts). */
+  terminals: HostChoice;
   findAgent: (cmd: string) => string | undefined;
   /** The deco-chat plugin's version in Claude Code, or "". */
   claudePlugin: () => string;
@@ -73,8 +75,9 @@ function macDevTools(): boolean {
 
 /** `bin args`: its exit code and its stdout plus stderr. Never throws; -1 when it did not start or took too long. */
 function run(bin: string, args: string[], timeout = 10_000): Promise<{ code: number; out: string }> {
+  const a = agentCmd(bin, args);
   return new Promise((done) => {
-    execFile(bin, args, { encoding: "utf8", timeout, windowsHide: true }, (e, stdout, stderr) => {
+    execFile(a.file, a.args, { encoding: "utf8", timeout, windowsHide: true, shell: a.shell }, (e, stdout, stderr) => {
       const err = e as (Error & { code?: unknown }) | null;
       done({ code: !err ? 0 : typeof err.code === "number" ? err.code : -1, out: `${stdout ?? ""}${stderr ?? ""}` });
     }).stdin?.end();
@@ -104,6 +107,15 @@ async function reach(url: string): Promise<string> {
     const err = e as Error & { cause?: { code?: string; message?: string } };
     return String(err.cause?.code ?? err.cause?.message ?? err.message ?? e).slice(0, 80);
   }
+}
+
+/** Where `deco-chat watch` opens its agents. Only `watch` needs it, so nothing here is a failure. */
+export function terminalsCheck(host: HostChoice, win = process.platform === "win32"): Check {
+  const at = { id: "terminals", title: "agent terminals (watch)" };
+  const fix = win ? HC_INSTALL : `${HC_INSTALL} (or Bun: curl -fsSL https://bun.sh/install | bash)`;
+  if (!host.kind) return { ...at, status: "warn", detail: host.why, fix };
+  const name = `${host.kind === "hc" ? "herdr (hc)" : "native"}, ${tilde(host.bin)}`;
+  return host.warn ? { ...at, status: "warn", detail: `${name}: ${host.warn}`, fix: HC_INSTALL } : { ...at, status: "ok", detail: name };
 }
 
 /** Every check, in the order they print. */
@@ -164,9 +176,7 @@ export async function checks(ctx: DoctorContext): Promise<Check[]> {
   add(ctx.hubPort
     ? { id: "hub", status: "ok", title: "hub", detail: `running on 127.0.0.1:${ctx.hubPort}` }
     : { id: "hub", status: "skip", title: "hub", detail: "not running: it starts with the first call, listen or watch" });
-  add(ctx.hc
-    ? { id: "hc", status: "ok", title: "herdr-core (hc)", detail: tilde(ctx.hc) }
-    : { id: "hc", status: "warn", title: "herdr-core (hc)", detail: "not found: only `deco-chat watch` needs it (the deco.chat app has its own)", fix: HC_INSTALL });
+  add(terminalsCheck(ctx.terminals));
 
   // Claude Code: where it is, where a new terminal finds it (the runner opens it there), its login and the plugin.
   if (!claude) {
@@ -215,6 +225,12 @@ export async function checks(ctx: DoctorContext): Promise<Check[]> {
   return out;
 }
 
+/** `bin args` with its output on stderr, up to 3 minutes. True when it exited 0. */
+function agentFix(bin: string, args: string[]): boolean {
+  const a = agentCmd(bin, args);
+  return spawnSync(a.file, a.args, { stdio: ["ignore", 2, 2], timeout: 180_000, shell: a.shell }).status === 0;
+}
+
 /** Runs one fix with its output on stderr (stdout is for the report). True when it exited 0. */
 function fix(fixer: Fixer, ctx: DoctorContext): boolean {
   const sh = (line: string) => spawnSync("sh", ["-c", line], { stdio: ["ignore", 2, 2] }).status === 0;
@@ -235,7 +251,7 @@ function fix(fixer: Fixer, ctx: DoctorContext): boolean {
       if (!claude) return false;
       if (!gitUsable()) return say("the deco-chat plugin needs git first (see the git line)"), false;
       say("installing the deco-chat plugin in Claude Code");
-      const c = (...args: string[]) => spawnSync(claude, args, { stdio: ["ignore", 2, 2], timeout: 180_000 }).status === 0;
+      const c = (...args: string[]) => agentFix(claude, args);
       c("plugin", "marketplace", "add", "decocms/chat");
       c("plugin", "marketplace", "update", "deco-chat");
       return ctx.claudePlugin() ? c("plugin", "update", "deco-chat@deco-chat") : c("plugin", "install", "deco-chat@deco-chat");
@@ -245,7 +261,7 @@ function fix(fixer: Fixer, ctx: DoctorContext): boolean {
       if (!codex) return false;
       if (!gitUsable()) return say("the deco-chat plugin needs git first (see the git line)"), false;
       say("installing the deco-chat plugin in Codex");
-      const c = (...args: string[]) => spawnSync(codex, args, { stdio: ["ignore", 2, 2], timeout: 180_000 }).status === 0;
+      const c = (...args: string[]) => agentFix(codex, args);
       c("plugin", "marketplace", "add", "decocms/chat");
       return c("plugin", "add", "deco-chat@deco-chat");
     }

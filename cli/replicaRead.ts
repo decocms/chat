@@ -257,8 +257,8 @@ export function shadowDiff(
   if (typeof server.last_id === "number" && local.last_id > server.last_id)
     out.meta.push("last_id");
   if (
-    server.epics &&
-    server.epics.map((e) => e.id).join() !== local.epics.map((e) => e.id).join()
+    // The server lists only some threads (src/shortRead.ts): each of them must be here.
+    server.epics?.some((e) => !local.epics.some((l) => l.id === e.id))
   )
     out.meta.push("epics");
   return out;

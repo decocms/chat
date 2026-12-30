@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import { untrack } from "svelte";
   import { readable } from "svelte/store";
   import { formatAppArgs } from "../../../shared/appArgs";
@@ -118,15 +119,13 @@
         class="space-y-2 text-sm"
       >
         <p>
-          {props.t(
-            "Ainda sem confirmação. Confira os itens fixados antes de tentar novamente.",
-          )}
+          {props.t("Não sabemos se fixou. Confira.")}
         </p>
         <Button
           variant="outline"
           onclick={(event) => {
             if (live(event)) owner.pin.review();
-          }}>{props.t("Revisar e tentar de novo")}</Button
+          }}>{props.t("Tentar de novo")}</Button
         >
       </div>{/if}
     {#if target}
@@ -136,7 +135,7 @@
           {#snippet children(rendered)}
             <header
               data-app-bar
-              class="flex h-12 shrink-0 items-center gap-0.5 border-b border-border px-2"
+              class="@container flex h-12 shrink-0 items-center gap-0.5 border-b border-border px-2"
             >
               <IconButton
                 label={props.t("Voltar para os apps")}
@@ -160,7 +159,9 @@
               {#if props.share && app && "file" in app}<ShareButton
                   share={props.share}
                   fileId={app.file.id}
+                  tool={app.tool}
                   t={props.t}
+                  labeled
                 />{/if}
               <IconButton
                 label={pin ? props.t("Desafixar") : props.t("Fixar na lateral")}
@@ -232,9 +233,9 @@
         >{/key}
       {#if $view.error}<p
           role="alert"
-          class="break-words text-sm text-destructive"
+          class="break-words text-sm text-destructive-text"
         >
-          {$view.error}
+          {props.t(errorText($view.error, "Não deu para carregar os apps."))}
         </p>
         <Button
           variant="outline"
@@ -289,9 +290,7 @@
         />
       {:else}<div class="space-y-2">
           <p role="alert">
-            {props.t(
-              "Esse app não está nas conexões que você pode usar nesta sala.",
-            )}
+            {props.t("Você não tem acesso a esse app.")}
           </p>
           <Button
             onclick={(event) => {
@@ -382,9 +381,9 @@
       {#if $view.loading}<LoadingState label={props.t("Carregando…")} />{/if}
       {#if $view.error}<p
           role="alert"
-          class="break-words text-sm text-destructive"
+          class="break-words text-sm text-destructive-text"
         >
-          {$view.error}
+          {props.t(errorText($view.error, "Não deu para conectar o app."))}
         </p>
         <Button
           variant="outline"
@@ -396,15 +395,13 @@
           }}>{props.t("Atualizar")}</Button
         >{/if}
       {#if $view.unconfirmed}<p role="alert" class="text-sm">
-          {props.t(
-            "Mudança não confirmada. Ela pode ter sido salva. Confira antes de tentar de novo.",
-          )}
+          {props.t("Não sabemos se salvou. Confira.")}
         </p>
         <Button
           variant="outline"
           onclick={(event) => {
             if (live(event)) owner.review();
-          }}>{props.t("Revisar e tentar de novo")}</Button
+          }}>{props.t("Tentar de novo")}</Button
         >{/if}
       {#if apps.length}
         <!-- A plain list, not a box of pills: a label, then one row per app (tile, name, who and when, ›). -->

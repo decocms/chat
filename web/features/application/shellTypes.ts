@@ -7,6 +7,8 @@ export type ApplicationRoomPresentation = {
   /** A room drawn beside the Home's list (`?inbox=1` on a computer): its header gets the room's name (no ✕: Esc closes it, Gimenes msg 3100), its
    *  title links to the thread in the room, and marking its thread done here moves the list on (HomeDesk). */
   list?: ApplicationRoomList;
+  /** The phone's foot bar: the home on its Inbox tab. */
+  oninbox?(): void;
 };
 export type ApplicationRoomList = {
   /** A click on the thread's title: the thread in the room, without the list. */

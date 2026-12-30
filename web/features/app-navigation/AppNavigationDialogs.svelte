@@ -1,9 +1,7 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
-  import { onMount, onDestroy } from "svelte";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import TitledDialog from "../../lib/components/TitledDialog.svelte";
-  import ImagePicker from "../../lib/components/ImagePicker.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Input from "../../lib/studio/Input.svelte";
   import Label from "../../lib/studio/Label.svelte";
@@ -13,11 +11,15 @@
   import SelectTrigger from "../../lib/studio/SelectTrigger.svelte";
   import SelectValue from "../../lib/studio/SelectValue.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
+  import Switch from "../../lib/studio/Switch.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
   import { ORGS_PREVIEW } from "../orgs/flag";
   import Textarea from "../../lib/studio/Textarea.svelte";
   import { homeText, homeIssue, type HomeLanguage } from "../home/copy";
+  import { snackbar } from "../snackbar/store";
   import { dmEntry, roomIcon, type RoomSummary } from "../home/model";
-  import { roomIconPng } from "../rooms/images";
+  import RoomIconDialog from "../rooms/RoomIconDialog.svelte";
+  import { hideIconHint } from "../rooms/iconIdeas";
   import { archiveScopeOf } from "../../../shared/roomArchive";
   import SearchPalette from "./SearchPalette.svelte";
   import TintPicker from "./TintPicker.svelte";
@@ -62,15 +64,55 @@
     { value: NO_ORG, label: homeText(lang, "roomOrgNone") },
     ...$orgs.list.map((org) => ({ value: org.id, label: org.name })),
   ]);
+  // "Sala privada" (shared/privateRoom.ts): only when the room is made. Back to off on each open.
+  let createPrivate = $state(false);
+  // The icon picked in "Nova sala" ("Escolher ícone · opcional"): it uploads once the room is made. Back to none on
+  // each open.
+  let createIcon = $state<{ image: Blob; url: string } | null>(null),
+    createIconOpen = $state(false),
+    createIconButton = $state<HTMLButtonElement | null>(null);
+  const setCreateIcon = (next: typeof createIcon) => {
+    if (createIcon) URL.revokeObjectURL(createIcon.url);
+    createIcon = next;
+  };
   $effect(() => {
-    if (!$creator.open) createOrg = NO_ORG;
+    if (!$creator.open) {
+      createOrg = NO_ORG;
+      createPrivate = false;
+      createIconOpen = false;
+      setCreateIcon(null);
+    }
   });
+  /** Right after "Nova sala" made the room: its picked icon goes up (the same upload as "Ícone da sala"), and the
+   *  banner of the new room does not show. A failure leaves the room without icon and says so. */
+  const madeWith = (image: Blob | null) =>
+    image
+      ? (id: string) => {
+          const email = $personal.me?.email;
+          if (email) {
+            try {
+              hideIconHint(globalThis.localStorage, email, id);
+            } catch {
+              /* Blocked site data: the banner may show once. */
+            }
+          }
+          void controller.personal.api.icon(id, image).then(
+            () => controller.personal.invalidate(),
+            () =>
+              snackbar.notice(
+                t("A sala foi criada sem ícone. Escolha um em Editar sala."),
+                8_000,
+                undefined,
+                { tone: "failed" },
+              ),
+          );
+        }
+      : undefined;
   const text = (
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
   ) => homeText(lang, key, vars);
   const t = $derived(createApplicationCopy(lang));
-  const renameIdentity = $derived($bindings.rename);
   const archiveRoom = $derived(
     $personal.me?.books.find((room) => room.id === $nav.archiveId),
   );
@@ -92,73 +134,32 @@
     leaveCancel = $state<HTMLButtonElement | null>(null),
     deleteCancel = $state<HTMLButtonElement | null>(null),
     renameInput = $state<HTMLInputElement | null>(null);
-  let mounted = false,
-    imageSequence = 0,
-    imageBusy = $state(false),
-    imageError = $state("");
+  const iconRoom = $derived(
+    $personal.me?.books.find((room) => room.id === $nav.iconId),
+  );
+  // "Criar com o seu agent": the request on its way, and why it did not go.
+  let asking = $state(false),
+    askIssue = $state("");
   $effect(() => {
-    void renameIdentity;
-    imageSequence++;
-    imageBusy = false;
-    imageError = "";
+    void $nav.iconId;
+    asking = false;
+    askIssue = "";
   });
-  onMount(() => {
-    mounted = true;
-  });
-  onDestroy(() => {
-    mounted = false;
-    imageSequence++;
-  });
-  /** The room the rename dialog edits. */
-  const dialogRoom = (intent: NavigationDialogIntent) =>
-    intent.kind === "rename" ? $nav.renameId : null;
-  async function upload(
-    file: File,
-    event: Event,
-    intent: NavigationDialogIntent,
-  ) {
-    const input = event.currentTarget,
-      id = dialogRoom(intent);
-    if (
-      !current(intent) ||
-      !mounted ||
-      !(input instanceof HTMLElement) ||
-      !input.isConnected ||
-      !id
-    )
-      return;
-    const ticket = ++imageSequence,
-      identity = $personal.identityRevision;
-    imageBusy = true;
-    imageError = "";
-    try {
-      const image = await roomIconPng(file);
-      if (
-        current(intent) &&
-        mounted &&
-        ticket === imageSequence &&
-        identity === $personal.identityRevision &&
-        input.isConnected &&
-        dialogRoom(intent) === id
-      )
-        await controller.rooms.icon(id, image);
-    } catch (error) {
-      if (
-        current(intent) &&
-        mounted &&
-        ticket === imageSequence &&
-        identity === $personal.identityRevision
-      )
-        imageError = error instanceof Error ? error.message : "network";
-    } finally {
-      if (
-        current(intent) &&
-        mounted &&
-        ticket === imageSequence &&
-        identity === $personal.identityRevision
-      )
-        imageBusy = false;
-    }
+  async function askAgent(intent: NavigationDialogIntent, id: string) {
+    if (asking || !current(intent)) return;
+    asking = true;
+    askIssue = "";
+    const result = await controller.askAgentIcon(id, lang);
+    if (!current(intent) || $nav.iconId !== id) return;
+    asking = false;
+    if (result === "sent") {
+      snackbar.notice(t("Pedido enviado ao seu agent"));
+      controller.closeIcon();
+    } else
+      askIssue =
+        result === "off"
+          ? t("Seu agent não está ligado nesta sala. Ligue e tente de novo.")
+          : t("Não deu para mandar o pedido ao seu agent.");
   }
 </script>
 
@@ -175,56 +176,47 @@
     />
     {#if $mutations.issues[`tint:${room.id}`]}<p
         role="alert"
-        class="break-words text-destructive"
+        class="break-words text-destructive-text"
       >
-        {homeIssue(lang, $mutations.issues[`tint:${room.id}`]!)}
+        {homeIssue(
+          lang,
+          $mutations.issues[`tint:${room.id}`]!,
+          "Não deu para mudar a cor.",
+        )}
       </p>{/if}
   </fieldset>
 {/snippet}
 
-<!-- The room's icon in the rename dialog: click or drop on it to change it, and remove. -->
-{#snippet iconField(room: RoomSummary, intent: NavigationDialogIntent)}
-  {@const pending = !!$mutations.pending[`icon:${room.id}`]}
-  {@const inputId = `room-icon-${intent.kind}`}
-  <div class="space-y-2">
-    <div class="flex flex-wrap items-center gap-3">
-      <ImagePicker
-        id={inputId}
-        shape="square"
-        label={text("icon")}
-        dropLabel={text("dropImage")}
-        accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon,.ico"
-        busy={imageBusy || pending}
-        onfile={(file, event) => upload(file, event, intent)}
-        ><Avatar
-          subject={{
-            kind: "room",
-            title: room.title ?? "",
-            picture: roomIcon(room),
-          }}
-          size="lg"
-        /></ImagePicker
-      >{#if room.icon}<Button
-          variant="ghost"
-          size="sm"
-          disabled={imageBusy || pending}
-          onclick={(event) => {
-            if (current(intent) && event.currentTarget.isConnected)
-              controller.rooms.icon(room.id, null);
-          }}>{text("removeIcon")}</Button
-        >{/if}
+<!-- The room's icon in the edit dialog: "Trocar ícone" opens "Ícone da sala" over it (mock 4). -->
+{#snippet iconField(room: RoomSummary)}
+  <div data-room-icon-field class="flex min-w-0 items-center gap-3">
+    <Avatar
+      subject={{
+        kind: "room",
+        title: room.title ?? "",
+        picture: roomIcon(room),
+      }}
+      size="lg"
+    />
+    <div class="min-w-0 flex-1">
+      <p class="m-0 text-sm font-medium">{t("Ícone")}</p>
+      <p class="m-0 text-xs text-muted-foreground">
+        {room.icon
+          ? t("Todos da sala veem este ícone")
+          : t("Sem ícone por enquanto")}
+      </p>
     </div>
-    {#if $mutations.issues[`icon:${room.id}`]}<p
-        role="alert"
-        class="break-words text-destructive"
-      >
-        {homeIssue(lang, $mutations.issues[`icon:${room.id}`]!)}
-      </p>{/if}{#if imageError}<p
-        role="alert"
-        class="break-words text-destructive"
-      >
-        {homeIssue(lang, imageError)}
-      </p>{/if}
+    <Button
+      data-room-icon-open
+      variant="outline"
+      size="sm"
+      onclick={(event) => {
+        if (event.currentTarget.isConnected) controller.askIcon(room.id);
+      }}
+      ><Icon icon="image-01" />{room.icon
+        ? t("Trocar ícone")
+        : t("Escolher ícone")}</Button
+    >
   </div>
 {/snippet}
 
@@ -273,7 +265,12 @@
                         !controller.creator.owns(binding)
                       )
                         return;
-                      void controller.creator.submit(binding, pickedOrg);
+                      void controller.creator.submit(
+                        binding,
+                        pickedOrg,
+                        createPrivate,
+                        madeWith(createIcon?.image ?? null),
+                      );
                     }}
                   >
                     <Label for="new-room">{text("createLabel")}</Label><Textarea
@@ -306,10 +303,42 @@
                           controller.creator.owns(binding)
                         ) {
                           event.preventDefault();
-                          void controller.creator.submit(binding, pickedOrg);
+                          void controller.creator.submit(
+                            binding,
+                            pickedOrg,
+                            createPrivate,
+                            madeWith(createIcon?.image ?? null),
+                          );
                         }
                       }}
                     />
+                    <!-- "Escolher ícone · opcional" (mock 4): one low row; it opens "Ícone da sala" with no room yet. -->
+                    <button
+                      bind:this={createIconButton}
+                      type="button"
+                      data-new-room-icon={createIcon ? "picked" : "empty"}
+                      disabled={$creator.busy}
+                      class="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent p-1 text-left text-sm text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+                      onclick={() => (createIconOpen = true)}
+                      >{#if createIcon}<Avatar
+                          subject={{
+                            kind: "room",
+                            title: $draft.create,
+                            picture: createIcon.url,
+                          }}
+                          size="sm"
+                        />{:else}<span
+                          class="grid size-8 shrink-0 place-items-center rounded-[0.625rem] border border-dashed border-muted-foreground text-muted-foreground"
+                          ><Icon icon="image-01" size={16} /></span
+                        >{/if}<span class="min-w-0 truncate"
+                        >{createIcon
+                          ? t("Trocar ícone")
+                          : t("Escolher ícone")}{#if !createIcon}<span
+                            class="text-muted-foreground"
+                            >{" · "}{t("opcional")}</span
+                          >{/if}</span
+                      ></button
+                    >
                     <!-- One of your deco organizations, when you have one: the room belongs to it, private at first.
                       Only with ?preview=orgs (web/features/orgs/flag.ts). -->
                     {#if ORGS_PREVIEW && $orgs.list.length}<div
@@ -338,6 +367,32 @@
                             {text("roomOrgHelp")}
                           </p>{/if}
                       </div>{/if}
+                    <label
+                      data-new-room-private={createPrivate ? "on" : "off"}
+                      class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border px-3 py-2.5"
+                    >
+                      <Icon
+                        icon="lock-01"
+                        size={16}
+                        class="mt-0.5 shrink-0 text-muted-foreground"
+                      />
+                      <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span class="font-medium">{text("privateRoom")}</span>
+                        <span class="text-xs text-muted-foreground"
+                          >{text("privateRoomHelp")}</span
+                        >
+                        {#if createPrivate}<span
+                            data-new-room-private-note
+                            class="text-xs text-muted-foreground"
+                            >{text("privateRoomOn")}</span
+                          >{/if}
+                      </span>
+                      <Switch
+                        checked={createPrivate}
+                        disabled={$creator.busy}
+                        onCheckedChange={(on) => (createPrivate = on)}
+                      />
+                    </label>
                     <div class="flex flex-wrap gap-2">
                       <Button
                         variant="outline"
@@ -360,12 +415,31 @@
                     </div>
                     {#if $creator.error}<p
                         role="alert"
-                        class="break-words text-destructive"
+                        class="break-words text-destructive-text"
                       >
-                        {homeIssue(lang, $creator.error)}
+                        {homeIssue(
+                          lang,
+                          $creator.error,
+                          "Não deu para criar a sala.",
+                        )}
                       </p>{/if}
                   </form>
                 </TitledDialog>
+                <RoomIconDialog
+                  open={createIconOpen && $creator.open}
+                  {lang}
+                  draft
+                  title={$draft.create.trim().split("\n")[0]?.slice(0, 120) ??
+                    ""}
+                  icon={createIcon?.url ?? null}
+                  onsave={(image) => {
+                    if (!controller.creator.owns(binding)) return false;
+                    setCreateIcon({ image, url: URL.createObjectURL(image) });
+                    return true;
+                  }}
+                  onclose={() => (createIconOpen = false)}
+                  returnFocus={() => createIconButton}
+                />
               {/snippet}</Snapshot
             >{/key}{/if}
       {:else if intent.kind === "archive"}
@@ -426,11 +500,12 @@
             </div>
             {#if $mutations.issues[`archive:${archiveRoom.id}`]}<p
                 role="alert"
-                class="break-words text-destructive"
+                class="break-words text-destructive-text"
               >
                 {homeIssue(
                   lang,
                   $mutations.issues[`archive:${archiveRoom.id}`]!,
+                  "Não deu para arquivar a sala.",
                 )}
               </p>{/if}{/if}
         </TitledDialog>
@@ -470,9 +545,13 @@
             </div>
             {#if $mutations.issues[`leave:${leaveRoom.id}`]}<p
                 role="alert"
-                class="break-words text-destructive"
+                class="break-words text-destructive-text"
               >
-                {homeIssue(lang, $mutations.issues[`leave:${leaveRoom.id}`]!)}
+                {homeIssue(
+                  lang,
+                  $mutations.issues[`leave:${leaveRoom.id}`]!,
+                  "Não deu para sair da sala.",
+                )}
               </p>{/if}{/if}
         </TitledDialog>
       {:else if intent.kind === "delete"}
@@ -511,11 +590,46 @@
             </div>
             {#if $mutations.issues[`delete:${deleteRoom.id}`]}<p
                 role="alert"
-                class="break-words text-destructive"
+                class="break-words text-destructive-text"
               >
-                {homeIssue(lang, $mutations.issues[`delete:${deleteRoom.id}`]!)}
+                {homeIssue(
+                  lang,
+                  $mutations.issues[`delete:${deleteRoom.id}`]!,
+                  "Não deu para apagar a sala.",
+                )}
               </p>{/if}{/if}
         </TitledDialog>
+      {:else if intent.kind === "icon"}
+        {#if iconRoom}{@const room = iconRoom}{@const iconIssue =
+            $mutations.issues[`icon:${room.id}`]}<RoomIconDialog
+            open
+            {lang}
+            title={room.title ?? ""}
+            tint={room.tint}
+            icon={roomIcon(room)}
+            agent={room.agent_on === 1 ? "on" : "off"}
+            agentBusy={asking || !!$mutations.pending[`agent:${room.id}`]}
+            agentMissing={!!$mutations.issues[`agent:${room.id}`]}
+            saving={!!$mutations.pending[`icon:${room.id}`]}
+            issue={askIssue ||
+              (iconIssue
+                ? homeIssue(lang, iconIssue, "Não deu para trocar o ícone.")
+                : "")}
+            onagent={() => void askAgent(intent, room.id)}
+            onagenton={() => {
+              if (current(intent)) void controller.rooms.agentOn(room.id);
+            }}
+            onsave={async (image) =>
+              current(intent) &&
+              !!(await controller.rooms.icon(room.id, image))}
+            onremove={() => {
+              if (current(intent)) void controller.rooms.icon(room.id, null);
+            }}
+            onclose={() => {
+              if (current(intent)) controller.closeIcon();
+            }}
+            returnFocus={() => focusBack(intent)}
+          />{/if}
       {:else if intent.kind === "rename"}
         <TitledDialog
           open={!!renameRoom}
@@ -536,7 +650,7 @@
                 void controller.rename();
               }}
             >
-              {@render iconField(renameRoom, intent)}
+              {@render iconField(renameRoom)}
               {@render tintField(renameRoom)}
               <Label for="room-name">{text("name")}</Label><Input
                 bind:ref={renameInput}
@@ -572,11 +686,12 @@
               </div>
               {#if $mutations.issues[`rename:${renameRoom.id}`]}<p
                   role="alert"
-                  class="break-words text-destructive"
+                  class="break-words text-destructive-text"
                 >
                   {homeIssue(
                     lang,
                     $mutations.issues[`rename:${renameRoom.id}`]!,
+                    "Não deu para renomear a sala.",
                   )}
                 </p>{/if}
             </form>{/if}

@@ -8,6 +8,7 @@
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import InboxItem from "../room-sidebar/InboxRow.svelte";
   import { shortAgo } from "../room-sidebar/inbox";
+  import type { RowShortcut } from "../room-sidebar/threadRow";
   import { homeText, type HomeLanguage } from "../home/copy";
   import { targetHref } from "../home/model";
   import { createApplicationCopy } from "../application/copy";
@@ -24,6 +25,7 @@
     href: link,
     pinned = null,
     fallback = null,
+    shortcut = null,
     me,
     facts,
     online: onlineMap,
@@ -49,6 +51,8 @@
     pinned?: string | null;
     /** Its line while nothing was written in it yet. */
     fallback?: string | null;
+    /** Its keys in the Inbox's list (InboxRow `shortcut`). */
+    shortcut?: RowShortcut | null;
   } = $props();
   const room = $derived(
     "dm" in conversation ? conversation.dm.room : conversation.group.room,
@@ -88,6 +92,7 @@
     ? targetHref({ roomId: room.id })
     : (link ?? undefined)}
   {pinned}
+  {shortcut}
   {selected}
   {title}
   time={at ? shortAgo(at, now, lang === "en") : null}

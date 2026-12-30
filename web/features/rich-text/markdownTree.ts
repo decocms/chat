@@ -14,6 +14,8 @@ export type MarkdownMetadata = {
   language?: string;
   sourceStart?: number;
   sourceEnd?: number;
+  /** A GFM table (a header, its `|---|` line and body rows), not a raw HTML `<table>`. */
+  markdownTable?: true;
 };
 type KnownToken =
   | Tokens.Space
@@ -238,7 +240,7 @@ export function markdownTree(
           tokens(token.tokens, token.loose);
           break;
         case "table":
-          tag("table", true);
+          tag("table", true, [], { markdownTable: true });
           tag("thead", true);
           tag("tr", true);
           token.header.forEach((cell, i) =>

@@ -62,22 +62,6 @@ export function createRoomAgentSession(
       account,
       clock,
       fetcher: options.runnerFetch,
-      relayFocus: async (id, signal) => {
-        if (id !== roomId || !mutable()) throw new AgentsFailure("offline");
-        try {
-          return await api.focus(id, signal);
-        } catch (error) {
-          if (
-            current() &&
-            error instanceof AgentsFailure &&
-            [401, 403].includes(error.status)
-          ) {
-            deny(agentsUnauthenticated(error));
-            if (agentsUnauthenticated(error)) options.onUnauthorized?.();
-          }
-          throw error;
-        }
-      },
     });
   const stored = (key: string, value: string) => {
     try {
@@ -520,6 +504,12 @@ export function createRoomAgentSession(
         }
       }
       if (attached && current()) await refresh(true);
+    },
+    /** "Tentar de novo": off and on again, a new launch (src/seatSwitch.ts): its runner opens it fresh and its
+     *  relaunches start over. */
+    async restart(agent: string) {
+      await this.delivery({ agent }, false);
+      if (current()) await this.delivery({ agent }, true);
     },
     /**
      * Your agents in this room (src/agentAdmin.ts): add one (on, for a machine), rename it, remove it. Every agent of

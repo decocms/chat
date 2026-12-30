@@ -142,7 +142,12 @@ export function createApplicationRouter(options: {
         "",
         selected,
       );
-    else options.history.pushState(inAppEntry(), "", selected);
+    else
+      options.history.pushState(
+        inAppEntry(options.history.state),
+        "",
+        selected,
+      );
     if (route.kind === "room" && options.sameRoom(route.target)) return;
     options.activate(route);
   }

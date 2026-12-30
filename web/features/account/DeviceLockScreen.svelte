@@ -3,6 +3,7 @@
   import { untrack } from "svelte";
   import Button from "../../lib/studio/Button.svelte";
   import type { DeviceLock } from "./device";
+  import { settingsText } from "./settings";
   let { owner, lang }: { owner: DeviceLock; lang: string } = $props();
   const view = untrack(() => owner.state);
   const en = $derived(lang === "en");
@@ -43,15 +44,14 @@
           if (event.currentTarget.isConnected) void owner.unlock();
         }}>{en ? "Unlock with Face ID" : "Desbloquear com Face ID"}</Button
       >
-      {#if !$view.supported}<p role="alert" class="text-sm text-destructive">
-          {en
-            ? "Device authentication is unavailable in this browser."
-            : "A autenticação do aparelho não está disponível neste navegador."}
+      {#if !$view.supported}<p
+          role="alert"
+          class="text-sm text-destructive-text"
+        >
+          {settingsText(en ? "en" : "pt", "lockUnavailable")}
         </p>{/if}
-      {#if $view.error}<p role="alert" class="text-sm text-destructive">
-          {en
-            ? "Could not unlock. Tap to try again."
-            : "Não deu para desbloquear. Toque para tentar de novo."}
+      {#if $view.error}<p role="alert" class="text-sm text-destructive-text">
+          {settingsText(en ? "en" : "pt", "unlockFailed")}
         </p>{/if}
     </Dialog.Content>
   </Dialog.Portal>

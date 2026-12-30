@@ -44,7 +44,7 @@ export type RoomScopePresentation = {
   decisions: PanelProps;
   reminders: PanelProps;
   apps: AppsProps;
-  /** "Fila e status" in "Conectar agent" (AgentQueue). */
+  /** "Fila e status" in "Adicionar agent" (AgentQueue). */
   agents: ComponentProps<typeof AgentQueue> | null;
   banners: ComponentProps<typeof AgentBanners> | null;
   trigger: ComponentProps<typeof AgentTrigger> | null;
@@ -52,9 +52,6 @@ export type RoomScopePresentation = {
   viewer: ComponentProps<typeof FileViewerComponent>;
   sideFile: ComponentProps<typeof SideFilePanel>;
   chatRevision: number;
-  notice: string;
-  /** The notice's button ("Desfazer" after "Matar thread"); none for a plain notice. */
-  noticeAction?: import("../room-sidebar/threadActions").NoticeAction | null;
 };
 export type RoomScopeBrowser = {
   origin: string;

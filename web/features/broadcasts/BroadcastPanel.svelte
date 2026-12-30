@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   // "Ver todos" of a broadcast's tracking card (BroadcastTracker): one row per person with their face, name, state and
   // time, and their last reply. Filters Pendentes, Feitos, Com resposta (and "Fora da conta" when anyone was dismissed
   // or not delivered). A row opens the person's thread in your DM with them. "Dispensar" takes one person out of the
@@ -15,7 +16,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
-  import { BroadcastFailure, type BroadcastApi } from "./api";
+  import type { BroadcastApi } from "./api";
   import {
     dueLabel,
     filterCounts,
@@ -53,10 +54,8 @@
     loading = $state(false);
   let filter = $state<TrackFilter | null>(null);
   const when = (ts: number) => whenLabel(ts, lang);
-  const failure = (e: unknown) =>
-    e instanceof BroadcastFailure && e.message
-      ? e.message
-      : t("Não deu certo. Tente de novo.");
+  /** Never the server's text (snackbar/errors.ts): the code's sentence, else the action's. */
+  const failure = (e: unknown, action: string) => t(errorText(e, action));
 
   // Read on open (with its event) and again on each change of the card (rev) while open.
   let opened = false;
@@ -78,7 +77,8 @@
         loadError = "";
       })
       .catch((e: unknown) => {
-        if (!ask.signal.aborted) loadError = failure(e);
+        if (!ask.signal.aborted)
+          loadError = failure(e, "Não deu para carregar o comunicado.");
       })
       .finally(() => {
         if (!ask.signal.aborted) loading = false;
@@ -128,7 +128,7 @@
         };
       undo = back ? null : { email, name };
     } catch (e) {
-      rowError = failure(e);
+      rowError = failure(e, "Não deu para mudar esta pessoa.");
     } finally {
       busy = null;
     }
@@ -160,7 +160,7 @@
     <div
       role="tablist"
       aria-label={t("Filtrar pessoas")}
-      class="flex flex-wrap items-center gap-1"
+      class="flex flex-wrap items-center gap-1 max-md:gap-2"
     >
       {#each ["pending", "done", "replied", "out"] as const as f (f)}{#if f !== "out" || counts.out}<FilterChip
             active={shown === f}
@@ -177,7 +177,7 @@
         <Spinner size="sm" />{t("Carregando…")}
       </p>{:else if loadError && !detail}<p
         role="alert"
-        class="m-0 py-6 text-sm text-destructive"
+        class="m-0 py-6 text-sm text-destructive-text"
       >
         {loadError}
       </p>{:else if !list.length}<p
@@ -266,7 +266,7 @@
           >{t("Desfazer")}</Button
         >
       </p>{/if}
-    {#if rowError}<p role="alert" class="m-0 text-xs text-destructive">
+    {#if rowError}<p role="alert" class="m-0 text-xs text-destructive-text">
         {rowError}
       </p>{/if}
 

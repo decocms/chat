@@ -113,16 +113,12 @@ try {
   await page.goto(`${base}/login?error=studio&step=denied&next=/`, {
     waitUntil: "networkidle",
   });
-  await expect(
-    page.getByText("Você cancelou o login no navegador."),
-  ).toBeVisible();
+  await expect(page.getByText("Login cancelado.")).toBeVisible();
   await page.goto(`${base}/login?error=studio&step=token&next=/`, {
     waitUntil: "networkidle",
   });
   const issue = page.locator("[data-login-error]");
-  await expect(issue).toContainText(
-    "O deco.chat está com problema agora. Tente daqui a pouco.",
-  );
+  await expect(issue).toContainText("Não deu para entrar agora.");
   await expect(
     issue.getByRole("link", { name: "Tentar de novo" }),
   ).toBeVisible();

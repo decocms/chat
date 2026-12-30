@@ -31,6 +31,8 @@ export type LiveTerminal = {
   epoch?: number | null;
   /** deco-chat.room (also an older runner's label). */
   room?: string | null;
+  /** deco-chat.profile: the Claude Code profile it was opened with (cli/claudeProfile.ts). None: ~/.claude. */
+  profile?: string | null;
 };
 
 export type Action =
@@ -62,8 +64,8 @@ export type KillAgent = { agent_id: string; epoch: number };
 
 /** What to do so that this machine runs exactly `desired`. `machine`: this machine's id (an entry of another machine is
  *  ignored). `kill`: the agents its person removed: their terminals are killed, not closed (an agent in both lists is
- *  desired: the list wins). `relocate`: terminals whose room's folder its person changed in the app (the runner's
- *  POST /folder with restart): reopened like a terminal of an older launch, so the next pass opens them in the new folder.
+ *  desired: the list wins). `relocate`: terminals whose room's folder or Claude Code profile its person changed in the app (the
+ *  runner's POST /folder with restart): reopened like a terminal of an older launch, so the next pass opens them with it.
  *  It changes where an agent runs, never which agents run. Kills come first, then closes, reopens and opens; keeps last. */
 export function reconcile(
   machine: string,
@@ -114,7 +116,7 @@ export function reconcile(
     }
     served.add(d.agent_id);
     if (relocate.has(t.address)) {
-      reopens.push({ do: "reopen", agent: d, terminal: t, why: "its room's folder changed in the app" });
+      reopens.push({ do: "reopen", agent: d, terminal: t, why: "its room's folder or Claude Code profile changed in the app" });
       continue;
     }
     keeps.push({ do: "keep", agent: d, terminal: t });

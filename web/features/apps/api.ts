@@ -1,4 +1,4 @@
-import { client } from "../../lib/client/api";
+import { client, coded } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
 import { AUDIO_TYPES } from "../../../shared/composition";
 import {
@@ -49,10 +49,14 @@ async function read<T>(
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const failure = ConnectionError.safeParse(value);
-    throw new AppsFailure(
-      failure.success ? failure.data.error : `HTTP ${response.status}`,
+    throw coded(
+      new AppsFailure(
+        failure.success ? failure.data.error : `HTTP ${response.status}`,
+        response.status,
+        failure.success && failure.data.sign_in === true,
+      ),
+      value,
       response.status,
-      failure.success && failure.data.sign_in === true,
     );
   }
   try {
@@ -87,8 +91,12 @@ async function readAudio(
     const failure = ConnectionError.safeParse(
       await response.json().catch(() => null),
     );
-    throw new AppsFailure(
-      failure.success ? failure.data.error : `HTTP ${response.status}`,
+    throw coded(
+      new AppsFailure(
+        failure.success ? failure.data.error : `HTTP ${response.status}`,
+        response.status,
+      ),
+      null,
       response.status,
     );
   }

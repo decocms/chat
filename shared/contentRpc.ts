@@ -6,6 +6,7 @@ import { JSONRPC, RpcErrorCode } from "./jsonRpc";
 import { AckSchema, MessageSchema } from "./room";
 import { PersonEventSchemas } from "./person";
 import { RoomCommandSchema } from "./commands";
+import { ScheduledItemSchema } from "./schedule";
 
 /** The most ids one messages.getMany takes, and the biggest page of messages.list. */
 export const CONTENT_MAX_IDS = 100;
@@ -20,7 +21,7 @@ export const ContentErrorCode = {
   NOT_FOUND: -32002,
   /** The cursor is not one this server made, or is for another thread. data: { cursor } */
   BAD_CURSOR: -32003,
-  /** The room turned the command down (the same reasons as on the room socket). data: { room, command } */
+  /** The room turned the command down (the same reasons as on the room socket). data: { room, command, code? } */
   REFUSED: RpcErrorCode.REFUSED,
 } as const;
 
@@ -171,6 +172,12 @@ export const ContentMethods = {
       visible: z.optional(z.boolean()),
     }),
     result: z.object({ online: z.array(z.string()) }),
+  },
+  /** Your scheduled messages of this room that were not sent (shared/schedule.ts): your own text and why, nothing of the
+   *  room. The one method that needs no membership: whoever lost the room reads here what they wrote. */
+  "scheduled.unsent": {
+    params: z.object({ room }),
+    result: z.object({ items: z.array(ScheduledItemSchema) }),
   },
   /** The room's call now: the room socket's `call` event (who is in it, the ring, the call's thread). The app's call
    *  reads it to check that it missed no live `call` event. */

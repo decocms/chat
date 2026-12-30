@@ -7,7 +7,10 @@ export type RoomLayoutState = {
   pane: DocumentPane;
   sheet: RoomSheet | null;
   documentVisible: boolean;
+  /** Desktop: the threads bar is closed (B, ◧ or ⌘\): 0 px wide, the chat takes its place. Remembered per browser. */
   sidebarCollapsed: boolean;
+  /** Desktop, the bar closed: it shows over the chat for now (hover on ◧ or the room's name, a tap, focus, "/"). */
+  sidebarPeek: boolean;
   mobile: boolean;
   closingUnconfirmed: boolean;
   /** The phone doc pane while it is shown or fading out (the threads drawer is a Drawer, not here). */
@@ -49,11 +52,21 @@ export type RoomLayoutController = {
   /** The room turned out to be a conversation after the layout started (a group that /api/me listed late): the pane
    *  (the room document column) closes, as a DM's starts closed. Not remembered. */
   concealDocument(): void;
+  /** ◧ or ⌘\: closes the threads bar (B) or pins it open again (A), and remembers it. */
   toggleSidebar(): void;
+  /** B: shows the bar over the chat. `hover` waits PEEK_OPEN_MS first (model.ts); `now` opens at once (a tap, the
+   *  keyboard). Nothing while the bar is open. */
+  peekSidebar(when?: "hover" | "now"): void;
+  /** The pointer left ◧, the room's name or the bar: it closes after PEEK_GRACE_MS unless it comes back (a new
+   *  `peekSidebar`). `now`: at once (Esc, a thread picked). */
+  unpeekSidebar(when?: "leave" | "now"): void;
   openSheet(which: RoomSheet): void;
   /** The room's threads list as the page's own view (its address says `?threads=1`), with no history entry of its own,
    *  so Back leaves it as it leaves the page. A phone draws it as its threads panel; a computer's sidebar is the list. */
   showThreads(): void;
+  /** Before the first draw, on a phone: the frame draws the phone's cells at once. Without it, the frame draws the
+   *  computer's cells first and builds the phone's after the geometry reads the screen. */
+  startAsPhone(): void;
   closeSheet(pick?: boolean): void;
   /** Close without Back; true requires the caller's route write to replace. */
   takeSheetEntry(): boolean;
@@ -78,6 +91,8 @@ export type RoomLayoutProps = {
   /** Desktop: no sidebar of its own; the app shell draws the list beside it (a DM: AppShell's DM list, the same
    *  instance as on the Inbox, so going between them remounts nothing). */
   noSidebar?: boolean;
+  /** Desktop: the sidebar's outline in its room's color (tints.ts `placeLook().edge`); none keeps the neutral divider. */
+  sidebarEdge?: string;
   header: Snippet;
   peek: Snippet;
   attention?: Snippet;
@@ -116,6 +131,8 @@ export type RoomLayoutProps = {
     historyUnconfirmed: string;
     historyRetry: string;
     animationUnavailable: string;
+    /** "Recarregar": the snackbar's button when the room's layout did not start. */
+    reload: string;
   };
 };
 export type RoomLayoutOptions = {

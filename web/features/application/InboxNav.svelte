@@ -16,7 +16,7 @@
   import { conversationEntries } from "../home/model";
   import type { BrowserApplicationServices } from "./browser";
   import type { ComposerDrafts } from "../composer/drafts";
-  import type { ApplicationInbox, InboxBinding } from "./inbox";
+  import { inboxFoot, type ApplicationInbox, type InboxBinding } from "./inbox";
   import {
     inboxTarget,
     inboxThreadRows,
@@ -24,11 +24,15 @@
     type ThreadInboxRow,
   } from "./threadInbox";
   import { rowAgo } from "../room-sidebar/inbox";
+  import { conversationFacts, type ListFilter } from "../list-pills/model";
   let {
     owner,
     services,
     drafts,
+    filter = "all",
   }: {
+    /** The pill's filter (SmartSidebar: Não lidas, Esperando você, Abertas); Pra você: every row. */
+    filter?: ListFilter;
     owner: ApplicationInbox;
     services: BrowserApplicationServices;
     /** The rooms' composer drafts: a row with an unsent draft shows it, as the room's list does (Gimenes #12809). */
@@ -71,6 +75,7 @@
               open: openRoom === row.room.id,
               unread: row.unread,
               red: row.red,
+              facts: conversationFacts(row),
             },
           ]
         : [];
@@ -130,8 +135,7 @@
     try {
       await services.personal.api.threadDone(row.item.book_id, row.item.thread);
     } catch {
-      if (owner.owns(binding))
-        say(t("Não deu pra marcar como feita. Tente de novo."));
+      if (owner.owns(binding)) say(t("Não deu para marcar como feita."));
       return;
     }
     if (!owner.owns(binding)) return;
@@ -152,11 +156,11 @@
       class="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain"
     >
       {#if $inbox.error}<ErrorState
-          title={t("Não foi possível carregar a caixa de entrada.")}
+          title={t("Não deu para carregar a caixa de entrada.")}
           compact
           onretry={() => {
             const binding = owns();
-            if (binding) void owner.refresh(binding);
+            if (binding) owner.retry(binding);
           }}
           retryLabel={t("Tentar de novo")}
         />{/if}
@@ -177,16 +181,21 @@
             if (owns())
               services.actions.navigate({ ...inboxTarget(row), inbox: true });
           }}
-          more={!!$inbox.next}
-          onmore={() => {
-            const binding = owns();
-            if (binding) void owner.loadMore(binding);
-          }}
-          empty={t("Nada pra você agora.")}
+          {...inboxFoot(owner, $inbox)}
+          failed={!$inbox.error && !!$inbox.moreFailed}
+          empty={filter === "unread"
+            ? t("Nada novo agora.")
+            : filter === "waiting"
+              ? t("Nada esperando você agora.")
+              : filter === "open"
+                ? t("Nenhuma thread aberta.")
+                : t("Nada pra você agora.")}
+          {filter}
+          keys
           drafts={unsent}
           menuOwner={owner}
           onstatus={markDone}
-          >{#snippet conversation(key)}{@const item =
+          >{#snippet conversation(key, shortcut)}{@const item =
               conversationByKey.get(key)}{#if item}<div
                 data-inbox-conversation={key.slice(3)}
               >
@@ -197,6 +206,7 @@
                   online={$personal.online}
                   now={$personal.now}
                   selected={item.open}
+                  {shortcut}
                   {lang}
                   onopen={() => {
                     if (owns())

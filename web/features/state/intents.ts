@@ -104,7 +104,27 @@ const threadRead = (server: Server, room: string, thread: string) => {
   return !one || one.lastId <= one.readId;
 };
 
-/** "Marcar como lido": every conversation of the room is read, its `u` and `m` asks go. */
+/** "Marcar como não lida" (a thread's menu; a room's menu: "main"): the conversation is unread for you again, as the
+ *  Book's markThreadUnread makes it (its u wait): its red number and bold in every list, until you open it. */
+export function unread(room: string, thread: string): Intent {
+  return {
+    key: `unread:${room}/${thread}`,
+    apply: (facts) =>
+      editOne(facts, room, thread, (one) => ({
+        ...one,
+        red: Math.max(one.red, 1),
+        bold: true,
+      })),
+    confirmed: (server) =>
+      threadNeedsYou(countsOf(server.me), room, thread) > 0 ||
+      !!server.me?.waits.some(
+        (wait) =>
+          wait.book_id === room && wait.thread === thread && isUnreadWait(wait),
+      ),
+  };
+}
+
+/** "Marcar como lida" on a room: every conversation of the room is read, its `u` and `m` asks go. */
 export function readRoom(room: string): Intent {
   return {
     key: `readRoom:${room}`,

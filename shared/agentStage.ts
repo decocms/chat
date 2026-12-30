@@ -9,16 +9,15 @@
 // list, the runner did not report the agent, its Claude did not bind the agent (its launch token), or it bound and did
 // not start to listen.
 //
-// On and not listening is not a state that stays (Gimenes, Dec 2026: an on switch with an agent that is not listening is
-// an impossible state). The switch means "I want it to listen"; the row shows one of these while it is on:
+// The switch means "I want it to listen", and only its person turns it off (Gui, Dec 2026, deco.chat thread 377b385d: a
+// crash, a Mac that sleeps, an app or runner restart never turn it off). The row shows one of these while it is on:
 //   - listening, or working: its own live session called in the last LISTEN_FRESH (it works on a message and is not in
 //     a wait now);
 //   - sending, opening, starting (an agent that a runner opens), or waiting (a session opened by hand: the app waits for
 //     that session to call), each until its time limit;
 //   - reconnecting: its machine's hub dropped (a laptop that sleeps), until STAGE_WAIT.reconnecting.
-// Any other case is "failed": the server turns the switch off and keeps the reason (room_agents.off_reason,
-// src/seatSwitch.ts settleSwitches), and the app shows the switch off with that reason. Turning it on again is a new
-// launch: the runner opens the agent again (managed), or the app waits for its session again (opened by hand).
+// Any other case is "failed": the switch stays on with the reason. The server opens a runner's agent again, with a
+// growing wait (relaunchDelay, src/switchSettle.ts settleSwitches); a session opened by hand comes back when it calls.
 
 export type AgentStage =
   | "off"
@@ -154,7 +153,17 @@ export const STAGE_PENDING: readonly AgentStage[] = [
   "reconnecting",
 ];
 
-/** The switch as the app shows it: on only while the agent listens, works or is in a stage with a time limit. A failed
- *  stage shows off at once, also before the server wrote it (it does at its next read). */
-export const switchShown = (s: { stage: AgentStage }) =>
-  s.stage !== "off" && s.stage !== "failed";
+/** The switch as the app shows it: on until its person turns it off, also when its agent failed. */
+export const switchShown = (s: { stage: AgentStage }) => s.stage !== "off";
+
+/** How many times in a row the server opens a runner's agent that failed again (src/switchSettle.ts). Past it the
+ *  switch stays on and nothing opens it until its person turns it on again, its machine comes back from sleep, or it
+ *  listens. */
+export const RELAUNCH_MAX = 8;
+/** The wait before the n-th relaunch in a row (n from 0): at once, then 1, 2, 4, 8, 16, 30, 30 minutes. Worst case, a
+ *  Claude that crashes at each start: 8 launches in about 91 minutes, then none until a person or a wake. */
+export const relaunchDelay = (n: number) =>
+  n <= 0 ? 0 : Math.min(60_000 * 2 ** (n - 1), 30 * 60_000);
+/** relaunchDelay in SQL, of the column `col` (the relaunches so far). */
+export const relaunchDelaySql = (col: string) =>
+  `CASE ${Array.from({ length: RELAUNCH_MAX }, (_, n) => `WHEN coalesce(${col}, 0) <= ${n} THEN ${relaunchDelay(n)}`).join(" ")} ELSE ${relaunchDelay(RELAUNCH_MAX)} END`;

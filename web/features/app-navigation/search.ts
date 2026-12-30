@@ -1,3 +1,4 @@
+import { issueOf } from "../snackbar/errors";
 import { get, writable } from "svelte/store";
 import type { SearchResult } from "../../../shared/schemas";
 import type { PersonalSession } from "../home/personal";
@@ -7,6 +8,8 @@ import {
   epicTarget,
   targetHref,
   type RoomTarget,
+  type RoomSummary,
+  fold,
 } from "../home/model";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import { APP_ORIGINS, appLink } from "../../../shared/inline/urls";
@@ -32,6 +35,20 @@ export function linkTarget(query: string, origin: string): RoomTarget | null {
   }
   return null;
 }
+/** Your rooms among `only` whose name has the query, in the order of `only` (the rail's), all of them (no cap). */
+export function onlyRooms(
+  books: readonly RoomSummary[],
+  query: string,
+  only: readonly string[],
+): RoomSummary[] {
+  const byId = new Map(books.map((room) => [room.id, room]));
+  return only.flatMap((id) => {
+    const room = byId.get(id);
+    return room && fold(room.title ?? "").includes(fold(query.trim()))
+      ? [room]
+      : [];
+  });
+}
 export function createSearchSession(
   personal: PersonalSession,
   navigate: (target: RoomTarget) => void,
@@ -49,6 +66,8 @@ export function createSearchSession(
     selected: 0,
     /** The recent places, as they were when the dialog opened: they show while nothing is typed. */
     recent: [] as readonly RecentPlace[],
+    /** Only these rooms (the rail's "Outras salas (N)"): no recent places, threads or messages. null = everything. */
+    only: null as readonly string[] | null,
     result: null as SearchResult | null,
     loading: false,
     error: "",
@@ -73,18 +92,29 @@ export function createSearchSession(
       query: "",
       selected: 0,
       recent: [],
+      only: null,
       result: null,
       loading: false,
       error: "",
     });
   });
   const link = (query = get(state).query) => linkTarget(query, origin());
+  const hidden = () =>
+    new Set(
+      (get(personal.state).me?.books ?? [])
+        .filter((room) => room.private)
+        .map((room) => room.id),
+    );
   const targets = (): RoomTarget[] => {
     const s = get(state),
       me = get(personal.state).me,
       pasted = link(s.query);
     // A pasted link is the one row: the room may not be in your list, and its text is not searched.
     if (pasted) return [pasted];
+    if (s.only)
+      return onlyRooms(me?.books ?? [], s.query, s.only).map((room) => ({
+        roomId: room.id,
+      }));
     return [
       ...(s.query.trim() ? [] : s.recent).map(
         ({ roomId, thread }): RoomTarget => ({ roomId, thread }),
@@ -101,7 +131,7 @@ export function createSearchSession(
     targets,
     link,
     /** Opens Search: the Cmd+K dialog, or `inline` in the phone home's field (no dialog). */
-    open(inline = false) {
+    open(inline = false, only: readonly string[] | null = null) {
       if (!active) return;
       cancel();
       owner.dispose();
@@ -111,7 +141,13 @@ export function createSearchSession(
         inline,
         query: "",
         selected: 0,
-        recent: recent().slice(0, RECENT_PLACES),
+        // A Sala privada (shared/privateRoom.ts) is not in Search: not among the recent places either.
+        recent: only
+          ? []
+          : recent()
+              .filter((place) => !hidden().has(place.roomId))
+              .slice(0, RECENT_PLACES),
+        only,
         result: null,
         loading: false,
         error: "",
@@ -122,11 +158,22 @@ export function createSearchSession(
       owner.dispose();
       state.update((s) => ({ ...s, open: false, loading: false }));
     },
+    /** The closed search in place again, with the results it had for these words. False: it does not have them. */
+    reopen(query: string) {
+      const last = get(state);
+      if (!active || last.open || last.only) return false;
+      if (last.query !== query || !last.result) return false;
+      cancel();
+      owner.dispose();
+      owner = createAuthOwner(clock);
+      state.set({ ...last, open: true, inline: true, error: "" });
+      return true;
+    },
     edit(query: string) {
       const current = get(state);
       if (!active || !current.open) return;
       const submitted = query.trim(),
-        searches = submitted.length >= 2 && !link(query);
+        searches = submitted.length >= 2 && !link(query) && !current.only;
       // Only reuse a request already sent. Keep the typed text for local
       // matches, the original deadline, and normal retries after completion.
       if (
@@ -163,7 +210,7 @@ export function createSearchSession(
             state.update((s) => ({
               ...s,
               loading: false,
-              error: error instanceof Error ? error.message : "network",
+              error: issueOf(error, "network"),
             })),
         );
       }, 250);
@@ -187,7 +234,8 @@ export function createSearchSession(
         !targets().some((current) => targetHref(current) === targetHref(target))
       )
         return;
-      this.close();
+      // A phone's slide takes its picture of the results first; the route change then closes the search (syncPath).
+      if (!get(state).inline) this.close();
       navigate(target);
     },
     activate(index = get(state).selected) {

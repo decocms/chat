@@ -1,4 +1,4 @@
-import { client } from "../../lib/client/api";
+import { client, coded } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
 import {
   UNAUTHENTICATED,
@@ -37,8 +37,12 @@ async function read<T>(
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const error = ErrorBody.safeParse(value);
-    throw new AgentsFailure(
-      error.success ? error.data.error : `HTTP ${response.status}`,
+    throw coded(
+      new AgentsFailure(
+        error.success ? error.data.error : `HTTP ${response.status}`,
+        response.status,
+      ),
+      value,
       response.status,
     );
   }
@@ -76,13 +80,6 @@ export function createAgentsApi(fetcher?: FetchLike) {
       room.agents
         .$get({ param: roomParam(id) }, { init: { signal, cache: "no-store" } })
         .then((response) => read(response, AgentsResult)),
-    focus: (id: string, signal?: AbortSignal) =>
-      room.focus
-        .$post(
-          { param: roomParam(id) },
-          { init: { signal, cache: "no-store" } },
-        )
-        .then((response) => read(response, OkResult)),
     toggle: (id: string, on: boolean, signal?: AbortSignal) =>
       room.claude
         .$post(

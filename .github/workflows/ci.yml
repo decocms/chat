@@ -4,6 +4,8 @@ name: CI
 # gates in `check:ci`; no unit tests). Every real-browser suite (Chromium
 # against a local Worker) runs on main and on demand ("Run workflow" on any
 # branch), where it does not hold up a merge.
+# ci-ok (https://github.com/decocms/gh-ci-ok): `gate` skips `verify` when the PR head already has the `ci-ok` status
+# (a local `gh ci-ok` run passed, or is running), and the `ci` job posts `ci-ok` = success when the jobs passed.
 on:
   pull_request:
   push:
@@ -23,7 +25,21 @@ env:
   NODE_OPTIONS: --max-old-space-size=4096
 
 jobs:
+  # Never skips on main or on a manual run.
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      statuses: read
+    outputs:
+      skip: ${{ steps.gate.outputs.skip }}
+    steps:
+      - id: gate
+        uses: decocms/gh-ci-ok/gate@v1
+
   verify:
+    needs: gate
+    if: needs.gate.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -151,13 +167,18 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # The one check to require: green when verify (and, where they ran, the
-  # browser jobs) passed. Jobs that did not run (pull requests) count as skipped, which is fine.
+  # Green when verify (and, where they ran, the browser jobs) passed. Jobs that did not run (pull requests) count as
+  # skipped, which is fine. Then it posts the `ci-ok` status, the check to require (it never posts failure).
   ci:
     if: ${{ always() }}
-    needs: [verify, browser-app, browser-ui, browser-composer-paste]
+    needs: [gate, verify, browser-app, browser-ui, browser-composer-paste]
     runs-on: ubuntu-24.04
-    timeout-minutes: 1
+    timeout-minutes: 2
+    permissions:
+      statuses: write
     steps:
       - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: exit 1
+      - uses: decocms/gh-ci-ok/post@v1
+        with:
+          needs: ${{ toJSON(needs) }}

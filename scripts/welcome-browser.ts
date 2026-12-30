@@ -111,7 +111,7 @@ try {
     !new URL(page.url()).searchParams.has("onboarding"),
     "the param leaves the URL",
   );
-  await page.getByRole("button", { name: "Pular por agora" }).click();
+  await page.getByRole("button", { name: "Conectar depois" }).click();
   await expect(
     page.locator("[data-welcome-org], [data-welcome-picks]").first(),
   ).toBeVisible({
@@ -164,7 +164,7 @@ try {
 
   // 3. A new person: Pular, the company's room joined, a room made, and the welcome lands in it.
   const rui = await newPerson("rui", "Rui Matos");
-  await rui.chat.getByRole("button", { name: "Pular por agora" }).click();
+  await rui.chat.getByRole("button", { name: "Conectar depois" }).click();
   const org = rui.chat.locator("[data-welcome-org]");
   await expect(org).toContainText("Infra e custos", { timeout: 20_000 });
   await shot(rui.page, "04-rooms");

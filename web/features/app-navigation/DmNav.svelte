@@ -90,9 +90,11 @@
   const current = $derived($nav.roomId ?? null);
   // The DMs and groups as every list has them (the state module's `roomRows`: which ones, their order, bold). Here
   // "Você" is its own row on top (it opens before anything was written there), but in the Inbox's DMs tab (`flat`).
+  // Newest first, in the Inbox's DMs pill (`flat`) too (msg 4594).
   const conversations = $derived.by(() => {
     const entries = conversationEntries($personal.me);
-    return roomRows($facts, "dms", current).flatMap((row) => {
+    const rows = roomRows($facts, "dms", current);
+    return rows.flatMap((row) => {
       const item = entries.get(row.room.id);
       return item && (flat || !("dm" in item && item.dm.self))
         ? [{ item, id: row.room.id }]

@@ -12,14 +12,19 @@ const Where = z.object({
   suggestions: z.optional(z.nullable(z.array(z.string()))),
   /** The runner's machine (`m_…`), so the app puts the folder on that machine's agent row. */
   machine: z.optional(z.nullable(z.string())),
+  /** The room's Claude Code profile (CLAUDE_CONFIG_DIR; "" = ~/.claude). None: this runner has no profiles. */
+  profile: z.optional(z.nullable(z.string())),
 });
 const FolderSaved = z.object({
-  folder: z.string(),
+  folder: z.optional(z.string()),
   running: z.optional(z.boolean()),
   restarting: z.optional(z.boolean()),
 });
-const FolderRefused = z.object({ error: z.string() });
-/** Why the runner refused a folder (cli/roomFolder.ts checkFolder), or `failed` (no answer, or one it cannot read). */
+const FolderRefused = z.object({
+  error: z.string(),
+  field: z.optional(z.string()),
+});
+/** Why the runner refused a folder (cli/roomFolder.ts checkFolder) or a profile (cli/claudeProfile.ts checkProfile), or `failed` (no answer, or one it cannot read). */
 export const FOLDER_ERRORS = [
   "absolute",
   "missing",
@@ -27,12 +32,20 @@ export const FOLDER_ERRORS = [
   "outside",
   "home",
   "otherRoom",
+  "unsafe",
   "failed",
 ] as const;
 export type FolderError = (typeof FOLDER_ERRORS)[number];
 export type FolderSave =
-  | { ok: true; folder: string; running: boolean; restarting: boolean }
-  | { ok: false; error: FolderError };
+  | {
+      ok: true;
+      folder?: string;
+      running: boolean;
+      restarting: boolean;
+    }
+  | { ok: false; error: FolderError; field: "folder" | "profile" };
+/** What to save: only what changed. */
+export type FolderChange = { path?: string; profile?: string };
 /** The emerging permission name is not in every installed DOM declaration.
  * Query the actual browser method with its original receiver, then narrow its
  * result; no permission request, network probe or assertion is substituted. */
@@ -63,9 +76,6 @@ export type RunnerState = {
   available: boolean;
   rooms: readonly string[];
   probing: boolean;
-  focusing: boolean;
-  focusError: boolean;
-  focusBlocked: boolean;
 };
 const blank = (): RunnerState => ({
   where: null,
@@ -73,15 +83,12 @@ const blank = (): RunnerState => ({
   available: false,
   rooms: [],
   probing: false,
-  focusing: false,
-  focusError: false,
-  focusBlocked: false,
 });
 /** The runner state of an owner with no runner (the gallery's and the tests' owners): no folder, so nothing shows. */
 export const runnerStateOf = (owner: {
   runner?: { state: Readable<RunnerState> };
 }): Readable<RunnerState> => owner.runner?.state ?? readable(blank());
-/** Focus travels through the authenticated server/CLI relay. Optional local folder hints are read only after an existing permission grant; they never prompt. */
+/** Optional local folder hints are read only after an existing permission grant; they never prompt. */
 export function createLocalRunner(
   options: {
     /** The signed-in email: a machine id that another person registered first has a per-person id on the server. */
@@ -89,18 +96,15 @@ export function createLocalRunner(
     fetcher?: FetchLike;
     clock?: AgentClock;
     permission?: () => Promise<PermissionState | null>;
-    relayFocus?: (roomId: string, signal: AbortSignal) => Promise<{ ok: true }>;
   } = {},
 ) {
   const fetcher = options.fetcher ?? fetch,
     clock = options.clock ?? agentClock,
     state = writable<RunnerState>(blank()),
-    probeLease = createAgentLease(clock),
-    focusLease = createAgentLease(clock);
+    probeLease = createAgentLease(clock);
   let active = true,
     scope = "",
     ticket = 0,
-    focusTicket = 0,
     cachedWhere = -Infinity,
     cachedPing = -Infinity,
     probing: Promise<void> | null = null,
@@ -212,18 +216,18 @@ export function createLocalRunner(
       probing = job;
       return job;
     },
-    /** Save the folder of this room's agent on the runner (POST /folder), then read /where again. Only after a local
+    /** Save the folder of this room's agent, its Claude Code profile, or the two on the runner (POST /folder), then read /where again. Only after a local
      * network permission grant, or after an `ask` read reached the runner, like the hints. `restart`: reopen a running
-     * agent of the room there. */
+     * agent of the room with them. */
     async saveFolder(
       roomId: string,
-      path: string,
+      change: FolderChange,
       restart = false,
     ): Promise<FolderSave> {
-      if (!active) return { ok: false, error: "failed" };
+      if (!active) return { ok: false, error: "failed", field: "folder" };
       const permission = await (options.permission ?? localNetworkPermission)();
       if (permission === "denied" || (permission !== "granted" && !reached))
-        return { ok: false, error: "failed" };
+        return { ok: false, error: "failed", field: "folder" };
       let result: FolderSave;
       try {
         const response = await fetcher(
@@ -233,7 +237,7 @@ export function createLocalRunner(
             credentials: "omit",
             cache: "no-store",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ path, restart }),
+            body: JSON.stringify({ ...change, restart }),
             signal: AbortSignal.timeout(10_000),
           },
         );
@@ -247,14 +251,15 @@ export function createLocalRunner(
             restarting: saved.restarting === true,
           };
         } else {
-          const code = FolderRefused.parse(value).error;
+          const { error: code, field } = FolderRefused.parse(value);
           result = {
             ok: false,
             error: FOLDER_ERRORS.find((e) => e === code) ?? "failed",
+            field: field === "profile" ? "profile" : "folder",
           };
         }
       } catch {
-        result = { ok: false, error: "failed" };
+        result = { ok: false, error: "failed", field: "folder" };
       }
       if (result.ok && active && lastProbe?.[0] === roomId) {
         cachedWhere = -Infinity;
@@ -263,56 +268,16 @@ export function createLocalRunner(
       }
       return result;
     },
-    async focus(roomId: string) {
-      if (!active || get(state).focusing) return;
-      const own = ++focusTicket;
-      state.update((value) => ({
-        ...value,
-        focusing: true,
-        focusError: false,
-        focusBlocked: false,
-      }));
-      // Publication may synchronously cancel/dispose this owner. Do not create
-      // a new lease or contact the old room after that invalidation.
-      if (!active || own !== focusTicket) return;
-      try {
-        await focusLease.run(async (signal) => {
-          if (!active || own !== focusTicket || !options.relayFocus)
-            throw Error("Focus relay unavailable");
-          const result = await options.relayFocus(roomId, signal);
-          if (result.ok !== true) throw Error("Invalid focus response");
-        }, 10_000);
-        if (active && own === focusTicket)
-          state.update((value) => ({
-            ...value,
-            focusing: false,
-            focusError: false,
-            focusBlocked: false,
-          }));
-      } catch {
-        if (active && own === focusTicket)
-          state.update((value) => ({
-            ...value,
-            focusing: false,
-            focusError: true,
-            focusBlocked: false,
-          }));
-      }
-    },
     cancel() {
       ticket++;
-      focusTicket++;
       probeLease.cancel();
-      focusLease.cancel();
       probing = null;
-      state.update((value) => ({ ...value, probing: false, focusing: false }));
+      state.update((value) => ({ ...value, probing: false }));
     },
     dispose() {
       active = false;
       ticket++;
-      focusTicket++;
       probeLease.cancel();
-      focusLease.cancel();
       probing = null;
       scope = "";
       reached = false;

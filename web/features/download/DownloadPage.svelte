@@ -185,7 +185,7 @@
     </div>
     {#if copied === "failed"}<p
         role="alert"
-        class="m-0 text-xs text-destructive"
+        class="m-0 text-xs text-destructive-text"
       >
         {text("copyFailed")}
       </p>{/if}

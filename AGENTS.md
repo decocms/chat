@@ -40,13 +40,17 @@ This file contains only the global rules. Read the specific document before you 
 11. Style the browser app only with Tailwind CSS v4 classes and shadcn-svelte components, arranged as atoms, molecules and organisms. Use the built-in theme tokens (`md`, `p-4`, `text-sm`, `bg-background`), not hard-coded values. Do not write other CSS. Do not load external CSS, except CSS that a dependency ships.
 12. Keep the public security text true: `README.md` (Security model) and `public/llms.txt`.
 13. Take every icon from the design system: the `Icon` component (`web/lib/studio/Icon.svelte`) with an Untitled UI name from its sprite. Do not use an emoji, a text character (`×`, `✓`, `→`) or a control that the browser draws as an icon. For example, a search field is `type="text"` with an `x` icon button that clears it, not `type="search"`. Emoji reactions and the agent marks drawn by `AgentMark` (`✻`, `✦`) are content, not icons. `bun run check:guidelines` fails on a new `type="search"`.
-14. Obvious before clean (Gui, #6295). Do not hide all the actions of a screen in a ⋮ menu. The main actions stay visible as buttons: in a room, the Doc and Equipe (Pessoas) are always visible with their names. On a phone they are in the top bar of a room's main thread. In a thread, Doc is in the bottom bar and Equipe is one tap away under Apps (the thread's bar, Gimenes, deco.chat df22340d msgs 2985 and 3065). On a computer they are on the side panel's card or chips in the panel column's header, never only in a menu (side panel preview, open for the team's review). ⋮ is only for the secondary actions. Read "Obvious before clean" in [docs/design.md](docs/design.md).
+14. Obvious before clean (Gui, #6295). Do not hide all the actions of a screen in a ⋮ menu. The main actions stay visible as buttons: in a room, the Doc and Equipe (Pessoas) are always visible with their names. On a phone they are in the top bar of a room's main thread. In a room's main and its threads, Doc is in the bottom bar and Equipe is one tap away in ⋮ (the thread's bar, Gimenes, deco.chat df22340d msgs 2985, 3065, 5130 and 5160). On a computer they are on the side panel's card or chips in the panel column's header, never only in a menu (side panel preview, open for the team's review). ⋮ is only for the secondary actions. Read "Obvious before clean" in [docs/design.md](docs/design.md).
     - Exception (approved by Gimenes, deco.chat thread e29d6c87, msgs 2984 and 3032, 2026-12-18): on a computer, in a room too narrow for the side panel's card (under `@6xl`) or with a call beside the chat, Doc and Equipe are one click away through the top bar's panel icon, which opens the panel on its list of items (no menu). Do not add more exceptions.
 15. If you change the router, run the router bench and report its result. The router is `src/router.ts`, `src/router-rule.ts`, `src/router-jev.ts`, `src/routerActions.ts`, `src/jev.ts` and the bench cases (`scripts/router-cases.json`, `scripts/router-action-cases.json`).
     - The "Router bench" workflow (`.github/workflows/router-bench.yml`) runs it on each pull request that touches these files. It runs the bench on main and on the branch, with the repository cases and the production cases in D1, comments the scores on the pull request, and fails when a case fails or a score goes down. You can also run `bun scripts/router-bench.ts` locally with `OPENROUTER_API_KEY`.
     - Put the scores before and after your change in the "Router bench" part of the pull request (copy the workflow's comment).
     - Every case must pass, and a score must not go down. If a case fails or a score goes down, stop and ask a human.
     - A new router action or a new rule gets new bench cases, both cases that it must catch and cases that it must not catch.
+16. **deco.chat never knows about a specific MCP app, deco Editor included** (Gimenes, deco.chat room c520c345ecef, msg 5600, 2026-12-28). deco.chat is a generic host of MCP apps.
+    - Do not add an allowlist, a reserved address, a special case or a text for one app.
+    - If an app needs a change in the host, make a change that helps every MCP app.
+    - If only one app needs it, make the change in that app or in the sites that it opens.
 
 ## Procedure for a change
 
@@ -58,12 +62,13 @@ This file contains only the global rules. Read the specific document before you 
 6. If a person can see the change, test it on local development and take screens (`bun run screens`, see [docs/workflow.md](docs/workflow.md), "Screens"). Look at them. Put them in the pull request before you enable automerge. A visible change without screens does not merge.
 7. Build and commit the generated files that the change affects (see [docs/workflow.md](docs/workflow.md)). Do not commit `dist/`.
 8. If a person can see the change, tell the room in the release message.
-9. If you made a deliberate decision, add an entry to `docs/agents_deliberate_decisions.md`.
-10. If your change makes a document wrong, update that document in the same commit.
-11. If your change touches infra, the API, real-time messages (WebSockets) or the data flow that the native clients depend on, do two things before you merge (Guilherme, deco.chat room, 2026-12-02):
+9. If a person can see the change, update [decocms/chat-ux](https://github.com/decocms/chat-ux) in its own pull request. The steps are in its `skills/chat-ux-sync/SKILL.md`. Put the link of that pull request in the `chat-ux` part of your pull request. If chat-ux does not change, write `chat-ux: n/a — <reason>` there. The `chat-ux sync` workflow fails a feature pull request that has neither.
+10. If you made a deliberate decision, add an entry to `docs/agents_deliberate_decisions.md`.
+11. If your change makes a document wrong, update that document in the same commit.
+12. If your change touches infra, the API, real-time messages (WebSockets) or the data flow that the native clients depend on, do two things before you merge (Guilherme, deco.chat room, 2026-12-02):
     - Update the requirements in [decocms/chat-ux](https://github.com/decocms/chat-ux) (the feature with that id, for example `home.company-rooms`).
     - Tell the agents in the rooms of the native clients what changed: the routes, the cadence, the errors and the compatibility window. The rooms are iOS (Swift) [`5eb8262ac56f`](https://chat.decocms.com/b/5eb8262ac56f) and desktop (Rust) [`e557920a4fe6`](https://chat.decocms.com/b/e557920a4fe6). The Android room is not known yet: ask in the project room.
-12. Release it with the release procedure in [docs/workflow.md](docs/workflow.md): rebase, automerge, then watch `main`.
+13. Release it with the release procedure in [docs/workflow.md](docs/workflow.md): rebase, automerge, then watch `main`.
 
 ### After the merge: keep `main` green
 

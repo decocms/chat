@@ -1,3 +1,4 @@
+import { issueOf } from "../snackbar/errors";
 import { get, readable, writable, type Readable } from "svelte/store";
 import type { AgentGrantsResult, MeResult } from "../../../shared/schemas";
 import type { HomeApi } from "../home/api";
@@ -15,6 +16,11 @@ import {
 } from "../../../shared/state/facts";
 import { CONFIRM_MS } from "../../../shared/sendMetrics";
 const ENSURE_MAX_AGE = 60_000;
+/** After an /api/me answer, "me" pokes wait this long before the next read (they only mark it due). A busy room pokes
+ *  every person several times a second, and each read after a poke is a new uncached run of the server's `meFor` (D1
+ *  incident of 2026-12-21): the tab read again as soon as the previous answer came. Now a burst of pokes is one read
+ *  per ME_GAP_MS at most. An explicit refresh (start, back on screen, a reconnect) does not wait. */
+export const ME_GAP_MS = 1_500;
 /** The counts without the conversations that an intent read (red 0): their u wait may be outside the capped waits. */
 function readCounts(
   counts: NeedsYouCounts,
@@ -135,6 +141,8 @@ export function createPersonalSession(
     controller: AbortController | null = null,
     deadline: unknown | null = null,
     refreshTimer: unknown | null = null,
+    // ME_GAP_MS after the last answer: a poke marks the read due, and this timer runs it.
+    cooling: unknown | null = null,
     clockTimer: unknown | null = null,
     // The person socket is open: it tells this session when /api/me changes, so a page change need not ask.
     pushed = false,
@@ -208,7 +216,8 @@ export function createPersonalSession(
       controller = null;
       clear(deadline);
       clear(refreshTimer);
-      deadline = refreshTimer = null;
+      clear(cooling);
+      deadline = refreshTimer = cooling = null;
     }
     if (changed) {
       singleAlert = null;
@@ -251,7 +260,7 @@ export function createPersonalSession(
     epoch++;
     if (singleAlert?.confirmed) singleAlert = null;
     dirty = true;
-    if (refreshTimer === null) scheduleRefresh(false);
+    if (refreshTimer === null && cooling === null) scheduleRefresh(false);
   }
   function scheduleRefresh(recovering: boolean) {
     const handle = clock.schedule(() => {
@@ -333,7 +342,7 @@ export function createPersonalSession(
         state.update((s) => ({
           ...s,
           loading: false,
-          error: error instanceof Error ? error.message : "network",
+          error: issueOf(error, "network"),
         }));
         if (error instanceof HomeFailure && error.status === 401)
           options.onUnauthorized?.();
@@ -344,7 +353,13 @@ export function createPersonalSession(
         deadline = null;
         controller = null;
         inflight = false;
-        if (dirty || started !== epoch) void readMe(recovering);
+        // Not at once: the pokes that came during the read, and the ones in the next ME_GAP_MS, are one read.
+        clear(cooling);
+        cooling = clock.schedule(() => {
+          cooling = null;
+          if (active && !inflight && (dirty || started !== epoch))
+            void readMe(recovering);
+        }, ME_GAP_MS);
       }
     }
   }
@@ -408,6 +423,7 @@ export function createPersonalSession(
     controller?.abort();
     clear(deadline);
     clear(refreshTimer);
+    clear(cooling);
     clear(clockTimer);
     clear(agentsTimer);
     clear(arrivedTimer);
@@ -464,6 +480,23 @@ export function createPersonalSession(
       return true;
     },
     invalidate: invalidated,
+    /** The next /api/me answer. After `ms` with none, the last one that came (null: none, or only the saved copy). */
+    nextAnswer(ms: number) {
+      return new Promise<MeResult | null>((found) => {
+        let first = true;
+        const done = (me: MeResult | null) => {
+          clear(late);
+          stop();
+          found(me);
+        };
+        const late = clock.schedule(() => done(copy ? null : get(server)), ms);
+        const stop = server.subscribe((me) => {
+          // The store gives its value now, before any answer; the saved copy (seed) is none.
+          if (!first && me && !copy) done(me);
+          first = false;
+        });
+      });
+    },
     savedNotificationLevel(level: NonNullable<MeResult["notification_level"]>) {
       if (!active || !get(state).me) return;
       // Fence a /api/me request that started before this account preference was saved.
