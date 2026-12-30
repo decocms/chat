@@ -540,10 +540,9 @@ try {
     // The computer sleeps and comes back on its own: a grey line, no command (Pamela, thread 7320b629).
     const status = page.locator('[data-agent="a_offline"] [data-agent-status]');
     await status.waitFor();
-    const said = (await status.getAttribute("title")) ?? "";
-    if (!/computador dormindo|computer asleep/.test(said))
+    if (!/computador dormindo|computer asleep/.test(await status.innerText()))
       throw new Error(
-        `rename: the offline machine says "${said}", not that the computer sleeps`,
+        `rename: the offline machine says "${await status.innerText()}", not that the computer sleeps`,
       );
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, "rename-offline-1440.png") });
@@ -1458,7 +1457,7 @@ try {
           on: true,
           action: "install",
         },
-        a_off: { line: "desativado", on: false, action: null },
+        a_off: { line: "desligado", on: false, action: null },
       };
       for (const gone of [
         "[data-agent-fix]",

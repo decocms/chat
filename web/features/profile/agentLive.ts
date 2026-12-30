@@ -77,9 +77,7 @@ export function agentLive(
     sandbox: row?.source === "sandbox",
     on: row?.on ?? mine?.on ?? (process ? true : null),
     listening,
-    // The runner listens for its agent all the time, so a recent call while it listens is no work: a request it took is
-    // (its row in "Seus agents" says the same).
-    working: !!(task || (mine?.working && !listening)),
+    working: !!(mine?.working || task),
     context: row?.context ?? process?.context ?? null,
     machine:
       mine?.machine_name ??

@@ -10586,7 +10586,7 @@ an image somewhere else.
 - Other options: Move edit and remove into the card (two clicks). An empty gauge for unknown usage (it reads as 0%).
 - Risk: low. Only the look of the list changes. The routes and the switch are the same.
 - Undo: Revert the commit.
-- Status: open
+- Status: reverted on 2026-12-30: Gimenes did not like how it looked in production
 
 ### 2026-12-30 · fix/agent-row-working · An agent that took a request is "working"
 
@@ -10596,4 +10596,4 @@ an image somewhere else.
 - Other options: Use the recent calls in the row too (it says "working" after the work ends).
 - Risk: low. An agent that works without an acknowledgement says "listening".
 - Undo: Revert the commit.
-- Status: open
+- Status: reverted on 2026-12-30: Gimenes did not like how it looked in production
