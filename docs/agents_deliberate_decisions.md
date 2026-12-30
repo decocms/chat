@@ -10549,12 +10549,12 @@ an image somewhere else.
 - Decision:
   - The box is the room sidebar's 272 px (not the mock's 288 px), 8 px from the frame. The Inbox's list keeps the shell's 273 px column; the page beside it spans that column and keeps 281 px free under its top bar (`data-list-space`), so the bar runs over the list.
   - The Inbox's box closes with ◫ and ⌘\, as in the mock, and shares the rooms' kept choice (`vb.threadsClosed`). It has no peek: the mock has none, and the list is the shell's, not the room's.
-  - The open tile on the rail gets the mock's ring in the pill's color. The black edge mark stays, because it is the rail's mark for every place. The rail with names has no ring: its open row already has a fill.
+  - (Replaced 2026-12-30 by fix/rail-ring: no ring.) The open tile on the rail gets the mock's ring in the pill's color. The black edge mark stays, because it is the rail's mark for every place. The rail with names has no ring: its open row already has a fill.
   - While the closed box peeks, its ◫ pins it open (the old pin's job, the same icon as ◫).
   - The thread's title in the top bar has no face: the mock has none; the row shows who opened it.
   - The Inbox's pill is the static cube (`VibeCube`) on the purple room color, as in the mock.
   - The icon's color is worked out in the browser that uploads it (`x-icon-tint`, kept in `books.icon_tint`): a Worker cannot decode PNG, JPEG, WebP, GIF or ICO without a new dependency. An icon an agent set, or one from before, has no stored color: the page reads it from the picture once per page load, and a room with no icon takes its marble's color.
-  - New components: `PlacePill` (no pill had a place's icon, name and color), `RailRing` (its ring on the rail) and the store `threadsBox` (the shell's list is outside a room's layout controller).
+  - New components: `PlacePill` (no pill had a place's icon, name and color), `RailRing` (its ring on the rail, removed by fix/rail-ring) and the store `threadsBox` (the shell's list is outside a room's layout controller).
   - The person's half of the 50/50 icon is rung in the background color, the hover mix or the selected row's accent.
 - Other options: compute the color on the server with an image decoder (a new dependency); a peek for the Inbox's closed box (more scope); keep the face before the thread's title.
 - Risk: low. The server change is one nullable column and one optional header.
@@ -10636,4 +10636,14 @@ an image somewhere else.
 - Other options: Wake from an `@role` in the text (a report that quotes a name could wake an agent by accident). No switch, as a webhook's `mention` (a bot answers events, so it can loop with an agent more easily than a webhook). Only the person who added the bot can change the switch.
 - Risk: medium. An agent that answers the bot, and a bot that mentions the role again, can loop. The limit of 10 an hour and the rule of 20 agent messages in 10 minutes stop it.
 - Undo: Revert the commit. The `bot_wake:` and `bot_wakes:` keys in `meta` are then not read.
+- Status: open
+
+### 2026-12-30 · fix/rail-ring · The rail has no ring
+
+- Agent: claude-opus-5-6
+- Context: Pamela saw the ring of #1784 on her rail (deco.chat b1e9be13fb69, thread a2bc8406): too thick, as wide as the folder, over the next room and the agent's badge. Of three renders of the app (as it was, no ring, a thin ring) she chose no ring.
+- Decision: The open place's mark on the rail is the edge mark (`RailPill`) alone, for a room, a room in a folder and the Inbox's cube. `RailRing` and `placePill`'s `rail` are gone. The place pill in the top bar keeps its ring and its color.
+- Other options: a ring of 1.5 px at 2 px from the tile (the badges cut its lower corners).
+- Risk: low
+- Undo: revert the pull request.
 - Status: open
