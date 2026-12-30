@@ -149,7 +149,7 @@
     hasPanel?: boolean;
     /** ◫ where the card does not show: the panel opens on its list of items, as the card's home (Gimenes msg 3032). */
     onopenlist?: () => void;
-    /** Phone: drawn before the panes (the smart Inbox's "Seus agents" button; a computer has the box over your name). */
+    /** Phone: drawn before the panes: your agents' marks in a room, the "Seus agents" button in the smart Inbox. */
     agents?: Snippet;
   } = $props();
   const personal = untrack(() => presentation.services.personal.state),
@@ -945,9 +945,9 @@
             ></DropdownMenu
           >{/if}
       </div>{/if}
-    <!-- In a thread the top bar keeps only ← and the title (A, msg 2985): "Seus agents" stays on the Inbox's main. -->
+    <!-- In a thread the top bar keeps only ← and the title (A, msg 2985): "Seus agents" stays on the room's or the Inbox's main. -->
     <!-- Phone: the room's threads are ⋮ › Threads (Gimenes, df22340d msgs 3279, 3283): no Threads button here. -->
-    {#if $geometry.mobile && agents && !footBar}{@render agents()}{/if}
+    {#if $geometry.mobile && agents && (!footBar || header.thread === "main")}{@render agents()}{/if}
     {#if $geometry.mobile && !footBar}{#each phoneBar as item (item.pane)}<IconButton
           label={item.label}
           tooltipSide="bottom"

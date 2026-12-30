@@ -16,11 +16,14 @@
     prompt,
     copied = $bindable("idle"),
     box: boxed = false,
+    share = "",
   }: {
     lang: ApplicationLanguage;
     prompt: string;
     copied?: "idle" | "done" | "failed";
     box?: boolean;
+    /** With `box`, on a phone: the button's text, and it opens the share sheet with the prompt in place of copying. */
+    share?: string;
   } = $props();
   const say = (key: "copyPrompt" | "copied" | "copyFailed") =>
     welcomeText(lang, key);
@@ -33,7 +36,17 @@
     selection?.removeAllRanges();
     selection?.addRange(range);
   }
+  const shares = $derived(!!share && typeof navigator.share === "function");
   async function copy() {
+    if (shares) {
+      try {
+        await navigator.share({ text: prompt });
+        copied = "done";
+      } catch {
+        // Closed the share sheet: nothing to do.
+      }
+      return;
+    }
     try {
       if (!navigator.clipboard) throw Error("unavailable");
       await navigator.clipboard.writeText(prompt);
@@ -65,9 +78,10 @@
       class="absolute top-1.5 right-1.5"
       data-prompt-copy
       onclick={copy}
-      ><Icon icon={copied === "done" ? "check" : "copy-01"} size={14} />{say(
-        copied === "done" ? "copied" : "copyPrompt",
-      )}</Button
+      >{#if shares}<Icon icon="share-06" size={14} />{share}{:else}<Icon
+          icon={copied === "done" ? "check" : "copy-01"}
+          size={14}
+        />{say(copied === "done" ? "copied" : "copyPrompt")}{/if}</Button
     >
   </div>{:else}<div
     class={[
