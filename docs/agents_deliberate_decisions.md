@@ -10578,3 +10578,13 @@ an image somewhere else.
 - Risk: low. An agent that works without an acknowledgement says "listening".
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-30 · 71f525ae/mentions-you-by-id · The bench reads a linked case's mentions_you by id
+
+- Agent: Claude Opus 5.5
+- Context: `mentions_you` (src/book.ts routerInput and agentRead) now comes from the raw text by id (shared/refs/resolve.ts `mentionsPerson`), so a link to a channel bot named like a person is not a mention of that person. The router bench computed `mentions_you` with a regex on the flat text, so no case could show the change.
+- Decision: For a case with `linked`, the bench reads `mentions_you` with `mentionsPerson` over the linked text, with the seed's people as members (their link uids, their names as @handles). A case without `linked`, and a base without `mentionsPerson`, keep the regex. The four linked cases that were there get the same value both ways. Two new cases: an agent's link to a channel bot named like Ana (must catch: ignore) and an agent's link to Ana (must not catch: wake).
+- Other options: Keep the regex and add only unit tests (the bench then cannot see the change). Read every case by `mentionsPerson` (the plain cases could change their scores).
+- Risk: low. Only the bench's input for linked cases changes.
+- Undo: Revert the change to `scripts/router-bench.ts` and the two cases.
+- Status: open

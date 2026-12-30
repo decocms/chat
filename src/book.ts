@@ -306,7 +306,7 @@ import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
 import type { Env } from "./index";
-import { foldHandle, mentionWho, reservedHandle } from "../shared/mention";
+import { foldHandle, reservedHandle } from "../shared/mention";
 import {
   addressTags,
   agentFullName,
@@ -316,6 +316,7 @@ import {
   ownerHandle,
   parseRefs,
   resolveRefs,
+  mentionsPerson,
   addressedIds,
   viaLabel,
   type MessageRefs,
@@ -331,7 +332,6 @@ import {
   mentioned,
   plainCopy,
   ROOM_TAGS,
-  tagsOf,
   unsubscribeUrl,
   privateMail,
 } from "./mentionmail";
@@ -11732,10 +11732,6 @@ export class Book extends DurableObject<Env> {
       names,
       handles: await this.handles(),
     };
-    const mine = { has: (tag: string) => mentionWho(tag, tagPeople) === email };
-    // @room in a person's message (not an agent's or @vibe's) mentions everyone but its author.
-    const mentionsMe = (t: string, human = false) =>
-      tagsOf(t).some((h) => mine.has(h) || (human && ROOM_TAGS.has(h)));
     const epics = this.epics().filter((e) => !(Number(e.done) > 0));
     const rows = this.sql
       .exec(
@@ -11758,13 +11754,25 @@ export class Book extends DurableObject<Env> {
     const owner = await this.ownerTag(email);
     // Mention links read as the current name by id (PR 2), never the stored label. Plain text reads as it is, so the
     // router's prompt for it does not change (the bench's hashes).
+    // The seats and the uids, read only when a row has an @ (raw-text: a cheap gate, the text is flattened below).
+    const anyTag = rows.some((r) => String(r.text ?? "").includes("@")); // raw-text: a cheap gate, as above
+    const seats = anyTag ? await roomSeats(this.env.DB, bookId) : [];
+    const uids = anyTag ? await this.uids() : {};
     const flatNames = rows.some((r) => String(r.text ?? "").includes("[@")) // raw-text: a cheap gate, the text is flattened below
-      ? this.seatNames(
-          await roomSeats(this.env.DB, bookId),
-          tagPeople.handles,
-          await this.uids(),
-        )
+      ? this.seatNames(seats, tagPeople.handles, uids)
       : undefined;
+    // Who a message mentions, by id from its raw text (shared/refs/resolve.ts mentionsPerson): flattened, a link to a
+    // channel bot named like you (`[@dex](…/a/<id>)`) reads as your @handle. A plain @tag reads by resolveTag.
+    const refCtx = {
+      ...tagPeople,
+      uids: invert(uids),
+      origin: publicOrigin(this.env),
+      agents: seats.map((s) => ({
+        agent_id: s.agent_id,
+        owner: s.email,
+        name: s.name,
+      })),
+    };
     const messages = rows.map((m) => {
       const thread = m.thread as string;
       const before = this.sql
@@ -11810,10 +11818,14 @@ export class Book extends DurableObject<Env> {
           0,
           1500,
         ),
+        // @room in a person's message (not an agent's or @vibe's) mentions everyone but its author.
         mentions_you:
           m.author !== email &&
-          mentionsMe(
-            flatText((m.text as string | null) ?? "", flatNames),
+          anyTag &&
+          mentionsPerson(
+            (m.text as string | null) ?? "", // raw-text: only its mention links and @tags are read
+            refCtx,
+            email,
             !m.kind && m.author !== "ai",
           ),
         recent,
@@ -11884,7 +11896,6 @@ export class Book extends DurableObject<Env> {
       names,
       handles: await this.handles(),
     };
-    const mine = { has: (tag: string) => mentionWho(tag, tagPeople) === email };
     // The room's live seats, read once: the address of each message and participants (refs plan, item 6).
     const seatsNow = await roomSeats(this.env.DB, bookId);
     // Each mention link reads as `@<current name>` (shared/inline/flatten.ts): the agent's full form by id.
@@ -11918,9 +11929,6 @@ export class Book extends DurableObject<Env> {
         .toArray()[0]?.p;
       return priv ? { ...refs, people: [] } : refs;
     };
-    // @room in a person's message (not an agent's or @vibe's) mentions everyone but its author.
-    const mentionsMe = (t: string, human = false) =>
-      tagsOf(t).some((h) => mine.has(h) || (human && ROOM_TAGS.has(h)));
     // @<handle>-<sandbox name> in your human's message addresses that one agent (only its full form: no short
     // names); the others leave it alone.
     const toAgents = (t: string) => {
@@ -11991,6 +11999,10 @@ export class Book extends DurableObject<Env> {
           .toArray()
           .reverse();
     const dead = this.killedIds();
+    // The messages that mention your human, read by id from the raw text before it is flattened just below
+    // (shared/refs/resolve.ts mentionsPerson): flat, a link to a channel bot named like your human reads as their
+    // @handle. @room in a person's message (not an agent's or @vibe's) mentions everyone but its author.
+    const mentionsYou = new Set<number>();
     const rows = this.messageRows(
       [...edited, ...fresh].filter(
         (m) =>
@@ -11998,6 +12010,17 @@ export class Book extends DurableObject<Env> {
           !dead.has(String(m.thread)), // a killed thread's lines are no work (shared/threadKill.ts)
       ),
     ).map((m) => {
+      if (
+        email &&
+        m.author !== email &&
+        mentionsPerson(
+          m.text ?? "", // raw-text: only its mention links and @tags are read
+          refCtx,
+          email,
+          !m.kind && m.author !== "ai",
+        )
+      )
+        mentionsYou.add(m.id);
       const refs = m.refs ?? linkedRefs(m.id, m.text, m.author); // raw-text: links resolved by id before the flat read
       // Its refs point into the flat text it is handed as (PR 3), not the stored one.
       const onFlat = <T extends { start: number; end: number }>(
@@ -12134,10 +12157,7 @@ export class Book extends DurableObject<Env> {
         // A line of the call itself (the summary, the recorder's notices) is the call's, not @vibe's.
         from: isCallNote(m) ? "call" : who(m.author),
         by_agent: m.kind === "agent",
-        mentions_you:
-          !!email &&
-          m.author !== email &&
-          mentionsMe(m.text, !m.kind && m.author !== "ai"), // raw-text: rows flattened above (readRoom)
+        mentions_you: mentionsYou.has(m.id),
         // A reminder file's prompt, posted by @vibe, is the instruction of whoever saved the file.
         from_your_human: mine,
         reminder: m.tag === "reminder" || undefined,
