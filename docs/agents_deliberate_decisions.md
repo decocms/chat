@@ -10516,7 +10516,7 @@ an image somewhere else.
   - The exact origin is not enough, because the provider's origin also serves routes that are not MCP servers. The token goes only to an address whose own metadata on that origin (RFC 9728) names the provider as its login.
   - A renewal answers 307 to the same address with the new cookie, before the call to the server.
   - The Worker uses the token only in a request with the header `x-deco-chat-studio-session`. The page sends it after the person chose the app in the room's list or a pin, or allowed it in the question. "Conectar" and "Atualizar" send it too. A question in the page alone is not sufficient, because an older page and the native apps do not ask it. These show "Entrar" until they ask too.
-  - A pin opens without a question, as the human asked. Any member can pin an app with arguments.
+  - A pin opens without a question, because the person clicks it to open that app. Any member can pin an app with arguments.
   - A refused refresh is tried again after 0.5, 1.5 and 3 seconds. The provider refuses the second of two refreshes that arrive at the same time. If the refresh token does not work any more, the first call waits these 5 seconds before the session's tokens are deleted.
   - A 401 or a 403 with this token does not renew it. The person sees "Entrar".
   - A server that an agent links still says `needs_sign_in` and has no tools, because an agent's call has no token. "Atualizar" in the Apps tab reads the tools with the person's token.
