@@ -10524,3 +10524,50 @@ an image somewhere else.
 - Risk: low
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-30 · fix/signup-once · One place makes the `users` row and counts the signup
+
+- Agent: claude-opus-5-6
+- Context: Three places made a person's `users` row and only the last one to run counted the `signup` (when it made the row). A Studio sign-in made it first, so most new accounts had no `signup` event.
+- Decision:
+  - `ensureUser` (`src/users.ts`) makes the row and, in the same transaction, writes `signup` only when its own INSERT made it. A sign-in waits for that and not for the collector (up to 3 s). The Studio callback, the picture's copy and each signed-in request use it. The invite link does too, so its `login` also comes after the row.
+  - A sign-in goes on when the row cannot be made: the next page makes it (and counts it).
+  - The past is not corrected here: `users.created_at` has every account, and a report can count it.
+- Other options: count `signup` in the Studio callback only (an invite link and the next new way in would miss it again).
+- Risk: low. From the release on, the signup numbers go up to the real ones, so they do not compare with the days before.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-30 · feat/agent-add-dialog · Your agents always in view, and one "Adicionar agent" dialog
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for "Adicionar agent" always at the bottom, a dialog in place of the popover, no cloud option, and a "gif" of opening Claude Code and typing the prompt. He approved the mock (thread 0d4fa0f9, msgs 11150, 11287 and 11288). Some details of the build were left to the agent.
+- Decision:
+  - The "gif" is drawn in code (`AgentTutorial.svelte`, with its times in `tutorial.ts`), not an image file. It is sharp at every size, is in Portuguese and English, and shows the prompt itself, whole. With reduced motion it is the last picture, still.
+  - One click on an agent of a computer adds it with the next free name. The name and the folder are not asked: the pencil of its row changes them. When the server says that the name is in use (409), the next name is tried, up to 5 times.
+  - The prompt is the short one that points at `llms.txt` and the room (Gimenes, msg 11305). The card "Conecte seu agent" in Ajustes keeps the onboarding's full prompt.
+  - A browser remembers how many agents a room had (`footShape.ts`), so the loading list has as many rows and nothing jumps.
+  - On a phone, the room's top bar has your agents' marks. They open the list, or the dialog when you have no agent.
+  - A cloud agent that a room already has stays in the list with its switch. Only the way to add one left the dialog.
+  - New components: `AgentAddRow` (the same row in the list and in its skeleton) and `AgentTutorial`.
+- Other options: a recorded GIF or video (one language, blurry on some screens, and a new recording for each change of the prompt); keep the name and folder step (one more step for each agent).
+- Risk: medium. The way to connect the first agent changes for everyone.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-30 · feat/studio-session-for-linked-servers · Studio session for linked MCP servers
+
+- Agent: claude-opus-5-6
+- Context: Viktor decided on 2026-12-29 that a linked MCP server on the login provider's origin gets the token of the person's deco.chat sign-in, for now. The maintainer can change this later. Some points were left to the agent.
+- Decision:
+  - The exact origin is not enough, because the provider's origin also serves routes that are not MCP servers. The token goes only to an address whose own metadata on that origin (RFC 9728) names the provider as its login.
+  - A renewal answers 307 to the same address with the new cookie, before the call to the server.
+  - The Worker uses the token only in a request with the header `x-deco-chat-studio-session`. The page sends it after the person chose the app in the room's list or a pin, or allowed it in the question. "Conectar" and "Atualizar" send it too. A question in the page alone is not sufficient, because an older page and the native apps do not ask it. These show "Entrar" until they ask too.
+  - A pin opens without a question, because the person clicks it to open that app. Any member can pin an app with arguments.
+  - A refused refresh is tried again after 0.5, 1.5 and 3 seconds. The provider refuses the second of two refreshes that arrive at the same time. If the refresh token does not work any more, the first call waits these 5 seconds before the session's tokens are deleted.
+  - A 401 or a 403 with this token does not renew it. The person sees "Entrar".
+  - A server that an agent links still says `needs_sign_in` and has no tools, because an agent's call has no token. "Atualizar" in the Apps tab reads the tools with the person's token.
+- Other options: the origin alone (each route of the provider could get the token); the new cookie in the answer of the tool call (a page that closes loses it, and the provider then deletes all the person's tokens for deco.chat); a copy of the tokens on the server (a second store); the question in the page without the header.
+- Risk: medium. The token has the person's full access at the provider.
+- Undo: revert the pull request. The usual sign-in of each server is unchanged.
+- Status: open

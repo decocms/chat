@@ -514,6 +514,10 @@
                   if (live(event)) owner.signout(item.id);
                 }}>{props.t("Sair")}</Button
               >
+            </p>{:else if item.studio_session}<p
+              class="m-0 text-xs text-muted-foreground"
+            >
+              {props.t("Os apps daqui usam a sua conta do deco Studio.")}
             </p>{/if}
           {#if visible.length}<ul class="m-0 grid list-none gap-1 p-0">
               {#each visible as app (app.tool)}<li>
@@ -522,7 +526,10 @@
                     class="h-auto w-full justify-start gap-3 whitespace-normal rounded-lg px-2 py-2 text-left"
                     onclick={(event) => {
                       if (live(event))
-                        owner.open({ connection: item.id, tool: app.tool });
+                        owner.open(
+                          { connection: item.id, tool: app.tool },
+                          { chosen: true },
+                        );
                     }}
                     ><span
                       aria-hidden="true"

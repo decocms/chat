@@ -537,7 +537,6 @@ try {
       });
     });
     await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-    await page.locator("[data-agent-summary]").first().click();
     // The computer sleeps and comes back on its own: a grey line, no command (Pamela, thread 7320b629).
     const status = page.locator('[data-agent="a_offline"] [data-agent-status]');
     await status.waitFor();
@@ -722,7 +721,6 @@ try {
       });
     });
     await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-    await page.locator("[data-agent-summary]").first().click();
     await page.locator('[data-agent="a_hand3"]').first().waitFor();
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, "agents-1440.png") });
@@ -874,7 +872,9 @@ try {
       );
       const page = await context.newPage();
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-      const connect = page.locator("[data-agent-connect]").first();
+      const connect = page
+        .locator("[data-agent-footer] [data-agent-new]")
+        .first();
       await connect.waitFor({ timeout: 20_000 });
       await connect.click();
       const copyPrompt = page
@@ -988,7 +988,7 @@ try {
         name,
       });
       let added: ReturnType<typeof own> | null = null;
-      // Which computers the faked answer has: all four, or one of the "Nenhum ligado" cases (1B, thread 0d4fa0f9).
+      // Which computers the faked answer has: all four, or none that can open an agent (off, no AI, none at all).
       let mode: "all" | "offline" | "empty" | "none" = "all";
       // The first Trazer waits and fails (Trazendo, then Não deu); the retry adds it.
       let tries = 0;
@@ -1086,78 +1086,86 @@ try {
         await page.screenshot({ path: join(out, `agents-${step}-${tag}.png`) });
         shots.push(`agents-${step}-${tag}.png`);
       };
-      if (!phone) {
-        await foot.locator("[data-agent-summary]").waitFor();
-        await shot("collapsed");
-        await foot.locator("[data-agent-summary]").click();
-      }
       await page.locator('[data-agent="a_codex"]').waitFor();
-      await shot("expanded");
+      await shot("list");
+      // "Adicionar agent" is the last row, and it stays where it is when the list changes.
+      const spot = () =>
+        page
+          .locator("[data-agent-new]:visible")
+          .evaluate((el) => JSON.stringify(el.getBoundingClientRect()));
+      const at = await spot();
       await page.locator("[data-agent-new]:visible").click();
       const wizard = page.locator("[data-agent-wizard]");
-      // 1B: one box with this computer (or the first one that can) and Trazer; the rest under Outras formas.
-      await wizard.locator("[data-agent-wizard-hero]").waitFor();
+      const place = (selector: string) =>
+        wizard.locator(selector).evaluate((el) => {
+          const { x, y } = el.getBoundingClientRect();
+          return [x, y];
+        });
+      await wizard.locator('[data-agent-wizard-step="bring"]').waitFor();
+      assert.deepEqual(
+        await wizard
+          .locator("[data-agent-wizard-machine-state]")
+          .evaluateAll((els) =>
+            els.map((el) => el.getAttribute("data-agent-wizard-machine-state")),
+          ),
+        ["ready", "ready", "empty", "offline"],
+        "agents-wizard: every computer, the ones you can use first, the off one last",
+      );
       assert.equal(
         await wizard
-          .locator("[data-agent-wizard-hero]")
-          .getAttribute("data-agent-wizard-hero"),
-        id("a"),
-        "agents-wizard: the first computer that can open an agent is the one in the box",
+          .locator(
+            `[data-agent-wizard-machine="${id("a")}"] [data-agent-bring]`,
+          )
+          .count(),
+        2,
+        "agents-wizard: a computer with Claude Code and Codex offers both",
       );
-      await shot("step1");
-      await wizard.locator('[data-agent-swap="codex"]').click();
-      await wizard.locator('[data-agent-bring="codex"]').waitFor();
-      await shot("codex");
-      await wizard.locator('[data-agent-swap="claude"]').click();
-      await wizard.locator("[data-agent-wizard-other]").click();
-      await wizard.locator("[data-agent-wizard-machines]").waitFor();
-      const states = await wizard
-        .locator("[data-agent-wizard-machine-state]")
-        .evaluateAll((els) =>
-          els.map((el) => el.getAttribute("data-agent-wizard-machine-state")),
-        );
+      await shot("bring");
+      const way = await place("[data-agent-way]");
+      await wizard.locator("[data-agent-way]").click();
+      await wizard.locator('[data-agent-wizard-step="prompt"]').waitFor();
+      await wizard.locator("[data-agent-tutorial]").waitFor();
       assert.deepEqual(
-        states,
-        ["ready", "ready", "empty"],
-        "agents-wizard: the computers that are on, the ones you can use first; the off ones folded",
+        await place("[data-agent-way]"),
+        way,
+        "agents-wizard: the button that changes the way does not move",
       );
-      await shot("list");
-      await wizard.locator("[data-agent-wizard-off]").click();
-      await wizard
-        .locator('[data-agent-wizard-machine-state="offline"]')
-        .waitFor();
-      await shot("list-off");
-      await wizard.locator("[data-agent-wizard-back]").click();
-      await wizard.locator('[data-agent-path="sheet"]').click();
-      await wizard.locator("[data-welcome-prompt]").waitFor();
-      await shot("sheet");
-      await wizard.locator("[data-agent-wizard-back]").click();
-      await wizard.locator('[data-agent-path="cloud"]').click();
-      await wizard.locator("[data-agent-cloud]").waitFor();
-      await shot("cloud");
-      await wizard.locator("[data-agent-wizard-back]").click();
-      await wizard.locator('[data-agent-bring="claude"]').click();
+      // The film types the command, opens Claude Code, types the prompt and connects.
+      for (const step of ["opened", "typing", "sent", "done"]) {
+        for (
+          let i = 0;
+          i < 200 &&
+          !(await wizard.locator(`[data-agent-tutorial="${step}"]`).count());
+          i++
+        )
+          await page.clock.runFor(50);
+        await wizard.locator(`[data-agent-tutorial="${step}"]`).waitFor();
+        await page.screenshot({
+          path: join(out, `agents-prompt-${step}-${tag}.png`),
+        });
+        shots.push(`agents-prompt-${step}-${tag}.png`);
+      }
+      await wizard.locator("[data-agent-way]").click();
+      const bring = wizard.locator(
+        `[data-agent-wizard-machine="${id("a")}"] [data-agent-bring="claude"]`,
+      );
+      await bring.click();
       await page.waitForTimeout(300);
       await shot("bringing");
       await wizard.locator('[role="alert"]').waitFor({ timeout: 10_000 });
       await shot("failed");
-      await wizard.locator('[data-agent-bring="claude"]').click();
-      await wizard.locator("[data-agent-added]").waitFor();
-      assert.equal(
-        await wizard
-          .locator("[data-agent-added]")
-          .getAttribute("data-agent-added"),
-        "claude-3",
-        "agents-wizard: Trazer uses the next free name",
-      );
-      await shot("arrived");
-      await wizard.locator("[data-agent-added-where]").click();
-      await wizard.locator("[data-agent-added-take]").waitFor();
-      await shot("arrived-where");
-      await wizard.locator("[data-agent-added-done]").click();
+      await bring.click();
       await wizard.waitFor({ state: "detached" });
       await page.locator('[data-agent="a_new"]').waitFor();
+      await page
+        .locator('[data-agent="a_new"]', { hasText: "@claude-3" })
+        .waitFor();
       await shot("added");
+      assert.equal(
+        await spot(),
+        at,
+        "agents-wizard: Adicionar agent did not move when the agent came in",
+      );
       // A minute later it has not listened: its line says it is still opening, no help block (thread 7320b629).
       await page.clock.fastForward(61_000);
       await page.locator('[data-agent="a_new"] [data-agent-status]').waitFor();
@@ -1166,15 +1174,15 @@ try {
       for (const m of ["offline", "empty", "none"] as const) {
         mode = m;
         await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-        await foot.locator("[data-agent-summary]").click();
         await page.locator("[data-agent-new]:visible").click();
+        // No computer can open an agent: it starts on the prompt, and the other way says why.
+        await wizard.locator('[data-agent-wizard-step="prompt"]').waitFor();
+        await wizard.locator("[data-agent-way]").click();
         await wizard
           .locator(
-            m === "offline"
-              ? "[data-agent-wizard-offline]"
-              : m === "empty"
-                ? "[data-agent-wizard-empty]"
-                : "[data-agent-wizard-noapp]",
+            m === "none"
+              ? "[data-agent-wizard-noapp]"
+              : `[data-agent-wizard-machine-state="${m}"]`,
           )
           .waitFor();
         await shot(`none-${m}`);
@@ -1371,8 +1379,7 @@ try {
       }
       const foot = page.locator("[data-agent-footer]");
       if (!phone) {
-        await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
-        await foot.locator("[data-agent-summary]").click();
+        await foot.locator("[data-agent-rows]").waitFor({ timeout: 15_000 });
       }
       await foot.locator('[data-agent="a_offline"]').first().waitFor();
       const want = {
@@ -1534,18 +1541,8 @@ try {
         }),
       ];
       await page.reload({ waitUntil: "networkidle" });
-      await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
-      if (
-        (await foot
-          .locator('[data-agent-foot="here"]')
-          .getAttribute("data-agent-open")) !== "true"
-      )
-        await foot.locator("[data-agent-summary]").click();
+      await foot.locator("[data-agent-rows]").waitFor({ timeout: 15_000 });
       await foot.locator('[data-agent="a_stuck"]').waitFor();
-      const sub =
-        (await foot.locator("[data-foot-sub]").first().textContent()) ?? "";
-      if (sub.trim() !== "1 precisa de você · 1 ouvindo · 1 reconectando")
-        throw new Error(`agent-stages: the header of three says "${sub}"`);
       const named = await foot
         .locator("[data-agent-status]")
         .evaluateAll((els) =>
@@ -1628,7 +1625,9 @@ try {
         });
       });
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-      const sub = page.locator("[data-agent-footer] [data-foot-sub]").first();
+      const sub = page
+        .locator("[data-agent-footer] [data-agent-rows] [data-agent-status]")
+        .first();
       await sub.waitFor({ timeout: 15_000 });
       const got = (await sub.textContent())?.trim();
       if (got !== want)
@@ -1779,8 +1778,7 @@ try {
       }
       const foot = page.locator("[data-agent-footer]");
       if (!phone) {
-        await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
-        await foot.locator("[data-agent-summary]").click();
+        await foot.locator("[data-agent-rows]").waitFor({ timeout: 15_000 });
       }
       const trash = async (aid: string) => {
         await foot.locator(`[data-agent="${aid}"]`).first().hover();
@@ -1871,8 +1869,7 @@ try {
       }
       const foot = page.locator("[data-agent-footer]");
       if (!phone) {
-        await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
-        await foot.locator("[data-agent-summary]").click();
+        await foot.locator("[data-agent-rows]").waitFor({ timeout: 15_000 });
       }
       await foot.locator(`[data-agent="${entity}"]`).first().waitFor();
       const rows = await foot.locator(`[data-agent="${entity}"]`).count();
@@ -3824,13 +3821,7 @@ try {
         await page.waitForTimeout(300);
         await mine.locator("[data-agent-new]").click();
         const wizard = page.locator("[data-agent-wizard]");
-        await wizard.locator('[data-agent-setup="computer"]').waitFor();
-        // "once" left with #1657 (the in-app connect copies the onboarding's prompt).
-        for (const way of ["computer", "sandbox"])
-          if (!(await wizard.locator(`[data-agent-setup="${way}"]`).count()))
-            throw new Error(`team: Adicionar agent has no "${way}" way`);
-        if (await wizard.locator("[data-agent-more]").count())
-          throw new Error('team: Adicionar agent still has "Outras formas"');
+        await wizard.locator("[data-agent-wizard-step]").waitFor();
         await wizard.locator("[data-agent-queue-toggle]").waitFor();
         await page.waitForTimeout(400);
         await page.screenshot({ path: join(out, `team-connect-${tag}.png`) });
@@ -3840,7 +3831,7 @@ try {
   }
   if (flag("agents-folder")) {
     // The repo folder of your agent on this computer (Viktor): only in the agent dialog that the pencil of its row in
-    // "Seus agents" opens (name and folder), and in step 2 of "Adicionar agent". Nothing under the row. Every pencil
+    // "Seus agents" opens (name and folder), not in "Adicionar agent". Nothing under the row. Every pencil
     // opens that dialog: a session opened by hand on this computer has the folder with a hint (no restart), an agent on
     // another computer has only its picture and name. The room's agents, the local runner (127.0.0.1:47321: GET /where,
     // GET /ping, POST /folder) and the browser's local network permission (not asked yet: "prompt") are faked, so no
@@ -4064,22 +4055,12 @@ try {
       const foot = page.locator("[data-agent-footer]:visible");
       const wizard = page.locator("[data-agent-wizard]");
       const edit = wizard.locator("[data-agent-edit-form]");
-      // On a computer the agents open in a popover, outside the foot.
-      const panel = page.locator("[data-agent-panel]:visible");
-      // Idempotent: opens "Seus agents" only when it is closed (a click on an open one closes it).
-      const expand = async () => {
-        if (
-          (await foot
-            .locator('[data-agent-foot="here"]')
-            .getAttribute("data-agent-open")) !== "true"
-        )
-          await foot.locator("[data-agent-summary]").click();
-        await panel.locator(`[data-agent="${agent}"]`).waitFor();
-      };
+      const panel = foot;
+      const expand = () => panel.locator(`[data-agent="${agent}"]`).waitFor();
       const open = async () => {
         reads = 0;
         await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-        await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
+        await foot.locator("[data-agent-rows]").waitFor({ timeout: 15_000 });
         await expand();
       };
       const shot = async (step: string) => {
@@ -4108,7 +4089,7 @@ try {
         );
       // (1) Nothing under the row: the folder is only in the dialog of the row's pencil (Viktor). Equipe has none.
       await none(
-        page.locator("[data-agent-footer], [data-agent-panel], [data-agents]"),
+        page.locator("[data-agent-footer], [data-agents]"),
         "[data-agent-folder], [data-folder-field]",
         "a folder shows outside the dialog",
       );
@@ -4260,36 +4241,20 @@ try {
       await shot("edit-remote");
       await page.keyboard.press("Escape");
       await wizard.waitFor({ state: "detached" });
-      // (7) "Adicionar agent" on this computer, with the room still in an empty folder: step 2 has the folder, filled
-      // with the first suggestion. Adicionar saves it on the runner first, then adds the agent.
+      // (7) "Adicionar agent" on this computer: one click on its Codex adds it. No folder is asked (the pencil has it).
       saved = false;
       calls.length = 0;
       await open();
       await panel.locator("[data-agent-new]").click();
       await wizard
         .locator(
-          `[data-agent-wizard-machine="${mac}"] [data-agent-wizard-kind="codex"]`,
+          `[data-agent-wizard-machine="${mac}"] [data-agent-bring="codex"]`,
         )
         .click();
-      const add = wizard.locator("[data-agent-add-folder]");
-      await shows(
-        wizard,
-        "[data-agent-add-folder] input",
-        "the folder in step 2",
-      );
-      assert.equal(
-        await add.locator("input").inputValue(),
-        "~/Projects/meu-repo",
-        `agents-folder (${tag}): step 2 starts with the first suggestion`,
-      );
-      await shot("add");
-      await wizard.locator("[data-agent-add-save]").click();
-      // The dialog says where the agent opened, until "Pronto".
-      await wizard.locator("[data-agent-added-done]").click();
       await wizard.waitFor({ state: "detached" });
       assert.deepEqual(
         calls,
-        ["folder:~/Projects/meu-repo", "add:codex"],
+        ["add:codex"],
         `agents-folder (${tag}): the folder is saved before the agent is added`,
       );
       await context.close();
@@ -9596,7 +9561,6 @@ async function agentPictureScreens(
       await shot(`agent-picture-chat-${scheme}-${width}.png`);
       if (!phone) {
         // "Seus agents": the pencil's "Edit agent" dialog, with the picture to change and to remove, and the name.
-        await page.locator("[data-agent-summary]").first().click();
         const row = page.locator(`[data-agent="${mark.id}"]`).first();
         await row.waitFor();
         await row.hover();
@@ -12081,13 +12045,13 @@ async function smartInboxScreens(
       }
       await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
       assert.notEqual(new URL(page.url()).pathname, `/b/${mine}`);
-      // With no agent: the sidebar foot's "Seu agent · Conectar" on a computer, as in any room (no banner: Pamela,
+      // With no agent: the sidebar foot's "Adicionar agent" on a computer, as in any room (no banner: Pamela,
       // 2026-12-17); the bar's agent button on a phone.
       await page
         .locator(
           width < 900
             ? "[data-smart-agents-button]:visible"
-            : "[data-agent-footer] [data-agent-connect]:visible",
+            : "[data-agent-footer] [data-agent-new]:visible",
         )
         .waitFor();
       if (width < 900) {
@@ -12494,7 +12458,7 @@ async function inboxBriefScreens(
         .locator(
           width < 900
             ? "[data-smart-agents-button]:visible"
-            : "[data-agent-footer] [data-agent-connect]:visible",
+            : "[data-agent-footer] [data-agent-new]:visible",
         )
         .waitFor();
       if (reply) {
@@ -18215,15 +18179,13 @@ async function agentUsageScreens(
     // agents moved into Equipe (#1089).
     const foot = page.locator("[data-agent-footer]");
     if (!phone) {
-      await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
-      await foot.locator("[data-agent-summary]").click();
+      await foot.locator("[data-agent-rows]").waitFor({ timeout: 15_000 });
       await foot.locator("[data-agent-row-wrap]").first().waitFor();
       await page.waitForTimeout(450);
       await page.screenshot({ path: join(out, `agent-usage-rows-${tag}.png`) });
       shots.push(`agent-usage-rows-${tag}.png`);
       if (!before && (await foot.locator("[data-agent-usage]").count()) !== 0)
         throw new Error("agent-usage: a row of Seus agents shows usage");
-      await foot.locator("[data-agent-summary]").click();
     }
     // The agent's card: a click on its avatar.
     await page

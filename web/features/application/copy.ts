@@ -1656,6 +1656,10 @@ const EN: Readonly<Record<string, string>> = {
   "Este app quer {what}, como você:": "This app wants to {what}, as you:",
   "Abrir este app pode executar ferramentas na sua conta.":
     "Opening this app may run tools on your account.",
+  "O texto foi cortado. Só o começo aparece aqui.":
+    "The text was cut. Only the beginning is shown here.",
+  "Os apps daqui usam a sua conta do deco Studio.":
+    "The apps here use your deco Studio account.",
   "App não aberto.": "App not opened.",
   "Entre pra abrir este app": "Sign in to open this app",
   "{conn} pede que você entre com a sua conta do {host}. Depois o app abre aqui.":

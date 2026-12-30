@@ -4,6 +4,7 @@ import * as z from "zod/mini";
 
 const text = z.string().check(z.minLength(1));
 const ProtectedResource = z.object({
+  resource: z.optional(z.unknown()),
   authorization_servers: z.optional(z.nullable(z.array(z.string()))),
   scopes_supported: z.optional(z.nullable(z.array(z.string()))),
 });

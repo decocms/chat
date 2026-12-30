@@ -7,6 +7,8 @@
 // - OAuth per person: a server that answers 401 is signed into by each person once (RFC 9728 discovery, RFC 8414
 //   metadata, dynamic client registration, PKCE S256). deco.chat keeps the resulting grant (it identifies the person and
 //   their org on that server, nothing else), sealed, never sent to a browser, an iframe or an agent.
+// - A server that takes the tokens of our own login provider (takesTokensOf) needs no such sign-in: the person's calls
+//   carry the token of their deco.chat session (src/auth.ts studioSession).
 import type { Env } from "./index";
 import { checkUrl } from "./reader";
 import { seal, unseal } from "./sandbox";
@@ -55,8 +57,8 @@ const okUrl = (env: Env, raw: string) => {
   if ("error" in r) throw new Error(`OAuth: ${r.error}`);
   return r.url;
 };
-async function getJson(env: Env, url: string): Promise<unknown> {
-  const r = await fetch(okUrl(env, url), { headers: { accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(10_000) });
+async function getJson(env: Env, url: string, ms = 10_000): Promise<unknown> {
+  const r = await fetch(okUrl(env, url), { headers: { accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(ms) });
   if (!r.ok) { await r.body?.cancel(); return null; }
   return r.json().catch(() => null);
 }
@@ -77,6 +79,18 @@ async function discover(env: Env, resource: string, wwwAuth?: string | null) {
     if ((as = authorizationServerMetadata(await getJson(env, t).catch(() => null)))) break;
   if (!as?.authorization_endpoint || !as?.token_endpoint) throw new Error(`${u.host} pede login, mas não publica como (OAuth sem metadata)`);
   return { issuer, as, scope: prm?.scopes_supported?.join(" ") ?? "" };
+}
+const takers = new Set<string>();
+/** Does the server at this address take the tokens of `issuer`? Only its own origin's metadata for this exact address can
+ *  say so (RFC 9728): a page or a REST route of the same origin has none, and must not get a token. */
+export async function takesTokensOf(env: Env, issuer: string, resource: string) {
+  if (takers.has(resource)) return true;
+  const u = new URL(resource), path = u.pathname.replace(/\/$/, "");
+  // 4 seconds: a renewal after it can take 15 (src/studioOrgs.ts renewTokens), and the page gives the whole call 20.
+  const prm = protectedResourceMetadata(await getJson(env, `${u.origin}/.well-known/oauth-protected-resource${path}`, 4_000));
+  const takes = prm?.resource === u.origin + path && !!prm.authorization_servers?.some((s) => s.replace(/\/$/, "") === issuer);
+  if (takes) takers.add(resource);
+  return takes;
 }
 async function clientFor(env: Env, issuer: string, as: AuthorizationServerMetadata, redirect: string) {
   const row = await env.DB.prepare(`SELECT client_id, secret_enc, secret_iv FROM mcp_oauth_clients WHERE issuer = ? AND redirect = ?`).bind(issuer, redirect).first<{ client_id: string; secret_enc: string | null; secret_iv: string | null }>();

@@ -1162,9 +1162,8 @@
                   data-document-pane="agents"
                 >
                   <AgentFootSkeleton
-                    title={services.language === "en"
-                      ? "Your agents"
-                      : "Seus agents"}
+                    lang={services.language === "en" ? "en" : "pt"}
+                    summary={!dmRoute}
                   />
                 </div>{/if}
             </div>{/if}</UserCenter

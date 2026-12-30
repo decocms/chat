@@ -5,6 +5,8 @@
 //   the grant for a native app (scope "person", key `studio-grant:<gid>`).
 // - `orgsFor` calls only `GET /api/_me/organizations` with that token. Its answer is cached for each person for 5
 //   minutes (the isolate's memory, then the Cache API of the data center). An expired access token is refreshed once.
+// - `accessToken` gives the token for the other use: the person's calls to a linked MCP server that takes Studio's login
+//   (Viktor, 2026-12-29; src/auth.ts studioSession).
 // - Studio down: the last answer serves for 24 hours ("stale"). No token, a refused token, or no answer: no
 //   organizations ("none"). Only access through an organization is refused then; nothing else depends on it.
 import * as z from "zod/mini";
@@ -15,8 +17,9 @@ import type { Env } from "./index";
 export type StudioOrg = { id: string; slug: string; name: string; logo: string | null };
 /** A sealed session's Studio tokens: access token, refresh token (null = none was given), access expiry (ms). */
 export type StudioTokens = { a: string; r: string | null; x: number };
-/** Where one session keeps its tokens: read them, or write new ones (null = forget them). */
-export type TokenSlot = { read(): Promise<StudioTokens | null>; write(tokens: StudioTokens | null): Promise<void> };
+/** Where one session keeps its tokens: read them, or write new ones (null = forget them). `cookie`: the browser keeps
+ *  them, so new ones are saved only when the answer of this request arrives. */
+export type TokenSlot = { cookie?: true; read(): Promise<StudioTokens | null>; write(tokens: StudioTokens | null): Promise<void> };
 /** fresh = Studio answered within 5 minutes; stale = Studio is down and this is its last answer (24 hours at most);
  *  none = nothing to go by (no token, a refused token, or Studio down with no earlier answer). */
 export type OrgsState = "fresh" | "stale" | "none";
@@ -152,14 +155,11 @@ async function readOrgs(deps: OrgsDeps, email: string): Promise<OrgsAnswer> {
   let tokens = deps.slot ? await deps.slot.read() : null;
   if (!deps.slot || !tokens) return none;
   let refreshed = false;
-  const renew = async (t: StudioTokens): Promise<Step<StudioTokens>> => {
+  const renew = (t: StudioTokens) => {
     refreshed = true;
-    const next = await refresh(deps, t, now);
-    if ("ok" in next) await deps.slot!.write(next.ok);
-    else if (next.fail === "dead") await deps.slot!.write(null);
-    return next;
+    return renewTokens(deps, deps.slot!, t, now);
   };
-  if (tokens.x <= now + 60_000) {
+  if (ending(tokens, now)) {
     if (deps.canRefresh === false) return down();
     const next = await renew(tokens);
     if ("fail" in next) return next.fail === "down" ? down() : none;
@@ -180,16 +180,50 @@ async function readOrgs(deps: OrgsDeps, email: string): Promise<OrgsAnswer> {
   return { state: "fresh", orgs: got.ok };
 }
 
-async function refresh(deps: OrgsDeps, t: StudioTokens, now: number): Promise<Step<StudioTokens>> {
+type RefreshDeps = Pick<OrgsDeps, "studio" | "clientId" | "fetch" | "now">;
+const ending = (t: StudioTokens, now: number) => t.x <= now + 60_000;
+
+/** The session's access token, renewed first when it is about to end. `renewed`: the slot has new tokens. A null token:
+ *  none that works. */
+export async function accessToken(deps: RefreshDeps, slot: TokenSlot, tokens: StudioTokens): Promise<{ token: string | null; renewed: boolean }> {
+  const now = deps.now?.() ?? Date.now();
+  if (!ending(tokens, now)) return { token: tokens.a, renewed: false };
+  const next = await renewTokens(deps, slot, tokens, now);
+  if ("ok" in next) return { token: next.ok.a, renewed: !ending(next.ok, now) };
+  return { token: next.fail === "down" && tokens.x > now ? tokens.a : null, renewed: false };
+}
+
+/** New tokens into the slot; refused ones are forgotten. Studio takes a refresh token once and repeats that answer for 30
+ *  seconds, but refuses a second request that comes while it makes the answer (two calls that renew at the same time).
+ *  So a refused refresh is tried up to three times more, after longer waits. All tries end at 12 seconds, and with the
+ *  last wait that is 15: the page gives the whole call 20 (web/features/apps/requests.ts). */
+async function renewTokens(deps: RefreshDeps, slot: TokenSlot, t: StudioTokens, now: number): Promise<Step<StudioTokens>> {
+  const end = AbortSignal.timeout(12_000);
+  let next = await refresh(deps, t, now, end);
+  for (const wait of [500, 1_500, 3_000]) {
+    if (!t.r || "ok" in next || next.fail === "down") break;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    next = await refresh(deps, t, now, end);
+  }
+  if ("ok" in next) await slot.write(next.ok);
+  else if (next.fail === "dead") await slot.write(null);
+  return next;
+}
+
+async function refresh(deps: RefreshDeps, t: StudioTokens, now: number, end: AbortSignal): Promise<Step<StudioTokens>> {
   if (!t.r) return { fail: "dead" };
   const clientId = await deps.clientId().catch(() => null);
   if (!clientId) return { fail: "down" };
-  const r = await (deps.fetch ?? fetch)(`${deps.studio}/api/auth/mcp/token`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-    body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: t.r, client_id: clientId }),
-    signal: AbortSignal.timeout(5_000),
-  }).catch(() => null);
+  const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: t.r, client_id: clientId });
+  const send = () =>
+    (deps.fetch ?? fetch)(`${deps.studio}/api/auth/mcp/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+      body,
+      signal: AbortSignal.any([AbortSignal.timeout(5_000), end]),
+    }).catch(() => null);
+  // No answer: once more, at once. Studio may have taken the refresh token, and it repeats that answer for 30 seconds.
+  const r = (await send()) ?? (await send());
   if (!r || r.status >= 500 || r.status === 429) return { fail: "down" };
   const next = r.ok ? tokensFrom(await r.json().catch(() => null), now, t.r) : null;
   return next ? { ok: next } : { fail: "dead" };
