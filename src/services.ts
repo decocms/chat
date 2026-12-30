@@ -112,7 +112,7 @@ import {
 import { pushTo } from "./webpush";
 import { fcmOn, fcmTo } from "./fcm";
 import { checkFreestyleKey, sandboxOps, saveKey } from "./sandbox";
-import { connOps } from "./mcpconn";
+import { connOps, type StudioSession } from "./mcpconn";
 import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
 import { setHandle, setProfilePublic } from "./profile";
@@ -601,6 +601,8 @@ export function services(
     agentRpc?: boolean;
     /** The person's deco organizations from this request's session (src/auth.ts orgsForRequest). */
     orgs?: () => Promise<OrgsAnswer>;
+    /** The person's Studio session, for the linked MCP servers that take it (src/auth.ts studioSession). */
+    studio?: StudioSession;
   } = {},
 ): ApiServices {
   const en = reqLang(req0) === "en";
@@ -1372,7 +1374,14 @@ export function services(
     setRoomIcon: (roomId, img) => setRoomIcon(env, roomId, img, en),
     hooks: hookOps(env, email, new URL(req0.url).origin),
     bots: botOps(env, email),
-    connections: connOps(env, ctx, email, new URL(req0.url).origin, track),
+    connections: connOps(
+      env,
+      ctx,
+      email,
+      new URL(req0.url).origin,
+      track,
+      opts.studio,
+    ),
     grants: grantOps(env, ctx, email),
     consentContext: () => consentContext(env, req0, email),
     routerStats: (room) => routerStats(env.DB, email, room),
