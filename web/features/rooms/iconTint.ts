@@ -14,7 +14,9 @@ import { readable, type Readable } from "svelte/store";
 /** The pixels a picture is read at: enough for its main color, cheap to read. */
 const SIDE = 48;
 
-async function pixelsOf(source: ImageBitmapSource): Promise<Uint8ClampedArray> {
+async function pixelsOf(
+  source: Blob | HTMLImageElement,
+): Promise<Uint8ClampedArray> {
   const bitmap = await createImageBitmap(source, {
     resizeWidth: SIDE,
     resizeHeight: SIDE,
@@ -31,7 +33,9 @@ async function pixelsOf(source: ImageBitmapSource): Promise<Uint8ClampedArray> {
 }
 
 /** The color of an icon about to be uploaded; null when it cannot be read (an ICO the browser does not decode). */
-export async function iconTintOf(image: Blob): Promise<RoomTint> {
+export async function iconTintOf(
+  image: Blob | HTMLImageElement,
+): Promise<RoomTint> {
   try {
     return nearestTint(await pixelsOf(image));
   } catch {
@@ -47,16 +51,20 @@ export async function iconTintHeader(
   return tint ? { "x-icon-tint": tint } : {};
 }
 
+async function loadedTint(url: string): Promise<RoomTint> {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  return iconTintOf(image);
+}
+
 const guessed = new Map<string, Promise<RoomTint>>();
 
 /** An icon's color from its URL, once per URL in this page. Null when it does not load or is grey. */
 export function guessIconTint(url: string): Promise<RoomTint> {
   let known = guessed.get(url);
   if (!known) {
-    known = fetch(url, { credentials: "same-origin" })
-      .then((response) => (response.ok ? response.blob() : null))
-      .then((blob) => (blob ? iconTintOf(blob) : null))
-      .catch(() => null);
+    known = loadedTint(url).catch(() => null);
     guessed.set(url, known);
   }
   return known;
