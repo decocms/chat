@@ -10637,3 +10637,13 @@ an image somewhere else.
 - Risk: medium. An agent that answers the bot, and a bot that mentions the role again, can loop. The limit of 10 an hour and the rule of 20 agent messages in 10 minutes stop it.
 - Undo: Revert the commit. The `bot_wake:` and `bot_wakes:` keys in `meta` are then not read.
 - Status: open
+
+### 2026-12-30 · feat/topbar-glass · The chat is under the glass bar only with nothing between
+
+- Agent: claude-opus-5-6
+- Context: Gimenes approved the glass top bar with the place's color around its icon (deco.chat thread de6d4ae9, mock "B"). The mock was a room's main thread. Some threads have a banner or a strip of files between the bar and the chat.
+- Decision: The chat scrolls under the bar on a computer when that space is empty. With a banner or a file strip, in a call and with a pane over the chat, the chat starts below them as before. The bar's bottom line keeps the neutral border color. The thread's status keeps its 128 px slot, so nothing moves when the room loads, and its button is only as wide as its text.
+- Other options: Put the banners and the files under the glass too (they must stay readable and clickable). A slot as wide as the text (the title moves when the status changes or loads).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

@@ -13,10 +13,11 @@ export const HEADER_COMPACT_BUTTON =
 export const HEADER_COMPACT_LABEL = "@max-xl/room-topbar:hidden";
 export const HEADER_TITLE_MIN = "min-w-24 @max-xl/room-topbar:min-w-16";
 export const HEADER_ICON_BUTTON = "icon";
-/** The thread's status pill has one width whatever its status (128px: the widest, "Em revisão", is 126px), so the loading bar
- *  reserves the same slot before the room says the status (Gimenes, msg 3287). A narrow bar keeps its icon, 32px. */
+/** The thread's status has one slot whatever its status (128px: the widest, "Em revisão", is 126px), so the loading bar
+ *  reserves the same slot before the room says the status (Gimenes, msg 3287). The button is as wide as its text, at the
+ *  end of the slot, next to the bar's buttons. A narrow bar keeps its icon, 32px. */
 export const HEADER_STATUS_WIDTH =
-  "[--epic-status-width:calc(var(--spacing)*32)] @max-xl/room-topbar:[--epic-status-width:calc(var(--spacing)*8)]";
+  "w-32 @max-xl/room-topbar:w-8 @max-xl/room-topbar:[--epic-status-width:calc(var(--spacing)*8)]";
 /** The status pill's slot in the loading bar (RoomSkeleton). */
 export const HEADER_STATUS_SLOT =
   "h-8 w-32 shrink-0 rounded-full @max-xl/room-topbar:w-8";

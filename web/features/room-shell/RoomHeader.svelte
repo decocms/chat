@@ -847,8 +847,9 @@
          and beside the Home's list (Gimenes msg 3102). A narrow bar keeps only its icon. Phones have no pill (#4065): ⋮ → Status (msg 3651). -->
       <div
         data-header-status
+        data-bar-slot
         class={[
-          "hidden shrink-0 items-center @max-xl/room-topbar:[--epic-status-detail:none] @max-xl/room-topbar:[--epic-status-padding:0px] md:flex",
+          "hidden shrink-0 items-center justify-end @max-xl/room-topbar:[--epic-status-detail:none] @max-xl/room-topbar:[--epic-status-padding:0px] md:flex",
           HEADER_STATUS_WIDTH,
         ]}
       >
