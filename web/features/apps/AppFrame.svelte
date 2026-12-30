@@ -10,7 +10,11 @@
   import { snackbar } from "../snackbar/store";
   import { appIdentity, roomApps, signinUrl } from "./model";
   import type { RoomAppBridge } from "./bridge";
-  import { createAppConsent, type AppQuestion } from "./consent";
+  import {
+    createAppConsent,
+    questionBeforeOpening,
+    type AppQuestion,
+  } from "./consent";
   import { createAppRequests } from "./requests";
   import { appDocumentAction } from "./documentAction";
   import { uploadMessage } from "./uploadMessage";
@@ -62,6 +66,14 @@
         : null,
     ),
     revision = untrack(() => get(props.owner.state).frameRevision),
+    chosen = untrack(() => get(props.owner.state).chosen),
+    connection = untrack(() =>
+      get(props.owner.state).connections?.find(
+        (item) => item.id === selected?.connection,
+      ),
+    ),
+    // As the question had it, so that no call carries a session that the person was not asked about.
+    studio = !!connection?.studio_session,
     // Connection apps load through the sandbox proxy on *.apps.decocms.com; room apps (files) keep the opaque document host.
     proxied = !!selected && selected.connection !== "room";
   const room = () => get(props.owner.state).room;
@@ -135,12 +147,13 @@
     cid: string,
     name: string,
     args: unknown,
+    studio: boolean,
     documentRequest = true,
   ) => {
     if (!current()) throw Error("App is no longer active");
     const operation = () =>
       requests
-        .run((signal) => props.api.call(cid, name, args, signal))
+        .run((signal) => props.api.call(cid, name, args, signal, studio))
         .catch((error: unknown) => {
           if (error instanceof AppsFailure && error.accessDenied)
             props.owner.revoke();
@@ -201,17 +214,12 @@
     if (!frame || !selected || !initialKey) return;
     const isRoom = selected.connection === "room";
     try {
-      if ((inline || requireOpeningConsent) && !isRoom) {
-        const connection = get(props.owner.state).connections?.find(
-          (item) => item.id === selected.connection,
-        );
-        const allowed = await openingConsent.ask(
-          props.t("usar {tool} em {conn}", {
-            tool: selected.tool,
-            conn: connection?.title || selected.connection,
-          }),
-          props.t("Abrir este app pode executar ferramentas na sua conta."),
-        );
+      const before = questionBeforeOpening(props.t, selected, connection, {
+        always: inline || requireOpeningConsent,
+        chosen,
+      });
+      if (before) {
+        const allowed = await openingConsent.ask(before.what, before.detail);
         if (!current()) return;
         if (!allowed) {
           declined = true;
@@ -237,7 +245,7 @@
       const ui = isRoom
         ? null
         : await requests.run((signal) =>
-            props.api.ui(selected.connection, selected.tool, signal),
+            props.api.ui(selected.connection, selected.tool, signal, studio),
           );
       if (!current()) return;
       const origin = ui
@@ -259,9 +267,14 @@
         ? Promise.resolve(
             toolOutput(roomRead(room() || props.room, {}, props.name)),
           )
-        : callRemote(selected.connection, selected.tool, input, false).catch(
-            (error) =>
-              toolError(error instanceof Error ? error.message : "Tool failed"),
+        : callRemote(
+            selected.connection,
+            selected.tool,
+            input,
+            studio,
+            false,
+          ).catch((error) =>
+            toolError(error instanceof Error ? error.message : "Tool failed"),
           );
       bridge = protocol.createRoomAppBridge({
         frame,
@@ -279,7 +292,7 @@
         tools: isRoom ? roomTools : [],
         call: isRoom
           ? tools
-          : (name, args) => callRemote(selected.connection, name, args),
+          : (name, args) => callRemote(selected.connection, name, args, studio),
         message: (text) =>
           tools("deco_chat_post", { text, thread: props.thread }),
         compose: props.compose
@@ -418,6 +431,9 @@
             >
               {intent.detail}
             </blockquote>
+            {#if intent.cut}<p class="text-xs text-muted-foreground">
+                {props.t("O texto foi cortado. Só o começo aparece aqui.")}
+              </p>{/if}
             <div class="flex gap-2">
               <Button
                 variant="outline"

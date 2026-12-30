@@ -116,18 +116,19 @@ export async function readMcpAnswer(r: Response, id: number): Promise<unknown> {
   }
   throw new Error("o servidor MCP não respondeu essa chamada");
 }
-/** 401: this person has to sign in there (the app shows "Entrar"). */
-function needsSignIn(r: Response, url: string) {
-  if (r.status !== 401) return;
+/** 401: this person has to sign in there (the app shows "Entrar"). A 403 to their Studio session too: that account may not
+ *  use the server, and with a sign-in of their own there they can choose another one. */
+function needsSignIn(r: Response, url: string, studio: boolean) {
+  if (r.status !== 401 && !(studio && r.status === 403)) return;
   const e = new AuthNeeded(new URL(url).host) as AuthNeeded & { wwwAuth?: string | null };
   e.wwwAuth = r.headers.get("www-authenticate");
   r.body?.cancel();
   throw e;
 }
-async function init(url: string, token: string | null, identity?: string) {
+async function init(url: string, token: string | null, identity?: string, studio = false) {
   const id = ++rpcId;
   const r = await post(url, token, { jsonrpc: "2.0", id, method: "initialize", params: { protocolVersion: PROTOCOL, capabilities: { extensions: { [UI_EXT]: { mimeTypes: [MIME_APP] } } }, clientInfo: { name: "deco-chat", version: "1" } } }, null, identity);
-  needsSignIn(r, url);
+  needsSignIn(r, url, studio);
   const session = r.headers.get("mcp-session-id");
   const result = await readMcpAnswer(r, id);
   await post(url, token, { jsonrpc: "2.0", method: "notifications/initialized" }, session, identity).then((x) => x.body?.cancel()).catch(() => {});
@@ -138,16 +139,16 @@ async function init(url: string, token: string | null, identity?: string) {
 async function signedWith(env: Env, c: Pick<Conn, "id" | "url">, who: Who) {
   const own = await tokenFor(env, who.origin, who.email, c.url);
   const studio = own ? null : ((await who.studio?.token(c.url)) ?? null);
-  return { token: own ?? studio, key: `${c.id}:${who.email}${studio ? ":studio" : ""}` };
+  return { token: own ?? studio, key: `${c.id}:${who.email}${studio ? ":studio" : ""}`, studio: !!studio };
 }
 export async function rpc(env: Env, c: Pick<Conn, "id" | "url">, method: string, params: unknown, who: Who) {
-  const { token, key } = await signedWith(env, c, who);
+  const { token, key, studio } = await signedWith(env, c, who);
   const identity = await identityJwt(env, who.origin, { email: who.email, room: who.room, aud: c.url });
   for (let attempt = 0; ; attempt++) {
-    if (!sessions.has(key)) sessions.set(key, (await init(c.url, token, identity)).session);
+    if (!sessions.has(key)) sessions.set(key, (await init(c.url, token, identity, studio)).session);
     const id = ++rpcId;
     const r = await post(c.url, token, { jsonrpc: "2.0", id, method, params }, sessions.get(key), identity);
-    needsSignIn(r, c.url);
+    needsSignIn(r, c.url, studio);
     if ((r.status === 404 || r.status === 400) && attempt === 0 && sessions.get(key)) { sessions.delete(key); await r.body?.cancel(); continue; }
     return readMcpAnswer(r, id);
   }
@@ -187,10 +188,10 @@ export async function createConn(env: Env, book: string, email: string, b: { url
   let result: unknown = null, tools: Tool[] = [], needsAuth = false;
   try {
     const c = { id: cid, url: ok.url };
-    const { token, key } = (await studio?.takenBy(ok.url)) ? await signedWith(env, c, who) : { token: null, key: `${cid}:${email}` };
-    const first = await init(ok.url, token, await identityJwt(env, origin, { email, room: book, aud: ok.url }));
+    const as = (await studio?.takenBy(ok.url)) ? await signedWith(env, c, who) : { token: null, key: `${cid}:${email}`, studio: false };
+    const first = await init(ok.url, as.token, await identityJwt(env, origin, { email, room: book, aud: ok.url }), as.studio);
     result = first.result;
-    sessions.set(key, first.session);
+    sessions.set(as.key, first.session);
     tools = await listTools(env, c, who);
   } catch (e) {
     if (!(e instanceof AuthNeeded)) throw e;
@@ -310,7 +311,12 @@ export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void },
   return {
     async list(room: string) {
       const signed = await signedInTo(env, email);
-      return ConnectionsResult.parse({ connections: (await listConns(env, room, email)).map((x) => publicConn(x, email, signed)) });
+      const connections = await Promise.all((await listConns(env, room, email)).map(async (x) => {
+        // Studio did not answer: yes, so that the page asks first. The call finds out.
+        const session = !signed.has(x.url) && (await studio?.takenBy(x.url).catch(() => true));
+        return { ...publicConn(x, email, signed), ...(session ? { studio_session: true } : {}) };
+      }));
+      return ConnectionsResult.parse({ connections });
     },
     identity(room: string, cid: string) {
       return connectionIdentity(room, cid, {

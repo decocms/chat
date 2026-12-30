@@ -195,28 +195,35 @@ export async function accessToken(deps: RefreshDeps, slot: TokenSlot, tokens: St
 
 /** New tokens into the slot; refused ones are forgotten. Studio takes a refresh token once and repeats that answer for 30
  *  seconds, but refuses a second request that comes while it makes the answer (two calls that renew at the same time).
- *  So a refused refresh is tried once more. */
+ *  So a refused refresh is tried up to three times more, after longer waits. All tries end at 12 seconds, and with the
+ *  last wait that is 15: the page gives the whole call 20 (web/features/apps/requests.ts). */
 async function renewTokens(deps: RefreshDeps, slot: TokenSlot, t: StudioTokens, now: number): Promise<Step<StudioTokens>> {
-  let next = await refresh(deps, t, now);
-  if (t.r && "fail" in next && next.fail === "dead") {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    next = await refresh(deps, t, now);
+  const end = AbortSignal.timeout(12_000);
+  let next = await refresh(deps, t, now, end);
+  for (const wait of [500, 1_500, 3_000]) {
+    if (!t.r || "ok" in next || next.fail === "down") break;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    next = await refresh(deps, t, now, end);
   }
   if ("ok" in next) await slot.write(next.ok);
   else if (next.fail === "dead") await slot.write(null);
   return next;
 }
 
-async function refresh(deps: RefreshDeps, t: StudioTokens, now: number): Promise<Step<StudioTokens>> {
+async function refresh(deps: RefreshDeps, t: StudioTokens, now: number, end: AbortSignal): Promise<Step<StudioTokens>> {
   if (!t.r) return { fail: "dead" };
   const clientId = await deps.clientId().catch(() => null);
   if (!clientId) return { fail: "down" };
-  const r = await (deps.fetch ?? fetch)(`${deps.studio}/api/auth/mcp/token`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-    body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: t.r, client_id: clientId }),
-    signal: AbortSignal.timeout(5_000),
-  }).catch(() => null);
+  const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: t.r, client_id: clientId });
+  const send = () =>
+    (deps.fetch ?? fetch)(`${deps.studio}/api/auth/mcp/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+      body,
+      signal: AbortSignal.any([AbortSignal.timeout(5_000), end]),
+    }).catch(() => null);
+  // No answer: once more, at once. Studio may have taken the refresh token, and it repeats that answer for 30 seconds.
+  const r = (await send()) ?? (await send());
   if (!r || r.status >= 500 || r.status === 429) return { fail: "down" };
   const next = r.ok ? tokensFrom(await r.json().catch(() => null), now, t.r) : null;
   return next ? { ok: next } : { fail: "dead" };

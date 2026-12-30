@@ -10,6 +10,7 @@ import {
   type AppMetricFilter,
 } from "./api";
 import { createSendIds } from "../../lib/client/sendIds";
+import { usingTool } from "./consent";
 export const roomTools: Tool[] = [
   {
     name: "deco_chat_read",
@@ -215,7 +216,12 @@ export function createRoomAppTools(options: {
   connections(): Promise<Connection[]>;
   /** The file comes from the host's room. The app chooses only the id. */
   file(fileId: string): Promise<AppFile>;
-  call(cid: string, tool: string, args: unknown): Promise<CallToolResult>;
+  call(
+    cid: string,
+    tool: string,
+    args: unknown,
+    studio: boolean,
+  ): Promise<CallToolResult>;
   metric(
     kind: AppMetric,
     roomOnly: boolean,
@@ -469,10 +475,7 @@ export function createRoomAppTools(options: {
           return toolError("no such connection/tool for this person");
         if (
           !(await ask(
-            t("usar {tool} em {conn}", {
-              tool: tool.name,
-              conn: connection.title,
-            }),
+            usingTool(t, tool.name, connection),
             JSON.stringify(args.arguments || {}),
           ))
         )
@@ -491,6 +494,7 @@ export function createRoomAppTools(options: {
           connection.id,
           tool.name,
           args.arguments || {},
+          !!connection.studio_session,
         );
         return current() ? result : toolError("App is no longer active");
       }

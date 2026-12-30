@@ -12,7 +12,7 @@ import { syncStudioAvatar } from "./studioAvatar";
 import { ensureUser } from "./users";
 import { DEFAULT_ORIGIN, mailFrom, publicOrigin } from "./host";
 import type { AuthFail, AuthServices } from "./api";
-import type { LoginStep } from "../shared/schemas";
+import { STUDIO_SESSION_HEADER, type LoginStep } from "../shared/schemas";
 import {
   accessToken,
   grantSlot,
@@ -235,6 +235,8 @@ const studioDeps = <E extends { Bindings: Env }>(c: Context<E>) => ({
 /** This request's Studio session, for the linked MCP servers that take Studio's login (src/mcpconn.ts): a server on
  *  Studio's exact origin whose own metadata names Studio as its login. src/index.ts gives it to a person's session only,
  *  never to an agent.
+ *  Only a request with STUDIO_SESSION_HEADER gets the token. Our page asks the person before an opening that they did not
+ *  choose; an older page and the native apps do not ask, and a link to the route itself cannot. They get "Entrar".
  *  Studio takes a refresh token once, and a browser saves the new tokens only when this answer arrives. A slow tool call
  *  must not hold them. So the new cookie goes out before the call, in a 307 to the same address: the browser sends the
  *  request again, with it. A native app's tokens are already saved in KV, so its call goes on. */
@@ -249,7 +251,7 @@ export function studioSession<E extends { Bindings: Env }>(c: Context<E>): Studi
   return {
     takenBy: async (url) => !!(await held(url)),
     async token(url) {
-      const session = await held(url);
+      const session = c.req.header(STUDIO_SESSION_HEADER) ? await held(url) : null;
       if (!session) return null;
       const { token, renewed } = await accessToken(deps, session.slot, session.tokens);
       if (!renewed || !session.slot.cookie) return token;

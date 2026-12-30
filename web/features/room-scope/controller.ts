@@ -431,8 +431,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   const direct = createDirectMcp({
     current: () => current() && authority.current(),
     identity: (cid, signal) => guardApp(rawApps.identity(cid, signal)),
-    proxy: (cid, name, args, signal) =>
-      guardApp(rawApps.call(cid, name, args, signal)),
+    proxy: (cid, name, args, signal, studio) =>
+      guardApp(rawApps.call(cid, name, args, signal, studio)),
     fetcher: browser.fetcher,
     clock,
   });
@@ -462,9 +462,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       changeConnection(cid, signal, () => rawApps.refresh(cid, signal)),
     signout: (cid, signal) =>
       changeConnection(cid, signal, () => rawApps.signout(cid, signal)),
-    ui: (cid, tool, signal) => guardApp(rawApps.ui(cid, tool, signal)),
-    call: (cid, tool, args, signal) =>
-      guardApp(direct.call(cid, tool, args, signal)),
+    ui: (cid, tool, signal, studio) =>
+      guardApp(rawApps.ui(cid, tool, signal, studio)),
+    call: (cid, tool, args, signal, studio) =>
+      guardApp(direct.call(cid, tool, args, signal, studio)),
     file: (fileId, signal) => guardApp(rawApps.file(fileId, signal)),
     context: (cid, tool, text, signal) =>
       guardApp(rawApps.context(cid, tool, text, signal)),
@@ -858,17 +859,17 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       if (current()) services.actions.openPerson?.(email);
     },
   };
-  function openApp(target: AppTarget, requireOpeningConsent = false) {
+  function openApp(target: AppTarget, how?: Parameters<typeof apps.open>[1]) {
     const captured = { ...target };
     if (
       !current() ||
       !/^(room|[a-f0-9]{12})$/.test(target.connection) ||
       !/^[\w.-]{1,100}$/.test(target.tool) ||
-      defer(() => openApp(captured, requireOpeningConsent))
+      defer(() => openApp(captured, how))
     )
       return;
     setPane("apps", { open: true });
-    if (current()) apps.open(captured, { requireOpeningConsent });
+    if (current()) apps.open(captured, how);
   }
   function openAgentDocument(epic: string) {
     if (!current() || defer(() => openAgentDocument(epic))) return;
@@ -896,7 +897,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       documentEmbedsApp(get(document.state).text, captured)
     )
       setPane("doc", { open: true });
-    else openApp(captured, true);
+    else openApp(captured, { requireOpeningConsent: true });
   }
   function openAppRoute(target: AppRouteTarget) {
     if (
@@ -1831,11 +1832,14 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               if (current()) openFile(file);
             },
             onopenpinapp: (app) =>
-              openApp({
-                connection: app.connectionId,
-                tool: app.tool,
-                ...(app.args ? { args: app.args } : {}),
-              }),
+              openApp(
+                {
+                  connection: app.connectionId,
+                  tool: app.tool,
+                  ...(app.args ? { args: app.args } : {}),
+                },
+                { chosen: true },
+              ),
             activePinApp,
           },
           header: {

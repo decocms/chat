@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import type { Env } from "../src/index";
 import type { StudioTokens } from "../src/studioOrgs";
+import { STUDIO_SESSION_HEADER, type Connection } from "../shared/schemas";
 
 // The same stub as the other room tests (scripts/adopt-listen.test.ts): one module for every file of a `bun test` run.
 mock.module("cloudflare:workers", () => ({
@@ -28,7 +29,7 @@ mock.module("../dist-mcp/index.html", () => ({ default: "" }));
 const { default: worker, ensureSchema } = await import("../src/index");
 const { handleAgentMcp } = await import("../src/agent");
 const { startSession } = await import("../src/auth");
-const { grantTokensKey, sealTokens, unsealTokens } = await import("../src/studioOrgs");
+const { accessToken, grantTokensKey, sealTokens, unsealTokens } = await import("../src/studioOrgs");
 const { seal } = await import("../src/sandbox");
 
 const CHAT = "https://chat.example.test",
@@ -36,13 +37,15 @@ const CHAT = "https://chat.example.test",
   BOARD = `${LOGIN}/api/example/mcp/board`,
   ROOM = "aaaaaaaaaaaa",
   ANA = "ana@example.test",
-  BIA = "bia@example.test";
+  BIA = "bia@example.test",
+  TOOL = { name: "move_card", description: "", _meta: { ui: { resourceUri: "ui://board" } } };
 
 // ---- The internet ----
 type Sent = { url: string; method: string; token: string | null; session: string | null; rpc: string | null };
 let sent: Sent[] = [];
-/** The provider: the access tokens it takes, the refresh tokens it saw, and how many refreshes it refuses next. */
-let provider = { takes: new Set<string>(), refreshed: [] as string[], refuse: 0 };
+/** The provider: the access tokens it takes, the refresh tokens it saw, and how many of the next refreshes it leaves
+ *  without an answer, then refuses. */
+let provider = { takes: new Set<string>(), refreshed: [] as string[], silent: 0, refuse: 0 };
 /** What an address answers in place of the MCP server below. */
 let answers: Record<string, () => Response> = {};
 const wellKnown = "/.well-known/oauth-protected-resource";
@@ -53,6 +56,7 @@ function answer(url: URL, s: Sent, body: string): Response {
   if (url.href === `${LOGIN}/api/auth/mcp/token`) {
     const refresh = new URLSearchParams(body).get("refresh_token")!;
     provider.refreshed.push(refresh);
+    if (provider.silent-- > 0) throw new DOMException("no answer in time", "TimeoutError");
     if (provider.refuse-- > 0) return Response.json({ error: "invalid_grant" }, { status: 400 });
     provider.takes.add(`new-${refresh}`);
     return Response.json({ access_token: `new-${refresh}`, refresh_token: `next-${refresh}`, expires_in: 3600 });
@@ -67,10 +71,12 @@ function answer(url: URL, s: Sent, body: string): Response {
   const id = (JSON.parse(body) as { id?: number }).id;
   const result =
     s.rpc === "tools/list"
-      ? { tools: [{ name: "move_card", description: "", _meta: { ui: { resourceUri: "ui://board" } } }] }
+      ? { tools: [TOOL] }
       : s.rpc === "initialize"
         ? { serverInfo: { name: "Board" } }
-        : { content: [], by: s.token };
+        : s.rpc === "resources/read"
+          ? { contents: [{ uri: "ui://board", text: "<p>Board</p>" }] }
+          : { content: [], by: s.token };
   return Response.json({ jsonrpc: "2.0", id, result }, { headers: { "mcp-session-id": `session of ${s.token}` } });
 }
 const realFetch = globalThis.fetch;
@@ -90,7 +96,17 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
   const to = r.headers.get("location");
   return to && init.redirect !== "manual" ? fetch(to, init) : r;
 }) as typeof fetch;
-afterAll(() => void (globalThis.fetch = realFetch));
+const realTimeout = globalThis.setTimeout;
+/** The waits of a test, in ms: they pass at once. */
+let waits: number[] = [];
+globalThis.setTimeout = ((run: () => void, ms = 0) => {
+  if (ms) waits.push(ms);
+  return realTimeout(run);
+}) as typeof setTimeout;
+afterAll(() => {
+  globalThis.fetch = realFetch;
+  globalThis.setTimeout = realTimeout;
+});
 /** The requests that carried a token, without the refreshes. */
 const signed = () => sent.filter((s) => s.token).map((s) => ({ url: s.url, token: s.token }));
 
@@ -178,10 +194,9 @@ let nth = 0;
 /** A connection of the room, as the person who linked it left it. */
 function link(url: string) {
   const id = `c${++nth}`.padEnd(12, "0");
-  const tools = JSON.stringify([{ name: "move_card" }]);
   raw.run(
     `INSERT INTO mcp_connections (id, book_id, owner, scope, url, title, tools, ctx, created_at) VALUES (?, ?, ?, 'room', ?, 'Board', ?, '{}', 1)`,
-    [id, ROOM, ANA, url, tools],
+    [id, ROOM, ANA, url, JSON.stringify([TOOL])],
   );
   return id;
 }
@@ -195,8 +210,20 @@ const ask = (path: string, headers: Record<string, string>, body?: object) =>
     env,
     ctx,
   );
+/** What our page adds to a call that the person chose or allowed. */
+const chosen = { [STUDIO_SESSION_HEADER]: "1" };
 const call = (id: string, headers: Record<string, string>) =>
-  ask(`/${id}/call`, headers, { name: "move_card", arguments: {} });
+  ask(`/${id}/call`, { ...chosen, ...headers }, { name: "move_card", arguments: {} });
+const list = async (headers: Record<string, string>) =>
+  ((await (await ask("", headers)).json()) as { connections: Connection[] }).connections;
+/** Ana signs in on the server herself. */
+async function signIn(url: string, token = "ana-own") {
+  const own = await seal(env, token);
+  raw.run(
+    `INSERT INTO mcp_grants (email, resource, issuer, access_enc, access_iv, expires_at, at) VALUES (?, ?, ?, ?, ?, ?, 1)`,
+    [ANA, url, LOGIN, own.enc, own.iv, Date.now() + FRESH],
+  );
+}
 const by = async (r: Response) => ((await r.json()) as { result: { by: string } }).result.by;
 /** A tool call of Ana's agent, as the CLI sends it. */
 async function agent(name: string, args: object) {
@@ -224,8 +251,9 @@ async function expectSignIn(r: Response) {
 
 beforeEach(() => {
   sent = [];
+  waits = [];
   answers = {};
-  provider = { takes: new Set(["ana-access", "bia-access", "ana-own"]), refreshed: [], refuse: 0 };
+  provider = { takes: new Set(["ana-access", "bia-access", "ana-own"]), refreshed: [], silent: 0, refuse: 0 };
   raw.run(`DELETE FROM mcp_grants`);
   raw.run(`DELETE FROM mcp_connections`);
 });
@@ -239,9 +267,9 @@ test("a server that takes the login gets the token of the person who calls, and 
   expect(await by(r)).toBe("ana-access");
   expect(new Set(signed().map((s) => s.url))).toEqual(new Set([BOARD]));
   // "Entrou" and "Sair" are for a sign-in of the person's own; the page still sends the calls through deco.chat.
-  const list = await (await ask("", ana)).text();
-  expect(JSON.parse(list).connections[0].signed_in).toBe(false);
-  expect(list).not.toContain("ana-access");
+  const text = await (await ask("", ana)).text();
+  expect(JSON.parse(text).connections[0]).toMatchObject({ signed_in: false, studio_session: true });
+  expect(text).not.toContain("ana-access");
   expect(await (await ask(`/${id}/identity`, ana, {})).json()).toEqual({ direct: false, why: "signed_in" });
 });
 
@@ -295,11 +323,7 @@ test("the person's own sign-in on the server wins", async () => {
   const id = link(BOARD);
   const ana = await browser(ANA, tokens("ana"));
   await call(id, ana);
-  const own = await seal(env, "ana-own");
-  raw.run(
-    `INSERT INTO mcp_grants (email, resource, issuer, access_enc, access_iv, expires_at, at) VALUES (?, ?, ?, ?, ?, ?, 1)`,
-    [ANA, BOARD, LOGIN, own.enc, own.iv, Date.now() + FRESH],
-  );
+  await signIn(BOARD);
   expect(await by(await call(id, ana))).toBe("ana-own");
   expect(sent.filter((s) => s.rpc === "tools/call").map((s) => s.session)).toEqual([
     "session of ana-access",
@@ -339,6 +363,73 @@ test("a 401 with the token is today's sign-in: no refresh, no second try, the sa
   expect(provider.refreshed).toEqual([]);
 });
 
+test("a 403 to the session is today's sign-in too, and then the person's own sign-in decides", async () => {
+  const id = link(BOARD);
+  const ana = await browser(ANA, tokens("ana"));
+  await call(id, ana); // Now an MCP session is open: the 403 can come from any request.
+  answers[BOARD] = () => Response.json({ error: "not a member" }, { status: 403 });
+  await expectSignIn(await call(id, ana));
+  await expectSignIn(await call(link(BOARD), ana));
+  await expectSignIn(await ask(`/${id}/refresh`, { ...chosen, ...ana }, {}));
+  const form = await ask("", { ...chosen, ...ana }, { url: BOARD, scope: "room" });
+  expect(await form.json()).toMatchObject({ connection: { needs_sign_in: true } });
+  await signIn(BOARD);
+  const r = await call(id, ana);
+  expect(r.status).toBe(502);
+  expect(await r.json()).not.toHaveProperty("sign_in");
+  delete answers[BOARD];
+  expect(await by(await call(id, ana))).toBe("ana-own");
+});
+
+test("only a call that the person chose or allowed carries it: not an older page's, a native app's or a link to the route", async () => {
+  kv.set(grantTokensKey("g1"), await sealTokens(env, tokens("ana", ENDING)));
+  const id = link(BOARD);
+  for (const who of [
+    await browser(ANA, tokens("ana")),
+    await browser(ANA, tokens("ana", ENDING)),
+    { authorization: "Bearer ana-phone" },
+  ]) {
+    await expectSignIn(await ask(`/${id}/call`, who, { name: "move_card", arguments: {} }));
+    await expectSignIn(await ask(`/${id}/ui?tool=move_card`, who));
+    await expectSignIn(await ask(`/${id}/refresh`, who, {}));
+  }
+  expect(signed()).toEqual([]);
+  expect(provider.refreshed).toEqual([]);
+  const html = await ask(`/${id}/ui?tool=move_card`, { ...chosen, ...(await browser(ANA, tokens("ana"))) });
+  expect(((await html.json()) as { html: string }).html).toContain("<p>Board</p>");
+});
+
+test("the list says which connections carry it, for the person who asks", async () => {
+  const ana = await browser(ANA, tokens("ana"));
+  const other = "https://other.example.test/mcp";
+  link(BOARD);
+  link(other);
+  const carry = async (who: Record<string, string>) => (await list(who)).map((c) => c.studio_session);
+  expect(await carry(ana)).toEqual([true, undefined]);
+  expect(await carry(await browser(BIA, null))).toEqual([undefined, undefined]);
+  // Another server is not asked anything.
+  expect(sent.some((s) => s.url.startsWith("https://other.example.test"))).toBe(false);
+  // The provider does not say: yes, so that the page asks the person first.
+  const quiet = `${LOGIN}/api/example/mcp/quiet`;
+  link(quiet);
+  answers[`${LOGIN}${wellKnown}/api/example/mcp/quiet`] = () => {
+    throw new DOMException("no answer in time", "TimeoutError");
+  };
+  expect(await carry(ana)).toEqual([true, undefined, true]);
+});
+
+test("after Sair the calls carry the session again, and the list says so", async () => {
+  const id = link(BOARD);
+  const ana = await browser(ANA, tokens("ana"));
+  await signIn(BOARD);
+  expect((await list(ana))[0]).toMatchObject({ signed_in: true });
+  expect((await list(ana))[0]).not.toHaveProperty("studio_session");
+  expect((await ask(`/${id}/signout`, ana, {})).status).toBe(200);
+  expect((await list(ana))[0]).toMatchObject({ signed_in: false, studio_session: true });
+  expect(await by(await call(id, ana))).toBe("ana-access");
+  await expectSignIn(await ask(`/${id}/call`, ana, { name: "move_card", arguments: {} }));
+});
+
 test("a browser gets its new tokens before the call, in a redirect to the same address", async () => {
   const id = link(BOARD);
   const old = await browser(ANA, tokens("ana", ENDING));
@@ -364,6 +455,64 @@ test("two calls that renew at once: the one that the provider refuses asks again
   }
 });
 
+test("a renewal goes on after two refusals in a row, and after no answer it is sent again at once", async () => {
+  const id = link(BOARD);
+  const old = await browser(ANA, tokens("ana", ENDING));
+  const renewed = async () => {
+    provider.refreshed = [];
+    waits = [];
+    const r = await call(id, old);
+    expect(r.status).toBe(307);
+    expect(await tokensIn(cookieIn(r)!)).toMatchObject({ a: "new-ana-refresh", r: "next-ana-refresh" });
+    return { sent: provider.refreshed.length, waits };
+  };
+  provider.refuse = 2;
+  expect(await renewed()).toEqual({ sent: 3, waits: [500, 1_500] });
+  provider.silent = 1;
+  expect(await renewed()).toEqual({ sent: 2, waits: [] });
+});
+
+test("however slow the provider is, a renewal ends 5 seconds before the page gives up on the call", async () => {
+  // A clock that jumps to its next timer.
+  let now = 0;
+  const timers: { at: number; run: () => void }[] = [];
+  const after = (ms: number, run: () => void) => void timers.push({ at: now + ms, run });
+  const real = { setTimeout: globalThis.setTimeout, timeout: AbortSignal.timeout };
+  globalThis.setTimeout = ((run: () => void, ms = 0) => after(ms, run)) as unknown as typeof setTimeout;
+  AbortSignal.timeout = (ms) => {
+    const limit = new AbortController();
+    after(ms, () => limit.abort());
+    return limit.signal;
+  };
+  try {
+    for (const slow of [10, 1_000, 3_300, 4_990, 60_000]) {
+      timers.length = now = 0;
+      let done = false;
+      const slot = { read: async () => null, write: async () => {} };
+      const refused = (_url: unknown, init?: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          if (init!.signal!.aborted) reject(init!.signal!.reason);
+          init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason));
+          after(slow, () => resolve(Response.json({ error: "invalid_grant" }, { status: 400 })));
+        });
+      const deps = { studio: LOGIN, clientId: async () => "chat-client", fetch: refused as typeof fetch };
+      void accessToken(deps, slot, tokens("ana", -1)).then(({ token }) => (done = token === null));
+      while (!done) {
+        await new Promise((next) => realTimeout(next));
+        timers.sort((a, b) => a.at - b.at);
+        const next = done ? undefined : timers.shift();
+        if (next) now = next.at;
+        next?.run();
+      }
+      expect(now).toBeGreaterThan(0);
+      expect(now).toBeLessThanOrEqual(15_000);
+    }
+  } finally {
+    globalThis.setTimeout = real.setTimeout;
+    AbortSignal.timeout = real.timeout;
+  }
+});
+
 test("a native app's new tokens are saved before its call goes on", async () => {
   const key = grantTokensKey("g1");
   kv.set(key, await sealTokens(env, tokens("ana", ENDING)));
@@ -381,9 +530,9 @@ test("a native app's new tokens are saved before its call goes on", async () => 
 
 test("the web's form links the server with its tools, without a second sign-in", async () => {
   const old = await browser(ANA, tokens("ana", ENDING));
-  const first = await ask("", old, { url: BOARD, scope: "room" });
+  const first = await ask("", { ...chosen, ...old }, { url: BOARD, scope: "room" });
   expect(first.status).toBe(307);
-  const r = await ask("", { cookie: cookieIn(first)! }, { url: BOARD, scope: "room" });
+  const r = await ask("", { ...chosen, cookie: cookieIn(first)! }, { url: BOARD, scope: "room" });
   expect(((await r.json()) as { connection: object }).connection).toMatchObject({
     title: "Board",
     needs_sign_in: false,
