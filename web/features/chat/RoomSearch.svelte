@@ -1,8 +1,7 @@
 <script lang="ts">
+  import { AUTH_REQUEST_TIMEOUT } from "../auth/owner";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy } from "svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
-  import VibeCube from "../home/VibeCube.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import {
@@ -15,12 +14,17 @@
   import {
     matchesSearch,
     mergeHits,
+    NO_SEARCH,
     roomSearch,
     searchActive,
     searchOf,
     type SearchFilter,
   } from "./roomSearch";
   import RoomSearchField from "./RoomSearchField.svelte";
+  import BotTag from "../hooks/BotTag.svelte";
+  import { isBot } from "./model";
+  import { botAvatarUrl } from "../../../shared/avatar";
+  import { agentPictureOf } from "../../lib/components/avatar";
   /**
    * The room's message search, in the pane beside the chat (like Discord's): by words, by a person, or both. It lists
    * the matches this room has loaded and the server's pages of the room's history, newest first, with "Mostrar mais"
@@ -38,6 +42,7 @@
     /** Its @name and kind when it posted (src/agentNames.ts); absent on older messages. */
     agent_name?: string | null;
     agent_kind?: string | null;
+    agent_id?: string | null;
     deleted?: number | null;
     files?: readonly { name: string }[] | null;
   };
@@ -50,6 +55,7 @@
     phone = false,
     epicTitle,
     vb,
+    agentsById,
     search,
     onjump,
   }: {
@@ -67,12 +73,16 @@
       ago: (ts: number) => string;
       avatarVersion: (email: string) => number | null | undefined;
     };
+    /** The room's roster by agent id: an agent's own picture comes from it. */
+    agentsById?: Readonly<Record<string, { avatar?: number | null }>>;
     search: (
       filter: SearchFilter & { before?: number },
       signal: AbortSignal,
     ) => Promise<RoomSearchResult>;
     onjump: (id: number, thread: string) => void;
   } = $props();
+  const agentPicture = (hit: Hit) =>
+    agentPictureOf(roomId, hit.agent_id, agentsById);
   const filter = $derived(searchOf($roomSearch, roomId));
   const active = $derived(searchActive(filter));
   let remote = $state<Hit[]>([]),
@@ -81,6 +91,10 @@
     paging = $state(false),
     timer: ReturnType<typeof setTimeout> | undefined,
     abort: AbortController | null = null;
+  let pending:
+    (SearchFilter & { roomId: string; me: string; until: number }) | undefined;
+  /** The search of the server's last first page: the empty line names its words, not the words typed since. */
+  let searched = $state<SearchFilter>(NO_SEARCH);
   const local = $derived(
     active ? messages.filter((m) => matchesSearch(m, filter)) : [],
   );
@@ -95,6 +109,7 @@
     via: m.via,
     agent_name: m.agent_name,
     agent_kind: m.agent_kind,
+    agent_id: m.agent_id,
     files: m.files,
   });
   /** One page from the server, then `done` with it (null: it failed, the list keeps what it has), unless a newer
@@ -114,6 +129,20 @@
   }
   $effect(() => {
     const next = { text: filter.text.trim(), person: filter.person };
+    // Only share a first page already sent. Use global search's deadline so
+    // editing a stalled query can still retry it.
+    const room = roomId,
+      account = me;
+    if (
+      pending &&
+      pending.roomId === room &&
+      pending.me === account &&
+      pending.text === next.text &&
+      pending.person === next.person &&
+      performance.now() < pending.until
+    )
+      return;
+    pending = undefined;
     clearTimeout(timer);
     abort?.abort();
     remote = [];
@@ -125,8 +154,16 @@
     }
     loading = true;
     timer = setTimeout(() => {
+      pending = {
+        ...next,
+        roomId: room,
+        me: account,
+        until: performance.now() + AUTH_REQUEST_TIMEOUT,
+      };
       ask(next, undefined, (result) => {
+        pending = undefined;
         loading = false;
+        searched = next;
         if (!result) return;
         remote = result.messages.map(toHit);
         more = result.more;
@@ -208,26 +245,41 @@
           data-search-hit={hit.id}
           class="flex w-full cursor-pointer gap-3 rounded-lg border-0 bg-transparent p-2.5 text-left font-sans text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
           onclick={() => onjump(hit.id, hit.thread)}
-          ><!-- Who wrote it, drawn as in the chat: @vibe's ✦, an agent's tile with its person in the corner, or the person. -->
-          {#if hit.author === "ai"}<VibeCube
+          ><!-- Who wrote it, drawn as in the chat: the chat icon, an agent's tile with its person in the corner, or the person. -->
+          {#if hit.author === "ai"}<Avatar
+              subject={{ kind: "chat" }}
               size="sm"
               class="text-sm"
+            />{:else if isBot(hit)}<Avatar
+              subject={{ kind: "bot", picture: botAvatarUrl(roomId, hit) }}
+              size="base"
+              class="size-8 rounded-lg"
             />{:else if hit.kind === "agent"}<span
               class="relative size-8 shrink-0"
-              ><AgentMark
-                via={agentVia(hit)}
-                tint
+              ><Avatar
+                subject={{
+                  kind: "agent",
+                  via: agentVia(hit),
+                  picture: agentPicture(hit),
+                }}
                 size="sm"
+                tint
                 class="text-base"
-              /><PersonAvatar
+              /><Avatar
+                subject={{
+                  kind: "person",
+                  email: hit.author,
+                  version: vb.avatarVersion(hit.author),
+                }}
                 size="2xs"
-                email={hit.author}
-                version={vb.avatarVersion(hit.author)}
                 class="absolute -right-1 -bottom-1 size-4 ring-2 ring-background"
               /></span
-            >{:else}<PersonAvatar
-              email={hit.author}
-              version={vb.avatarVersion(hit.author)}
+            >{:else}<Avatar
+              subject={{
+                kind: "person",
+                email: hit.author,
+                version: vb.avatarVersion(hit.author),
+              }}
               size="sm"
             />{/if}<span class="flex min-w-0 flex-1 flex-col gap-0.5"
             ><span class="flex min-w-0 items-center gap-2 text-xs"
@@ -235,17 +287,22 @@
                 class={[
                   "truncate text-sm font-semibold",
                   hit.kind === "agent" &&
+                    !isBot(hit) &&
                     AGENT_NAMES[agentProvider(agentVia(hit))],
                 ]}
                 >{hit.author === "ai"
-                  ? "@vibe"
-                  : hit.kind === "agent"
-                    ? vb.t("{via} de {who}", {
-                        via: hit.agent_name || hit.via || "agent",
-                        who: vb.name(hit.author),
-                      })
-                    : vb.name(hit.author)}</b
-              >{#if hit.kind === "agent"}<Badge size="sm">agent</Badge
+                  ? "chat"
+                  : isBot(hit)
+                    ? hit.agent_name || vb.t("Webhook")
+                    : hit.kind === "agent"
+                      ? vb.t("{via} de {who}", {
+                          via: hit.agent_name || hit.via || "agent",
+                          who: vb.name(hit.author),
+                        })
+                      : vb.name(hit.author)}</b
+              >{#if isBot(hit)}<BotTag
+                  label={vb.t("Mensagem enviada por um bot")}
+                />{:else if hit.kind === "agent"}<Badge size="sm">agent</Badge
                 >{/if}<span class="shrink-0 text-muted-foreground"
                 >{vb.ago(hit.ts)}</span
               >{#if hit.thread !== "main" && epicTitle(hit.thread)}<span
@@ -275,7 +332,11 @@
     {#if active && !loading && !hits.length}<li
         class="px-4 py-10 text-center text-muted-foreground"
       >
-        {vb.t("Nada encontrado nesta sala")}
+        <span class="line-clamp-2 break-words"
+          >{searchActive({ text: searched.text, person: "" })
+            ? vb.t("Nada encontrado para “{q}”", { q: searched.text })
+            : vb.t("Nada encontrado nesta sala")}</span
+        >
       </li>{/if}
   </ol>
 </section>

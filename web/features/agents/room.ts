@@ -16,6 +16,7 @@ import {
   type AgentPhase,
 } from "./model";
 import { createLocalRunner } from "./runner";
+import { roomWelcomedKey } from "../onboarding/model";
 import type { AgentAccountSession, AgentAccountState } from "./account";
 export type RoomAgentState = {
   room: Room | null;
@@ -58,24 +59,9 @@ export function createRoomAgentSession(
     reader = createAgentLease(clock),
     toggleLease = createAgentLease(clock),
     runner = createLocalRunner({
+      account,
       clock,
       fetcher: options.runnerFetch,
-      relayFocus: async (id, signal) => {
-        if (id !== roomId || !mutable()) throw new AgentsFailure("offline");
-        try {
-          return await api.focus(id, signal);
-        } catch (error) {
-          if (
-            current() &&
-            error instanceof AgentsFailure &&
-            [401, 403].includes(error.status)
-          ) {
-            deny(agentsUnauthenticated(error));
-            if (agentsUnauthenticated(error)) options.onUnauthorized?.();
-          }
-          throw error;
-        }
-      },
     });
   const stored = (key: string, value: string) => {
     try {
@@ -229,6 +215,7 @@ export function createRoomAgentSession(
     timers.set("clock", clock.schedule(tick, 10_000));
   }
   function settleDismiss() {
+    if (!dismissing.busy()) return;
     const { room, dismissId } = get(state);
     if (
       room &&
@@ -344,6 +331,12 @@ export function createRoomAgentSession(
     roomId,
     state,
     runner,
+    /** The agent dialog opened: read this computer's runner now, so the browser asks for the local network permission
+     *  at that click and not on page load (web/features/agents/runner.ts `ask`). */
+    askRunner() {
+      if (!current()) return;
+      void runner.probe(roomId, get(state).room?.book.title ?? "", false, true);
+    },
     current,
     deny,
     refresh,
@@ -380,7 +373,7 @@ export function createRoomAgentSession(
         unsubscribeAccount = accountOwner.watch();
         void refresh();
         try {
-          const key = `vb.welcomed.${account}`;
+          const key = roomWelcomedKey(account);
           if (
             room.book.owner &&
             room.book.owner !== account &&
@@ -512,6 +505,12 @@ export function createRoomAgentSession(
       }
       if (attached && current()) await refresh(true);
     },
+    /** "Tentar de novo": off and on again, a new launch (src/seatSwitch.ts): its runner opens it fresh and its
+     *  relaunches start over. */
+    async restart(agent: string) {
+      await this.delivery({ agent }, false);
+      if (current()) await this.delivery({ agent }, true);
+    },
     /**
      * Your agents in this room (src/agentAdmin.ts): add one (on, for a machine), rename it, remove it. Every agent of
      * yours here can be renamed and removed: the runner's and the ones a session opened by hand. The room's agents are
@@ -527,6 +526,10 @@ export function createRoomAgentSession(
     },
     async renameAgent(id: string, name: string): Promise<number | null> {
       return agentCall(() => api.renameAgent(roomId, id, name));
+    },
+    /** Its picture (png, jpeg or webp), or null to clear it; the room's agents are read again after. */
+    async setAvatar(id: string, file: Blob | null): Promise<number | null> {
+      return agentCall(() => api.setAgentAvatar(roomId, id, file));
     },
     /** Removed: its row leaves "your agents" at once. A runner's agent on a machine that is online stays as "encerrando…"
      *  (`removing`) until its runner reports it killed (src/desiredState.ts); the server's read confirms either. */
@@ -589,6 +592,17 @@ export function createRoomAgentSession(
             (item) => item.message.id === id,
           ),
       );
+    },
+    /** Removes one of your "Aprovar sempre" rules in this room; the room sends the list back (Room.approveRules). */
+    async removeRule(rule: { tool: string; host?: string }) {
+      const send = request;
+      if (!mutable() || !send) return false;
+      const result = await send({
+        t: "approveRule.del",
+        tool: rule.tool,
+        host: rule.host ?? null,
+      }).catch(() => ({ ok: false as const }));
+      return active && result.ok;
     },
     reviewDismiss() {
       if (active && get(state).dismissPhase === "unconfirmed")

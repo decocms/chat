@@ -2,7 +2,7 @@
  * Keeps a dialog inside the visible part of a phone's screen: its max-height follows the visual viewport, which ends
  * above the on-screen keyboard. `dvh` doesn't shrink for the keyboard on iOS (an installed PWA above all), so the
  * search palette's list ended under the keyboard and could not be scrolled to its end (Gui #7848, #7967). Played as a
- * held Web Animation, like keyboardInset, so no inline style is written.
+ * held Web Animation, so no inline style is written.
  */
 export function fitViewport(node: HTMLElement) {
   const viewport = window.visualViewport;

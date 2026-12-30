@@ -5,7 +5,10 @@
  *  - not set or empty: everyone;
  *  - `off`: nobody (the kill switch: the app goes back to the room socket /ws/:id);
  *  - emails, comma-separated: only these people (anything else, as `on`, is nobody). */
-export type FlagEnv = { DATAFLOW_WSME?: string };
+export type FlagEnv = {
+  DATAFLOW_WSME?: string;
+  NATIVE_CALLS?: string;
+};
 
 /** Who has the data flow. `on` is false only when nobody has it: callers then skip all the work. */
 export type Dataflow = { on: boolean; has(email: string): boolean };
@@ -37,9 +40,46 @@ export function dataflowPeople(env: FlagEnv): Dataflow {
 export function dataflowOn(env: FlagEnv, email: string) {
   return dataflowPeople(env).has(email);
 }
-/** The flags the app reads from /api/me. */
+
+/** Calls in the native desktop app (decocms/chat-desktop, phase 1). Off by default. The Worker var `NATIVE_CALLS`:
+ *  - not set, empty or `off`: nobody (the default);
+ *  - `on`: everyone;
+ *  - emails, comma-separated: only these people (anything else is nobody). */
+export const callsPeople = (env: FlagEnv) => peopleOf(env.NATIVE_CALLS);
+const lists = new Map<string, (email: string) => boolean>();
+/** Who a var of that form names. Built once per value. */
+function peopleOf(value: string | undefined): (email: string) => boolean {
+  const raw = value?.trim().toLowerCase() ?? "";
+  const kept = lists.get(raw);
+  if (kept) return kept;
+  let has: (email: string) => boolean = NOBODY.has;
+  if (raw === "on") has = EVERYONE.has;
+  else if (raw && raw !== "off") {
+    const set = new Set(
+      raw
+        .split(",")
+        .map((x) => x.trim())
+        .filter((x) => x.includes("@")),
+    );
+    if (set.size) has = (email) => set.has(email.trim().toLowerCase());
+  }
+  lists.set(raw, has);
+  return has;
+}
+/** The flags the app reads from /api/me. `smart_inbox` is on for everyone since 2026-12-15 (Pamela, "Inbox novo para
+ *  todos"): it stays in the answer for the native clients and the app versions still open that read it. `native_back`
+ *  (the phone's pages) is on for everyone since 2026-12-23, and this app does not read it: it stays only for open tabs
+ *  with an older app, which go back to the old phone pages without it. Remove it from 2027-01-15. */
+export function meFlags(env: FlagEnv, email: string) {
+  return {
+    ...flagsFor(env, email),
+    native_back: true as const,
+    smart_inbox: true as const,
+  };
+}
 export function flagsFor(env: FlagEnv, email: string) {
   return {
     ...(dataflowOn(env, email) ? { dataflow: "wsme" as const } : {}),
+    ...(callsPeople(env)(email) ? { calls: true as const } : {}),
   };
 }

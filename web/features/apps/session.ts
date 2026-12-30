@@ -1,3 +1,4 @@
+import { issueOf } from "../snackbar/errors";
 import { createAppPinOwner } from "./pin";
 import { get, writable } from "svelte/store";
 import type { RequestRoomCommand } from "../../app/roomConnection";
@@ -30,6 +31,8 @@ export function createAppsSession(
     target: AppTarget | null;
     frameRevision: number;
     requireOpeningConsent: boolean;
+    /** The person clicked it on the room's list of apps or on a pin. */
+    chosen: boolean;
     more: ReadonlySet<string>;
   }>({
     room: null,
@@ -45,6 +48,7 @@ export function createAppsSession(
     target: null,
     frameRevision: 0,
     requireOpeningConsent: false,
+    chosen: false,
     more: new Set(),
   });
   const reads = createAuthOwner(clock),
@@ -83,8 +87,19 @@ export function createAppsSession(
     });
     options.denied?.();
   }
-  function load() {
+  // A link opens its target and activates the pane synchronously, in either order.
+  // Share only that pair, never a refresh, a connection event or a later retry.
+  type Opening = "activate" | "open";
+  let initialRead: Opening | undefined;
+  function load(source?: Opening) {
     if (!current()) return;
+    if (source && initialRead && source !== initialRead) {
+      initialRead = undefined;
+      return;
+    }
+    initialRead =
+      source && get(state).connections === null ? source : undefined;
+    if (initialRead) queueMicrotask(() => (initialRead = undefined));
     reads.cancel();
     const ticket = generation;
     state.update((s) => ({ ...s, loading: true, error: "" }));
@@ -109,8 +124,7 @@ export function createAppsSession(
           state.update((s) => ({
             ...s,
             loading: false,
-            error:
-              error instanceof Error ? error.message : "Connection read failed",
+            error: issueOf(error, "read-failed"),
           }));
       },
     );
@@ -142,8 +156,7 @@ export function createAppsSession(
           ...s,
           pending: false,
           unconfirmed: uncertain,
-          error:
-            error instanceof Error ? error.message : "Connection change failed",
+          error: issueOf(error, "change-failed"),
         }));
       },
     );
@@ -249,7 +262,10 @@ export function createAppsSession(
       state.update((s) => ({ ...s, unconfirmed: false, error: "" }));
       load();
     },
-    open(target: AppTarget, options?: { requireOpeningConsent?: boolean }) {
+    open(
+      target: AppTarget,
+      options?: { requireOpeningConsent?: boolean; chosen?: boolean },
+    ) {
       if (!current()) return;
       const value = get(state);
       if (!value.room) return;
@@ -261,9 +277,10 @@ export function createAppsSession(
         requireOpeningConsent:
           target.connection !== "room" &&
           options?.requireOpeningConsent === true,
+        chosen: options?.chosen === true,
         frameRevision: s.frameRevision + 1,
       }));
-      if (!known) load();
+      if (!known) load("open");
     },
     back() {
       if (current())
@@ -308,6 +325,7 @@ export function createAppsSession(
         target: null,
         frameRevision: 0,
         requireOpeningConsent: false,
+        chosen: false,
         more: new Set(),
       });
     },

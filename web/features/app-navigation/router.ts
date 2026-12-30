@@ -5,6 +5,7 @@ import {
   type RoomTarget,
 } from "../home/model";
 import { appRouteTarget } from "../apps/model";
+import { inAppEntry, keepInApp } from "../navigation/back";
 export type ApplicationRoute =
   /** `/?inbox`: your Inbox for all rooms, as the home's page (HomeInbox). */
   | { kind: "home"; inbox?: true }
@@ -19,12 +20,40 @@ export const roomIdFromPath = (pathname: string) =>
  * rebuilt, so the app animates it (a view transition, browser.viewTransition).
  * A thread inside the same room isn't a switch. */
 export function roomTransition(from: ApplicationRoute, to: ApplicationRoute) {
+  // Between the Home's list and what it opens, the list stays: no transition (it froze the list while the room loads).
+  if (listPage(from) && listPage(to)) return false;
+  // The same room in and out of the Home's list (the crumb, Back, Forward) changes the whole frame: the Inbox's sidebar
+  // and the room's. Without a transition it cut to the room's skeleton (Gimenes, 2026-12-18).
   if (from.kind === "room" && to.kind === "room")
-    return from.target.roomId !== to.target.roomId;
+    return (
+      from.target.roomId !== to.target.roomId || listRoom(from) !== listRoom(to)
+    );
   return (
     (from.kind === "home" && to.kind === "room") ||
     (from.kind === "room" && to.kind === "home")
   );
+}
+/** A room opened from the Home's list (`?inbox=1`). On a computer it is drawn beside the list (AppShell). */
+export const listRoom = (route: ApplicationRoute) =>
+  route.kind === "room" && route.target.inbox === true;
+/** The Home's list pages: the Home itself and the rooms it opened. */
+export const listPage = (route: ApplicationRoute) =>
+  route.kind === "home" || listRoom(route);
+/** A move inside the room that the list opened (a message, a pane, a file, its doc) stays beside the list: the flag
+ *  goes on when the target is the same room and thread and did not say otherwise. Another thread leaves the list. */
+export function keepListFlag(
+  from: ApplicationRoute,
+  target: RoomTarget,
+): RoomTarget {
+  if (
+    !listRoom(from) ||
+    from.kind !== "room" ||
+    target.inbox !== undefined ||
+    target.roomId !== from.target.roomId ||
+    (target.thread ?? "main") !== (from.target.thread ?? "main")
+  )
+    return target;
+  return { ...target, inbox: true };
 }
 /** Local presentation only; reloading the serialized URL returns to main. */
 export type PresentationThread = `pre:${number}`;
@@ -52,6 +81,8 @@ export function applicationRoute(href: string): ApplicationRoute {
         fileId: file,
         document: !!document,
         ...(app ? { app } : {}),
+        ...(url.searchParams.has("inbox") ? { inbox: true } : {}),
+        ...(url.searchParams.has("threads") ? { threads: true } : {}),
       },
     };
   }
@@ -60,7 +91,7 @@ export function applicationRoute(href: string): ApplicationRoute {
 /** URL/history only. Room/editor/viewer internals remain explicit lifecycle callbacks during their migration. */
 export function createApplicationRouter(options: {
   current: () => string;
-  history: Pick<History, "pushState" | "replaceState">;
+  history: Pick<History, "pushState" | "replaceState" | "state">;
   activate: (route: ApplicationRoute) => void;
   beforeChange: () => void;
   sameRoom: (target: RoomTarget) => boolean;
@@ -104,7 +135,19 @@ export function createApplicationRouter(options: {
       return;
     }
     options.beforeChange();
-    options.history[replace ? "replaceState" : "pushState"](null, "", selected);
+    // The mark tells the top bar's back that the entry before is in the app (navigation/back.ts).
+    if (replace)
+      options.history.replaceState(
+        keepInApp(options.history.state),
+        "",
+        selected,
+      );
+    else
+      options.history.pushState(
+        inAppEntry(options.history.state),
+        "",
+        selected,
+      );
     if (route.kind === "room" && options.sameRoom(route.target)) return;
     options.activate(route);
   }
@@ -123,7 +166,7 @@ export function createApplicationRouter(options: {
       if (thread !== "main") url.searchParams.set("t", thread);
       url.hash = doc ? "#doc" : "";
       options.history.replaceState(
-        null,
+        keepInApp(options.history.state),
         "",
         url.pathname + url.search + url.hash,
       );

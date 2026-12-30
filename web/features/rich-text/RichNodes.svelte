@@ -4,10 +4,14 @@
   import { HTML_NS } from "./allowlist";
   import Icon from "../../lib/studio/Icon.svelte";
   import { hasMissingFileReference } from "./fileIndex";
-  import { agentMentionLabel } from "./links";
+  import { agentMentionLabel, messageHint } from "./links";
   import AppLinkChip from "./AppLinkChip.svelte";
-  import HoverCard from "../profile/HoverCard.svelte";
+  import CardPopover from "../profile/CardPopover.svelte";
+  import { channelBotId } from "../../../shared/channelBot";
+  import { channelBotAvatarUrl } from "../../../shared/avatar";
   import CodeBlock from "./CodeBlock.svelte";
+  import DocTableCards from "./DocTableCards.svelte";
+  import { tableShape } from "./tableShape";
   import type { Room } from "../../../shared/room";
   let {
     nodes,
@@ -19,6 +23,8 @@
     cardSlot,
     room = null,
     t = (text: string) => text,
+    tableCards = false,
+    lang,
   }: {
     nodes: readonly RichNode[];
     actions: RichActions;
@@ -30,6 +36,11 @@
     appKey?(slot: number): string;
     cardSource?(node: RichNode): string | null;
     cardSlot?: Snippet<[string, RichNode]>;
+    /** A doc in read mode, narrow (under 600 px): a GFM table of 3+ columns shows as cards (`DocTableCards`). Never
+     *  in a message, a question or a file preview. */
+    tableCards?: boolean;
+    /** The language of the cards' toggle and fallback titles. */
+    lang?: string;
   } = $props();
   let active = true;
   onDestroy(() => {
@@ -147,6 +158,16 @@
         event.preventDefault();
         event.stopPropagation();
         actions.openAppLink(target.link);
+      } else if (
+        actions.navigateRich &&
+        target.link.room === room?.id &&
+        target.link.thread !== undefined &&
+        target.link.message === undefined
+      ) {
+        // A thread of the open room (an `#e<id>` chip) where only thread navigation is wired.
+        event.preventDefault();
+        event.stopPropagation();
+        actions.navigateRich({ kind: "thread", id: target.link.thread });
       }
     } else if (target.kind === "file") {
       if (target.attachment) {
@@ -173,32 +194,48 @@
       {@const tone = node.mine
         ? "rounded-sm bg-brand-purple/25 px-1 font-semibold text-brand-purple-text"
         : "rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text"}
-      {#if node.who !== "ai" && actions.openPerson}
+      {#if node.who === "room"}<span data-rich-mention="room" class={tone}
+          >{node.text}</span
+        >
+      {:else if node.who !== "ai"}
         {@const person = node.who}
-        <!-- A person's mention: a click opens your DM with them (Gimenes #5298), the mouse resting on it their card
-             (HoverCard: the same two gestures as their avatar, Gimenes #8901). -->
-        <HoverCard email={person} ondm={actions.openPerson}
+        <!-- A person's mention: a click opens their card (with "Send a message"), as their avatar does; the mouse
+             resting on it only underlines it (Gimenes, thread 01699c39). -->
+        <CardPopover email={person} ondm={actions.openPerson}
           ><span
             data-rich-mention={person}
             title={person}
             class={[tone, "hover:underline"]}>{node.text}</span
-          ></HoverCard
+          ></CardPopover
         >
-      {:else}<span
-          data-rich-mention={node.who}
-          title={node.who === "ai" ? "@vibe" : node.who}
-          class={tone}>{node.text}</span
+      {:else}<CardPopover email="ai"
+          ><span data-rich-mention={node.who} class={[tone, "hover:underline"]}
+            >{node.text}</span
+          ></CardPopover
         >{/if}
     {:else if node.kind === "agent-mention"}<!-- A person's @claude is their agent: "@claude" to them,
-           "Gimenes's claude" to everyone else (the name messageAuthor signs its messages with). -->
-      <HoverCard email={node.owner} ondm={actions.openPerson}
+           "Gimenes's claude" to everyone else (the name messageAuthor signs its messages with). A click opens the
+           agent's own card. -->
+      {@const bot = channelBotId(node.owner)}
+      <CardPopover
+        email={node.owner}
+        agent={{ name: node.short ?? node.name }}
+        picture={bot && room ? channelBotAvatarUrl(room.id, bot) : undefined}
+        botInfo={bot && room
+          ? async () => {
+              const { createBotsApi } = await import("../hooks/botsApi");
+              const { botInfoOf } = await import("../profile/botInfo");
+              return botInfoOf(await createBotsApi(room.id).list(), bot);
+            }
+          : null}
+        ondm={actions.openPerson}
         ><span
           data-rich-agent-mention={node.name}
           data-agent-owner={node.owner}
           title={node.text}
-          class="rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text"
+          class="rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text hover:underline"
           >{agentMentionLabel(node, t)}</span
-        ></HoverCard
+        ></CardPopover
       >
     {:else if node.kind === "link"}
       {#if node.namespace !== HTML_NS}<svelte:element
@@ -237,15 +274,21 @@
             ? node.target.file.name
             : node.target.kind === "github"
               ? node.target.label || undefined
-              : node.title}
+              : (node.title ??
+                (node.target.kind === "message"
+                  ? messageHint(room, node.target.id, t)
+                  : undefined))}
           target={external(node) ? "_blank" : undefined}
           rel={external(node) ? "noopener noreferrer nofollow ugc" : undefined}
           onclick={(event) => open(event, node)}
           data-rich-link={node.target.kind}
           class={node.target.kind === "file" || node.target.kind === "github"
             ? "inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 align-middle text-xs font-medium text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-            : // Blue, no underline; a dashed one on hover (Valls).
-              "rounded-sm text-link no-underline decoration-dashed decoration-1 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"}
+            : node.target.kind === "entity"
+              ? // A mention no one here knows: the @mention chip, its page on a click.
+                "rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text no-underline hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+              : // Blue, no underline; a dashed one on hover (Valls).
+                "rounded-sm text-link no-underline decoration-dashed decoration-1 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"}
         >
           {#if node.target.kind === "github"}<svg
               aria-hidden="true"
@@ -287,17 +330,24 @@
         class={elementClass(node.tag, node.namespace, node.attrs)}
         {t}>{@render content(node.children)}</CodeBlock
       >
-    {:else}<svelte:element
-        this={node.tag}
-        xmlns={node.namespace}
-        {...node.attrs}
-        data-code-language={node.language}
-        class={elementClass(node.tag, node.namespace, node.attrs)}
-        >{#if node.task !== undefined}<span
-            aria-hidden="true"
-            class="mr-1 font-mono">{node.task ? "☑" : "☐"}</span
-          >{/if}{@render content(node.children)}</svelte:element
-      >{/if}
+    {:else if tableCards && node.namespace === HTML_NS && tableShape(node)}<DocTableCards
+        {node}
+        {lang}
+        cell={content}
+        >{#snippet grid()}{@render element(node)}{/snippet}</DocTableCards
+      >
+    {:else}{@render element(node)}{/if}
   {/each}
 {/snippet}
+{#snippet element(node: Extract<RichNode, { kind: "element" }>)}<svelte:element
+    this={node.tag}
+    xmlns={node.namespace}
+    {...node.attrs}
+    data-code-language={node.language}
+    class={elementClass(node.tag, node.namespace, node.attrs)}
+    >{#if node.task !== undefined}<span
+        aria-hidden="true"
+        class="mr-1 font-mono">{node.task ? "☑" : "☐"}</span
+      >{/if}{@render content(node.children)}</svelte:element
+  >{/snippet}
 {@render content(nodes)}

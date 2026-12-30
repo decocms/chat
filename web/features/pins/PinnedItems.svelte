@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import Dialog from "../../lib/studio/Dialog.svelte";
   import DialogContent from "../../lib/studio/DialogContent.svelte";
   import DialogHeader from "../../lib/studio/DialogHeader.svelte";
@@ -18,7 +20,6 @@
   import { cn } from "../../lib/studio/utils";
   import LiveFrame from "./LiveFrame.svelte";
   import { readable, type Readable } from "svelte/store";
-  import OrgAvatar from "../../lib/components/OrgAvatar.svelte";
   import { resolvePin, samePinApp, type PinAppTarget } from "./model";
   import {
     closePinDraft,
@@ -304,17 +305,18 @@
   let addButton: HTMLButtonElement | null = $state(null);
   const fieldId = $derived(`pin-url-${room.id}`);
   const hintId = $derived(`pins-hint-${room.id}`);
+  /** Never the server's text (snackbar/errors.ts): a refusal's own line, else the action's. */
   const issueTitle = (issue: PinIssue) =>
     t(
-      {
-        "invalid-link": "Use um link http ou https válido.",
-        offline: "Sem conexão. Seu rascunho foi mantido.",
-        "send-failed": "Não deu pra enviar agora. Tente de novo.",
-        unconfirmed:
-          "Ainda não recebi confirmação. Confira os fixados antes de tentar de novo.",
-        "already-pinned": "Este link já está nos fixados.",
-        rejected: "Não deu pra atualizar os fixados. Tente de novo.",
-      }[issue.kind],
+      issue.kind === "rejected"
+        ? errorText(issue.detail, "Não deu para atualizar os fixados.")
+        : {
+            "invalid-link": "Use um link http ou https válido.",
+            offline: "Sem conexão. Reconectando…",
+            "send-failed": "Não deu para fixar.",
+            unconfirmed: "Ainda sem confirmação.",
+            "already-pinned": "Este link já está nos fixados.",
+          }[issue.kind],
     );
 
   $effect(() => {
@@ -535,7 +537,6 @@
   {:else if $pinState.issue}<ErrorState
       compact
       title={issueTitle($pinState.issue)}
-      description={$pinState.issue.detail}
     />{/if}
   {#if $pinState.fileIssue}<ErrorState
       compact
@@ -543,7 +544,7 @@
     />{/if}
   {#if unknownFiles && ($pinState.filesPending || $pinState.fileIssue)}
     <Button variant="ghost" size="sm" disabled={!live} onclick={retryFiles}
-      >{t("Tentar carregar novamente")}</Button
+      >{t("Tentar de novo")}</Button
     >
   {/if}
 
@@ -558,10 +559,10 @@
   {:else if copyResult === "failed"}
     <p
       role="alert"
-      class="m-0 px-2 font-sans text-xs leading-5 text-destructive"
+      class="m-0 px-2 font-sans text-xs leading-5 text-destructive-text"
       data-pin-copy="failed"
     >
-      {t("Não consegui copiar o link.")}
+      {t("Não deu para copiar o link.")}
     </p>
   {/if}
   {#if rows.length}
@@ -673,8 +674,8 @@
                         class={kindClass}
                         data-pin-icon="tile"
                         aria-hidden="true"
-                        ><OrgAvatar
-                          name={target.label}
+                        ><Avatar
+                          subject={{ kind: "room", title: target.label }}
                           size="2xs"
                           class="size-full rounded-lg"
                         /></span
@@ -748,7 +749,7 @@
                 <ContextMenu.Item
                   class={cn(
                     menuItemClass,
-                    "text-destructive data-highlighted:bg-destructive/10 data-highlighted:text-destructive",
+                    "text-destructive-text data-highlighted:bg-destructive/10 data-highlighted:text-destructive-text",
                   )}
                   data-pin-unpin
                   disabled={!!$pinState.pending}

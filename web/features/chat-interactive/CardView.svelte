@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AnswerStatus from "./AnswerStatus.svelte";
   import { onDestroy, untrack } from "svelte";
   import {
     CARD_FILE_MAX,
@@ -12,11 +13,12 @@
     type CardScope,
   } from "../../../shared/card";
   import type { Room, Message } from "../../../shared/room";
+  import { appRouteTarget } from "../apps/model";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import Button from "../../lib/studio/Button.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
-  import { buttonVariants } from "../../lib/studio/button";
   import { cn } from "../../lib/studio/utils";
+  import { PILL, pill, pillTone, pillVariant, quietPill } from "./pill";
   import { fieldDeltaTone } from "./chartProjection";
   import CardBox from "../../lib/studio/Card.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -142,11 +144,11 @@
     if (!fileName || !fileStatus) return "";
     if (fileStatus.phase === "loading")
       return vb.t("Carregando {file}…", { file: fileName });
-    if (fileStatus.phase === "error")
-      return vb.t("Não consegui ler {file}: {error}", {
-        file: fileName,
-        error: fileStatus.error,
-      });
+    // Never the reader's own text (snackbar/errors.ts): it goes to the console.
+    if (fileStatus.phase === "error") {
+      console.info("card file failed", fileName, fileStatus.error);
+      return vb.t("Não deu para carregar {file}.", { file: fileName });
+    }
     const t = fileStatus.at ? Date.parse(fileStatus.at) : NaN;
     if (Number.isNaN(t)) return fileName;
     const s = Math.max(0, (Date.now() - t) / 1000);
@@ -210,6 +212,8 @@
     if (changes && typeof changes === "object")
       for (const [bind, value] of Object.entries(changes)) write(bind, value);
   }
+  // A card's button keeps its whole label: it wraps inside the pill (./pill.ts), never past the card.
+  const WRAP = "whitespace-pre-wrap wrap-anywhere";
   function navigate(url: string, event: MouseEvent) {
     if (
       !active ||
@@ -222,8 +226,13 @@
       const id = Number(m[1]);
       if (Number.isSafeInteger(id)) actions.navigate(id);
     } else if (url.startsWith("#app:")) {
-      const [connection, tool] = url.slice(5).split("/");
-      actions.openApp?.({ connection, tool });
+      const target = appRouteTarget(url);
+      if (target?.tool !== undefined)
+        actions.openApp?.({
+          connection: target.connection,
+          tool: target.tool,
+          ...(target.args ? { args: target.args } : {}),
+        });
     } else if (url.startsWith("#e"))
       actions.navigateRich?.({ kind: "thread", id: url.slice(2) });
     else if (url.startsWith("#doc"))
@@ -366,13 +375,14 @@
   {:else if element.type === "Button" && element.props.action && !("reply" in element.props.action)}{@const action =
       element.props.action}<Button
       data-card-action={id}
-      class="h-auto min-h-8 max-w-full py-1.5 whitespace-pre-wrap text-left wrap-anywhere"
+      class={cn(PILL, WRAP)}
       size="sm"
-      variant={element.props.style === "danger"
-        ? "destructive"
-        : element.props.style === "primary"
-          ? "default"
-          : "outline"}
+      variant={pillVariant(
+        pillTone(
+          element.props.style === "primary",
+          element.props.style === "danger",
+        ),
+      )}
       disabled={"callTool" in action}
       title={"callTool" in action
         ? vb.t("Ferramentas ainda não rodam no app web")
@@ -384,29 +394,30 @@
       element.props.value ||
       element.props.label}{#if actionable}<Button
         data-card-answer={value}
-        class="h-auto min-h-8 max-w-full py-1.5 whitespace-pre-wrap text-left wrap-anywhere"
+        class={cn(PILL, WRAP)}
         size="sm"
-        variant={element.props.style === "danger"
-          ? "destructive"
-          : element.props.style === "primary"
-            ? "default"
-            : "outline"}
+        variant={pillVariant(
+          pillTone(
+            element.props.style === "primary",
+            element.props.style === "danger",
+          ),
+        )}
         disabled={busy}
         onclick={(event) => reply(value, event)}>{element.props.label}</Button
       >{:else}<span
         data-card-picked={answer?.text === value ? value : undefined}
-        class={answer?.text === value
-          ? "inline-flex max-w-full items-center gap-1 whitespace-pre-wrap rounded-button wrap-anywhere border border-primary bg-primary/10 px-3 py-1.5 text-sm"
-          : "inline-flex max-w-full items-center whitespace-pre-wrap rounded-button wrap-anywhere border border-border px-3 py-1.5 text-sm text-muted-foreground"}
+        class={cn(quietPill(answer?.text === value), WRAP)}
         >{#if answer?.text === value}<Icon
             icon="check"
-            size={16}
+            size={14}
           />{/if}{element.props.label}</span
       >{/if}
   {:else if element.type === "LinkButton"}{#if element.props.url.startsWith("#")}<Button
-        class="h-auto min-h-8 max-w-full gap-1.5 py-1.5 whitespace-normal text-left wrap-anywhere"
+        class={cn(PILL, WRAP)}
         size="sm"
-        variant={element.props.style === "primary" ? "default" : "outline"}
+        variant={pillVariant(
+          pillTone(element.props.style === "primary", false),
+        )}
         onclick={(event) => navigate(element.props.url, event)}
         >{element.props.label}<Icon icon="arrow-right" size={14} /></Button
       >{:else}<a
@@ -414,11 +425,9 @@
         target="_blank"
         rel="noopener noreferrer"
         class={cn(
-          buttonVariants({
-            variant: element.props.style === "primary" ? "default" : "outline",
-            size: "sm",
-          }),
-          "h-auto min-h-8 max-w-full gap-1.5 py-1.5 whitespace-normal text-left wrap-anywhere no-underline",
+          pill(pillTone(element.props.style === "primary", false)),
+          WRAP,
+          "no-underline",
         )}>{element.props.label}<Icon icon="link-external-01" size={14} /></a
       >{/if}
   {:else if element.type === "Select"}{@const props =
@@ -495,16 +504,5 @@
     >
       {fileLine}
     </p>{/if}
-  {#if status.phase !== "idle"}<p
-      role={status.phase === "error" ? "alert" : "status"}
-      class="m-0 text-xs text-muted-foreground"
-    >
-      {status.phase === "pending"
-        ? vb.t("Enviando…")
-        : status.phase === "unconfirmed"
-          ? vb.t(
-              "Ainda sem confirmação. Confira a sala antes de enviar novamente.",
-            )
-          : status.error}
-    </p>{/if}
+  <AnswerStatus {status} t={vb.t} onretry={() => session?.retry()} />
 </div>

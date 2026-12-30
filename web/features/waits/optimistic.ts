@@ -9,22 +9,90 @@ type Wait = MeResult["waits"][number];
  */
 const keyOf = (wait: Pick<Wait, "book_id" | "ref">) =>
   `${wait.book_id}/${wait.ref}`;
+/** A conversation (room, thread) that an alert said is unread for you: its u wait. */
+const unreadKey = (room: string, thread: string) => `${room}/u${thread}`;
 export function createOptimisticWaits(clock?: ClientClock) {
   const overlay = createOverlay<Set<string>>({ clock });
+  let readRevision = 0;
   let source: () => readonly Wait[] = () => [];
+  /** Conversations an alert said are unread for you a moment ago ({t:"alert", unread:1}): their number shows with
+   *  the chime, before /api/me counts them. `armed`: a "me" poke came after the alert, so the next /api/me read has
+   *  the u row (src/book.ts writes it before that poke) and replaces the guess. */
+  const arrived = new Map<
+    string,
+    { room: string; thread: string; armed: boolean }
+  >();
   return {
     subscribe: overlay.subscribe,
     mark: overlay.mark,
     sync: overlay.sync,
-    clear: overlay.clear,
+    clear() {
+      arrived.clear();
+      overlay.clear();
+    },
+    /** An alert: the conversation (room, thread) is unread for you now. Its number shows at once. */
+    arrive(room: string, thread: string) {
+      const key = unreadKey(room, thread);
+      if (arrived.has(key)) return;
+      arrived.set(key, { room, thread, armed: false });
+      overlay.touch();
+    },
+    /** A "me" poke came: what arrived before it is in the next /api/me read. */
+    armArrived() {
+      for (const one of arrived.values()) one.armed = true;
+    },
+    readRevision: () => readRevision,
+    hasArmedArrival(room: string, thread: string) {
+      const key = unreadKey(room, thread);
+      return (
+        arrived.get(key)?.armed === true &&
+        !overlay.values().some((keys) => keys.has(key))
+      );
+    },
+    /** /api/me answered (a read that began after the last poke) with these counts: they replace the armed guesses
+     *  and the ones they already count. */
+    settleArrived(counts: Record<string, Record<string, number>>) {
+      let changed = false;
+      for (const [key, one] of arrived)
+        if (one.armed || counts[one.room]?.[one.thread]) {
+          arrived.delete(key);
+          changed = true;
+        }
+      if (changed) overlay.touch();
+    },
     /** Where the server's waits are read from (the personal session). */
     source(read: () => readonly Wait[]) {
       source = read;
     },
     /** Hides the waits that match now. Nothing matches: a child that does nothing. */
     hide(match: (wait: Wait) => boolean): Child {
+      // A reply can read a thread whose unread wait is outside the capped list.
+      readRevision++;
       const keys = new Set(source().filter(match).map(keyOf));
       return keys.size ? overlay.add(keys) : { settle() {} };
+    },
+    /** The conversation (room, thread) was read (the state module's `read` or `readRoom`): an alert's guess for it
+     *  goes. The read itself is drawn by the state module. */
+    forget(room: string, thread: string) {
+      if (!arrived.delete(unreadKey(room, thread))) return;
+      readRevision++;
+      overlay.touch();
+    },
+    /** The counts as drawn: the server's numbers, with the conversations that arrived a moment ago (1 each). */
+    applyCounts<C extends Record<string, Record<string, number>>>(
+      counts: C,
+    ): C {
+      const hidden = new Set(overlay.values().flatMap((keys) => [...keys]));
+      if (!hidden.size && !arrived.size) return counts;
+      const out: Record<string, Record<string, number>> = {};
+      for (const [room, threads] of Object.entries(counts))
+        for (const [thread, n] of Object.entries(threads))
+          if (!hidden.has(unreadKey(room, thread)))
+            (out[room] ??= {})[thread] = n;
+      for (const [key, { room, thread }] of arrived)
+        if (!hidden.has(key) && !out[room]?.[thread])
+          (out[room] ??= {})[thread] = 1;
+      return out as C;
     },
     /** The waits as drawn: the server's copy without the hidden ones. */
     apply<T extends Pick<Wait, "book_id" | "ref">>(waits: readonly T[]): T[] {
@@ -42,16 +110,14 @@ export const optimisticWaits = createOptimisticWaits();
 const readyToClose = (wait: Wait, thread: string | null | undefined) =>
   wait.ref === `e${thread}` && wait.text.startsWith("review|");
 /** What a reaction to, or an answer of, message `id` in `thread` answers on the server (src/book.ts reactedHere):
- *  its own ask, the answers to your Home requests in the same thread, and the thread's ready-to-close. */
+ *  its own ask and the thread's ready-to-close. */
 export const answers =
   (roomId: string, id: number, thread: string | null | undefined) =>
   (wait: Wait) =>
     wait.book_id === roomId &&
-    (wait.ref === `m${id}` ||
-      (wait.ref.startsWith("r") && wait.thread === thread) ||
-      readyToClose(wait, thread));
+    (wait.ref === `m${id}` || readyToClose(wait, thread));
 /** What your reply in `thread` (to `replyId`, if any) answers on the server (src/book.ts answeredHere): the replied
- *  message's ask, the asks and routed replies of the thread, its news (u: writing there reads it, readInThread), and
+ *  message's ask, the asks of the thread, its news (u: writing there reads it, readInThread), and
  *  the thread's ready-to-close. */
 export const answeredBy =
   (roomId: string, thread: string, replyId: number | undefined) =>
@@ -59,5 +125,5 @@ export const answeredBy =
     wait.book_id === roomId &&
     ((replyId !== undefined &&
       (wait.ref === `m${replyId}` || wait.ref === `a${replyId}`)) ||
-      (wait.thread === thread && /^[mru]/.test(wait.ref)) ||
+      (wait.thread === thread && /^[mu]/.test(wait.ref)) ||
       readyToClose(wait, thread));

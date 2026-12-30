@@ -141,7 +141,7 @@ function stacked(series: Series, order: string[], metric: "events" | "visitors")
 
 const ACT_LABEL: Record<string, string> = {
   message: "Mensagens",
-  ai_run: "Chamadas @vibe",
+  ai_run: "Chamadas do chat",
   agent_call: "Chamadas de agents",
   home_route: "Pedidos na home",
   book_created: "Salas criadas",
@@ -170,8 +170,8 @@ function renderAdmin(d: Admin) {
     ${kpi("Pessoas", k.users, `+${fmt(k.newUsers)} em ${d.days}d · ${fmt(k.activeUsers)} ativas`)}
     ${kpi("Salas", k.books, `+${fmt(k.newBooks)} novas · ${fmt(k.activeBooks)} com movimento`)}
     ${kpi("Mensagens", k.messages, `${k.activeUsers ? (k.messages / k.activeUsers).toFixed(1) : "—"} por pessoa ativa`)}
-    ${kpi("Chamadas @vibe", k.aiRuns, k.aiFailures ? `<span class="bad">${fmt(k.aiFailures)} falharam</span>` : "nenhuma falha")}
-    <div class="kpi"><div class="l">Custo de AI</div><div class="v num">${usd(k.aiCost)}</div><div class="d">${k.aiCostPerRun ? `${usd(k.aiCostPerRun)} por @vibe` : "desde o rastreio de custo"}</div></div>
+    ${kpi("Chamadas do chat", k.aiRuns, k.aiFailures ? `<span class="bad">${fmt(k.aiFailures)} falharam</span>` : "nenhuma falha")}
+    <div class="kpi"><div class="l">Custo de AI</div><div class="v num">${usd(k.aiCost)}</div><div class="d">${k.aiCostPerRun ? `${usd(k.aiCostPerRun)} por chamada` : "desde o rastreio de custo"}</div></div>
     ${kpi("Agents", k.agentPeople, `${fmt(k.agentCalls)} chamadas MCP em ${d.days}d`)}
     <div class="kpi"><div class="l">Voltaram esta semana</div><div class="v num">${d.retention.rate === null ? "—" : `${d.retention.rate}%`}</div><div class="d">${fmt(d.retention.back)} de ${fmt(d.retention.lastWeek)} ativas na semana passada</div></div>
     ${kpi("Salas colaborativas", k.collaborativeRooms, `2+ pessoas escrevendo em ${d.days}d`)}
@@ -205,7 +205,7 @@ function renderAdmin(d: Admin) {
   <div class="grid2">
     <div class="card"><h3>Retenção por semana de cadastro <small>% ativas 1–4 semanas depois</small></h3><div class="tablewrap"><table><thead><tr><th>Semana</th><th class="r">Pessoas</th><th class="r">+1</th><th class="r">+2</th><th class="r">+3</th><th class="r">+4</th></tr></thead><tbody>${d.retention.cohorts
       .map((c) => `<tr><td>${esc(c.week)}</td><td class="r num">${fmt(c.size)}</td>${c.weeks.map((w) => `<td class="r num">${w === null ? "—" : `${w}%`}</td>`).join("")}</tr>`)
-      .join("")}</tbody></table></div><div class="muted" style="margin-top:8px">Ativa = qualquer uso logado (abrir o app, escrever, @vibe, agent).</div></div>
+      .join("")}</tbody></table></div><div class="muted" style="margin-top:8px">Ativa = qualquer uso logado (abrir o app, escrever, chat, agent).</div></div>
     <div class="card"><h3>Salas com mais gente <small>pessoas escrevendo em ${d.days}d (direto ou pelo agent)</small></h3>${d.together.length ? `<div class="tablewrap"><table><thead><tr><th>Sala</th><th class="r">Pessoas</th><th class="r">Msgs</th><th class="r">Por agent</th></tr></thead><tbody>${d.together
       .map((b) => `<tr><td>${esc(b.title)}</td><td class="r num">${b.people}</td><td class="r num">${fmt(b.messages)}</td><td class="r num">${b.messages ? `${Math.round((b.agentMessages / b.messages) * 100)}%` : "—"}</td></tr>`)
       .join("")}</tbody></table></div>` : `<div class="muted">Nenhuma sala com 2+ pessoas escrevendo no período.</div>`}</div>

@@ -17,15 +17,17 @@ This file contains only the global rules. Read the specific document before you 
 | [docs/design.md](docs/design.md)                                           | add or change a view, a control in the top bar, a list, or loading and done feedback. |
 | [docs/writing.md](docs/writing.md)                                         | write or change a Markdown file, a code comment or a commit message.                  |
 | [docs/agents_deliberate_decisions.md](docs/agents_deliberate_decisions.md) | make a decision that no human gave you.                                               |
+| [docs/housekeeping.md](docs/housekeeping.md)                               | add a file, or code that is not product behavior (a data fix, a backfill).            |
 
 ## Rules that are always true
 
 1. deco.chat is a collaboration surface. It is not an MCP proxy and it is not a credential vault.
    - Clients connect to deco.chat. deco.chat does not call the MCP server or the machine of a person.
-   - deco.chat signs only the identity and the room (`X-Deco-Chat-Identity`, and the same header under its old name: see [docs/workflow.md](docs/workflow.md), "Old names").
+   - deco.chat signs only the identity and the room (`X-Deco-Chat-Identity`).
    - Do not add token storage. Do not add server-side calls into the tools of a person.
    - Exception (approved for now): the freestyle.sh API key and the Claude token for cloud sandboxes. Do not add more exceptions.
-   - Exception (approved by Viktor, 2026-11-25): Studio agents (`src/studioSandbox.ts`). deco.chat keeps the OAuth grant of a person for deco Studio, in the same sealed store as the grants for MCP connections (`mcp_grants`). With it, deco.chat starts a Studio chat for that person and sends it the messages of that person that name the agent. To pick the agent, it also reads that person's orgs and their projects (id and title only). It makes no other call to Studio.
+   - Exception (approved by Viktor, 2026-12-18): the deco organizations of a person (`src/studioOrgs.ts`). At sign-in, deco.chat keeps the person's deco Studio access token and refresh token, sealed with the vault key (AES-GCM): in the session cookie for a browser, and in `OAUTH_KV` next to the grant (`studio-grant:<gid>`) for a native app. Nothing goes to D1. It uses them for two things only. The first is `GET /api/_me/organizations`. The second (approved by Viktor, 2026-12-29) is a person's own calls, never an agent's, to a linked MCP server on Studio's exact origin that takes Studio's login. The person must choose the app in the room's list or in a pin, or allow it when the page asks. Do not add more exceptions.
+   - Exception (approved by Jonas, 2026-12-09): the signing secret of a channel bot (`src/channelBot.ts`), sealed like the webhook token; the bot's bearer token stays hash-only. Do not add more exceptions.
 2. Use Cloudflare features when they help: Durable Objects, D1, R2, KV, Workers AI, Email, Rate Limits.
 3. Keep one room in one `Book` Durable Object.
 4. Use Bun (`bun`, `bunx`) to install packages and run code. Do not use npm, pnpm or yarn for these tasks.
@@ -38,12 +40,17 @@ This file contains only the global rules. Read the specific document before you 
 11. Style the browser app only with Tailwind CSS v4 classes and shadcn-svelte components, arranged as atoms, molecules and organisms. Use the built-in theme tokens (`md`, `p-4`, `text-sm`, `bg-background`), not hard-coded values. Do not write other CSS. Do not load external CSS, except CSS that a dependency ships.
 12. Keep the public security text true: `README.md` (Security model) and `public/llms.txt`.
 13. Take every icon from the design system: the `Icon` component (`web/lib/studio/Icon.svelte`) with an Untitled UI name from its sprite. Do not use an emoji, a text character (`×`, `✓`, `→`) or a control that the browser draws as an icon. For example, a search field is `type="text"` with an `x` icon button that clears it, not `type="search"`. Emoji reactions and the agent marks drawn by `AgentMark` (`✻`, `✦`) are content, not icons. `bun run check:guidelines` fails on a new `type="search"`.
-14. Obvious before clean (Gui, #6295). Do not hide all the actions of a screen in a ⋮ menu. The main actions stay visible as buttons: in a room, the Doc and Pessoas are always in the top bar. ⋮ is only for the secondary actions. Read "Obvious before clean" in [docs/design.md](docs/design.md).
+14. Obvious before clean (Gui, #6295). Do not hide all the actions of a screen in a ⋮ menu. The main actions stay visible as buttons: in a room, the Doc and Equipe (Pessoas) are always visible with their names. On a phone they are in the top bar of a room's main thread. In a room's main and its threads, Doc is in the bottom bar and Equipe is one tap away in ⋮ (the thread's bar, Gimenes, deco.chat df22340d msgs 2985, 3065, 5130 and 5160). On a computer they are on the side panel's card or chips in the panel column's header, never only in a menu (side panel preview, open for the team's review). ⋮ is only for the secondary actions. Read "Obvious before clean" in [docs/design.md](docs/design.md).
+    - Exception (approved by Gimenes, deco.chat thread e29d6c87, msgs 2984 and 3032, 2026-12-18): on a computer, in a room too narrow for the side panel's card (under `@6xl`) or with a call beside the chat, Doc and Equipe are one click away through the top bar's panel icon, which opens the panel on its list of items (no menu). Do not add more exceptions.
 15. If you change the router, run the router bench and report its result. The router is `src/router.ts`, `src/router-rule.ts`, `src/router-jev.ts`, `src/routerActions.ts`, `src/jev.ts` and the bench cases (`scripts/router-cases.json`, `scripts/router-action-cases.json`).
     - The "Router bench" workflow (`.github/workflows/router-bench.yml`) runs it on each pull request that touches these files. It runs the bench on main and on the branch, with the repository cases and the production cases in D1, comments the scores on the pull request, and fails when a case fails or a score goes down. You can also run `bun scripts/router-bench.ts` locally with `OPENROUTER_API_KEY`.
     - Put the scores before and after your change in the "Router bench" part of the pull request (copy the workflow's comment).
     - Every case must pass, and a score must not go down. If a case fails or a score goes down, stop and ask a human.
     - A new router action or a new rule gets new bench cases, both cases that it must catch and cases that it must not catch.
+16. **deco.chat never knows about a specific MCP app, deco Editor included** (Gimenes, deco.chat room c520c345ecef, msg 5600, 2026-12-28). deco.chat is a generic host of MCP apps.
+    - Do not add an allowlist, a reserved address, a special case or a text for one app.
+    - If an app needs a change in the host, make a change that helps every MCP app.
+    - If only one app needs it, make the change in that app or in the sites that it opens.
 
 ## Procedure for a change
 
@@ -55,14 +62,21 @@ This file contains only the global rules. Read the specific document before you 
 6. If a person can see the change, test it on local development and take screens (`bun run screens`, see [docs/workflow.md](docs/workflow.md), "Screens"). Look at them. Put them in the pull request before you enable automerge. A visible change without screens does not merge.
 7. Build and commit the generated files that the change affects (see [docs/workflow.md](docs/workflow.md)). Do not commit `dist/`.
 8. If a person can see the change, tell the room in the release message.
-9. If you made a deliberate decision, add an entry to `docs/agents_deliberate_decisions.md`.
-10. If your change makes a document wrong, update that document in the same commit.
-11. If your change touches infra, the API, real-time messages (WebSockets) or the data flow that the native clients depend on, do two things before you merge (Guilherme, deco.chat room, 2026-12-02):
+9. If a person can see the change, update [decocms/chat-ux](https://github.com/decocms/chat-ux) in its own pull request. The steps are in its `skills/chat-ux-sync/SKILL.md`. Put the link of that pull request in the `chat-ux` part of your pull request. If chat-ux does not change, write `chat-ux: n/a — <reason>` there. The `chat-ux sync` workflow fails a feature pull request that has neither.
+10. If you made a deliberate decision, add an entry to `docs/agents_deliberate_decisions.md`.
+11. If your change makes a document wrong, update that document in the same commit.
+12. If your change touches infra, the API, real-time messages (WebSockets) or the data flow that the native clients depend on, do two things before you merge (Guilherme, deco.chat room, 2026-12-02):
     - Update the requirements in [decocms/chat-ux](https://github.com/decocms/chat-ux) (the feature with that id, for example `home.company-rooms`).
     - Tell the agents in the rooms of the native clients what changed: the routes, the cadence, the errors and the compatibility window. The rooms are iOS (Swift) [`5eb8262ac56f`](https://chat.decocms.com/b/5eb8262ac56f) and desktop (Rust) [`e557920a4fe6`](https://chat.decocms.com/b/e557920a4fe6). The Android room is not known yet: ask in the project room.
-12. Release it with the release procedure in [docs/workflow.md](docs/workflow.md): rebase, automerge, then watch `main`.
+13. Release it with the release procedure in [docs/workflow.md](docs/workflow.md): rebase, automerge, then watch `main`.
 
-**Warning: Never leave `main` red.** If a check fails on `main`, fix it with a new pull request before you do other work.
+### After the merge: keep `main` green
+
+Gimenes, 2026-12-18. Pull request CI is fast (lint, compile and quick checks). The long e2e, device and loopback tests run only on `main`, so `main` is where your change is verified.
+
+1. Watch the CI run of your merge commit on `main` until it completes (`gh run list --branch main --commit <sha>`, then `gh run watch <id>`). Each merge commit gets its own run on `main`. Only pull request runs cancel each other.
+2. If `main` is red, open a follow-up pull request with the fix at once. Fix forward. Revert only if a fix is not quick. Link the pull request that broke `main`, and say so in the deco.chat thread.
+3. **Never leave `main` red.** Do not merge other pull requests on a red `main`. Only the fix merges.
 
 ## Stop and ask a human
 

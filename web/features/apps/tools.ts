@@ -3,21 +3,33 @@ import type { Tool, CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Room } from "../../../shared/room";
 import type { Connection, InfraWindow } from "../../../shared/schemas";
 import type { RequestRoomCommand } from "../../app/roomConnection";
-import type { AppMetric } from "./api";
-import type { LegacyClientKind } from "../../../shared/legacy";
+import {
+  isAppFileId,
+  type AppFile,
+  type AppMetric,
+  type AppMetricFilter,
+} from "./api";
 import { createSendIds } from "../../lib/client/sendIds";
-import { newToolName } from "./legacy";
-/** The room tool that a call runs: an old name runs its new name (./legacy.ts). The list (`roomTools`) has only the
- *  new names. */
-export const roomToolName = newToolName;
+import { usingTool } from "./consent";
 export const roomTools: Tool[] = [
   {
     name: "deco_chat_read",
     description:
-      "The room: title, doc, epics with tasks, members and the newest messages of a thread (default main).",
+      "The room: title, doc, threads with tasks, members and the newest messages of a thread (default main).",
     inputSchema: {
       type: "object",
       properties: { thread: { type: "string" }, limit: { type: "number" } },
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "deco_chat_file",
+    description:
+      "An audio file of this room (file_id), up to 25 MB, to play in the app: structuredContent.blob is a Blob for URL.createObjectURL.",
+    inputSchema: {
+      type: "object",
+      properties: { file_id: { type: "string", pattern: "^[a-f0-9]{16}$" } },
+      required: ["file_id"],
     },
     annotations: { readOnlyHint: true },
   },
@@ -34,7 +46,7 @@ export const roomTools: Tool[] = [
   {
     name: "deco_chat_add_task",
     description:
-      "Add a task to an epic (epic_id) or to the room (main); the person confirms.",
+      "Add a task to a thread (epic_id) or to the room (main); the person confirms.",
     inputSchema: {
       type: "object",
       properties: { title: { type: "string" }, epic_id: { type: "string" } },
@@ -105,10 +117,26 @@ export const roomTools: Tool[] = [
   {
     name: "deco_chat_growth",
     description:
-      "deco.chat's growth, counts only (no e-mails): per São Paulo day for the last `days` days and the `days` before them, oldest first (visitors, pageviews, logins, signups, new rooms, agents connected, active people, messages, agent messages, invites); totals (people, rooms, people with an agent, the app or the CLI in the last 7 days); the window's funnel; weekly retention and signup cohorts; sources and utm_source. days: 7, 14 or 30 (default 30). Only in deco.chat's report rooms.",
+      "deco.chat's growth, counts only (no e-mails): per São Paulo day for the last `days` days and the `days` before them, oldest first (visitors, pageviews, logins, signups, new rooms, agents connected, active people, messages, agent messages, invites); totals (people, rooms, people with an agent, the app or the CLI in the last 7 days); the window's funnel; weekly retention and signup cohorts; sources and utm_source. days: 7, 14 or 30 (default 30). segment: all (default) or external (people outside deco: not deco.cx, decocms.com or their aliases, not test accounts). since: YYYY-MM-DD, only accounts made from that day on. With segment or since, visitors and sources count only signed-in people. Only in deco.chat's report rooms.",
     inputSchema: {
       type: "object",
-      properties: { days: { type: "number", enum: [7, 14, 30] } },
+      properties: {
+        days: { type: "number", enum: [7, 14, 30] },
+        segment: { type: "string", enum: ["all", "external"] },
+        since: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+      },
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "deco_chat_external_people",
+    description:
+      "The people outside deco (not deco.cx, decocms.com or their aliases, not test accounts), one by one, newest accounts first (up to 500): email, name, signup_at, step (the furthest funnel step: joined, room, message, agent, agent_acted), last_seen, active days in the last 7 and 14 days, human and agent messages, rooms, the client of their agent. Messages, active days and agent actions cover the last window_days days (event retention). since: YYYY-MM-DD, only accounts made from that day on. Only in deco.chat's report rooms.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        since: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+      },
     },
     annotations: { readOnlyHint: true },
   },
@@ -172,7 +200,7 @@ export function roomRead(
       .slice(-limit)
       .map((message) => ({
         id: message.id,
-        from: message.author === "ai" ? "@vibe" : name(message.author),
+        from: message.author === "ai" ? "chat" : name(message.author),
         agent: message.kind === "agent",
         text: message.text,
         at: new Date(message.ts).toISOString(),
@@ -186,28 +214,34 @@ export function createRoomAppTools(options: {
   name(email: string): string;
   ask: AppAsk;
   connections(): Promise<Connection[]>;
-  call(cid: string, tool: string, args: unknown): Promise<CallToolResult>;
+  /** The file comes from the host's room. The app chooses only the id. */
+  file(fileId: string): Promise<AppFile>;
+  call(
+    cid: string,
+    tool: string,
+    args: unknown,
+    studio: boolean,
+  ): Promise<CallToolResult>;
   metric(
     kind: AppMetric,
     roomOnly: boolean,
     days?: InfraWindow,
+    filter?: AppMetricFilter,
   ): Promise<unknown>;
   t(text: string, vars?: Record<string, string | number>): string;
-  /** The app used an old name (shared/legacy.ts). */
-  legacy?(kind: LegacyClientKind): void;
 }) {
   const t = options.t;
   // A post that failed keeps its client_id: the app posting the same text there again is the same send.
   const sends = createSendIds();
+  /** One audio file at a time: an app that preloads a playlist cannot fill the memory of the page. */
+  let audio: Promise<unknown> = Promise.resolve();
   const current = () => {
     const room = options.room();
     return options.current() && !!room?.members.includes(room.me);
   };
   const ask = async (what: string, detail: string) =>
     current() && (await options.ask(what, detail)) && current();
-  return async (called: string, raw: unknown): Promise<CallToolResult> => {
-    const name = roomToolName(called);
-    if (name !== called) options.legacy?.("app_tool");
+  return async (name: string, raw: unknown): Promise<CallToolResult> => {
     if (!current()) return toolError("App is no longer active");
     const room = options.room();
     if (!room) return toolError("Room unavailable");
@@ -221,6 +255,30 @@ export function createRoomAppTools(options: {
     switch (name) {
       case "deco_chat_read":
         return toolOutput(roomRead(room, args, options.name));
+      case "deco_chat_file": {
+        if (!isAppFileId(args.file_id))
+          return toolError("file_id must be the id of a file of this room");
+        try {
+          const fileId = args.file_id;
+          const next = audio.then(() => {
+            if (!current()) throw Error("App is no longer active");
+            return options.file(fileId);
+          });
+          audio = next.catch(() => {});
+          const { type, size, blob } = await next;
+          if (!current()) return toolError("App is no longer active");
+          const info = { file_id: args.file_id, type, size };
+          // A Blob crosses the bridge by structured clone: no base64, and the page never mints a URL for the app.
+          return {
+            ...toolOutput(info),
+            structuredContent: { ...info, blob },
+          };
+        } catch (error) {
+          return toolError(
+            error instanceof Error ? error.message : "File unavailable",
+          );
+        }
+      }
       case "deco_chat_ai_spend":
       case "deco_chat_router_stats": {
         const value = await options.metric(
@@ -233,20 +291,32 @@ export function createRoomAppTools(options: {
       }
       case "deco_chat_infra":
       case "deco_chat_growth":
+      case "deco_chat_external_people":
       case "deco_chat_costs": {
         const fallback = name === "deco_chat_infra" ? 7 : 30;
         const days =
           args.days === 7 || args.days === 14 || args.days === 30
             ? args.days
             : fallback;
+        // The server checks since too; here a bad one is left out instead of failing the call.
+        const filter: AppMetricFilter = {
+          ...(args.segment === "external" ? { segment: "external" } : {}),
+          ...(typeof args.since === "string" &&
+          /^\d{4}-\d{2}-\d{2}$/.test(args.since)
+            ? { since: args.since }
+            : {}),
+        };
         const value = await options.metric(
           name === "deco_chat_growth"
             ? "growth"
-            : name === "deco_chat_costs"
-              ? "costs"
-              : "infra",
+            : name === "deco_chat_external_people"
+              ? "external_people"
+              : name === "deco_chat_costs"
+                ? "costs"
+                : "infra",
           false,
           days,
+          filter,
         );
         return current()
           ? toolOutput(value)
@@ -272,7 +342,7 @@ export function createRoomAppTools(options: {
             .slice(0, 4000);
         if (!target || !text)
           return toolError(
-            "text and a valid thread (main or an epic id) needed",
+            "text and a valid thread (main or a thread id) needed",
           );
         if (!(await ask(t("postar"), text)))
           return toolError("the person cancelled");
@@ -280,7 +350,7 @@ export function createRoomAppTools(options: {
           target !== "main" &&
           !options.room()?.epics.some((epic) => epic.id === target)
         )
-          return toolError("no such epic");
+          return toolError("no such thread");
         const key = JSON.stringify([target, text]);
         const result = await options.request({
           t: "msg",
@@ -304,7 +374,7 @@ export function createRoomAppTools(options: {
           title = String(args.title || "")
             .trim()
             .slice(0, 200);
-        if (!target) return toolError("no such epic");
+        if (!target) return toolError("no such thread");
         if (
           !title ||
           !(await ask(
@@ -317,7 +387,7 @@ export function createRoomAppTools(options: {
           target !== "main" &&
           !options.room()?.epics.some((epic) => epic.id === target)
         )
-          return toolError("no such epic");
+          return toolError("no such thread");
         const before = new Set(
           [
             ...(options.room()?.epics.flatMap((epic) => epic.tasks) || []),
@@ -405,10 +475,7 @@ export function createRoomAppTools(options: {
           return toolError("no such connection/tool for this person");
         if (
           !(await ask(
-            t("usar {tool} em {conn}", {
-              tool: tool.name,
-              conn: connection.title,
-            }),
+            usingTool(t, tool.name, connection),
             JSON.stringify(args.arguments || {}),
           ))
         )
@@ -427,11 +494,12 @@ export function createRoomAppTools(options: {
           connection.id,
           tool.name,
           args.arguments || {},
+          !!connection.studio_session,
         );
         return current() ? result : toolError("App is no longer active");
       }
       default:
-        return toolError(`unknown tool ${called}`);
+        return toolError(`unknown tool ${name}`);
     }
   };
 }

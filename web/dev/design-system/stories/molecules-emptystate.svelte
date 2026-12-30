@@ -1,5 +1,5 @@
 <script lang="ts">
-  import AgentAvatar from "../../../lib/studio/AgentAvatar.svelte";
+  import Avatar from "../../../lib/components/Avatar.svelte";
   import Button from "../../../lib/studio/Button.svelte";
   import Card from "../../../lib/studio/Card.svelte";
   import CardHeader from "../../../lib/studio/CardHeader.svelte";
@@ -9,8 +9,6 @@
 
   let { story }: { story: string } = $props();
 
-  const AGENT_FACE =
-    "https://assets.decocache.com/decocms/fd07a578-6b1c-40f1-bc05-88a3b981695d/f7fc4ffa81aec04e37ae670c3cd4936643a7b269.png";
   const DESCRIPTION =
     "Automations run a prompt on a schedule or when something happens.";
 </script>
@@ -21,7 +19,10 @@
 {#snippet newAutomation()}<Icon icon="plus" /> New automation{/snippet}
 {#snippet clearFilters()}Clear filters{/snippet}
 {#snippet tryAgain()}Try again{/snippet}
-{#snippet agent()}<AgentAvatar src={AGENT_FACE} size={48} />{/snippet}
+{#snippet agent()}<Avatar
+    subject={{ kind: "agent", via: "claude" }}
+    size="lg"
+  />{/snippet}
 {#snippet askAgent()}<Button variant="agent">Ask the agent</Button>{/snippet}
 {#snippet lock()}<Icon icon="lock-01" />{/snippet}
 {#snippet signIn()}Entrar{/snippet}

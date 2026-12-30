@@ -1,9 +1,9 @@
 // The runner's reconcile (owner, Dec 2026: "the server asks the CLI, and the CLI only accepts what the server asks"). The
 // server sends the machine's desired list (src/desiredState.ts); this pure function compares it with the live terminals
 // of herdr-core and says what to do. Nothing local decides what runs: no cached seat, no adopted terminal, no room
-// list. A terminal is the runner's when its name starts with `dc-` (this runner, labels deco-chat.agent and
-// deco-chat.epoch) or `vb-` (an older runner, no agent id). Every other terminal (a Claude the person opened by hand)
-// is never touched. An agent of the server's kill list (its person removed it) has its terminal killed at once, not
+// list. A terminal is the runner's when it is on this machine (no host in its address) and its name starts with `dc-`
+// (this runner, labels deco-chat.agent and deco-chat.epoch) or `vb-` (an older runner, no agent id). Every other
+// terminal (a Claude the person opened by hand, a terminal of another machine) is never touched. An agent of the server's kill list (its person removed it) has its terminal killed at once, not
 // closed with /exit as an agent switched off.
 
 /** One agent that must run on this machine, as the server sends it. */
@@ -31,6 +31,8 @@ export type LiveTerminal = {
   epoch?: number | null;
   /** deco-chat.room (also an older runner's label). */
   room?: string | null;
+  /** deco-chat.profile: the Claude Code profile it was opened with (cli/claudeProfile.ts). None: ~/.claude. */
+  profile?: string | null;
 };
 
 export type Action =
@@ -48,8 +50,11 @@ export type Action =
   /** It runs as desired. */
   | { do: "keep"; agent: DesiredAgent; terminal: LiveTerminal };
 
-/** The runner's own terminals: this runner's (`dc-`) and an older runner's (`vb-`). */
-export const ownTerminal = (t: Pick<LiveTerminal, "name">) => /^(dc|vb)-/.test(t.name ?? "");
+/** The runner's own terminals: this runner's (`dc-`) and an older runner's (`vb-`), on this machine only. A Herdr that
+ *  is connected to another machine (herdr-core over ssh) lists that machine's terminals too, with the host in the
+ *  address (`bugmachine/t6v3`) and the same `dc-` names: they belong to that machine's runner. If this runner closed
+ *  them, that runner opened them again, without end. */
+export const ownTerminal = (t: Pick<LiveTerminal, "name" | "address">) => !t.address.includes("/") && /^(dc|vb)-/.test(t.name ?? "");
 
 /** The name of an agent's terminal: unique among live terminals (≤ 32 characters), per agent and launch. */
 export const terminalName = (agent: string, epoch: number) => `dc-${agent.replace(/^a_/, "").slice(0, 20)}-${epoch}`.slice(0, 32);
@@ -59,11 +64,26 @@ export type KillAgent = { agent_id: string; epoch: number };
 
 /** What to do so that this machine runs exactly `desired`. `machine`: this machine's id (an entry of another machine is
  *  ignored). `kill`: the agents its person removed: their terminals are killed, not closed (an agent in both lists is
- *  desired: the list wins). Kills come first, then closes, reopens and opens; keeps last. */
-export function reconcile(machine: string, desired: DesiredAgent[], terminals: LiveTerminal[], kill: KillAgent[] = []): Action[] {
+ *  desired: the list wins). `relocate`: terminals whose room's folder or Claude Code profile its person changed in the app (the
+ *  runner's POST /folder with restart): reopened like a terminal of an older launch, so the next pass opens them with it.
+ *  It changes where an agent runs, never which agents run. Kills come first, then closes, reopens and opens; keeps last. */
+export function reconcile(
+  machine: string,
+  desired: DesiredAgent[],
+  terminals: LiveTerminal[],
+  kill: KillAgent[] = [],
+  relocate: ReadonlySet<string> = new Set(),
+): Action[] {
   const want = new Map<string, DesiredAgent>();
   for (const d of desired) if (d.machine === machine && !want.has(d.agent_id)) want.set(d.agent_id, d);
-  const mine = terminals.filter(ownTerminal);
+  const desiredByName = new Map([...want.values()].map((d) => [terminalName(d.agent_id, d.epoch), d]));
+  const mine = terminals.filter(ownTerminal).map((t) => {
+    if (t.agent_id || !t.name) return t;
+    // A failed label read can leave a live terminal with only its generated name.
+    const d = desiredByName.get(t.name);
+    if (!d || (t.epoch != null && t.epoch !== d.epoch) || (t.room && t.room !== d.room_id)) return t;
+    return { ...t, agent_id: d.agent_id, epoch: d.epoch, room: d.room_id };
+  });
   const killing = new Map<string, KillAgent>();
   for (const k of kill) if (!want.has(k.agent_id)) killing.set(k.agent_id, k);
   const kills: Action[] = [],
@@ -95,6 +115,10 @@ export function reconcile(machine: string, desired: DesiredAgent[], terminals: L
       continue;
     }
     served.add(d.agent_id);
+    if (relocate.has(t.address)) {
+      reopens.push({ do: "reopen", agent: d, terminal: t, why: "its room's folder or Claude Code profile changed in the app" });
+      continue;
+    }
     keeps.push({ do: "keep", agent: d, terminal: t });
   }
   // Terminals of an older runner (no agent id): reopened for the desired agent of their room, else closed.

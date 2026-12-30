@@ -45,8 +45,8 @@ function triggers(
     .join("\n");
 }
 
-/** Columns that only hold ids derived from what is already logged (refs plan, item 5): writing them (at post, or a
- *  backfill) is not a change a client must refetch, so their UPDATE does not bump rev. */
+/** Columns that only hold ids derived from what is already logged (refs plan, item 5): writing them (at post) is
+ *  not a change a client must refetch, so their UPDATE does not bump rev. */
 export const UNLOGGED_COLUMNS = new Set(["agent_id", "refs"]);
 
 /** The columns whose UPDATE logs, by exclusion: every column of the table but UNLOGGED_COLUMNS. Generated from the

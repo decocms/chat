@@ -1,5 +1,7 @@
 import { parsePersonEvent } from "../../../shared/person";
+import { SESSION_ENDED } from "../../../shared/sessionEnd";
 import { authClock, type AuthClock } from "../auth/owner";
+import { noteRealtime } from "./realtimeState";
 export type PresenceUpdate = {
   people: { email: string; online: boolean }[];
   /** The full list a new socket gets first: it replaces what the app knew. */
@@ -8,7 +10,8 @@ export type PresenceUpdate = {
 export type PersonalNotice =
   | { kind: "account"; book?: string; message?: boolean }
   | { kind: "agents"; book: string }
-  | { kind: "alert"; book: string }
+  /** `unread`: the conversation (`thread`) became unread for you (src/book.ts pingUnread). */
+  | { kind: "alert"; book: string; thread?: string; unread?: boolean }
   | {
       kind: "ring";
       book: string;
@@ -38,7 +41,12 @@ export function decodePersonalNotice(raw: unknown): PersonalNotice | null {
     : event?.t === "agents"
       ? { kind: "agents", book: event.book }
       : event?.t === "alert"
-        ? { kind: "alert", book: event.book }
+        ? {
+            kind: "alert",
+            book: event.book,
+            ...(event.thread ? { thread: event.thread } : {}),
+            ...(event.unread ? { unread: true } : {}),
+          }
         : event?.t === "presence"
           ? { kind: "presence", people: event.people, all: event.all === 1 }
           : event?.t === "room"
@@ -76,8 +84,9 @@ export function createPersonalConnection(options: {
   decode?: (raw: unknown) => PersonalNotice | null;
   onAccount: () => void;
   onAgents: (book: string) => void;
-  /** Something in another room is for you (src/book.ts notify): play the chime. */
-  onAlert?: (book: string) => void;
+  /** Something in another room is for you (src/book.ts notify): play the chime. `unread`: the thread that became
+   *  unread for you, when the alert says so: its red number shows at once. */
+  onAlert?: (book: string, unread?: string) => void;
   /** A DM's call rings me, or stopped ringing (no `from`). */
   onRing?: (
     ring: Omit<Extract<PersonalNotice, { kind: "ring" }>, "kind">,
@@ -92,8 +101,12 @@ export function createPersonalConnection(options: {
   /** A room event for the room open over HTTP. */
   onLive?: (book: string, event: unknown) => void;
   onVisible: () => void;
-  onConnected?: () => void;
+  /** `again`: a socket of this connection opened before (a reconnect, e.g. after a deploy), not the first one. */
+  onConnected?: (again: boolean) => void;
   onDisconnected?: () => void;
+  /** The server closed the socket because the session ended (SESSION_ENDED, src/person.ts), or the socket closed
+   *  before it opened (a refused upgrade: the browser hides its 401). The app checks /api/me. */
+  onRefused?: () => void;
   currentRoom: () => string | null;
   visible: () => boolean;
   listenVisibility: (callback: () => void) => () => void;
@@ -108,6 +121,7 @@ export function createPersonalConnection(options: {
     retry: unknown | null = null,
     stable: unknown | null = null,
     tries = 0,
+    opens = 0,
     unlisten = () => {};
   const clear = (handle: unknown | null) => {
     if (handle !== null) clock.cancel(handle);
@@ -117,11 +131,13 @@ export function createPersonalConnection(options: {
       return;
     const current = createSocket(options.url());
     socket = current;
+    noteRealtime("connecting");
     let opened = false;
     current.onopen = () => {
       if (!active || socket !== current || opened) return;
       opened = true;
-      options.onConnected?.();
+      noteRealtime("open");
+      options.onConnected?.(opens++ > 0);
       clear(stable);
       stable = clock.schedule(() => {
         if (active && socket === current) tries = 0;
@@ -144,7 +160,11 @@ export function createPersonalConnection(options: {
         ))
           options.onAccount();
       } else if (notice.kind === "agents") options.onAgents(notice.book);
-      else if (notice.kind === "alert") options.onAlert?.(notice.book);
+      else if (notice.kind === "alert")
+        options.onAlert?.(
+          notice.book,
+          notice.unread ? (notice.thread ?? "main") : undefined,
+        );
       else if (notice.kind === "ring") {
         const { kind: _kind, ...ring } = notice;
         options.onRing?.(ring);
@@ -157,9 +177,11 @@ export function createPersonalConnection(options: {
         options.onLive?.(notice.book, notice.event);
       else options.onPresence?.({ people: notice.people, all: notice.all });
     };
-    current.onclose = () => {
+    current.onclose = (event) => {
       if (!active || socket !== current) return;
       socket = null;
+      if (!opened || event?.code === SESSION_ENDED) options.onRefused?.();
+      noteRealtime("closed");
       clear(stable);
       stable = null;
       options.onDisconnected?.();
@@ -170,7 +192,8 @@ export function createPersonalConnection(options: {
             retry = null;
             connect();
           },
-          Math.min(30_000, 1000 * 2 ** tries++),
+          // Jittered (x0.5-1.5): a deploy closes every socket at once, and they must not all come back in one second.
+          Math.min(30_000, 1000 * 2 ** tries++) * (0.5 + Math.random()),
         );
       }
     };

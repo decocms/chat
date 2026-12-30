@@ -28,5 +28,7 @@ export function bookSocketUrl(
   if (query("call") === "1") url += "&call=1";
   // The Home Inbox's look at one item (Book.isPeekSocket): the room, live, but opening it is not reading it.
   if (query("peek") === "1") url += "&peek=1";
+  // A look that reads its thread (Book.isReadingPeek): the Inbox's open thread.
+  if (query("peek") === "1" && query("reads") === "1") url += "&reads=1";
   return url;
 }

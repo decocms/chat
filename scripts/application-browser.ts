@@ -57,6 +57,7 @@ declare global {
 }
 import { auditDirectMcp } from "./direct-mcp-browser";
 import { auditInlineAppOpen } from "./inline-app-open-browser";
+import { settleAnimations } from "./studio-browser";
 import { auditDocumentAnswers } from "./doc-answer-browser";
 import { auditApplicationProfiles } from "./application-profiles";
 import {
@@ -65,6 +66,7 @@ import {
   writeDictationTone,
 } from "./dictation-browser";
 import { auditAppNavigation } from "./app-navigation-probe";
+import { auditPhoneRoomBar } from "./phone-room-bar-browser";
 import {
   auditApplicationLifecycle,
   type ApplicationSockets,
@@ -451,8 +453,19 @@ async function post(
   return result.id;
 }
 /** A thread's row in the room sidebar's inbox (InboxList, GA in #863; the old EpicTree's [data-epic-thread] is gone).
- *  "Pra você" may hide a thread that does not wait on you: then "Todas" shows every thread. */
+ *  "Pra você" may hide a thread that does not wait on you: then "Todas" shows every thread. Phones have no room
+ *  sidebar (msg 3135): the app goes to the thread as a link in the room does (a history entry, no reload). */
 export async function openSidebarThread(page: Page, thread: string) {
+  if ((page.viewportSize()?.width ?? 1440) <= 900) {
+    await page.evaluate((thread) => {
+      const url = new URL(location.href);
+      url.searchParams.set("t", thread);
+      url.hash = "";
+      history.pushState(null, "", url);
+      dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    }, thread);
+    return;
+  }
   const row = page.locator(`[data-inbox-row="${thread}"]`).first();
   if (!(await row.isVisible()))
     await page
@@ -465,14 +478,24 @@ export async function openIntegratedSidebar(page: Page) {
   const layout = page.locator("[data-room-layout]");
   await expect(layout).toBeVisible();
   if ((page.viewportSize()?.width ?? 1440) <= 900) {
-    if ((await layout.getAttribute("data-sheet")) !== "side")
-      // Phones: the header's title button (room · thread ▾) opens the list.
-      await page.locator("[data-room-bar] [data-phone-title]").click();
-    await expect(layout).toHaveAttribute("data-sheet", "side");
+    // A room opened by itself lands on its threads list (`?threads=1`, Gimenes msg 4096), which a phone draws as its
+    // threads panel: the foot bar's Chat swaps it for the main chat in place, as a person does.
+    const list = page.locator("[data-room-threads-panel]");
+    if (await list.isVisible()) {
+      await page
+        .locator('[data-phone-thread-bar] [data-phone-thread-item="chat"]')
+        .click();
+      await expect(list).toHaveCount(0);
+    }
+    // Phones have no threads drawer (Gimenes, df22340d msg 3135): a tap on the title opens nothing.
+    const sheet = await layout.getAttribute("data-sheet");
+    await page.locator("[data-room-bar] [data-phone-title]").click();
+    await page.waitForTimeout(300);
+    await expect.poll(() => layout.getAttribute("data-sheet")).toBe(sheet);
+    await expect(page.locator("[data-room-sidebar]")).toHaveCount(0);
   } else {
-    const expand = page
-      .locator("[data-room-sidebar-panel]")
-      .getByRole("button", { name: /^(Open menu|Abrir menu)$/ });
+    // The threads bar closed (◧, B): ◧ pins it open again.
+    const expand = page.locator("[data-threads-toggle][data-closed]");
     if (await expand.isVisible()) await expand.click();
   }
 }
@@ -586,6 +609,9 @@ try {
       assert(joined.ok(), `Join status ${joined.status()}`);
       // Agents start off in a room (#658): the owner switches the fixture agent on.
       await agent.switchOn(roomA);
+      // The rail draws only the rooms where your agent is on, starred, unread or open (#1592, railActivity.ts); the
+      // rest fold into "Outras salas (N)". The second room needs its own tile on the rail for the navigation below.
+      await agent.switchOn(roomB);
       epic = z.object({ epic_id: z.string() }).parse(
         await agent("start_thread", {
           room_id: roomA,
@@ -689,8 +715,13 @@ try {
   await step(
     "Home → room/thread/Back with app-owned room and thread drafts",
     async () => {
+      // A computer's `/` lands in the smart Inbox's room, in place of `/` in the history (#1352, Pamela 2026-12-17).
+      const smartInbox = /\/b\/si[0-9a-f]{20}(?:[?#]|$)/;
       await a.goto(`${base}/`);
-      await expect(a.locator('[data-view="home"]')).toBeVisible();
+      await a.waitForURL(smartInbox);
+      await expect(
+        a.locator("[data-home-sidebar] [data-list-pills]"),
+      ).toBeVisible();
       const freshVersion = MeResult.parse(
         await (await owner.context.request.get(`${base}/api/me`)).json(),
       ).v;
@@ -717,12 +748,16 @@ try {
       await a.goBack();
       await expectThread(a, roomA);
       await expect(composer).toHaveValue(`Root draft ${token}`);
+      // The rail's cube is your smart Inbox (everyone since 2026-12-15): "Inbox", or "Inbox · an agent is working"
+      // while a room's agent is busy (#502). It opens your own room, made on the first open, beside its pills (Pra você, DMs, ...).
       await a
         .locator('[data-view="room-navigation"]')
-        // The rail's cube: "Inbox", or "Inbox · an agent is working" while a room's agent is busy (#502).
         .getByRole("button", { name: /^Inbox(?: · an agent is working)?$/ })
         .click();
-      await expect(a.locator('[data-view="home"]')).toBeVisible();
+      await a.waitForURL(smartInbox);
+      await expect(
+        a.locator("[data-home-sidebar] [data-list-pills]"),
+      ).toBeVisible();
       await a
         .locator(`[data-view="room-navigation"] [data-room-id="${roomB}"] a`)
         .click();
@@ -730,7 +765,7 @@ try {
       await expect(composer).toHaveValue("");
       await composer.fill(`Second room draft ${token}`);
       await a.goBack();
-      await expect(a.locator('[data-view="home"]')).toBeVisible();
+      await a.waitForURL(smartInbox);
       await a.goBack();
       await expect(a.locator("[data-room-layout]")).toBeVisible();
       await expect(composer).toHaveValue(`Root draft ${token}`);
@@ -1194,10 +1229,16 @@ try {
           .click();
         await expect.poll(() => new URL(a.url()).pathname).toBe("/b/" + id);
         await expect(a.locator("[data-room-layout]")).toBeVisible();
-        // A room opened from the rail reopens the thread you left there (#473); the room's name goes to main.
+        // A room opened from the rail opens on its threads list (`?threads=1`, Gimenes msg 4096): on a computer the main
+        // chat with the list beside it. An older build reopened the thread you left (#473): the room's name goes to main.
         if (!thread && new URL(a.url()).searchParams.has("t")) {
-          await openIntegratedSidebar(a);
-          await a.locator("[data-room-home]").first().click();
+          // Phones: ← in a thread goes to the room's main (no room sidebar there, msg 3135).
+          if ((a.viewportSize()?.width ?? 1440) <= 900)
+            await a.locator("[data-room-bar] [data-phone-back]").click();
+          else {
+            await openIntegratedSidebar(a);
+            await a.locator("[data-room-home]").first().click();
+          }
         }
         await expectThread(a, id);
         await expect(a.locator("[data-composer] #input")).toBeVisible();
@@ -1248,6 +1289,9 @@ try {
   await independentAudit("fire-gesture", async () => {
     report.dictation = await auditDictation(profileFixture);
   });
+  await independentAudit("phone-room-bar", () =>
+    auditPhoneRoomBar(profileFixture, agent),
+  );
   await independentAudit("profiles", async () => {
     report.profileAudit = await auditApplicationProfiles(profileFixture);
   });
@@ -1293,6 +1337,152 @@ try {
       "passed",
       "Document answer consistency audit must pass",
     );
+  });
+  await independentAudit("refused-room", async () => {
+    // Its screens are in Portuguese, the app's first language.
+    await peer.context.addCookies([
+      { name: "vb_lang", value: "pt", url: base },
+    ]);
+    const page = await peer.context.newPage();
+    page.on("pageerror", (error) =>
+      errors.push(localBrowserError(error, base)),
+    );
+    // As a link in the app does: no reload, so the server's page for people outside the room does not answer.
+    const go = (path: string) =>
+      page.evaluate((path) => {
+        history.pushState(null, "", path);
+        dispatchEvent(new PopStateEvent("popstate", { state: null }));
+      }, path);
+    const status = (phase: string) =>
+      page.locator(`[data-room-status="${phase}"]`);
+    /** The page of this status, on a computer and a phone, light and dark. */
+    const screens = async (phase: string) => {
+      for (const width of [1440, 390])
+        for (const theme of ["light", "dark"]) {
+          await page.setViewportSize({ width, height: 1000 });
+          await page.evaluate((theme) => {
+            document.documentElement.dataset.theme = theme;
+          }, theme);
+          await expect(status(phase)).toBeVisible();
+          await settleAnimations(page);
+          await page.screenshot({
+            path: `${output}/room-${phase}-${theme}-${width}.png`,
+          });
+        }
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.evaluate(() => {
+        document.documentElement.dataset.theme = "light";
+      });
+    };
+    const newRoom = async () =>
+      CreateRoomResult.parse(
+        await (
+          await owner.context.request.post(`${base}/api/books`, {
+            headers: { origin: base },
+            data: { title: `Refused room ${token}` },
+          })
+        ).json(),
+      ).id;
+    const letIn = async (id: string) => {
+      for (const [context, path, data] of [
+        [owner.context, "members", { email: peerEmail }],
+        [peer.context, "invite", { yes: true }],
+      ] as const)
+        assert(
+          (
+            await context.request.post(`${base}/api/books/${id}/${path}`, {
+              headers: { origin: base },
+              data,
+            })
+          ).ok(),
+        );
+    };
+    const room = await newRoom();
+    await step("a room that refuses you says so, and asks once", async () => {
+      await page.goto(base);
+      await expect(page.locator("[data-app-shell]")).toBeVisible();
+      let asked = 0;
+      page.on("request", (request) => {
+        if (request.postData()?.includes('"room.get"')) asked++;
+      });
+      await go(`/b/${room}?t=main`);
+      await expect(status("unavailable")).toBeVisible();
+      await expect(status("unavailable")).toContainText(
+        /You do not have access to this room\.|Você não tem acesso a esta sala\./,
+      );
+      const before = asked;
+      await page.waitForTimeout(2_500);
+      assert.equal(asked, before, "A refused room is not asked again");
+      await screens("unavailable");
+    });
+    await step("invited, Try again opens it", async () => {
+      await letIn(room);
+      await status("unavailable")
+        .getByRole("button", { name: /^(Try again|Tentar de novo)$/ })
+        .click();
+      await expect(page.locator("[data-room-layout]")).toBeVisible();
+    });
+    await step(
+      "no network is not a refusal: it loads, then opens",
+      async () => {
+        // Never opened here: a room with a saved copy shows it without the network.
+        const other = await newRoom();
+        await letIn(other);
+        await page.route("**/api/rpc", (route) => route.abort());
+        await go(`/b/${other}?t=main`);
+        await expect(status("loading")).toBeVisible();
+        await page.waitForTimeout(2_500);
+        await expect(status("loading")).toBeVisible();
+        await page.unroute("**/api/rpc");
+        await expect(page.locator("[data-room-layout]")).toBeVisible();
+      },
+    );
+    await step(
+      "a thread newer than the saved room opens, and is never called gone",
+      async () => {
+        const id = token.slice(0, 8);
+        const gone = page.getByText(
+          /This thread no longer exists\.|Esta thread não existe mais\./,
+        );
+        await go(`/b/${room}?t=main`);
+        await expect(page.locator("[data-room-layout]")).toBeVisible();
+        await page.waitForTimeout(1_500); // The saved copy is written.
+        await go("/");
+        await expect(page.locator("[data-room-layout]")).toHaveCount(0);
+        const made = await owner.context.request.post(`${base}/api/rpc`, {
+          headers: { origin: base },
+          data: {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "room.command",
+            params: {
+              room,
+              command: { t: "epic", id, title: `New thread ${token}` },
+            },
+          },
+        });
+        assert(made.ok());
+        assert(!("error" in ((await made.json()) as object)));
+        await page.route("**/api/rpc", (route) => route.abort());
+        await go(`/b/${room}?t=${id}&inbox=1`);
+        await expect(status("loading")).toBeVisible();
+        await expect(gone).toHaveCount(0);
+        await expect(status("stalled")).toBeVisible({ timeout: 15_000 });
+        await expect(gone).toHaveCount(0);
+        await screens("stalled");
+        await page.unroute("**/api/rpc");
+        await status("stalled")
+          .getByRole("button", { name: /^(Try again|Tentar de novo)$/ })
+          .click();
+        await expect(page.locator("[data-room-layout]")).toContainText(
+          `New thread ${token}`,
+        );
+        await expect(gone).toHaveCount(0);
+        await go(`/b/${room}?t=00000000`);
+        await expect(gone.first()).toBeVisible();
+      },
+    );
+    await page.close();
   });
   await independentAudit("page-errors", async () => {
     assert.deepEqual(errors, []);

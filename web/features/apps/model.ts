@@ -1,9 +1,18 @@
 import type { Room, Attachment } from "../../../shared/room";
 import type { Connection } from "../../../shared/schemas";
-import { OLD_APP_COMPOSE, OLD_APP_REFERENCE } from "./legacy";
-export type AppTarget = { connection: string; tool: string };
+import {
+  formatAppArgs,
+  splitAppRef,
+  type AppArgs,
+} from "../../../shared/appArgs";
+/** args: default input of the opening tool call (`?org=acme` in a marker, pin or app_open). */
+export type AppTarget = { connection: string; tool: string; args?: AppArgs };
 /** OAuth returns identify a connection catalog, not an invented tool to run. */
-export type AppRouteTarget = { connection: string; tool?: string };
+export type AppRouteTarget = {
+  connection: string;
+  tool?: string;
+  args?: AppArgs;
+};
 const appConnection = /^(?:room|[a-f0-9]{12})$/;
 const appTool = /^[\w.-]{1,100}$/;
 export function appRouteHash(target: AppRouteTarget): string | null {
@@ -14,14 +23,19 @@ export function appRouteHash(target: AppRouteTarget): string | null {
       (typeof target.tool !== "string" || !appTool.test(target.tool)))
   )
     return null;
-  return `#app:${target.connection}${target.tool === undefined ? "" : "/" + target.tool}`;
+  const query = target.tool === undefined ? "" : formatAppArgs(target.args);
+  return `#app:${target.connection}${target.tool === undefined ? "" : "/" + target.tool}${query ? "?" + query : ""}`;
 }
 export function appRouteTarget(hash: string): AppRouteTarget | null {
-  const match = /^#app:([^/]+)(?:\/([^/]+))?$/.exec(hash);
-  if (!match) return null;
+  if (!hash.startsWith("#app:")) return null;
+  const { target: path, args } = splitAppRef(hash.slice(5));
+  const match = /^([^/]+)(?:\/([^/]+))?$/.exec(path);
+  if (!match || !args) return null;
+  if (match[2] === undefined && Object.keys(args).length) return null;
   const target = {
     connection: match[1]!,
     ...(match[2] !== undefined ? { tool: match[2] } : {}),
+    ...(Object.keys(args).length ? { args } : {}),
   };
   return appRouteHash(target) ? target : null;
 }
@@ -72,6 +86,7 @@ export function appIdentity(
         app.tool,
         connection.auth,
         connection.signed_in,
+        connection.studio_session,
       ])
     : null;
 }
@@ -119,20 +134,14 @@ export function appDraft(content: readonly AppMessageBlock[]): AppDraft | null {
   const blocks = content.filter((block) => block.type === "text");
   if (
     !blocks.length ||
-    !blocks.every(
-      (block) =>
-        block._meta?.[APP_COMPOSE] === true ||
-        block._meta?.[OLD_APP_COMPOSE] === true,
-    )
+    !blocks.every((block) => block._meta?.[APP_COMPOSE] === true)
   )
     return null;
   let room = 4000;
   const quotes: AppDraft["quotes"] = [],
     lines: string[] = [];
   for (const block of blocks) {
-    const label = referenceLabel(
-        block._meta?.[APP_REFERENCE] ?? block._meta?.[OLD_APP_REFERENCE],
-      ),
+    const label = referenceLabel(block._meta?.[APP_REFERENCE]),
       text = (block.text ?? "").slice(0, room);
     room -= text.length;
     if (label && text.trim()) quotes.push({ label, text: text.trim() });

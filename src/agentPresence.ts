@@ -6,6 +6,11 @@
 // The hub also says which sessions live on the machine (its listeners, while their Claude process lives) when that set
 // changes: {t:"sessions", ids} (applyLiveSessions). An agent whose session is not in the set ended (one Claude exited).
 // A session that calls again is live again (src/agentEntity.ts refresh).
+// Each time one of these ends or downs agents, it writes an `agent_session_end` event (src/track.ts): which agents, the
+// cause (sessions: the hub's list left them out; socket: the hub's socket closed) and, for a list, how many sessions it
+// had. Many agents of one machine in one event is a machine-wide cause, not one Claude that exited.
+
+import { track } from "./track";
 
 /** The hub's ping (cli/deco-chat.ts hub). */
 export const HUB_PING = 45_000;
@@ -29,18 +34,30 @@ export function machineDownSince(sockets: HubSocket[], machine: string, now: num
 }
 
 /** The part of D1 used here (also type-checked without the Workers types, for the tests). */
-type Stmt = { bind(...values: unknown[]): Stmt; run(): Promise<{ meta: { changes: number } }> };
+type Stmt = { bind(...values: unknown[]): Stmt; run(): Promise<{ meta: { changes: number } }>; all<T = unknown>(): Promise<{ results: T[] }> };
 type Db = { prepare(sql: string): Stmt };
 
 const AGENT_ROW = `id LIKE 'a!_%' ESCAPE '!'`;
 
+/** The `agent_session_end` event of the agents that one report ended or downed (none: no event). */
+async function trackEnded(db: Db, email: string, machine: string, ended: { id: string }[], dims: { cause: "sessions" | "socket"; reported?: number }) {
+  if (!ended.length) return;
+  await track({ DB: db }, "agent_session_end", {
+    user: email,
+    dims: { machine, ...dims, n: ended.length, agents: ended.map((r) => r.id).join(",") },
+  });
+}
+
 /** The machine's hub socket closed: its live agents are down. */
 export async function markMachineDown(db: Db, email: string, machine: string, now = Date.now()): Promise<number> {
-  const r = await db
-    .prepare(`UPDATE agents SET state = 'down', ended_at = ?1, end_reason = 'socket' WHERE email = ?2 AND machine_id = ?3 AND state = 'live' AND ${AGENT_ROW}`)
-    .bind(now, email, machine)
-    .run();
-  return r.meta.changes;
+  const down = (
+    await db
+      .prepare(`UPDATE agents SET state = 'down', ended_at = ?1, end_reason = 'socket' WHERE email = ?2 AND machine_id = ?3 AND state = 'live' AND ${AGENT_ROW} RETURNING id`)
+      .bind(now, email, machine)
+      .all<{ id: string }>()
+  ).results;
+  await trackEnded(db, email, machine, down, { cause: "socket" });
+  return down.length;
 }
 
 /** Session (connection) ids the hub may report. */
@@ -51,13 +68,15 @@ const CONN = /^s_[a-f0-9]{32}$/;
 export async function applyLiveSessions(db: Db, email: string, machine: string, raw: unknown, now = Date.now()): Promise<number> {
   const ids = (Array.isArray(raw) ? raw : []).filter((x): x is string => typeof x === "string" && CONN.test(x)).slice(0, 100);
   const list = ids.length ? ids.map((_, i) => `?${i + 4}`).join(",") : "''";
-  const ended = await db
-    .prepare(
-      `UPDATE agents SET state = 'ended', ended_at = ?1, end_reason = 'exited'
-       WHERE email = ?2 AND machine_id = ?3 AND state = 'live' AND ${AGENT_ROW} AND (conn_id IS NULL OR conn_id NOT IN (${list}))`,
-    )
-    .bind(now, email, machine, ...ids)
-    .run();
+  const ended = (
+    await db
+      .prepare(
+        `UPDATE agents SET state = 'ended', ended_at = ?1, end_reason = 'exited'
+         WHERE email = ?2 AND machine_id = ?3 AND state = 'live' AND ${AGENT_ROW} AND (conn_id IS NULL OR conn_id NOT IN (${list})) RETURNING id`,
+      )
+      .bind(now, email, machine, ...ids)
+      .all<{ id: string }>()
+  ).results;
   const back = ids.length
     ? await db
         .prepare(
@@ -67,13 +86,15 @@ export async function applyLiveSessions(db: Db, email: string, machine: string, 
         .bind(now, email, machine, ...ids)
         .run()
     : { meta: { changes: 0 } };
-  return ended.meta.changes + back.meta.changes;
+  await trackEnded(db, email, machine, ended, { cause: "sessions", reported: ids.length });
+  return ended.length + back.meta.changes;
 }
 
 
-/** Drop heartbeats for rooms the hub stopped listening to. A newer heartbeat wins a late stop. */
-export async function expireRoomListeners(db: Db, email: string, machine: string, raw: unknown[], now = Date.now()): Promise<string[]> {
-  const rooms = new Set<string>();
+/** Drop heartbeats for rooms the hub stopped listening to. A newer heartbeat wins a late stop. Each (agent, room) that
+ *  stopped, once. */
+export async function expireRoomListeners(db: Db, email: string, machine: string, raw: unknown[], now = Date.now()): Promise<{ book: string; agent: string }[]> {
+  const rooms = new Map<string, { book: string; agent: string }>();
   for (const item of raw.slice(0, 20)) {
     const { agent, book, at } = item && typeof item === "object" ? item as { agent?: unknown; book?: unknown; at?: unknown } : {};
     if (typeof agent !== "string" || !CONN.test(agent) || typeof book !== "string" || !/^[a-z0-9]{6,40}$/.test(book)
@@ -84,7 +105,7 @@ export async function expireRoomListeners(db: Db, email: string, machine: string
       .bind(agent, book, cutoff, email, machine).run();
     const legacy = await db.prepare(`UPDATE agents SET listen_room = NULL, listening_at = NULL WHERE id = ?1 AND listen_room = ?2 AND listening_at <= ?3 AND email = ?4 AND machine_id = ?5`)
       .bind(agent, book, cutoff, email, machine).run();
-    if (expired.meta.changes || legacy.meta.changes) rooms.add(book);
+    if (expired.meta.changes || legacy.meta.changes) rooms.set(`${agent} ${book}`, { book, agent });
   }
-  return [...rooms];
+  return [...rooms.values()];
 }

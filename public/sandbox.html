@@ -1,0 +1,161 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <title>deco MCP Apps sandbox (local copy)</title>
+    <style>
+      html, body { margin: 0; height: 100vh; width: 100vw; background: transparent; }
+      body { display: flex; flex-direction: column; }
+      * { box-sizing: border-box; }
+      iframe { background: transparent; border: 0 none transparent; padding: 0; overflow: hidden; flex-grow: 1; color-scheme: inherit; }
+    </style>
+  </head>
+  <body>
+    <script>
+      // Local copy of decocms/sandbox public/sandbox.html for development and the browser tests only: it runs only
+      // under http://localhost / 127.0.0.1 hosts. Production uses https://<label>.apps.decocms.com/sandbox.html.
+      // MCP Apps sandbox proxy (double-iframe architecture).
+      // Spec: modelcontextprotocol/ext-apps specification/draft/apps.mdx "Rendering the MCP App".
+      //
+      //   Host (chat.decocms.com) <-> this proxy (*.apps.decocms.com) <-> View (inner iframe, same origin as proxy)
+      //
+      // Host allowlist (keep in sync with frame-ancestors in public/_headers). Patterns: exact origins, "https://*.example.com" (any subdomain depth)
+      // and "http://localhost:*" (any port).
+      (function () {
+        "use strict";
+        var CONFIG = {
+          allowed: ["http://localhost:*", "http://127.0.0.1:*"],
+          denied: ["http://*.localhost:*"]
+        };
+        var PROXY_READY = "ui/notifications/sandbox-proxy-ready";
+        var RESOURCE_READY = "ui/notifications/sandbox-resource-ready";
+        var SANDBOX_PREFIX = "ui/notifications/sandbox-";
+
+        function patternToRegExp(p) {
+          var esc = p.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+          esc = esc.replace("://*\\.", "://(?:[a-z0-9-]+\\.)+").replace(/:\*$/, "(?::\\d+)?");
+          return new RegExp("^" + esc + "$", "i");
+        }
+        function matches(list, origin) {
+          for (var i = 0; i < list.length; i++) if (patternToRegExp(list[i]).test(origin)) return true;
+          return false;
+        }
+        function isAllowedHost(origin) {
+          return !!origin && origin !== "null" && matches(CONFIG.allowed, origin) && !matches(CONFIG.denied, origin);
+        }
+
+        if (window.self === window.top) {
+          document.body.textContent = "deco MCP Apps sandbox: this page only works inside an iframe.";
+          return;
+        }
+
+        // Determine the embedding (host) origin: ancestorOrigins (Chromium/WebKit) or referrer.
+        var hostOrigin = null;
+        try {
+          if (location.ancestorOrigins && location.ancestorOrigins.length) hostOrigin = location.ancestorOrigins[0];
+        } catch (e) {}
+        if (!hostOrigin && document.referrer) {
+          try { hostOrigin = new URL(document.referrer).origin; } catch (e) {}
+        }
+        if (!isAllowedHost(hostOrigin)) {
+          console.error("[sandbox] embedding origin not allowed:", hostOrigin);
+          return;
+        }
+        var OWN_ORIGIN = location.origin;
+
+        // Self-test: we must NOT be able to touch the host window.
+        try {
+          void window.top.document;
+          console.error("[sandbox] not isolated from top window; refusing to run");
+          return;
+        } catch (e) { /* expected SecurityError */ }
+
+        var inner = document.createElement("iframe");
+        inner.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms");
+        inner.setAttribute("title", "MCP App");
+        document.body.appendChild(inner);
+
+        function sanitizeDomains(list) {
+          if (!Array.isArray(list)) return [];
+          return list.filter(function (d) {
+            return typeof d === "string" && /^(https?|wss?):\/\/[a-z0-9*.:\-\[\]]+(\/[^\s;,'"]*)?$/i.test(d);
+          });
+        }
+        // frameDomains alone may also be the bare scheme "https:" (any https page): a site editor frames a preview
+        // whose host no fixed list can know (same rule as deco.chat's cspFor).
+        function frameSources(list) {
+          var anyHttps = Array.isArray(list) && list.indexOf("https:") !== -1 ? ["https:"] : [];
+          return anyHttps.concat(sanitizeDomains(list));
+        }
+        function buildCsp(csp) {
+          csp = csp || {};
+          var res = sanitizeDomains(csp.resourceDomains).join(" ");
+          var con = sanitizeDomains(csp.connectDomains).join(" ");
+          var frm = frameSources(csp.frameDomains).join(" ");
+          var base = sanitizeDomains(csp.baseUriDomains).join(" ");
+          return [
+            "default-src 'self' 'unsafe-inline'",
+            ("script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data: " + res).trim(),
+            ("style-src 'self' 'unsafe-inline' blob: data: " + res).trim(),
+            ("img-src 'self' data: blob: https: " + res).trim(),
+            ("font-src 'self' data: blob: " + res).trim(),
+            ("media-src 'self' data: blob: " + res).trim(),
+            ("connect-src 'self' " + con).trim(),
+            ("worker-src 'self' blob: " + res).trim(),
+            frm ? "frame-src " + frm : "frame-src 'none'",
+            "object-src 'none'",
+            base ? "base-uri " + base : "base-uri 'self'"
+          ].join("; ");
+        }
+        function escapeAttr(s) {
+          return s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+        }
+        // Inject the app CSP as the first element of <head> (meta CSP applies to everything after it).
+        function withCsp(html, csp) {
+          var meta = '<meta http-equiv="Content-Security-Policy" content="' + escapeAttr(buildCsp(csp)) + '">';
+          if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, function (m) { return m + meta; });
+          if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, function (m) { return m + "<head>" + meta + "</head>"; });
+          if (/^\s*<!doctype[^>]*>/i.test(html)) return html.replace(/^\s*<!doctype[^>]*>/i, function (m) { return m + meta; });
+          return meta + html;
+        }
+        var PERMISSIONS = { camera: "camera", microphone: "microphone", geolocation: "geolocation", clipboardWrite: "clipboard-write" };
+        function allowAttribute(perms) {
+          if (!perms || typeof perms !== "object") return "";
+          return Object.keys(PERMISSIONS).filter(function (k) { return perms[k]; }).map(function (k) { return PERMISSIONS[k]; }).join("; ");
+        }
+
+        window.addEventListener("message", function (event) {
+          var data = event.data;
+          if (event.source === window.parent) {
+            if (event.origin !== hostOrigin) {
+              console.error("[sandbox] rejecting message from", event.origin, "expected", hostOrigin);
+              return;
+            }
+            if (data && data.method === RESOURCE_READY) {
+              var p = data.params || {};
+              if (typeof p.sandbox === "string") inner.setAttribute("sandbox", p.sandbox);
+              var allow = allowAttribute(p.permissions);
+              if (allow) inner.setAttribute("allow", allow);
+              if (typeof p.html === "string") {
+                var html = withCsp(p.html, p.csp);
+                var doc = inner.contentDocument || (inner.contentWindow && inner.contentWindow.document);
+                if (doc) { doc.open(); doc.write(html); doc.close(); }
+                else inner.srcdoc = html;
+              }
+              return;
+            }
+            if (data && typeof data.method === "string" && data.method.indexOf(SANDBOX_PREFIX) === 0) return;
+            if (inner.contentWindow) inner.contentWindow.postMessage(data, "*");
+          } else if (event.source === inner.contentWindow) {
+            if (event.origin !== OWN_ORIGIN && event.origin !== "null") return;
+            if (data && typeof data.method === "string" && data.method.indexOf(SANDBOX_PREFIX) === 0) return;
+            window.parent.postMessage(data, hostOrigin);
+          }
+        });
+
+        window.parent.postMessage({ jsonrpc: "2.0", method: PROXY_READY, params: {} }, hostOrigin);
+      })();
+    </script>
+  </body>
+</html>

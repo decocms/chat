@@ -1,5 +1,6 @@
 import * as z from "zod/mini";
 import type { Attachment, Room } from "../../../shared/room";
+import { previewImage, servedType } from "../../../shared/composition";
 export const FileTarget = z.object({
   roomId: z.string().check(z.regex(/^[a-z0-9]{6,40}$/)),
   id: z.string().check(z.regex(/^[0-9a-f]{1,64}$/)),
@@ -83,8 +84,8 @@ export function fileVersions(
     .map((item) => item.file);
 }
 export function viewerKind(type: string, name: string): ViewerKind {
-  const mime = type.split(";")[0]!.trim().toLowerCase();
-  if (mime.startsWith("image/") && mime !== "image/svg+xml") return "image";
+  const mime = servedType(type, name).split(";")[0]!.trim().toLowerCase();
+  if (previewImage(mime)) return "image";
   if (mime.startsWith("audio/")) return "audio";
   if (mime === "text/html") return "html";
   if (mime === "application/pdf") return "pdf";

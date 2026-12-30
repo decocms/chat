@@ -3,11 +3,9 @@
   "include": [
     "web/app-document/*.ts",
     "scripts/build-app-document.ts",
-    "scripts/app-document-build.test.ts",
     "scripts/app-document-browser.ts",
     "scripts/app-document-adversarial-browser.ts",
     "scripts/app-document-watch.ts",
-    "scripts/app-document-watch.test.ts",
     "scripts/dev-app.ts"
   ]
 }

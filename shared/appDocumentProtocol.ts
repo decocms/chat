@@ -1,7 +1,5 @@
-import { LEGACY_APP_DOCUMENT_CHANNEL } from "./legacy";
-
 /** Only opaque references cross WindowProxy; document data stays on the claimed port. */
-export const APP_DOCUMENT_CHANNEL = LEGACY_APP_DOCUMENT_CHANNEL;
+export const APP_DOCUMENT_CHANNEL = "deco-chat.app-document.v1";
 export const APP_DOCUMENT_NONCE_PLACEHOLDER =
   "__DECO_CHAT_APP_DOCUMENT_NONCE__";
 /** Public routing label, not a grant. Set it before inserting the iframe. */

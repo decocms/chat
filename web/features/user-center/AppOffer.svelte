@@ -4,6 +4,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
+  import { browserAppOffer } from "../download/platform";
   /**
    * "Instale o app", a notice of the user center on desktop (Gimenes #5843):
    * it shows while none of your computers runs the deco.chat menu bar app
@@ -14,9 +15,15 @@
    * (/download). × hides it on this browser for 14 days. The row goes away by itself
    * when the app's runner checks in (the next read of /api/me/app).
    * macOS (Dec 2026): the app is the desktop client (decocms/chat-desktop) and
-   * the menu bar app in one, so the row says so in one line. Next to Copiar
-   * (macOS and Linux) a download icon opens /download, which picks the file
-   * for this computer, for people who won't open a terminal.
+   * the menu bar app in one, so the row says so. The title and the line open
+   * /download, which picks the file for this computer (and also has the
+   * Terminal line), for people who won't open a terminal. The row has one
+   * button (Copiar, or Baixar on Windows) and the × shows in the icon's place,
+   * so the words are never cut at the sidebar's width: they wrap.
+   * Only on a computer (appOfferFor): a phone or a tablet never gets the
+   * desktop app's row, even in the desktop layout (an iPad says "Macintosh");
+   * Android has its own Play offer (InstallCard), iPhone and iPad nothing
+   * (Pamela, deco.chat thread bb0e1b19, 2026-12-21).
    */
   let {
     installed,
@@ -32,6 +39,7 @@
   /** The download page (web/features/download): the right file for this computer, and the first-open steps. */
   const DOWNLOAD = "/download";
   const en = $derived(lang === "en");
+  const computer = browserAppOffer() === "computer";
   const windows = /^win|windows/i.test(
     navigator.platform || navigator.userAgent,
   );
@@ -82,40 +90,42 @@
   );
 </script>
 
-<Notice show={installed === false && !hidden}
+<Notice show={computer && installed === false && !hidden}
   ><div
     data-app-offer
     role="region"
     aria-label={en ? "Install the app" : "Instale o app"}
     class="group flex min-h-12 min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 font-sans text-foreground hover:bg-sidebar-accent"
   >
-    <span
-      aria-hidden="true"
-      class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent text-muted-foreground"
-      ><Icon icon="app-laptop" size={16} /></span
-    ><span class="grid min-w-0 flex-1"
-      ><span class="truncate text-sm font-medium"
-        >{en ? "Install the app" : "Instale o app"}</span
+    <!-- On hover the × takes the icon's place, so the words keep their width and the row keeps its height. --><span
+      class="flex size-7 shrink-0 items-center justify-center"
       ><span
-        class={[
-          "truncate text-xs text-muted-foreground",
-          copied === "failed" && "select-all font-mono",
-        ]}
-        title={line}>{line}</span
-      ></span
-    ><!-- After Copiar the × steps aside, so "Cole no Terminal" shows in full. -->{#if copied !== "ok"}<IconButton
+        aria-hidden="true"
+        class="flex size-7 items-center justify-center rounded-lg bg-sidebar-accent text-muted-foreground group-hover:hidden group-focus-within:hidden [@media(hover:none)]:hidden"
+        ><Icon icon="app-laptop" size={16} /></span
+      ><IconButton
         label={en ? "Not now" : "Agora não"}
         size="icon-xs"
         class="hidden group-hover:inline-flex group-focus-within:inline-flex [@media(hover:none)]:inline-flex"
         onclick={(event) => {
           if (event.currentTarget.isConnected) hide();
         }}><Icon icon="x" /></IconButton
-      >{/if}{#if !windows && copied !== "ok"}<IconButton
-        label={en ? "Download the app" : "Baixar o app"}
-        size="icon-xs"
-        href={DOWNLOAD}
-        target="_blank"><Icon icon="download-01" /></IconButton
-      >{/if}{#if windows}<Button size="xs" href={DOWNLOAD} target="_blank"
+      ></span
+    ><!-- The failed line is the command to select by hand, so the words stop being a link. --><a
+      href={copied === "failed" ? undefined : DOWNLOAD}
+      target="_blank"
+      class="grid min-w-0 flex-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      ><span class="text-sm font-medium break-words"
+        >{en ? "Install the app" : "Instale o app"}</span
+      ><span
+        class={[
+          "text-xs text-muted-foreground",
+          copied === "failed"
+            ? "select-all break-all font-mono"
+            : "break-words",
+        ]}>{line}</span
+      ></a
+    >{#if windows}<Button size="xs" href={DOWNLOAD} target="_blank"
         >{en ? "Download" : "Baixar"}</Button
       >{:else}<Button
         size="xs"

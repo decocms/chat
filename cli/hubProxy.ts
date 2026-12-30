@@ -4,7 +4,8 @@
 // headers and keeps tools/list for a while: a `call` used to be two requests to the server (tools/list, tools/call),
 // now it is one. `deco-chat login` is the one exception: it makes the session the hub runs on.
 
-/** A hub's own answer (not deco.chat's) says so in this header: "fatal" (die with its error) or "transient" (retry). */
+/** A hub's own answer (not deco.chat's) says so in this header: "fatal" (die with its error), "login" (no session: a
+ *  person must run `deco-chat login`; the CLI exits NEEDS_LOGIN) or "transient" (retry). */
 export const HUB_ERROR_HEADER = "x-deco-chat-hub-error";
 /** The largest body the hub forwards to /mcp (a tools/call with a long post fits easily). */
 export const MCP_BODY_MAX = 4 << 20;
@@ -47,12 +48,13 @@ export function toolsKey(headers: Record<string, string>): string {
   );
 }
 
+type HubError = "fatal" | "login" | "transient";
 export type ProxyAnswer = {
   status: number;
   body: string;
   contentType: string;
   upstream: boolean;
-  error?: "fatal" | "transient";
+  error?: HubError;
 };
 
 export function hubProxy(deps: {
@@ -67,7 +69,7 @@ export function hubProxy(deps: {
   const tools = new Map<string, { at: number; body: string }>();
   const own = (
     status: number,
-    error: "fatal" | "transient",
+    error: HubError,
     message: string,
   ): ProxyAnswer => ({
     status,
@@ -76,6 +78,18 @@ export function hubProxy(deps: {
     upstream: false,
     error,
   });
+  // The session could not be had. Only a person can fix a missing or refused login: "login", the caller exits with
+  // NEEDS_LOGIN (not 75, which `deco-chat watch` took for an update and restarted at once: a refresh every second).
+  // A refresh that could not reach deco.chat (a laptop in a dark wake: getaddrinfo ENOTFOUND) or found the session
+  // locked by another process is for a moment (the CLI's die(…, 75), or a system error's string code): transient, a
+  // listen waits and tries again. Before this, a listen exited 75 on it and its Claude stopped listening (Dec 2026).
+  const sessionError = (e: unknown): ProxyAnswer => {
+    const code = (e as { code?: unknown } | null)?.code;
+    const message = (e as Error | null)?.message || "no deco.chat session";
+    return code === 75 || typeof code === "string"
+      ? own(503, "transient", message)
+      : own(502, "login", message);
+  };
   return {
     tools,
     /** One JSON-RPC request of the CLI to deco.chat's /mcp. tools/list is answered from memory when fresh. */
@@ -106,11 +120,7 @@ export function hubProxy(deps: {
       try {
         s = await deps.session();
       } catch (e) {
-        return own(
-          502,
-          "fatal",
-          (e as Error).message || "no deco.chat session",
-        );
+        return sessionError(e);
       }
       let r: Response;
       try {
@@ -160,11 +170,7 @@ export function hubProxy(deps: {
       try {
         s = await deps.session();
       } catch (e) {
-        return own(
-          502,
-          "fatal",
-          (e as Error).message || "no deco.chat session",
-        );
+        return sessionError(e);
       }
       let u: URL;
       try {
@@ -198,5 +204,7 @@ export function hubProxy(deps: {
 }
 export type HubProxy = ReturnType<typeof hubProxy>;
 
-/** The public reads of deco.chat that the CLI's update checks make (no session): only these paths. */
+/** The public reads of deco.chat that the CLI's update checks make (no session): only these paths. This CLI no longer
+ *  reads /api/tray/latest (the app does, itself), but an older CLI's menu (`watch --menu` of an app before 1.11.x)
+ *  may still ask the machine's one hub for it: kept until no supported app runs that menu. */
 export const PUBLIC_PATHS = new Set(["/cli.mjs", "/api/tray/latest"]);

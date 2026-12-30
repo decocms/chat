@@ -22,6 +22,15 @@ function hoverOnly(record: MutationRecord) {
 }
 /** How far from the chat's middle a revealed message may sit and still count as centered (px). */
 const CENTER_SLACK = 24;
+// The author header can disappear when the previous page ends with a message from the same author.
+function readingTop(row: HTMLElement) {
+  const content = row.querySelector<HTMLElement>(
+    "[data-message-body] > :not([data-message-head])",
+  );
+  return (
+    content?.getClientRects().length ? content : row
+  ).getBoundingClientRect().top;
+}
 /** Scroll/measurement interop only: no first-party style or DOM presentation builder. */
 export function createChatSurface(element: HTMLElement): ChatSurface {
   const reducedMotion = () =>
@@ -32,6 +41,17 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
     element.isConnected &&
     element.clientHeight > 0 &&
     element.getClientRects().length > 0;
+  // How far the messages are drawn from their place now: a phone's page that takes the place of its picture slides them
+  // there for a moment (KeptThread.svelte `settle`). A scroll position that has the slide in it is wrong when it ends.
+  const slide = () => {
+    const timeline = element.firstElementChild,
+      transform =
+        timeline &&
+        element.ownerDocument.defaultView?.getComputedStyle(timeline).transform;
+    return transform && transform !== "none"
+      ? new DOMMatrixReadOnly(transform).m42
+      : 0;
+  };
   return {
     connected: visible,
     metrics: () => ({
@@ -42,16 +62,70 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
     top(value) {
       if (visible()) element.scrollTop = value;
     },
+    anchor(edge = "first") {
+      if (!visible()) return undefined;
+      const frame = element.getBoundingClientRect();
+      const rows = element.querySelectorAll<HTMLElement>("[data-chat-message]");
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[edge === "last" ? rows.length - 1 - i : i];
+        const box = row.getBoundingClientRect();
+        if (box.bottom <= frame.top || box.top >= frame.bottom) continue;
+        const id = Number(row.dataset.chatMessage);
+        if (Number.isSafeInteger(id) && id > 0)
+          return { id, offset: readingTop(row) - frame.top - slide() };
+      }
+      return undefined;
+    },
+    offset(id) {
+      const row = element.querySelector<HTMLElement>(
+        `[data-chat-message="${id}"]`,
+      );
+      return visible() && row
+        ? readingTop(row) - element.getBoundingClientRect().top - slide()
+        : undefined;
+    },
+    divider() {
+      const line = element.querySelector<HTMLElement>("[data-unread-divider]");
+      return visible() && line
+        ? line.getBoundingClientRect().top -
+            element.getBoundingClientRect().top -
+            slide()
+        : undefined;
+    },
+    end(near = false) {
+      if (!visible()) return;
+      if (reducedMotion()) {
+        element.scrollTo({ top: element.scrollHeight, behavior: "instant" });
+        return;
+      }
+      // From far up, as WhatsApp: at once to one screen above the newest message, then a short glide down.
+      const client = element.clientHeight,
+        last = element.scrollHeight - client;
+      if (!near && last - element.scrollTop > client * 2)
+        element.scrollTop = last - client;
+      element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
+    },
     message(id) {
       const target = element.querySelector<HTMLElement>(`#m${id}`);
       return target
         ? {
             reveal(instant = false) {
-              if (visible() && target.isConnected && element.contains(target))
-                target.scrollIntoView({
-                  block: "center",
-                  behavior: instant || reducedMotion() ? "instant" : "smooth",
-                });
+              if (
+                !visible() ||
+                !target.isConnected ||
+                !element.contains(target)
+              )
+                return;
+              // The first scroll uses the expanded geometry. An instant settle must not undo a fold the reader made.
+              if (!instant) {
+                const ViewEvent =
+                  element.ownerDocument.defaultView?.CustomEvent ?? CustomEvent;
+                target.dispatchEvent(new ViewEvent("vb:message-unfold"));
+              }
+              target.scrollIntoView({
+                block: "center",
+                behavior: instant || reducedMotion() ? "instant" : "smooth",
+              });
             },
             centered() {
               if (!visible() || !target.isConnected) return true;
@@ -112,23 +186,44 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
         )
           resized();
       });
-      const observe = () => {
-        resize.disconnect();
-        resize.observe(element);
-        for (const child of element.children) resize.observe(child);
+      const observedChildren = new Set<Element>();
+      const syncResizeTargets = () => {
+        for (const child of observedChildren) {
+          if (child.parentElement === element) continue;
+          resize.unobserve(child);
+          observedChildren.delete(child);
+        }
+        for (const child of element.children) {
+          if (observedChildren.has(child)) continue;
+          resize.observe(child);
+          observedChildren.add(child);
+        }
+      };
+      const rearmOlder = () => {
         near?.disconnect();
         const line = element.querySelector("[data-chat-older]");
         if (line) near?.observe(line);
       };
+      let resizeTargetsDirty = false;
       const mutation = new MutationObserver((records) => {
-        if (!active || !element.isConnected) return;
+        if (!active) return;
+        resizeTargetsDirty ||= records.some(
+          (record) => record.target === element,
+        );
+        if (!element.isConnected) return;
         // A message's hover toolbar mounts while a wheel moves messages under the pointer, before the scroll
         // event unpins the chat: growth() then pulled the reader back to the bottom.
         if (records.every(hoverOnly)) return;
-        observe();
+        if (resizeTargetsDirty) {
+          resizeTargetsDirty = false;
+          syncResizeTargets();
+        }
+        rearmOlder();
         growth();
       });
-      observe();
+      resize.observe(element);
+      syncResizeTargets();
+      rearmOlder();
       mutation.observe(element, { childList: true, subtree: true });
       element.addEventListener("scroll", scroll);
       element.ownerDocument.fonts?.addEventListener("loadingdone", resized);

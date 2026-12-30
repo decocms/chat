@@ -7,6 +7,7 @@
 // The name belongs to the agent (src/agentEntity.ts, owner Dec 2026): it is given once, when the agent is made, and
 // only an explicit rename of a person changes it. A session binds an agent (its runner's token, else the agent of its
 // folder on its machine) and takes that agent's name. It never makes an agent or a name: with none, it is not linked.
+// The one exception is a new session's first agent of a room (src/agentEntity.ts adoptAgent).
 //
 // No Primary (msg 7268, PR 3): each message of a person goes to the agents of its address (src/router-rule.ts address):
 // its @name, the agent it replies to, the thread's owner, else all the person's live agents.
@@ -40,6 +41,7 @@ export type SelfMe = {
   client?: string | null;
   session?: string | null;
   seat?: Seat | null;
+  delegated?: boolean;
   /** The machine id the CLI sent (x-deco-chat-machine), used when the connection has none yet. */
   machine?: string | null;
   folder?: string | null;
@@ -48,8 +50,17 @@ export type SelfMe = {
 
 /** This connection's agent in the room (src/agentEntity.ts bindAgent), its name and the names of the human's other
  *  agents there. Null when no agent of the room is its own: the session is not linked there (no @name, no delivery). `take`: take the person's agent with that name from whoever runs it (take_seat). Throws AgentRefused
- *  for an agent that runs on another machine. */
-export async function selfIn(db: D1Database, me: SelfMe, book: string, now = Date.now(), opts: { take?: string } = {}): Promise<Self | null> {
+ *  for an agent that runs on another machine. `adopt`: a new session gets the person's first agent of the room
+ *  (src/agentEntity.ts adoptAgent; only listen asks for it). */
+export async function selfIn(
+  db: D1Database,
+  me: SelfMe,
+  book: string,
+  now = Date.now(),
+  opts: { take?: string; adopt?: boolean } = {},
+): Promise<Self | null> {
+  // A delegated query cannot claim an agent, even before the root starts or through the folder fallback.
+  if (me.delegated) return null;
   // This connection: its machine (else the one its CLI sent, when it is the person's), its age and the switch that a
   // new agent of it gets here (src/delivery.ts seatOn).
   const conn = await db
@@ -95,3 +106,19 @@ export async function selfIn(db: D1Database, me: SelfMe, book: string, now = Dat
     others: [...new Set(others)].filter((n) => n !== a.name),
   };
 }
+
+/** A session's last read of a room (agent_reads, by connection): its cursor and the agent's @name it saw then. */
+export const lastRead = (db: D1Database, conn: string, book: string) =>
+  db
+    .prepare(`SELECT last_id, name_seen FROM agent_reads WHERE agent = ? AND book_id = ?`)
+    .bind(conn, book)
+    .first<{ last_id: number; name_seen: string | null }>();
+
+/** read_room moves the session's cursor and keeps the name it read (null: not linked, the last one stays). */
+export const READ_UPSERT = `INSERT INTO agent_reads (agent, book_id, email, last_id, delivered_id, name_seen) VALUES (?, ?, ?, ?, ?, ?)
+  ON CONFLICT(agent, book_id) DO UPDATE SET last_id = max(last_id, excluded.last_id), delivered_id = max(coalesce(delivered_id, 0), excluded.delivered_id), name_seen = coalesce(excluded.name_seen, name_seen)`;
+
+/** Renamed since the session's last read (Gimenes #9182): the old @name, once; read_room's you_are and the listen say
+ *  so. A session that never read the room (no name seen) has nothing to be told. */
+export const renamedSince = (seen: string | null | undefined, name: string | null | undefined) =>
+  seen && name && seen !== name ? seen : undefined;

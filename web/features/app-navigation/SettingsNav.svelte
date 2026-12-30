@@ -1,6 +1,5 @@
 <script lang="ts">
   import Icon from "../../lib/studio/Icon.svelte";
-  import { NOTHING_HERE } from "../waits/model";
   import type { IconName } from "../../lib/studio/icons";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import {
@@ -16,7 +15,15 @@
    * "Configurações" names it in the header row, then the Home row, then the
    * page's sections as rows of the same size, with an icon like Home's.
    */
-  let { lang, onhome }: { lang: HomeLanguage; onhome: () => void } = $props();
+  let {
+    lang,
+    onhome,
+    onsection,
+  }: {
+    lang: HomeLanguage;
+    onhome: () => void;
+    onsection?: (section: "agents" | "cloud") => void;
+  } = $props();
   const icons: Record<SettingsSection, IconName> = {
     profile: "user-01",
     agents: "stars-01",
@@ -26,7 +33,12 @@
   let current = $state<SettingsSection>(
     SETTINGS_SECTIONS.find((id) => `#${id}` === location.hash) ?? "profile",
   );
+  const visited = new Set<SettingsSection>();
   function go(id: SettingsSection) {
+    if ((id === "agents" || id === "cloud") && !visited.has(id)) {
+      visited.add(id);
+      onsection?.(id);
+    }
     current = id;
     history.replaceState(history.state, "", `#${id}`);
     document
@@ -46,7 +58,7 @@
     </h2></SidebarHeader
   >
   <ul class="m-0 flex min-h-0 list-none flex-col gap-0.5 overflow-y-auto p-0">
-    <li><HomeRow selected={false} waiting={NOTHING_HERE} {lang} {onhome} /></li>
+    <li><HomeRow selected={false} waiting={0} {lang} {onhome} /></li>
     {#each SETTINGS_SECTIONS as id (id)}<li>
         <RoomRow
           href={`#${id}`}

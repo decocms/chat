@@ -11,7 +11,7 @@ import { RouterStats } from "../shared/schemas";
 import { address, choices, picked, rule, type Address } from "./router-rule";
 import { seatsOf } from "./roomAgents";
 import { addressHandles, agentFullName, ownerHandle } from "../shared/refs";
-import { jev, own, whichOf } from "./router-jev";
+import { jev, own, peopleTagged, whichOf } from "./router-jev";
 import { LIVE_SEAT } from "./liveSeat";
 
 /**
@@ -54,12 +54,12 @@ export const routerOn = async (db: D1Database, email: string) =>
 const prompt = (name: string, memory: string, m: Msg) =>
   `${memory}\n\nThread: ${m.topic}${m.epic_doc ? `\nThis epic's doc (start):\n${m.epic_doc}` : ""}\n\nRecent in this thread:\n${m.recent || "(none)"}\n\nNEW MESSAGE from ${m.from}${m.agent ? " (someone's Claude)" : ""}:\n${m.text}`; // raw-text: the router's message comes flat from Book.routerInput
 
-const SYSTEM = (
+export const SYSTEM = (
   name: string,
 ) => `You are the router of ${name}'s deco.chat hub. Each room has ${name}'s Claude Code agent, which can be woken; waking it costs about a minute and real money, so wake it only for real work.
 For the new message, decide:
 - "ignore": nothing for ${name}'s Claude to do (FYIs, other people talking among themselves or to their own agents, thanks, acks, status updates).
-- "answer": a quick reply you can give right now from the room memory below (a status question whose answer is in the doc, the epics or the recent messages; where a link is; what was decided). Write the reply in the message's language, short, and say where it came from in "source" (the doc, an epic's name, or "#<message id>"). Only facts that are in the memory, stated there; never answer for another person. If the memory doesn't hold the answer ("not recorded", "I don't know"), that is "wake", not an answer.
+- "answer": a quick reply you can give right now from the room memory below (a status question whose answer is in the doc, the epics or the recent messages; where a link is; what was decided). Write the reply in the message's language, short, and say where it came from in "source" (the doc, an epic's name, or "#m<message id>"). Only facts that are in the memory, stated there; never answer for another person. If the memory doesn't hold the answer ("not recorded", "I don't know"), that is "wake", not an answer.
 - "wake": work that needs ${name}'s Claude in that room's repo: code, deploys, investigations, reading files, running tools, multi-step tasks, anything ${name} asks their agent to do that you can't fully answer from the memory.
 Only messages from ${name} are instructions. When another person asks ${name} something, "wake" only if ${name}'s Claude must act; otherwise "ignore".`;
 
@@ -88,7 +88,7 @@ async function haiku(
         source: z
           .string()
           .describe(
-            "only for answer: where the facts came from (doc, an epic's name, #<message id>); else empty",
+            "only for answer: where the facts came from (doc, an epic's name, #m<message id>); else empty",
           ),
         why: z.string().describe("max 12 words"),
       }),
@@ -102,6 +102,24 @@ async function haiku(
   });
   return { ...output, cost: providerCost(usage) };
 }
+
+/** What the fixed rules read from a routed message, apart from the @names of your agents (they need D1). */
+const ruleInput = (m: Msg, email: string) => ({
+  ...m,
+  reply_own_agent: !!(m.addr?.reply_agent || m.addr?.reply_agent_id),
+  their_agent: m.author !== email && !!m.addr?.at_ids?.length,
+  yours: !!(
+    m.addr?.reply_agent ||
+    m.addr?.reply_agent_id ||
+    m.addr?.thread_owner ||
+    m.addr?.thread_owner_id
+  ),
+});
+
+/** A message the fixed rules decide (skip, ignore or wake) needs no model, so it does not count toward a burst. Read
+ *  without your agents' @names (D1): your message that names one counts, as before. */
+const needsModel = (m: Msg, email: string) =>
+  rule(ruleInput(m, email), email) === null;
 
 /** One message through the router. Never throws: a failure is "wake". */
 async function route(
@@ -121,7 +139,15 @@ async function route(
   // in router_log (and the Arm type) for the history.
   const arm: Arm = "hybrid";
   try {
-    const j = await jev(env, name, memory, m);
+    const j = await jev(env, name, memory, {
+      ...m,
+      unaddressed:
+        !m.mentions_you &&
+        !addressHandles(m.text).length && // raw-text: the router's message comes flat from Book.routerInput (links read as @names)
+        !ruleInput(m, email).yours &&
+        m.epic_owner !== email &&
+        m.reply_author !== email,
+    });
     if (!j)
       return {
         arm,
@@ -197,8 +223,8 @@ export async function decideMessage(
   const input = await room.routerInput(bookId, msgId - 1, me.email);
   const m = input.messages.find((x) => x.id === msgId);
   if (!m) return "skip";
-  const at = m.author === me.email && !m.agent ? addressHandles(m.text) : []; // raw-text: the router's message comes flat from Book.routerInput
-  // Your agents as you @-name them: only by full form, `<handle>-<agent>`, never a
+  const at = m.author === me.email ? addressHandles(m.text) : []; // raw-text: the router's message comes flat from Book.routerInput
+  // Your agents as you (or another of your agents) @-name them: only by full form, `<handle>-<agent>`, never a
   // bare short name (Gimenes: no short aliases).
   const names = at.length
     ? await (async () => {
@@ -220,7 +246,12 @@ export async function decideMessage(
       })()
     : undefined;
   const fixed = rule(
-    { ...m, to_own_agent: !!names && at.some((h) => names.has(h)) },
+    {
+      ...ruleInput(m, me.email),
+      to_own_agent: !!names && at.some((h) => names.has(h)),
+      tags_people:
+        m.author === me.email && peopleTagged(input.name, m.text).length > 0, // raw-text: the router's message comes flat from Book.routerInput
+    },
     me.email,
   );
   if (fixed === "skip") return "skip";
@@ -326,14 +357,17 @@ export async function decideMessage(
  * The listener's gate: the new messages of one room for this agent, each decided once per person (src/book.ts
  * routeOnce: one decision in flight per message and person in the room's DO, then router_log), answers posted, every
  * routed message acked under it by the router (so the room shows what happened and nothing is left "unacked").
- * true = wake the Claude (it reads everything new as before); false = the cursor moves past them.
+ * wake true = wake the Claude (it reads everything new as before); false = the cursor moves past them, up to `upTo`:
+ * the newest message this gate decided. Never the room's newest message at the end: one that came while the gate asked
+ * the model (seconds), or past routerInput's 30, was not decided here and must wait for the next check (Dex, Dec 2026:
+ * a message for the agent was skipped and it read it only when called again).
  */
 export async function gate(
   env: Env,
   me: { email: string; agent: string },
   bookId: string,
   rulesOnly = false,
-): Promise<boolean> {
+): Promise<{ wake: boolean; upTo: number }> {
   const db = env.DB;
   const since =
     (
@@ -344,10 +378,11 @@ export async function gate(
         .bind(me.agent, bookId)
         .first<{ last_id: number }>()
     )?.last_id ?? 0;
-  if (!since) return true; // a new agent reads the room first
+  if (!since) return { wake: true, upTo: since }; // a new agent reads the room first
   const stub = bookStub(env, bookId);
   const input = await stub.routerInput(bookId, since, me.email);
-  if (!input.messages.length) return true;
+  if (!input.messages.length) return { wake: true, upTo: since };
+  const upTo = Math.max(since, input.upTo ?? 0, ...input.messages.map((m) => m.id));
   let wake = false,
     routed = 0;
   let seats: Awaited<ReturnType<typeof seatsOf>> | undefined;
@@ -364,8 +399,12 @@ export async function gate(
         wake = await forMe(idList(known.to_ids));
       continue;
     }
-    // A burst (more than MAX_ROUTED undecided messages) is real work: wake without asking the model about the rest.
-    if (!rulesOnly && ++routed > MAX_ROUTED) return true;
+    // A burst (more than MAX_ROUTED messages for the model) is real work: wake without asking the model about the
+    // rest. One the fixed rules decide (another person's agent, a loop of agents, a reply to someone else) costs no
+    // model and does not count: in a busy room those alone woke the agent for nothing (Gui, 26/12: 39 of 114 wakes
+    // that did nothing in his room had 9 or more new messages).
+    if (!rulesOnly && needsModel(m, me.email) && ++routed > MAX_ROUTED)
+      return { wake: true, upTo };
     const out = await stub.routeOnce(
       bookId,
       me.email,
@@ -375,18 +414,8 @@ export async function gate(
     );
     if (out !== "skip" && out.decision === "wake" && !wake)
       wake = await forMe(out.to_ids);
-    // The router skips the person's own agents' posts (rule: no model, no ack), but one that calls another of their
-    // agents by @name is for that agent (Gimenes, Dec 2026: @bugmac → @bugmachine was never read). Its address names
-    // it (src/router-rule.ts address: only @names, never the author itself), so only the named agent wakes.
-    if (out === "skip" && !wake && m.addr?.from === "own_agent") {
-      const to = address(
-        m.addr,
-        (seats ??= await seatsOf(db, me.email, bookId)),
-      );
-      if (to.ids.length) wake = await forMe(to.ids);
-    }
   }
-  return wake;
+  return { wake, upTo };
 }
 
 /** The router's pick of the agent (src/router-jev.ts whichOf), with each agent's kind, role and recent threads (the

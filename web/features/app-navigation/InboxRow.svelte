@@ -1,6 +1,5 @@
 <script lang="ts">
   import StateBadge from "../waits/StateBadge.svelte";
-  import type { NeedsYouHere } from "../waits/model";
   import Icon from "../../lib/studio/Icon.svelte";
   import { homeText, type HomeLanguage } from "../home/copy";
   import RoomRow from "./RoomRow.svelte";
@@ -12,8 +11,8 @@
     oninbox,
   }: {
     selected: boolean;
-    /** Everything that waits on you (waits/model.ts needsYouHere): the tray's StateBadge. */
-    waiting: NeedsYouHere;
+    /** The Inbox's red number (the state module's `badge(facts, "threads")`): the tray's StateBadge. */
+    waiting: number;
     lang: HomeLanguage;
     oninbox: () => void;
   } = $props();
@@ -30,5 +29,8 @@
       size={16}
       class="shrink-0 text-muted-foreground"
     />{/snippet}
-  {#snippet trailing()}<StateBadge input={waiting} {lang} />{/snippet}
+  {#snippet trailing()}<StateBadge
+      input={{ count: waiting }}
+      {lang}
+    />{/snippet}
 </RoomRow>

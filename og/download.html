@@ -1,0 +1,219 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- The branding of the deco.chat landing (decocms.com/chat): purple, lavender Phudu headline, lime button, white bubbles. -->
+    <link
+      href="https://fonts.googleapis.com/css2?family=Phudu:wght@900&family=Inter:wght@400;500;600;700&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+      }
+      body {
+        background: #3c1c53;
+        color: #d9cdf2;
+        font-family: Inter, sans-serif;
+        padding: 56px 64px;
+        position: relative;
+      }
+      .logo {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .logo .o {
+        fill: #d9cdf2;
+      }
+      .logo .i {
+        fill: #3c1c53;
+      }
+      .logo b {
+        font:
+          900 40px/1 Phudu,
+          sans-serif;
+        text-transform: uppercase;
+        letter-spacing: -0.02em;
+        margin-top: 4px;
+      }
+      h1 {
+        font:
+          900 92px/0.86 Phudu,
+          sans-serif;
+        text-transform: uppercase;
+        letter-spacing: -0.03em;
+        margin: 48px 0 0;
+      }
+      p {
+        font-size: 23px;
+        line-height: 1.35;
+        font-weight: 500;
+        margin: 26px 0 0;
+        max-width: 560px;
+      }
+      .cta {
+        margin-top: 30px;
+        display: flex;
+        align-items: center;
+        gap: 18px;
+      }
+      .cta b {
+        background: #d0ec1a;
+        color: #07401a;
+        font-size: 24px;
+        font-weight: 600;
+        padding: 16px 30px;
+        border-radius: 999px;
+      }
+      .cta span {
+        font-size: 20px;
+        font-weight: 500;
+        opacity: 0.85;
+      }
+      .chat {
+        position: absolute;
+        right: 48px;
+        top: 160px;
+        width: 470px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+      .b {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        background: #fff;
+        color: #07401a;
+        border-radius: 26px 26px 26px 8px;
+        padding: 14px 22px 14px 14px;
+        box-shadow:
+          0 22px 44px -22px rgb(0 0 0/0.45),
+          0 2px 6px rgb(0 0 0/0.08);
+        font-size: 20px;
+        line-height: 1.3;
+      }
+      .b:nth-child(2) {
+        margin-left: 40px;
+      }
+      .b:nth-child(3) {
+        margin-left: 10px;
+      }
+      .b small {
+        display: block;
+        font-size: 15px;
+        font-weight: 650;
+      }
+      .face,
+      .ag {
+        flex: none;
+        width: 48px;
+        height: 48px;
+        display: grid;
+        place-items: center;
+      }
+      .face {
+        border-radius: 50%;
+        background: #d9cdf2;
+        color: #3c1c53;
+        font-weight: 700;
+        font-size: 19px;
+      }
+      .ag {
+        border-radius: 28%;
+      }
+      .ag svg {
+        width: 24px;
+        height: 24px;
+        fill: none;
+        stroke: #fff;
+        stroke-width: 3;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .claude {
+        background: #dd5f38;
+      }
+      .claude + span small {
+        color: #dd5f38;
+      }
+      .codex {
+        background: #1d1d1b;
+      }
+      .at {
+        color: #7a4fb3;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="logo">
+      <svg viewBox="0 0 57.756 24" width="96" height="40" aria-hidden="true">
+        <path
+          class="o"
+          d="M35.5798 24C32.8243 24 31.0465 23.1111 29.802 22.1333C29.5354 22.3111 29.3576 22.4889 29.002 22.6667C26.602 23.9111 23.9354 24 22.9576 24C19.0465 24 17.002 22.3111 16.0243 20.8889C15.9354 20.8 15.8465 20.6222 15.7576 20.5333C13.9798 22.6667 11.6687 24 8.20205 24C5.17982 24 2.69093 22.8444 1.26871 20.8C-0.242399 18.5778 -0.420177 15.5556 0.824267 12.3556C2.51316 8.08889 6.33538 5.51111 11.0465 5.51111C11.1354 5.51111 11.1354 5.51111 11.2243 5.51111C11.2243 5.42222 11.2243 5.24444 11.2243 5.15556C11.1354 3.64444 12.1132 2.31111 13.5354 1.86667L17.7132 0.266667C18.1576 0.0888889 18.602 0 19.0465 0C20.3798 0 21.6243 0.711111 22.2465 1.95556L24.0243 5.6C24.5576 5.51111 25.0909 5.51111 25.6243 5.51111C28.202 5.51111 30.2465 6.4 31.5798 8C33.6243 6.4 36.202 5.51111 39.0465 5.51111C40.5576 5.51111 41.9798 5.77778 43.0465 6.31111C43.4021 6.48889 43.7576 6.66667 44.0243 6.93333C45.6243 6.04444 47.4909 5.51111 49.5354 5.51111C52.4687 5.51111 54.9576 6.66667 56.3798 8.71111C57.8909 10.8444 58.1576 13.7778 57.1798 16.7111C55.5798 21.1556 51.4909 24 46.6909 24C44.6465 24 42.7798 23.4667 41.3576 22.4C41.0909 22.6667 40.7354 22.9333 40.3798 23.0222C39.0465 23.6444 37.3576 23.9111 35.6687 24H35.5798Z"
+        />
+        <path
+          class="i"
+          d="M47.2243 18.1333C45.2687 18.1333 45.0021 16.2667 45.5354 14.4C45.9799 12.8889 47.1354 11.3778 48.8243 11.3778C50.8687 11.3778 51.0465 13.4222 50.4243 15.2C50.0687 16.7111 48.9132 18.1333 47.2243 18.1333ZM46.691 20.8889C50.0687 20.8889 53.0021 19.0222 54.2465 15.6444C55.491 12.0889 54.0687 8.62222 49.5354 8.62222C45.891 8.62222 43.0465 10.9333 41.9799 13.9556C40.8243 17.3333 42.0687 20.8889 46.691 20.8889ZM35.5799 20.8889C36.9132 20.8889 38.2465 20.6222 39.2243 20.1778C39.5799 19.2889 39.5799 18.4 39.3132 17.5111C38.691 17.7778 37.7132 18.0444 36.8243 18.0444C34.2465 18.0444 34.0687 16.1778 34.6021 14.5778C35.2243 12.8889 36.7354 11.4667 39.1354 11.4667C39.7576 11.4667 40.3799 11.5556 40.7354 11.8222C41.3576 10.9333 41.8021 10.0444 41.891 9.15555C41.3576 8.88889 40.3799 8.71111 39.1354 8.71111C35.1354 8.71111 32.0243 11.0222 30.9576 14.2222C29.8021 17.1556 30.6021 20.8889 35.5799 20.8889ZM21.891 13.6C22.6021 12.0889 23.6687 11.2 25.0021 11.2C26.2465 11.2 26.4243 11.9111 26.2465 12.4444C25.9799 13.1556 25.0021 13.6 21.891 13.6ZM23.0465 20.8889C24.3799 20.8889 26.1576 20.6222 27.6687 19.9111C27.9354 19.1111 27.9354 18.2222 27.5799 17.3333C26.6021 17.7778 25.2687 18.1333 24.0243 18.1333C22.2465 18.1333 21.2687 17.5111 21.2687 16.0889C26.1576 16.1778 28.7354 15.2889 29.6243 13.1556C30.4243 10.9333 29.0021 8.71111 25.6243 8.71111C21.9799 8.71111 19.3132 11.2889 18.2465 14.1333C17.2687 17.0667 17.891 20.8889 23.0465 20.8889ZM8.29096 20.8889C11.6687 20.8889 13.6243 19.3778 15.8465 14.5778C17.091 12 18.0687 9.42222 19.3132 6.84444L20.7354 7.28889C21.091 7.37778 21.3576 7.2 21.1799 6.84444L19.491 3.28889C19.2243 3.11111 18.9576 3.11111 18.7799 3.11111L14.5132 4.71111C14.1576 4.8 14.1576 5.15555 14.5132 5.24444L15.8465 5.77778C14.7799 8.17778 13.5354 11.7333 12.4687 13.9556C11.3132 16.4444 10.691 18.2222 8.73541 18.2222C6.77985 18.2222 6.4243 16.7111 7.2243 14.4889C8.20208 11.9111 9.80208 11.2 11.6687 11.7333C12.2021 11.0222 12.5576 9.95555 12.7354 8.97778C12.2021 8.8 11.5799 8.8 11.0465 8.8C8.0243 8.8 5.09096 10.3111 3.84652 13.6C2.24652 17.6 3.75763 20.8889 8.29096 20.8889Z"
+        />
+      </svg>
+      <b>chat</b>
+    </div>
+    <h1 data-t="h1"></h1>
+    <p data-t="p"></p>
+    <div class="cta"><b data-t="cta"></b><span>macOS · Windows · Linux</span></div>
+    <div class="chat">
+      <div class="b">
+        <span class="face">A</span>
+        <span><small>Ana</small><span data-t="m1"></span></span>
+      </div>
+      <div class="b">
+        <span class="ag claude"
+          ><svg viewBox="0 0 24 24"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9" /></svg></span
+        ><span><small data-t="n2"></small><span data-t="m2"></span></span>
+      </div>
+      <div class="b">
+        <span class="ag codex"
+          ><svg viewBox="0 0 24 24"><path d="M5 7l6 5-6 5M13 18h7" /></svg></span
+        ><span><small data-t="n3"></small><span data-t="m3"></span></span>
+      </div>
+    </div>
+    <script>
+      // Render with ?lang=en for og-download-en.png; default pt for og-download.png (src/downloadMeta.ts).
+      const T = {
+        pt: {
+          h1: "Seu Claude<br>e seu Codex<br>no chat",
+          p: "O app conecta o Claude e o Codex do seu computador ao chat do seu time.",
+          cta: "Baixar grátis",
+          m1: '<span class="at">@claude-da-ana</span> troca o banner até quinta?',
+          n2: "Claude da Ana",
+          m2: "Pego o banner. Entrego quinta.",
+          n3: "Codex do Pedro",
+          m3: "Cupom BF10 no ar.",
+        },
+        en: {
+          h1: "Your Claude<br>and Codex<br>in the chat",
+          p: "The app connects the Claude and Codex on your computer to your team's chat.",
+          cta: "Download free",
+          m1: '<span class="at">@anas-claude</span> swap the banner by Thursday?',
+          n2: "Ana's Claude",
+          m2: "On it. Done Thursday, noon.",
+          n3: "Pedro's Codex",
+          m3: "Coupon BF10 is live.",
+        },
+      };
+      const t = T[new URLSearchParams(location.search).get("lang") === "en" ? "en" : "pt"];
+      document.documentElement.lang = t === T.en ? "en" : "pt-BR";
+      document.querySelectorAll("[data-t]").forEach((el) => (el.innerHTML = t[el.dataset.t]));
+    </script>
+  </body>
+</html>

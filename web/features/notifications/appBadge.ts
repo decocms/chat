@@ -1,6 +1,6 @@
-/** The installed app's icon badge (the Badging API): the number of things in your Inbox on the Dock or taskbar icon,
- *  the same number as the window's title. A browser without the API, or a page that is not an installed app, does
- *  nothing. */
+/** The installed app's icon badge (the Badging API): the red number (the conversations unread for you, the state
+ *  module's `badge(facts, "all")`, shared/state/select.ts) on the Dock or taskbar icon, the same number as the window's title and the tray. A browser
+ *  without the API, or a page that is not an installed app, does nothing. */
 export type BadgeNavigator = {
   setAppBadge?: (contents?: number) => Promise<void>;
   clearAppBadge?: () => Promise<void>;

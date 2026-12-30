@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { roomIconUrl } from "../../../shared/avatar";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { flatText } from "../../../shared/inline/flatten";
   import { mentionLinks } from "../../../shared/inline/mention";
   import type { Snippet } from "svelte";
@@ -30,8 +32,17 @@
     touchOnly,
   } from "./model";
   import EmojiPicker from "./EmojiPicker.svelte";
-  import RoomMark from "../room-sidebar/RoomMark.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
+  import VoiceBar from "../voice/VoiceBar.svelte";
+  import { holdMicrophone } from "../voice/hold";
+  import {
+    createVoiceRecorder,
+    VOICE_MIN_MS,
+    type VoiceIssue,
+    type VoiceRecording,
+    type VoiceView,
+  } from "../voice/recorder";
+  import { pauseAudio } from "../voice/solo";
+  import { holdPage } from "../voice/unsaved";
   import {
     fieldView,
     fromView,
@@ -45,7 +56,7 @@
   } from "./fieldTokens";
 
   /** The one chat box: the room's composer and the home's ask box both render it,
-   *  so they look and behave the same: emoji, + menu, the field, dictation and send. */
+   *  so they look and behave the same: emoji, + menu, the field, voice messages, dictation and send. */
   let {
     value,
     onedit,
@@ -69,6 +80,7 @@
     above,
     ready = undefined,
     dock = false,
+    account,
     speechFactory,
     captureFactory,
     transcribe,
@@ -85,6 +97,11 @@
     onblurfield,
     mention,
     links,
+    recordFactory = null,
+    onvoice,
+    keptVoice = null,
+    onkeepvoice,
+    onrecordissue,
   }: {
     /** The text in the field. */
     value: string;
@@ -116,7 +133,14 @@
     onkeydown?: (event: KeyboardEvent) => boolean;
     /** Items of the + menu (styled like the design system's dropdown menu: same box, row radius and padding); `close` closes it, `trigger` is the + button (stays in the page,
      *  so a dialog opened from the menu can return focus to it). Without it the + is disabled. */
-    menu?: Snippet<[close: () => void, trigger: HTMLElement | null]>;
+    menu?: Snippet<
+      [
+        close: () => void,
+        trigger: HTMLElement | null,
+        /** Starts the dictation ("Ditar texto"); none when this browser cannot dictate. */
+        dictate: (() => void) | undefined,
+      ]
+    >;
     /** Shown at the right end of the field while it's empty. */
     inside?: Snippet;
     /** Shown inside the field, above the text: the reply strip and the attachments of the room's composer. */
@@ -126,6 +150,8 @@
     /** The phone home's docked ask (HomePanel): 40px controls with 22px glyphs, a 48px row, and no empty mic
      *  slot when this browser cannot dictate. */
     dock?: boolean;
+    /** Whose recent emojis the emoji picker shows first. */
+    account?: string;
     speechFactory?: SpeechFactory | null;
     captureFactory?: FireCaptureFactory | null;
     transcribe?: (audio: Blob, signal: AbortSignal) => Promise<string>;
@@ -150,6 +176,15 @@
     /** The room and thread links in the text that the field shows as their chip (the text keeps the link). Each one
      *  is a single unit: one Backspace deletes it, the caret can't go inside it, copy keeps the link. */
     links?: (text: string) => FieldLink[];
+    /** The microphone of a voice message; null: this box has none. */
+    recordFactory?: FireCaptureFactory | null;
+    /** Sends a recording. */
+    onvoice?: (recording: VoiceRecording) => void;
+    /** A recording that waits for this box: it opens paused, and `onkeepvoice(null)` says that it was taken. */
+    keptVoice?: VoiceRecording | null;
+    /** You left while you recorded: the recording, for the next time this box opens. */
+    onkeepvoice?: (recording: VoiceRecording | null) => void;
+    onrecordissue?: (issue: VoiceIssue) => void;
   } = $props();
 
   let active = true,
@@ -263,6 +298,11 @@
   }
   const OPEN_DIALOG =
     '[role="dialog"][data-state="open"],[role="alertdialog"][data-state="open"],dialog[open]';
+  /** A dialog over this box. The one that holds it ("Nova thread") is not over it. */
+  const covered = () =>
+    [...document.querySelectorAll(OPEN_DIALOG)].some(
+      (dialog) => !root || !dialog.contains(root),
+    );
   // Without a draft revision, every change of the text counts as one. Counted when read
   // (not in an effect), so dictation's own write is already counted when it reads back.
   const currentRevision = () => {
@@ -326,7 +366,7 @@
       !waiting &&
       document.activeElement === textarea &&
       !busy &&
-      !document.querySelector(OPEN_DIALOG),
+      !covered(),
     recording: (on) => {
       if (active) dictating = on;
     },
@@ -334,7 +374,7 @@
       if (active) voiceIssue = issue;
     },
     ended: () => {
-      void focus(undefined, () => !document.querySelector(OPEN_DIALOG));
+      void focus(undefined, () => !covered());
     },
   });
   $effect(() => {
@@ -342,13 +382,115 @@
     revision;
     untrack(() => speech.sync());
   });
+  // The voice message: one recording over the row, that you send, throw away, or find again when you come back.
+  let voiceView = $state.raw<VoiceView>({
+      phase: "idle",
+      held: false,
+      resumable: false,
+      take: 0,
+    }),
+    voiceDrag = $state.raw({ x: 0, y: 0 }),
+    voiceSending = $state(false),
+    voiceSaid = $state(""),
+    mic = $state<HTMLElement | null>(null);
+  const voiceCapture = untrack(() => recordFactory);
+  const recorder = voiceCapture
+    ? createVoiceRecorder({
+        capture: voiceCapture,
+        clock: browserSpeechClock,
+        now: () => performance.now(),
+        view: (next) => {
+          if (next.phase === "recording" && voiceView.phase !== "recording")
+            voiceSaid = t("Gravando");
+          else if (next.phase === "paused" && voiceView.phase !== "paused")
+            voiceSaid = t("Gravação pausada");
+          voiceView = next;
+        },
+        issue: (issue) => onrecordissue?.(issue),
+      })
+    : null;
+  const voiceOn = $derived(voiceView.phase !== "idle");
+  function record(held = false) {
+    if (!recorder || !ok() || waiting || busy || voiceOn) return;
+    speech.cancel();
+    menuOpen = false;
+    emoji = false;
+    voiceDrag = { x: 0, y: 0 };
+    pauseAudio();
+    void recorder.start(held);
+  }
+  /** Back to the field after the recording. Not on a touch screen, where the focus opens the keyboard. */
+  function afterVoice(said: string) {
+    voiceSaid = said;
+    if (!window.matchMedia("(pointer: coarse)").matches) void focus();
+  }
+  function discardVoice(said = t("Gravação descartada")) {
+    recorder?.cancel();
+    afterVoice(said);
+  }
+  async function sendVoice() {
+    if (!recorder || !ok() || voiceSending) return;
+    if (voiceView.phase === "opening" || recorder.ms() < VOICE_MIN_MS) {
+      discardVoice();
+      onrecordissue?.("short");
+      return;
+    }
+    voiceSending = true;
+    try {
+      const recording = await recorder.finish();
+      // `onvoice` still takes it if you left meanwhile (ComposerForm).
+      if (recording) onvoice?.(recording);
+      if (!active) return;
+      if (recording) afterVoice(t("Mensagem de voz enviada"));
+      else onrecordissue?.("failed");
+    } finally {
+      if (active) voiceSending = false;
+    }
+  }
+  $effect(() => {
+    const saved = keptVoice;
+    if (!saved || !recorder || voiceOn) return;
+    untrack(() => {
+      recorder.restore(saved);
+      onkeepvoice?.(null);
+    });
+  });
+  $effect(() => {
+    if (!recorder || !voiceOn) return;
+    holdPage(recorder, true);
+    return () => holdPage(recorder, false);
+  });
+  $effect(() => {
+    if (!mic || !recorder) return;
+    return holdMicrophone(mic, {
+      enabled: () => ok() && !waiting && !busy && !dictating && !voiceOn,
+      start: () => record(true),
+      drag: (x, y) => (voiceDrag = { x, y }),
+      end: (how) => {
+        if (how === "send") void sendVoice();
+        else if (how === "cancel") discardVoice(t("Gravação cancelada"));
+        else {
+          recorder.lock();
+          voiceSaid = t("Gravação travada");
+        }
+      },
+    });
+  });
+  /** "Ditar texto" of the + menu. */
+  function dictate() {
+    if (!ok()) return;
+    textarea?.focus();
+    void speech.start();
+  }
   $effect(() => {
     if (disabled) untrack(() => cancel());
   });
 
-  /** Stops dictation without sending. */
+  /** Stops dictation without sending. A voice message stops and stays: pausing loses nothing. */
   export function cancel() {
     speech.cancel();
+    if (voiceView.phase === "opening") recorder?.cancel();
+    else void recorder?.pause();
     menuOpen = false;
     emoji = false;
   }
@@ -511,6 +653,15 @@
   onDestroy(() => {
     active = false;
     speech.dispose();
+    if (recorder && !voiceSending) {
+      recorder.detach();
+      // You left the thread: the microphone goes off, and the recording waits here.
+      if (recorder.ms() >= VOICE_MIN_MS)
+        void recorder.finish().then((recording) => {
+          if (recording) onkeepvoice?.(recording);
+        });
+      else recorder.cancel();
+    }
   });
   onMount(() => {
     const outside = (event: PointerEvent) => {
@@ -523,15 +674,12 @@
         menuOpen = false;
     };
     const voiceEscape = (event: KeyboardEvent) => {
-      if (
-        event.key === "Escape" &&
-        ok() &&
-        !document.querySelector(OPEN_DIALOG)
-      )
-        speech.cancel();
+      if (event.key === "Escape" && ok() && !covered()) speech.cancel();
     };
     const visibility = () => {
-      if (document.visibilityState !== "visible") speech.cancel();
+      if (document.visibilityState === "visible") return;
+      speech.cancel();
+      void recorder?.pause();
     };
     const blur = () => speech.cancel();
     document.addEventListener("keydown", voiceEscape, true);
@@ -586,7 +734,8 @@
 <!-- One filled field (#3692): the + on the left, emoji and the mic on the right, the reply and the
      attachments inside it, on top. On phones the mic and send share one cell, so the text never moves
      sideways: send takes the mic's place when there is something to send (#3821). On a computer both
-     show; send is off until there is something to send. -->
+     show; send is off until there is something to send. The mic records a voice message (VoiceBar, over the row);
+     dictation is in the + menu. -->
 <form
   bind:this={root}
   data-chat-box
@@ -606,14 +755,15 @@
   {@render above?.()}
   <div
     class={[
-      "flex items-end gap-0.5",
+      "relative flex items-end gap-0.5",
+      voiceOn && "[&>:not([data-voice-bar])]:invisible",
       dock ? "min-h-12 px-1 py-1" : COMPOSER_ROW,
     ]}
   >
     {#if dictating}<IconButton
         label={t("Descartar ditado")}
         size="icon"
-        class="text-destructive hover:bg-secondary-hover hover:text-destructive"
+        class="text-destructive-text hover:bg-secondary-hover hover:text-destructive-text"
         data-composer-discard
         onpointerdown={(event) => {
           if (ok()) event.preventDefault();
@@ -653,10 +803,14 @@
           bind:this={menuNode}
           role="menu"
           tabindex="-1"
-          class="absolute bottom-full left-0 z-20 mb-2 grid min-w-56 origin-bottom-left rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md transition-[opacity,scale] duration-150 ease-[var(--vb-ease-out-cubic)] starting:scale-95 starting:opacity-0 [&>[role=menuitem]]:h-auto [&>[role=menuitem]]:rounded-lg [&>[role=menuitem]]:px-2 [&>[role=menuitem]]:py-1.5 [&>[role=menuitem]]:font-normal [&>[role=menuitem]]:active:translate-y-0 [&>[role=menuitem]_small]:text-muted-foreground [&>[role=menuitem]_svg]:text-muted-foreground"
+          class="absolute bottom-full left-0 z-20 mb-2 grid min-w-56 origin-bottom-left rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md transition-[opacity,scale] duration-150 ease-[var(--vb-ease-out-cubic)] starting:scale-95 starting:opacity-0 [&>[role=menuitem]]:h-auto [&>[role=menuitem]]:rounded-lg [&>[role=menuitem]]:px-2 [&>[role=menuitem]]:py-1.5 [&>[role=menuitem]]:font-normal [&>[role=menuitem]]:active:translate-y-0 [&>[role=menuitem]_small]:text-muted-foreground [&>[role=menuitem]_svg]:text-muted-foreground max-md:[&>[role=menuitem]]:min-h-11 max-md:[&>[role=menuitem]]:text-base"
           onkeydown={menuKeydown}
         >
-          {@render menu(closeMenu, more)}
+          {@render menu(
+            closeMenu,
+            more,
+            speech.supported ? dictate : undefined,
+          )}
         </div>{/if}
     </div>
     {#if label}<label for={id} class="sr-only">{label}</label>{/if}
@@ -710,18 +864,25 @@
                   )}
                   ><span
                     class="absolute top-1/2 left-0.5 flex size-4 -translate-y-1/2 items-center justify-center"
-                    >{#if part.token.mark.kind === "room"}<RoomMark
-                        title={part.token.mark.title}
-                        src={part.token.mark.icon
-                          ? `/api/books/${encodeURIComponent(part.token.mark.id)}/icon?v=${part.token.mark.icon}`
-                          : undefined}
+                    >{#if part.token.mark.kind === "room"}<Avatar
+                        subject={{
+                          kind: "room",
+                          title: part.token.mark.title,
+                          picture: roomIconUrl(
+                            part.token.mark.id,
+                            part.token.mark.icon,
+                          ),
+                        }}
                         size="2xs"
-                      />{:else if part.token.mark.kind === "person"}<PersonAvatar
-                        email={part.token.mark.email}
-                        version={part.token.mark.avatar}
+                      />{:else if part.token.mark.kind === "person"}<Avatar
+                        subject={{
+                          kind: "person",
+                          email: part.token.mark.email,
+                          version: part.token.mark.avatar,
+                        }}
                         size="2xs"
                       />{:else if part.token.mark.kind === "lock"}<Icon
-                        icon="lock-01"
+                        icon="eye-off"
                         size={14}
                       />{:else}<Icon
                         icon="message-circle-01"
@@ -733,6 +894,7 @@
         </div>{/if}
       <Textarea
         bind:ref={textarea}
+        data-rum-composer
         {id}
         rows={lines}
         {maxlength}
@@ -801,6 +963,7 @@
     <EmojiPicker
       {t}
       bind:open={emoji}
+      {account}
       onpick={insert}
       keepFocusOnPick
       side="top"
@@ -829,18 +992,15 @@
     <div
       class="flex items-end gap-0.5 max-md:grid max-md:gap-0 max-md:*:col-start-1 max-md:*:row-start-1"
     >
-      {#if speech.supported}<IconButton
+      {#if dictating || refining}<IconButton
           size="icon"
           aria-busy={refining || undefined}
-          label={t("Ditar mensagem")}
-          title={dictating
-            ? t("Parar de ditar")
-            : t("Toque pra ditar (ou segure espaço na caixa)")}
+          label={t("Parar de ditar")}
           aria-pressed={dictating}
+          data-composer-dictate-stop
           class={cn(
             SLOT,
             CONTROL,
-            "max-md:group-data-[swap=true]:invisible max-md:group-data-[swap=true]:scale-75 max-md:group-data-[swap=true]:opacity-0",
             dictating
               ? "bg-destructive text-destructive-foreground hover:bg-destructive/85 hover:text-destructive-foreground"
               : FIELD_ICON,
@@ -852,13 +1012,26 @@
           onclick={() => {
             if (!ok()) return;
             textarea?.focus();
-            if (dictating) speech.stop();
-            else void speech.start();
+            speech.stop();
           }}
           >{#if refining}<Spinner size="xs" />{:else}<Icon
-              icon={dictating ? "stop-square" : "microphone-01"}
+              icon="stop-square"
               size={GLYPH}
             />{/if}</IconButton
+        >{:else if recorder}<IconButton
+          bind:ref={mic}
+          size="icon"
+          label={t("Gravar mensagem de voz")}
+          data-voice-record
+          class={cn(
+            SLOT,
+            CONTROL,
+            FIELD_ICON,
+            "touch-none [-webkit-touch-callout:none] select-none max-md:group-data-[swap=true]:invisible max-md:group-data-[swap=true]:scale-75 max-md:group-data-[swap=true]:opacity-0",
+          )}
+          disabled={off || busy}
+          onclick={() => record()}
+          ><Icon icon="microphone-01" size={GLYPH} /></IconButton
         >{/if}
       <IconButton
         type="submit"
@@ -872,7 +1045,7 @@
           CONTROL,
           "rounded-full max-md:group-data-[swap=false]:invisible max-md:group-data-[swap=false]:scale-75 max-md:group-data-[swap=false]:opacity-0",
           // No mic to share the cell with: an empty field has no send either, and no gap where it was.
-          dock && !speech.supported && "max-md:group-data-[swap=false]:hidden",
+          dock && !recorder && "max-md:group-data-[swap=false]:hidden",
         )}
         disabled={off || busy || sendDisabled}
         onmousedown={(event) => event.preventDefault()}
@@ -888,5 +1061,18 @@
           />{/if}</IconButton
       >
     </div>
+    {#if recorder && voiceOn}<VoiceBar
+        {recorder}
+        view={voiceView}
+        drag={voiceDrag}
+        sending={voiceSending}
+        onsend={() => void sendVoice()}
+        ondiscard={() => discardVoice()}
+        {t}
+        {locale}
+      />{/if}
   </div>
+  {#if recorder}<span role="status" data-voice-status class="sr-only"
+      >{voiceSaid}</span
+    >{/if}
 </form>

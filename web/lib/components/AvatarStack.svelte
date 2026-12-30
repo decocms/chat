@@ -21,25 +21,30 @@
     key: (item: T) => string;
     /** How many are left out: "+N" when above zero. */
     more?: number;
-    size?: "xs" | "sm" | "md";
+    /** xs 16px, sm 20px, md 28px faces; pill: 18px faces 5px apart (the room sidebar's open-threads pill). */
+    size?: "xs" | "sm" | "md" | "pill";
     face: Snippet<[T]>;
     /** On top at the end, tucked into the last item (the read check). */
     after?: Snippet;
     class?: string;
   } = $props();
-  const overlap: Record<"xs" | "sm" | "md", string> = {
+  type Size = "xs" | "sm" | "md" | "pill";
+  const overlap: Record<Size, string> = {
+    pill: "-ml-[5px]",
     xs: "-ml-1",
     sm: "-ml-1.5",
     md: "-ml-2",
   };
   // The check overlaps less and sits lower, so it never covers the "+N".
   // xs (the seen faces under a message, 16px in the 24px gap): level with the last face, never below the stack.
-  const tuck: Record<"xs" | "sm" | "md", string> = {
+  const tuck: Record<Size, string> = {
+    pill: "-ml-1",
     xs: "-ml-1",
     sm: "-mb-1.5 -ml-1",
     md: "-mb-2 -ml-1.5",
   };
-  const circle: Record<"xs" | "sm" | "md", string> = {
+  const circle: Record<Size, string> = {
+    pill: "size-[18px] text-[0.5rem]",
     xs: "size-4 text-[0.5rem]",
     sm: "size-5 text-[0.5625rem]",
     md: "size-7 text-xs",

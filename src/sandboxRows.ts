@@ -1,6 +1,13 @@
 import * as z from "zod/mini";
 import { SandboxCard, RoomSandbox } from "../shared/schemas";
 
+/** The OAuth client names of new logins: a sandbox's CLI and the CLI. */
+export const SANDBOX_CLIENT = "deco-chat sandbox";
+export const CLI_CLIENT = "deco-chat CLI";
+
+/** Sandbox client names that agent rows and grant metadata may hold. */
+export const SANDBOX_CLIENTS = [SANDBOX_CLIENT] as const;
+
 const ObjectRow = z.record(z.string(), z.unknown());
 const Target = z.extend(z.pick(SandboxCard, { id: true, vm_id: true }), {
   id: z.string().check(z.minLength(1)),

@@ -56,32 +56,35 @@ export async function browserFixtures(context: BrowserContext, base: string) {
   return ["Google CSS isolated", "local runner: no active rooms/directory"];
 }
 
-/** The sidebar foot's control that opens the Agents pane on desktop (see openRoomPane). */
-const DESKTOP_AGENTS_OPENER =
-  "[data-agent-footer] [data-agent-row] button, [data-agent-footer] > button";
-/** On desktop, the Agents pane opens only from an agent's row: false when the room has no agent yet, and false when
- *  "Seus agents" opens in place at the foot (#681: its accordion, no pane to open). */
-export async function desktopAgentsPane(page: Page) {
-  if (
-    await page
-      .locator('[data-agent-footer] [data-agent-foot="setup"]')
-      .isVisible()
-  )
-    return false;
-  return (await page.locator(DESKTOP_AGENTS_OPENER).count()) > 0;
-}
-
 /** Actual document controls. Never click an already-selected phone tab: that closes its history-owned sheet. */
 export async function openRoomPane(
   page: Page,
   pane: Exclude<DocumentPane, "view">,
 ) {
   const layout = page.locator("[data-room-layout]");
+  if (pane === "decisions") {
+    // Decisões is inside the Doc pane (chat-desktop #156): the doc bar's ⋯ opens it in place of the doc.
+    if (
+      !(await page
+        .locator("[data-document] [data-decisions-panel]")
+        .isVisible())
+    ) {
+      await openRoomPane(page, "doc");
+      await page.locator("[data-document] [data-document-more]").click();
+      await page.locator("[data-document-decisions]").click();
+    }
+    await expect(
+      page.locator("[data-document] [data-decisions-panel]"),
+    ).toBeVisible();
+    return;
+  }
+  const back = page.locator("[data-document-decisions-back]");
+  // The doc, not the decision log that the ⋯ left open in its place.
+  if (pane === "doc" && (await back.isVisible())) await back.click();
   const content: Record<Exclude<DocumentPane, "view">, string> = {
     doc: "[data-document]",
     files: '[data-view="files"]',
     apps: "[data-apps]",
-    agents: "[data-agents]",
     decisions: "[data-decisions-panel]",
     reminders: "[data-reminders-panel]",
     people: "[data-pane-people]",
@@ -95,32 +98,28 @@ export async function openRoomPane(
       (await layout.getAttribute("data-sheet")) !== "doc" ||
       (await layout.getAttribute("data-pane")) !== pane
     ) {
-      // Doc and Pessoas are buttons in the bar (Gui #6295); the other panes are in ⋮.
+      // A room (its main and its threads) has the foot bar with Doc, and ⋮ in the top bar with the other panes
+      // (Gimenes df22340d msgs 3325, 3328); a DM, a group and the Inbox's main have Doc and Pessoas in the top bar
+      // (Gui #6295) and the rest in ⋮.
+      const bars = ":is([data-room-bar], [data-phone-thread-bar])";
       const bar = page.locator(
-        `[data-room-bar] [data-room-pane-button="${pane}"]:visible`,
+        `${bars} [data-room-pane-button="${pane}"]:visible`,
       );
       if (await bar.isVisible()) await bar.click();
       else {
-        await page.locator("[data-room-bar] [data-phone-more]").click();
+        await page.locator(`${bars} [data-phone-more]:visible`).click();
         await page.locator(`[data-phone-more-item="${pane}"]`).click();
       }
     }
     await expect(layout).toHaveAttribute("data-sheet", "doc");
     await expect(layout).toHaveAttribute("data-pane", pane);
   } else {
-    // The top bar's ⋮ holds the panes (Gimenes #6099) and opens the pane when it's closed;
-    // your Claude (the Agents pane) opens from its row at the foot of the
-    // sidebar. With no agent the foot has only setup options (the cloud one
-    // links to /settings), so callers skip the pane: see desktopAgentsPane.
-    const button =
-      pane === "agents" ? page.locator(DESKTOP_AGENTS_OPENER).first() : null;
+    // The side panel's card or tabs hold the panes and open the pane when it's closed.
     if (
       (await layout.getAttribute("data-pane")) !== pane ||
       !(await page.locator(content[pane]).isVisible())
-    ) {
-      if (button) await button.click();
-      else await pickDesktopPane(page, pane);
-    }
+    )
+      await pickDesktopPane(page, pane);
   }
   await expect(layout).toHaveAttribute("data-pane", pane);
   // A selected pane or a loading placeholder is not feature readiness. Include
@@ -128,23 +127,54 @@ export async function openRoomPane(
   await expect(page.locator(content[pane])).toBeVisible();
 }
 /**
- * Desktop: picks a pane with its button in the top bar (Doc, Pessoas) or in ⋮ (Gimenes #6099). Like the old tab, it opens the pane, switches to it, or
- * closes it when it is the open one.
+ * Desktop: picks a pane from the side panel (Valls, side panel preview). With no pane open, the card beside the chat
+ * lists every pane; with one open, its chips and "+" in the top bar have them. Like the old tab, it opens the pane, switches to it, or
+ * closes the panel when it is the open one (the top bar's panel button).
  */
 export async function pickDesktopPane(
   page: Page,
   pane: Exclude<DocumentPane, "view">,
 ) {
-  // Doc and Pessoas are buttons in the bar (Gui #6295); the other panes are in ⋮.
-  const bar = page.locator(
-    `[data-room-bar] [data-room-pane-button="${pane}"]:visible`,
+  // The panel open has ✕ in its header; shut, the card or, in a narrow room, the bar's ◫ opens it on its list (Gimenes).
+  const close = page.locator(
+    "[data-side-panel-header] [data-side-panel-close]",
   );
-  if (await bar.isVisible()) {
-    await bar.click();
+  const layout = page.locator("[data-room-layout]");
+  if (
+    (await close.count()) &&
+    (await layout.getAttribute("data-pane")) === pane
+  ) {
+    await close.click();
+    // The top bar takes no hover until the pointer moves after ✕ (RoomScene's closePanel): move it.
+    await page.mouse.move(600, 400, { steps: 2 });
     return;
   }
-  await page.locator("[data-room-bar] [data-desktop-more]").click();
-  await page.locator(`[data-desktop-more-item="${pane}"]`).click();
+  const card = page.locator(
+    `[data-side-panel-card] [data-room-pane-button="${pane}"]:visible`,
+  );
+  if (await card.isVisible()) {
+    await card.click();
+    return;
+  }
+  if (!(await close.count())) {
+    // A narrow room: ◫ opens the panel on its list (Gimenes, msg 3032), then the pick.
+    await page.locator("[data-room-bar] [data-room-panel-toggle]").click();
+    await page
+      .locator(
+        `[data-side-panel-launcher] [data-side-panel-launcher-item="${pane}"]`,
+      )
+      .click();
+    return;
+  }
+  const tab = page.locator(
+    `[data-side-panel-tabs] [data-room-pane-button="${pane}"]:visible`,
+  );
+  if (await tab.isVisible()) {
+    await tab.click();
+    return;
+  }
+  await page.locator("[data-side-panel-header] [data-side-panel-add]").click();
+  await page.locator(`[data-side-panel-add-item="${pane}"]`).click();
 }
 /** Preview-mode AST slot, never a hidden #tasks placeholder. */
 export function tasksRegion(page: Page, name = "Tasks") {
@@ -179,19 +209,15 @@ export async function startThreadFromMessage(page: Page, text: string) {
   return row;
 }
 
-/** Header disclosure on phones; the actual rail disclosure on desktop. */
+/** The room's threads bar on desktop, open. Phones have no room sidebar (Gimenes, df22340d msg 3135). */
 export async function openRoomSidebar(page: Page) {
   const book = page.locator(".book:not(.skel)");
   await expect(book).toBeAttached({ timeout: 60_000 });
-  if ((page.viewportSize()?.width ?? 1440) <= 900) {
-    if ((await book.getAttribute("data-sheet")) !== "side")
-      // Phones: the header's title button (room · thread ▾) opens the list.
-      await page.locator("[data-room-bar] [data-phone-title]").click();
-    await expect(book).toHaveAttribute("data-sheet", "side");
-  } else {
-    const expand = page
-      .locator("[data-room-sidebar-panel]")
-      .getByRole("button", { name: /^(Open menu|Abrir menu)$/ });
+  if ((page.viewportSize()?.width ?? 1440) <= 900)
+    throw new Error("phones have no room sidebar: open threads by link or ←");
+  else {
+    // The threads bar closed (◧, B): ◧ pins it open again.
+    const expand = page.locator("[data-threads-toggle][data-closed]");
     if (await expand.isVisible()) await expand.click();
   }
   await expect(page.locator("[data-room-sidebar-panel]")).toBeVisible();

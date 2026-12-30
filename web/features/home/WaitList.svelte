@@ -1,7 +1,5 @@
 <script lang="ts">
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
-  import VibeCube from "./VibeCube.svelte";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import type { MeResult } from "../../../shared/schemas";
   import Badge from "../../lib/studio/Badge.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -16,6 +14,7 @@
     type Wait,
     type RoomTarget,
   } from "./model";
+  import { isThreadWait } from "../../../shared/threadWait";
   import { homeText, homeIssue, type HomeLanguage } from "./copy";
   let {
     waits,
@@ -37,14 +36,17 @@
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
   ) => homeText(lang, key, vars);
+  // An open thread of yours has no author (chat once it stood still): it is yours.
   const who = (wait: Wait) =>
     claudeWait(wait)
       ? text("yourClaude")
-      : wait.author === "ai"
-        ? "@vibe"
-        : ((wait.author_name || wait.author.split("@")[0] || "").split(
-            " ",
-          )[0] ?? "");
+      : isThreadWait(wait) && !wait.author
+        ? text("you")
+        : wait.author === "ai"
+          ? "chat"
+          : ((wait.author_name || wait.author.split("@")[0] || "").split(
+              " ",
+            )[0] ?? "");
 </script>
 
 <!-- Dense triage rows: who · when, the ask in one or two clean lines, its epic.
@@ -64,16 +66,23 @@
           class="absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-r-full bg-destructive"
         ></span>{/if}
       <!-- Same shapes as the Inbox: an agent waiting on you (a/b refs) and an
-           @vibe ask are agent squares; people asking are circles. -->
-      {#if urgent}<AgentMark
+           chat ask are agent squares; people asking are circles. -->
+      {#if urgent}<Avatar
+          subject={{ kind: "agent" }}
+          size="sm"
           class="mt-0.5 text-sm font-normal"
-        />{:else if wait.author === "ai"}<VibeCube
+        />{:else if wait.author === "ai"}<Avatar
+          subject={{ kind: "chat" }}
+          size="sm"
           class="mt-0.5 text-sm font-normal text-primary"
-        />{:else}<PersonAvatar
+        />{:else}<Avatar
+          subject={{
+            kind: "person",
+            email: wait.author || people.email,
+            version: personVersion(people, wait.author || people.email),
+          }}
           size="sm"
           class="mt-0.5"
-          email={wait.author}
-          version={personVersion(people, wait.author)}
         />{/if}
       <a
         class="min-w-0 flex-1 rounded-control text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -101,7 +110,7 @@
         >
         <span
           class="mt-0.5 block truncate text-xs leading-4 text-muted-foreground"
-          ># {wait.topic || text("main")}</span
+          >{wait.room} · # {wait.topic || text("main")}</span
         >
       </a>
       {#if wait.ref.startsWith("m")}<IconButton
@@ -115,9 +124,9 @@
         >{/if}
       {#if $actions.issues[key]}<p
           role="alert"
-          class="m-0 break-words text-destructive"
+          class="m-0 break-words text-destructive-text"
         >
-          {homeIssue(lang, $actions.issues[key]!)}
+          {homeIssue(lang, $actions.issues[key]!, "Resposta não enviada.")}
         </p>{/if}
     </li>{/each}
 </ul>

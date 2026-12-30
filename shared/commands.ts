@@ -1,4 +1,6 @@
 import * as z from "zod/mini";
+import type { ErrorCode } from "./errorCodes";
+import { VOICE_MAX_MS, VOICE_WAVE } from "./composition";
 import { EPIC_STATUSES, TASK_STATUSES, SuggestionSchema } from "./room";
 
 // Commands accepted by Book.webSocketMessage: the runtime schemas are the source, the TypeScript type is derived
@@ -16,6 +18,7 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     files: z.optional(z.array(z.string())),
     reply_to: z.optional(z.nullable(num)),
     viewing: z.optional(z.string()), // the file open beside the chat (#2408)
+    from_doc: z.optional(z.boolean()), // sent from the message box under a doc that hides the chat (analytics only)
     // The same on each retry of this send: the room answers a retry with the first message (Book.byClientId).
     client_id: z.optional(ClientIdSchema),
     // People of your company that the text @mentions, picked with "Convidar" in the composer: the room lets them in
@@ -23,7 +26,48 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     invite: z.optional(
       z.array(z.string().check(z.maxLength(320))).check(z.maxLength(5)),
     ),
+    // A voice message: which of `files` was recorded in the composer, how long it is, and its levels (0 to 100) for the
+    // waveform. `text` is its automatic transcript (empty when there is none).
+    voice: z.optional(
+      z.object({
+        file: z.string(),
+        ms: z.number().check(z.minimum(0), z.maximum(VOICE_MAX_MS)),
+        wave: z
+          .array(z.number().check(z.minimum(0), z.maximum(100)))
+          .check(z.maxLength(VOICE_WAVE)),
+      }),
+    ),
+    // The app it is sent from (shared/sentVia.ts SENT_VIA); another value is dropped. The room keeps it only when the
+    // client supplies a recognized source.
+    sent_via: z.optional(z.string()),
+    // The older name of the Android Auto app's sent_via: "car" is "android-auto". Nothing else reads it.
+    via: z.optional(z.string()),
   }),
+  // "Programar envio" (shared/schedule.ts): your messages that wait for their time. Each one answers with your whole
+  // list (the `scheduled` event, to this tab only). `id` is made once per message, as a send's client_id, and is the
+  // client_id of the message that goes out. `at` is UTC in ms.
+  z.object({ t: z.literal("schedule.list") }),
+  z.object({
+    t: z.literal("schedule.add"),
+    id: ClientIdSchema,
+    thread: z.string(),
+    text: z.string(),
+    reply_to: z.optional(z.nullable(num)),
+    invite: z.optional(
+      z.array(z.string().check(z.maxLength(320))).check(z.maxLength(5)),
+    ),
+    at: num,
+    sent_via: z.optional(z.string()),
+  }),
+  z.object({
+    t: z.literal("schedule.edit"),
+    id: ClientIdSchema,
+    text: z.string(),
+  }),
+  z.object({ t: z.literal("schedule.time"), id: ClientIdSchema, at: num }),
+  z.object({ t: z.literal("schedule.now"), id: ClientIdSchema }),
+  z.object({ t: z.literal("schedule.cancel"), id: ClientIdSchema }),
+  z.object({ t: z.literal("schedule.undo"), id: ClientIdSchema }),
   z.object({ t: z.literal("files.get") }),
   z.object({
     t: z.literal("doc.get"),
@@ -49,8 +93,27 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
   // "O que precisa de mim aqui" (Gui #3011): asks your own Claude; brief.dismiss drops one of yours.
   z.object({ t: z.literal("brief.ask"), thread: z.string() }),
   z.object({ t: z.literal("brief.dismiss"), id: num }),
+  // "Aprovar sempre" (shared/approveRules.ts): a rule of yours that approves your own agents' permission asks in this
+  // room, or its removal. The room validates it and keeps it to you.
+  z.object({
+    t: z.literal("approveRule.add"),
+    tool: z.string(),
+    host: z.optional(z.nullable(z.string())),
+  }),
+  // Close your agent's question without answering it (the x or Esc on the request in the composer): the room marks it
+  // closed "dismissed", so it does not come back on reload or on another device.
+  z.object({ t: z.literal("ask.dismiss"), id: num }),
+  z.object({
+    t: z.literal("approveRule.del"),
+    tool: z.string(),
+    host: z.optional(z.nullable(z.string())),
+  }),
   /** The tab now shows this thread: it is read (the sidebar's bold names). */
   z.object({ t: z.literal("thread.open"), thread: z.string() }),
+  // The typing indicator: you type in this thread (sent again every few seconds while you type), or you stopped.
+  // Never stored: the room passes it on as typingStart / typingEnd to the others who have it open.
+  z.object({ t: z.literal("typing.start"), thread: z.string() }),
+  z.object({ t: z.literal("typing.end"), thread: z.string() }),
   z.object({ t: z.literal("title"), title: z.string() }),
   // A new thread (Gimenes #4123): from a message (`from`), or from the sidebar. The client may pick its id, so it can
   // open it and a retry with the same id does not make a second one.
@@ -59,6 +122,9 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     title: z.string(),
     from: z.optional(num),
     id: z.optional(z.string().check(z.regex(/^[0-9a-f]{8}$/))),
+    // Where a thread with no message came from, for the server's count (thread_create): "inbox" is the Inbox's
+    // + → "Nova thread"; absent is the room's sidebar.
+    via: z.optional(z.literal("inbox")),
   }),
   z.object({ t: z.literal("epic.owner"), id, owner: z.string() }),
   z.object({ t: z.literal("task.add"), epic: z.string(), title: z.string() }),
@@ -78,7 +144,8 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("ack.dismiss"), id: num }),
   // Toggle your emoji reaction on a message (Gui #2724).
   z.object({ t: z.literal("react"), id: num, emoji: z.string() }),
-  // Edit or delete a message (Gui #4276): the author edits, the author or the room owner deletes; the owner reads
+  // Edit or delete a message (Gui #4276): the author edits; the author deletes, a person also their own agents' messages,
+  // never another person's (P0, Gimenes #2958; the owner no longer deletes any); the owner reads
   // the earlier versions with msg.history (answered with the "history" event to that tab only).
   z.object({
     t: z.literal("msg.edit"),
@@ -109,18 +176,50 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("call.transcript"), on: z.boolean() }),
   z.object({ t: z.literal("epic.rename"), id, title: z.string() }),
   z.object({ t: z.literal("epic.del"), id }),
+  // "Deletar thread" (shared/threadKill.ts): the thread leaves every list and agents can't write in it; restore undoes it.
+  // via: where the person killed it (the sidebar's thread menu, the thread's card in the chat, the phone's ⋮).
+  z.object({
+    t: z.literal("epic.kill"),
+    id,
+    via: z.optional(z.enum(["menu", "card", "header"])),
+  }),
+  z.object({ t: z.literal("epic.restore"), id }),
+  z.object({
+    t: z.literal("thread.dismiss"),
+    id,
+    client_id: ClientIdSchema,
+    seen_id: z.optional(z.int().check(z.nonnegative())),
+    // "Dispensar até precisar de você" in the smart Inbox's summary (deco.chat thread 732daf8a, Dex: A + C, private):
+    // no line in the room, and it comes back on a mention, your agent's ask, a task of yours in review or given to you,
+    // or a reminder or broadcast for you (Book.restoreForNeed). Without it: the sidebar's "Não tenho interesse", with
+    // its public line.
+    private: z.optional(z.boolean()),
+    // Where a private dismissal came from, for its analytics event only: a row of the summary, the triage (D), or
+    // "Dispensar N paradas…".
+    via: z.optional(z.enum(["row", "triage", "sweep"])),
+  }),
+  // The way back of a private "Dispensar" (deco.chat thread 1bc9d93e, mock v9): the thread is in your Inbox and "Pra
+  // você" again. via "undo": the triage's 5 s "Desfazer", as if it was never dismissed; via "list": "Trazer de volta"
+  // in the summary's "N dispensadas", which marks it "voltou: você trouxe de volta" (BriefBack "restored").
+  z.object({
+    t: z.literal("thread.undismiss"),
+    id,
+    via: z.enum(["undo", "list"]),
+  }),
   z.object({
     t: z.literal("epic.done"),
     id,
     done: z.optional(z.boolean()),
   }),
   // The epic bar's status menu: "done" and "dismissed" mark it done, the open ones reopen it (Book.setEpicStatus).
-  // via "menu": the sidebar's thread menu sent it (only the analytics event differs).
+  // via "menu": the sidebar's thread menu sent it; "shortcut": ⌘⇧E; "broadcast": the button of a broadcast's card in
+  // its thread (web/features/broadcasts/BroadcastCard.svelte); "header": the phone thread's ⋮ → Status (msg 3651). Only
+  // the analytics event differs.
   z.object({
     t: z.literal("epic.status"),
     id,
     status: z.enum(EPIC_STATUSES),
-    via: z.optional(z.literal("menu")),
+    via: z.optional(z.enum(["menu", "shortcut", "broadcast", "header"])),
   }),
   z.object({ t: z.literal("epic.order"), ids: z.array(z.string()) }),
   z.object({ t: z.literal("epic.pin"), id: z.string(), pinned: z.boolean() }),
@@ -147,4 +246,7 @@ export type SendRoomCommand = (command: RoomCommand) => boolean;
 
 /** What a room request resolves with. On the wire a command that wants an answer is a JSON-RPC request; the room
  *  answers with a result (ok) or an error (ok: false, the message says why). See shared/jsonRpc.ts. */
-export type CommandOutcome = { ok: true } | { ok: false; error: string };
+/** A refusal's `code`: its stable reason (shared/errorCodes.ts), for the client's text. */
+export type CommandOutcome =
+  | { ok: true; dismiss_revision?: number }
+  | { ok: false; error: string; code?: ErrorCode };

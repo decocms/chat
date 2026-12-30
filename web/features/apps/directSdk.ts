@@ -1,6 +1,5 @@
 // This entire module is imported only after a validated direct:true proof.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { LEGACY_MCP_NAME, OLD_IDENTITY_HEADER } from "./legacy";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
   CallToolRequestSchema,
@@ -82,10 +81,7 @@ export async function connectDirectSdk(
         "last-event-id",
       ])
         if (original.has(name)) headers.set(name, original.get(name)!);
-      // The browser calls the server directly: a new header name would fail the CORS preflight of a server that allows
-      // only this one. The server side (src/mcpconn.ts) already sends X-Deco-Chat-Identity too; this one moves when
-      // the servers allow it (public/mcp-identity.txt).
-      headers.set(OLD_IDENTITY_HEADER, identity);
+      headers.set("X-Deco-Chat-Identity", identity);
       const signal = AbortSignal.any([
         lifetime.signal,
         ...(init?.signal ? [init.signal] : []),
@@ -157,7 +153,7 @@ export async function connectDirectSdk(
     setProtocolVersion: (version) => transport.setProtocolVersion(version),
   };
   const client = new Client(
-    { name: LEGACY_MCP_NAME, version: "1" },
+    { name: "deco-chat", version: "1" },
     { capabilities: {} },
   );
   function dispose() {

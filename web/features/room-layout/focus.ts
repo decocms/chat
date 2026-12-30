@@ -9,8 +9,8 @@ import { writable } from "svelte/store";
 export const paneFocus = writable(false);
 
 /**
- * A room app asked to open straight into Expand (the chat's app card): the
- * apps pane turns Expand on once that app is its open target, after the pane
- * switch has settled (switching panes ends Expand).
+ * A room app asked to open straight into full screen (the chat's app card):
+ * the apps pane opens it in the file viewer's full-screen stage once that app
+ * is its open target.
  */
 export const appFocusRequest = writable<string | null>(null);

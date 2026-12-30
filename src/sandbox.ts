@@ -1,32 +1,33 @@
 import { caughtMessage } from "./providerMetadata";
 import * as z from "zod/mini";
 import { SandboxesResult } from "../shared/schemas";
-import { sandboxTarget, sandboxSetup, sandboxCleanupName, sandboxIdentity, sandboxMetrics, sandboxEstimate, runningSeconds } from "./sandboxRows";
+import { SANDBOX_CLIENT, SANDBOX_CLIENTS, sandboxTarget, sandboxSetup, sandboxCleanupName, sandboxIdentity, sandboxMetrics, sandboxEstimate, runningSeconds } from "./sandboxRows";
 import { pokeRoom } from "./person";
 import { track as trackEvent } from "./track";
-import { LEGACY_FREESTYLE_SALT, LEGACY_SANDBOX_FILES, legacySandboxMetadata, SANDBOX_CLIENT, SANDBOX_CLIENTS } from "./legacy";
-import { OLD_HOME_DIR, OLD_MARKETPLACE } from "../shared/legacy";
 // Cloud agents: a Claude Code that lives in a freestyle.sh VM instead of on someone's computer.
 // - The person connects their own freestyle account by pasting an API key in the app (POST /api/freestyle). It's
 //   checked against freestyle, then kept AES-GCM encrypted in D1 (key derived from SESSION_SECRET); it never goes to
 //   an agent, a room or the browser again.
 // - "Criar sandbox" creates a VM on their account (outbound internet only), writes the room's agents/<name>.md as the
 //   folder's CLAUDE.md and runs a setup script in the background inside the VM (Node, Claude Code, the deco-chat CLI and
-//   plugin, git, tmux, then any ```sh blocks of the .md). The app polls for ~/.deco-chat-setup-done (its old name in a sandbox set up before Nov 2026, src/legacy.ts).
+//   plugin, git, tmux, then any ```sh blocks of the .md). The app polls for ~/.deco-chat-setup-done.
 // - The terminal: the Worker mints a 15-minute freestyle identity token that reaches only that VM's terminal and the
 //   browser opens the PTY websocket straight to freestyle (slug "claude", so reopening reattaches). That's where the
 //   person logs in to Claude and to deco.chat (`deco-chat login --paste`) and starts listening.
 // - Pause keeps memory and processes (freestyle bills only disk while paused); start resumes them.
+// - A row with `provider = 'studio'` is a Studio agent, a feature removed on 2026-12-18. Such rows stay in D1 until
+//   their cleanup, so each read here and in the room's lists skips them (`provider IS NULL`).
 import type { Env } from "./index";
 import { bookStub, storeFile } from "./rooms";
-import { OrgSlug, StudioTarget, startStudioChat, studioAgentTitle, studioAuth, studioConnected, studioExec, studioOrgs, studioSetupCommand } from "./studioSandbox";
+
+import { VAULT_SALT } from "../shared/legacyProduct";
 
 let API = "https://api.freestyle.sh"; // FREESTYLE_API overrides it in local dev (a mock)
 const enc = new TextEncoder();
 
 async function vaultKey(env: Pick<Env, "SESSION_SECRET">) {
   const base = await crypto.subtle.importKey("raw", enc.encode(env.SESSION_SECRET), "HKDF", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: enc.encode(LEGACY_FREESTYLE_SALT), info: enc.encode("v1") }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: enc.encode(VAULT_SALT), info: enc.encode("v1") }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
 }
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
 const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -53,8 +54,7 @@ export async function saveKey(env: Env, email: string, key: string, table: Vault
 export async function loadKey(env: Env, email: string, table: Vault = "freestyle_keys") {
   const r = await env.DB.prepare(`SELECT enc, iv FROM ${table} WHERE email = ?`).bind(email).first<{ enc: string; iv: string }>();
   if (!r) return null;
-  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(r.iv) }, await vaultKey(env), unb64(r.enc));
-  return new TextDecoder().decode(pt);
+  return unseal(env, r.enc, r.iv);
 }
 
 /** Does freestyle accept this API key? null = yes, else its reason (POST /api/freestyle, before sealing it). */
@@ -135,16 +135,15 @@ if ! command -v node >/dev/null || ! command -v tmux >/dev/null || ! command -v 
 fi
 $S npm install -g @anthropic-ai/claude-code
 curl -fsSL ${o.origin}/install.sh | sh
-export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$HOME/${OLD_HOME_DIR}/bin:$PATH"
-grep -q '.deco-chat/bin' "$HOME/.bashrc" 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$HOME/${OLD_HOME_DIR}/bin:$PATH"' >> "$HOME/.bashrc"
+export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$PATH"
+grep -q '.deco-chat/bin' "$HOME/.bashrc" 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$PATH"' >> "$HOME/.bashrc"
 claude plugin marketplace add decocms/chat || true
-claude plugin install deco-chat@deco-chat || claude plugin install deco-chat@${OLD_MARKETPLACE} || true
+claude plugin install deco-chat@deco-chat || true
 # deco-chat login, already authorized by the server for the person who created this sandbox (code + PKCE verifier in
 # a 0600 file the CLI redeems and deletes). An older sandbox without it falls back to login --paste in the terminal.
 if [ -f /tmp/deco-chat-login.json ]; then deco-chat login --code-file /tmp/deco-chat-login.json || echo "deco-chat login failed"; fi
 # The person's Claude token (written by deco.chat to /tmp, never echoed): Claude Code starts logged in.
-# A sandbox set up before Nov 2026 has the token in ~/${LEGACY_SANDBOX_FILES.env}: removed, so its old .bashrc line reads nothing.
-if [ -f /tmp/deco-chat-env ]; then install -m 600 /tmp/deco-chat-env "$HOME/.deco-chat-env"; rm -f /tmp/deco-chat-env "$HOME/${LEGACY_SANDBOX_FILES.env}"; fi
+if [ -f /tmp/deco-chat-env ]; then install -m 600 /tmp/deco-chat-env "$HOME/.deco-chat-env"; rm -f /tmp/deco-chat-env; fi
 grep -q deco-chat-env "$HOME/.bashrc" 2>/dev/null || echo '[ -f "$HOME/.deco-chat-env" ] && . "$HOME/.deco-chat-env"' >> "$HOME/.bashrc"
 mkdir -p "$HOME/${o.folder}" && cd "$HOME/${o.folder}"
 [ -d .git ] || git init -q
@@ -158,7 +157,7 @@ ${blocks}
 node -e 'const f=require("os").homedir()+"/.claude.json",fs=require("fs");let j={};try{j=JSON.parse(fs.readFileSync(f,"utf8"))}catch{}j.hasCompletedOnboarding=true;j.projects=j.projects||{};const p=process.argv[1];j.projects[p]={...(j.projects[p]||{}),hasTrustDialogAccepted:true,hasCompletedProjectOnboarding:true};fs.writeFileSync(f,JSON.stringify(j,null,2))' "$HOME/${o.folder}" || true
 cat > "$HOME/.deco-chat-start" <<'EOS'
 [ -f "$HOME/.deco-chat-env" ] && . "$HOME/.deco-chat-env"
-export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$HOME/${OLD_HOME_DIR}/bin:$PATH"
+export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$PATH"
 cd "$HOME/${o.folder}"
 deco-chat status 2>/dev/null | grep -q '"logged_in": true' || deco-chat login --paste
 claude "/deco-chat:listen"
@@ -218,12 +217,11 @@ export async function agentFile(env: Env, bookId: string, email: string, name: s
 
 /** A new sandbox for this person in this room (the app's Criar sandbox, MCP sandbox_create). Throws a user-facing Error
  *  (in English when `en`: the app passes its person's language, agents get the Portuguese). */
-export async function createSandbox(env: Env, email: string, bookId: string, rawName: string, origin: string, en = false, studio?: { org: string; project?: string }) {
-  if (studio) return createStudioAgent(env, email, bookId, rawName, origin, en, studio);
+export async function createSandbox(env: Env, email: string, bookId: string, rawName: string, origin: string, en = false) {
   useEnv(env);
   const k = await loadKey(env, email).catch(() => null);
   if (!k) throw new Error(en ? "Connect your freestyle.sh account first." : "Conecte sua conta do freestyle.sh primeiro.");
-  const n = await env.DB.prepare(`SELECT count(*) AS n FROM sandboxes WHERE book_id = ? AND email = ?`).bind(bookId, email).first<{ n: number }>();
+  const n = await env.DB.prepare(`SELECT count(*) AS n FROM sandboxes WHERE book_id = ? AND email = ? AND provider IS NULL`).bind(bookId, email).first<{ n: number }>();
   if ((n?.n ?? 0) >= MAX_PER_ROOM) throw new Error(en ? `At most ${MAX_PER_ROOM} sandboxes of yours per room.` : `No máximo ${MAX_PER_ROOM} sandboxes seus por sala.`);
   const book = await env.DB.prepare(`SELECT title FROM books WHERE id = ?`).bind(bookId).first<{ title: string }>();
   const title = String(book?.title ?? "sala");
@@ -231,7 +229,7 @@ export async function createSandbox(env: Env, email: string, bookId: string, raw
   const md = await agentFile(env, bookId, email, name, title, origin);
   const vm = await fs(k, "POST", "/v5/vms", {
     displayName: `deco.chat · ${title}`.slice(0, 60),
-    metadata: { deco_chat_room: bookId, deco_chat_agent: name, ...legacySandboxMetadata(bookId, name) },
+    metadata: { deco_chat_room: bookId, deco_chat_agent: name },
     firewall: { rules: [{ action: "allow", source: {}, destination: { public: true } }] },
     idleTimeoutSeconds: -1,
   }, FsCreated);
@@ -247,61 +245,16 @@ export async function createSandbox(env: Env, email: string, bookId: string, raw
 
 // The setup's done file and log in the sandbox's home. A sandbox set up before Nov 2026 has the old names: read both.
 /** A sandbox_exec that checks the setup (the tool text tells agents to run it): its READY marks the sandbox ready. */
-const SETUP_DONE_TESTS = ["test -f ~/.deco-chat-setup-done", `test -f ~/${LEGACY_SANDBOX_FILES.done}`];
-const SETUP_DONE = `{ [ -f ~/.deco-chat-setup-done ] || [ -f ~/${LEGACY_SANDBOX_FILES.done} ]; }`;
-const SETUP_LOG = `L=~/deco-chat-setup.log; [ -f "$L" ] || L=~/${LEGACY_SANDBOX_FILES.log}`;
+const SETUP_DONE_TESTS = ["test -f ~/.deco-chat-setup-done"];
+const SETUP_DONE = "[ -f ~/.deco-chat-setup-done ]";
+const SETUP_LOG = "L=~/deco-chat-setup.log";
 const SETUP_STATE = `${SETUP_LOG}; if ${SETUP_DONE}; then echo done; elif [ -f "$L" ]; then tail -n 2 "$L" | cut -c1-160; else echo nolog; fi`;
-const STUDIO_READY = SETUP_STATE;
-const studioRow = (raw: Record<string, unknown>) => (raw.provider === "studio" ? StudioTarget.safeParse((() => { try { return JSON.parse(String(raw.target ?? "")); } catch { return null; } })()) : null);
-/** A Studio agent in this room (src/studioSandbox.ts): a new Studio chat with its sandbox, the deco-chat CLI installed
- *  there with a login for this room only. `vm_id` keeps the Studio chat id; nothing runs between messages. */
-async function createStudioAgent(env: Env, email: string, bookId: string, rawName: string, origin: string, en: boolean, o: { org: string; project?: string }) {
-  const org = OrgSlug.safeParse(o.org);
-  if (!org.success) throw new Error(en ? "Pick a Studio organization." : "Escolha uma organização do Studio.");
-  const auth = await studioAuth(env, origin, email, org.data);
-  if (!auth) throw new Error(en ? "Connect your deco Studio account first." : "Conecte sua conta do deco Studio primeiro.");
-  const n = await env.DB.prepare(`SELECT count(*) AS n FROM sandboxes WHERE book_id = ? AND email = ?`).bind(bookId, email).first<{ n: number }>();
-  if ((n?.n ?? 0) >= MAX_PER_ROOM) throw new Error(en ? `At most ${MAX_PER_ROOM} sandboxes of yours per room.` : `No máximo ${MAX_PER_ROOM} sandboxes seus por sala.`);
-  // It is called in the room as it is called in Studio: a project's agent by the project's title, the organization's
-  // own agent by the organization (every organization's agent has the same title in Studio).
-  const project = o.project?.trim() || undefined;
-  const projectTitle = project ? await studioAgentTitle(env, auth, project) : null;
-  if (project && !projectTitle) throw new Error(en ? "Studio has no agent with that ID in this organization." : "O Studio não tem agent com esse ID nesta organização.");
-  const orgName = project ? null : (await studioOrgs(env, origin, email).catch(() => null))?.find((x) => x.slug === org.data)?.name;
-  const title = projectTitle ?? orgName ?? org.data; // no language in it: the card says "agent do Studio" next to it
-  const name = slug(rawName || projectTitle || `${org.data}-agent`);
-  const taken = await env.DB.prepare(`SELECT 1 FROM sandboxes WHERE book_id = ? AND email = ? AND name = ?`).bind(bookId, email, name).first();
-  if (taken) throw new Error(en ? `You already have an agent called ${name} in this room.` : `Você já tem um agent chamado ${name} nesta sala.`);
-  const chat = await startStudioChat(env, auth, project);
-  await studioExec(env, auth, chat.threadId, chat.target, studioSetupCommand({ roomId: bookId, login: await cliLogin(env, email, origin, name, bookId) }), 30);
-  const sid = crypto.randomUUID().slice(0, 8);
-  await env.DB.prepare(`INSERT INTO sandboxes (id, email, book_id, name, vm_id, identity_id, ready, created_at, state, checked_at, provider, target) VALUES (?, ?, ?, ?, ?, NULL, 0, ?, 'studio', ?, 'studio', ?)`)
-    .bind(sid, email, bookId, name, chat.threadId, Date.now(), Date.now(), JSON.stringify({ ...chat.target, title })).run();
-  return { id: sid, vm_id: chat.threadId, name };
-}
-/** The Studio agents of this person that a message of theirs names (`@<name>`), with what is needed to reach them. */
-export async function studioAgentsIn(env: Env, bookId: string, email: string) {
-  const rows = (await env.DB.prepare(`SELECT id, name, vm_id, target FROM sandboxes WHERE book_id = ? AND email = ? AND provider = 'studio'`).bind(bookId, email).all<{ id: string; name: string; vm_id: string; target: string }>()).results;
-  return rows.flatMap((r) => { const t = studioRow({ provider: "studio", target: r.target }); return t?.success && r.name && r.vm_id ? [{ id: r.id, name: r.name, threadId: r.vm_id, target: t.data }] : []; });
-}
 
 /** Runs the setup again from the room's current agents/<name>.md, in the foreground (up to ~4.5 min): fresh deco-chat
  * login and Claude token, a syntax check, the setup, and Claude restarted in tmux. Returns the log's last lines. */
 export async function redoSetup(env: Env, email: string, sid: string, origin: string, en = false) {
   useEnv(env);
-  const r = sandboxSetup(await env.DB.prepare(`SELECT * FROM sandboxes WHERE id = ? AND email = ?`).bind(sid, email).first());
-  const st = r && studioRow(r.raw);
-  if (r && st) {
-    // A Studio agent: the CLI again (its newest version) and a fresh room login, in the foreground.
-    const auth = st.success ? await studioAuth(env, origin, email, st.data.org) : null;
-    if (!st.success || !auth) throw new Error("not found");
-    await studioExec(env, auth, r.vm_id, st.data, studioSetupCommand({ roomId: r.book_id, login: await cliLogin(env, email, origin, r.name, r.book_id) }), 30);
-    const x = await studioExec(env, auth, r.vm_id, st.data, `for i in $(seq 1 45); do [ -f ~/.deco-chat-setup-done ] && break; sleep 2; done; test -f ~/.deco-chat-setup-done && echo READY; tail -n 15 ~/deco-chat-setup.log 2>/dev/null | cut -c1-200`, 110);
-    const out = redact(`${x.stdout}${x.stderr}`.trim());
-    const ready = /^READY$/m.test(out);
-    await env.DB.prepare(`UPDATE sandboxes SET ready = ? WHERE id = ?`).bind(ready ? 1 : 0, r.id).run();
-    return { ok: ready, log: out.slice(-2500), error: ready ? undefined : en ? "the setup didn't finish: see the log on the card" : "o setup não terminou: veja o log no card" };
-  }
+  const r = sandboxSetup(await env.DB.prepare(`SELECT * FROM sandboxes WHERE id = ? AND email = ? AND provider IS NULL`).bind(sid, email).first());
   const k = await loadKey(env, email).catch(() => null);
   if (!r || !k) throw new Error("not found");
   const vm = await fs(k, "GET", `/v5/vms/${r.vm_id}`, undefined, FsVm);
@@ -313,7 +266,7 @@ export async function redoSetup(env: Env, email: string, sid: string, origin: st
   await writeClaudeEnv(env, k, email, r.vm_id);
   await writeCliLogin(env, k, email, r.vm_id, origin, r.name, r.book_id);
   const x = await fs(k, "POST", `/v5/vms/${r.vm_id}/exec-await`, {
-    command: `mkdir -p ~/${r.name}; cp /tmp/deco-chat-CLAUDE.md ~/${r.name}/CLAUDE.md 2>/dev/null; rm -f ~/.deco-chat-setup-done ~/${LEGACY_SANDBOX_FILES.done}; tmux kill-session -t claude 2>/dev/null; bash -n /tmp/deco-chat-setup.sh 2>&1 | head -5 && timeout 260 bash /tmp/deco-chat-setup.sh; echo "---"; test -f ~/.deco-chat-setup-done && echo READY; tail -n 15 ~/deco-chat-setup.log 2>/dev/null | cut -c1-200`,
+    command: `mkdir -p ~/${r.name}; cp /tmp/deco-chat-CLAUDE.md ~/${r.name}/CLAUDE.md 2>/dev/null; rm -f ~/.deco-chat-setup-done; tmux kill-session -t claude 2>/dev/null; bash -n /tmp/deco-chat-setup.sh 2>&1 | head -5 && timeout 260 bash /tmp/deco-chat-setup.sh; echo "---"; test -f ~/.deco-chat-setup-done && echo READY; tail -n 15 ~/deco-chat-setup.log 2>/dev/null | cut -c1-200`,
     timeoutMs: 280000,
   }, FsExec);
   const out = redact(`${x.stdout ?? ""}${x.stderr ?? ""}`.trim());
@@ -330,33 +283,16 @@ const roomChanged = (env: Env, book: string) => Promise.all([pokeRoom(env, book,
 export function sandboxOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, email: string, origin: string, en = false) {
   useEnv(env);
   const key = () => loadKey(env, email).catch(() => null);
-  const mine = async (sid: string) => sandboxTarget(await env.DB.prepare(`SELECT * FROM sandboxes WHERE id = ? AND email = ?`).bind(sid, email).first());
+  const mine = async (sid: string) => sandboxTarget(await env.DB.prepare(`SELECT * FROM sandboxes WHERE id = ? AND email = ? AND provider IS NULL`).bind(sid, email).first());
   const track = (name: string, book: string) => ctx.waitUntil(trackEvent(env, name, { user: email, dims: { book } }));
   return {
     async list(roomId: string) {
-      const rows = (await env.DB.prepare(`SELECT * FROM sandboxes WHERE book_id = ? AND email = ? ORDER BY created_at`).bind(roomId, email).all()).results.flatMap(raw => { try { const row = sandboxTarget(raw); return row ? [row] : []; } catch { console.error("sandbox row has invalid target"); return []; } });
-      const k = rows.some((r) => r.raw.provider !== "studio") ? await key() : null;
+      const rows = (await env.DB.prepare(`SELECT * FROM sandboxes WHERE book_id = ? AND email = ? AND provider IS NULL ORDER BY created_at`).bind(roomId, email).all()).results.flatMap(raw => { try { const row = sandboxTarget(raw); return row ? [row] : []; } catch { console.error("sandbox row has invalid target"); return []; } });
+      const k = rows.length ? await key() : null;
       const sandboxes = await Promise.all(rows.map(async (r) => {
         let state = "unknown", error: string | undefined, log: string | undefined;
         let metrics = sandboxMetrics(r.raw);
         let providerFailed = false;
-        const st = studioRow(r.raw);
-        if (st) {
-          // A Studio agent has no VM of ours to price or pause: ready or not, and why not.
-          try {
-            const auth = st.success ? await studioAuth(env, origin, email, st.data.org) : null;
-            if (!st.success || !auth) throw new Error(en ? "Studio disconnected" : "Studio desconectado");
-            if (!r.ready) {
-              const o = await studioExec(env, auth, r.vm_id, st.data, STUDIO_READY, 20);
-              const out = o.stdout.trim();
-              if (out === "done") { r.ready = true; await env.DB.prepare(`UPDATE sandboxes SET ready = 1 WHERE id = ?`).bind(r.id).run(); }
-              else log = out === "nolog" ? (en ? "the setup didn't start (no log)" : "o setup não começou (sem log)") : out.split("\n").pop() || o.stderr.slice(0, 160);
-            }
-          } catch (e) {
-            error = e instanceof Error ? e.message : String(e);
-          }
-          return { id: r.id, name: r.name, vm_id: r.vm_id, ready: !!r.ready, state: "studio", provider: "studio" as const, ...(st.success && st.data.title ? { title: st.data.title } : {}), ...(error ? { error } : {}), ...(log ? { log } : {}), created_at: r.created_at, rate: 0, cost: 0 };
-        }
         try {
           if (!k) throw new Error(en ? "freestyle disconnected" : "freestyle desconectado");
           const vm = await fs(k, "GET", `/v5/vms/${r.vm_id}`, undefined, FsVm);
@@ -388,21 +324,18 @@ export function sandboxOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void
         env.DB.prepare(`SELECT 1 FROM freestyle_keys WHERE email = ?`).bind(email).first(),
         env.DB.prepare(`SELECT 1 FROM claude_tokens WHERE email = ?`).bind(email).first(),
       ]);
-      // The organizations fill the "Criar agent do Studio" picker. A grant that ended reads as not connected.
-      const orgs = (await studioConnected(env, email).catch(() => false)) ? await studioOrgs(env, origin, email).catch(() => []) : null;
-      return SandboxesResult.parse({ connected: !!fsKey, claude: !!claude, studio: orgs !== null, studio_orgs: orgs ?? [], sandboxes });
+      return SandboxesResult.parse({ connected: !!fsKey, claude: !!claude, sandboxes });
     },
     /** Throws an Error whose message is user-facing (no key, the room's limit, freestyle's refusal). */
-    async create(roomId: string, name: string, studio?: { org: string; project?: string }) {
-      const r = await createSandbox(env, email, roomId, name, origin, en, studio);
-      track(studio ? "studio_agent_created" : "sandbox_created", roomId);
+    async create(roomId: string, name: string) {
+      const r = await createSandbox(env, email, roomId, name, origin, en);
+      track("sandbox_created", roomId);
       ctx.waitUntil(roomChanged(env, roomId));
       return r;
     },
     /** null = done; "not_found" = no such sandbox of yours (or no key); else freestyle's error. */
     async power(sid: string, act: "pause" | "start"): Promise<string | null> {
       const r = await mine(sid), k = await key();
-      if (r?.raw.provider === "studio") return en ? "A Studio agent has nothing to pause: it runs only when a message arrives." : "Um agent do Studio não tem o que pausar: ele só roda quando chega mensagem.";
       if (!r || !k) return "not_found";
       try { await fs(k, "POST", `/v5/vms/${r.vm_id}/${act}`); } catch (e) { return caughtMessage(e); }
       await env.DB.prepare(`UPDATE sandboxes SET state = ? WHERE id = ?`).bind(act === "pause" ? "paused" : "running", r.id).run(); // the rail's ☁ follows at once
@@ -415,11 +348,9 @@ export function sandboxOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void
     async remove(sid: string) {
       const r = await mine(sid), k = await key();
       if (!r) return false;
-      // A Studio agent: the Studio chat stays in Studio (its history is the person's); only the room's side goes.
-      const vm = r.raw.provider === "studio" ? null : k;
-      if (vm) await fs(vm, "DELETE", `/v5/vms/${r.vm_id}`).catch((e) => { if (!/ 404:/.test(e.message)) throw e; });
+      if (k) await fs(k, "DELETE", `/v5/vms/${r.vm_id}`).catch((e) => { if (!/ 404:/.test(e.message)) throw e; });
       const ident = z.nullable(z.string().check(z.minLength(1))).safeParse(r.raw.identity_id ?? null);
-      if (vm && ident.success && ident.data) await fs(vm, "DELETE", `/v5/identities/${ident.data}`).catch(() => {});
+      if (k && ident.success && ident.data) await fs(k, "DELETE", `/v5/identities/${ident.data}`).catch(() => {});
       await env.DB.prepare(`DELETE FROM sandboxes WHERE id = ?`).bind(r.id).run();
       if (r.book_id) ctx.waitUntil(roomChanged(env, r.book_id));
       // Its Claude goes too: the deco.chat grants made for it are revoked and it leaves "Conectados" (its folder = its name).
@@ -440,7 +371,7 @@ export function sandboxOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void
      *  null = no such sandbox of yours (or no key); throws freestyle's error. */
     async terminal(sid: string) {
       const r = await mine(sid), k = await key();
-      if (!r || !k || r.raw.provider === "studio") return null; // a Studio agent's terminal is its Studio chat
+      if (!r || !k) return null;
       let ident = sandboxIdentity(r.raw);
       const vm = await fs(k, "GET", `/v5/vms/${r.vm_id}`, undefined, FsVm);
       if (vm.state !== "running" && vm.state !== "starting") await fs(k, "POST", `/v5/vms/${r.vm_id}/start`);
@@ -452,7 +383,7 @@ export function sandboxOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void
       const t = await fs(k, "POST", `/v5/identities/${ident}/tokens`, { expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() }, FsToken);
       // The first time it waits for the setup, logs in to deco.chat (paste) and starts Claude listening; slug
       // "claude" makes every later open reattach to that same session (bash takes over if Claude exits).
-      const exec = `bash -lc '${SETUP_LOG}; until ${SETUP_DONE}; do echo "Preparando o sandbox... $(tail -n 1 "$L" 2>/dev/null | cut -c1-80)"; sleep 5; L=~/deco-chat-setup.log; [ -f "$L" ] || L=~/${LEGACY_SANDBOX_FILES.log}; done; S=~/.deco-chat-start; [ -f "$S" ] || S=~/${LEGACY_SANDBOX_FILES.start}; exec tmux new-session -A -s claude -c ~ "bash -l $S"'`;
+      const exec = `bash -lc '${SETUP_LOG}; until ${SETUP_DONE}; do echo "Preparando o sandbox... $(tail -n 1 "$L" 2>/dev/null | cut -c1-80)"; sleep 5; done; S=~/.deco-chat-start; exec tmux new-session -A -s claude -c ~ "bash -l $S"'`;
       return { token: t.token, url: `${API.replace(/^http/, "ws")}/v5/vms/${r.vm_id}/pty?slug=claude&exec=${encodeURIComponent(exec)}` };
     },
   };

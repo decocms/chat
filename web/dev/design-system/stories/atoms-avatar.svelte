@@ -3,7 +3,7 @@
 </script>
 
 <script lang="ts">
-  import Avatar from "../../../lib/studio/Avatar.svelte";
+  import Avatar from "../../../lib/studio/AvatarTile.svelte";
   import AvatarSkeleton from "../../../lib/studio/AvatarSkeleton.svelte";
   import Matrix from "../Matrix.svelte";
 

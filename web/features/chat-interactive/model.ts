@@ -1,4 +1,5 @@
 import { cardOf, type Card } from "../../../shared/card";
+import { documentCardSpec } from "../../../shared/cardFence";
 import type { Message, Poll, Room } from "../../../shared/room";
 export { choicesOf, answerOf, canAnswer, type Choices } from "./eligibility";
 export function cardView(raw: Message["card"], roomId: string): Card | null {
@@ -8,6 +9,11 @@ export function cardView(raw: Message["card"], roomId: string): Card | null {
   } catch {
     return null;
   }
+}
+/** A doc's ```card fence (shared/cardFence.ts documentCardSpec). Null: not a card, the code stays. */
+export function documentCardView(source: string, roomId: string): Card | null {
+  const spec = documentCardSpec(source);
+  return spec ? cardView(JSON.stringify(spec), roomId) : null;
 }
 export { permissionAsk } from "../chat/privacy";
 export function pollView(poll: Poll, me: string) {

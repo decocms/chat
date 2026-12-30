@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { isSmartInboxId } from "../../../shared/dm";
+  import { isGroupBook } from "../room-scope/groupBook";
   import { untrack } from "svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Dialog from "../../lib/studio/Dialog.svelte";
@@ -16,6 +18,7 @@
     name,
     onopen,
     lang = "pt",
+    quiet = false,
   }: {
     owner: RoomAgentSession;
     origin: string;
@@ -24,6 +27,9 @@
     /** Unused: "Seu agent espera você" moved to the user center (AskRow, Gimenes #6617). */
     onnavigate?(id: number, thread: string): void;
     lang?: "pt" | "en";
+    /** A room opened beside the Home's list (`?inbox=1`): a look at one thread, not a visit, so no welcome tour over
+     *  the Inbox. */
+    quiet?: boolean;
   } = $props();
   const view = untrack(() => owner.state);
   const text = (key: Parameters<typeof roomAgentText>[1]) =>
@@ -43,12 +49,15 @@
   const start = $derived(
     $view.room?.book.owner === owner.account &&
       !$view.room.book.dm &&
+      // It starts ready, and it is only yours: no "convide em Equipe".
+      !isSmartInboxId($view.room.id) &&
+      !isGroupBook($view.room.book) &&
       !$view.room.epics.length &&
       $view.thread === "main" &&
       !$view.startDismissed,
   );
   $effect(() => {
-    if ($view.welcome && owner.current())
+    if ($view.welcome && owner.current() && !quiet)
       return registerDialog(() => owner.closeWelcome());
   });
   function open() {
@@ -105,7 +114,7 @@
   {/if}
 </div>
 <Dialog
-  open={$view.welcome && owner.current()}
+  open={$view.welcome && owner.current() && !quiet}
   onOpenChange={(open) => {
     if (!open) owner.closeWelcome();
   }}
@@ -151,6 +160,7 @@
     {#if step === 3 && $view.hasAgent !== true}<SetupInstructions
         {origin}
         roomId={owner.roomId}
+        email={owner.account}
         {lang}
         current={owner.current}
       />{/if}

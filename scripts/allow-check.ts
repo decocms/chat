@@ -1,6 +1,6 @@
 // bun scripts/allow-check.ts: which Bash commands the plugin's PreToolUse hook approves without a prompt.
 import { allowed } from "../claude-plugin/hooks/allow-cli.mjs";
-import { OLD_CLI as V } from "../claude-plugin/hooks/legacy.mjs";
+const V = "deco-chat";
 
 const yes = [
   `${V} call read_room --model "Claude Opus 5.5"`,

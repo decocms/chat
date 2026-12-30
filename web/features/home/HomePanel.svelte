@@ -1,19 +1,24 @@
 <script lang="ts">
+  import { openNewThread } from "../app-navigation/newThreadLauncher";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { onMount, onDestroy, untrack, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import Button from "../../lib/studio/Button.svelte";
+  import ListPills from "../list-pills/ListPills.svelte";
+  import { pillMemory } from "../list-pills/memory";
+  import { inboxFilter, type InboxPill } from "../list-pills/model";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { setFaviconBadge } from "../notifications/favicon";
   import InstallCard from "../pwa/InstallCard.svelte";
   import NotifyOffer from "../notifications/NotifyOffer.svelte";
   import Heading from "../../lib/ui/Heading.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
-  import OrgAvatar from "../../lib/components/OrgAvatar.svelte";
   import type { HomeBridge } from "./types";
-  import { homeText, homeIssue } from "./copy";
+  import { homeText, homeIssue, homeIssueKnown } from "./copy";
   import {
     roomIcon,
+    roomIconById,
     targetHref,
     waitTarget,
     homeWaitText,
@@ -24,53 +29,53 @@
     waitKind,
     orderedRooms,
     roomsOnly,
-    chatList,
     type RoomTarget,
     type WaitKind,
   } from "./model";
   import RoomTile from "./RoomTile.svelte";
-  import { countsOf, needsYouHere, totalNeedsYou } from "../waits/model";
-  import HomeAsk from "./HomeAsk.svelte";
+  import { badge, roomRow, roomRows } from "../../../shared/state/select";
   import ChatList from "./ChatList.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
   import UserCenter from "../user-center/UserCenter.svelte";
   import Requests from "../app-navigation/Requests.svelte";
-  import AskRow from "../user-center/AskRow.svelte";
   import CompanyRooms from "../app-navigation/CompanyRooms.svelte";
+  import { ORGS_PREVIEW } from "../orgs/flag";
   import { corporateDomain } from "../../../shared/dm";
   import { userCenterCount } from "../user-center/count";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import HomeSkeleton from "./HomeSkeleton.svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
-  import VibeCube from "./VibeCube.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
+  import HomeSearch from "./HomeSearch.svelte";
+  import HomeSearchResults from "./HomeSearchResults.svelte";
+  import {
+    HOME_BAR,
+    HOME_FAB,
+    HOME_FAB_ALONE,
+    HOME_FAB_BUTTON,
+    HOME_FAB_OVER_TABS,
+    HOME_SEARCH,
+  } from "./shape";
   import { mountCube } from "./cube";
   import { byImportance, fanClasses, inFan } from "./deskHand";
-  import Onboarding from "../onboarding/Onboarding.svelte";
   import NewMessage from "../app-navigation/NewMessage.svelte";
-  import { createOnboardingSession } from "../onboarding/session";
-  import RoomRow from "../app-navigation/RoomRow.svelte";
-  import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import { openBroadcastComposer } from "../broadcasts/composer";
   import { createApplicationCopy } from "../application/copy";
+  import ThreadInbox from "../application/ThreadInbox.svelte";
+  import ChatPinned from "../smart-inbox/ChatPinned.svelte";
+  import { setupPrompt } from "../smart-inbox/agents";
   import {
-    HOME_INBOX_TABS,
-    homeInboxLeave,
-    homeInboxLists,
-    homeInboxSaid,
-    homeInboxWho,
-    type HomeInboxCard,
-    type HomeInboxTab,
-  } from "../application/homeInboxLists";
-  import { inboxPreview } from "../application/roomInboxModel";
-  import { keyboardInset } from "./keyboardInset";
-  import ChatRowEnd from "./ChatRowEnd.svelte";
+    inboxTarget,
+    mentionedRooms,
+    inboxCounts,
+    inboxThreadRows,
+    threadKey,
+  } from "../application/threadInbox";
+  import { inboxFoot } from "../application/inbox";
   let {
     pwa,
     personal,
     rooms,
-    profile,
     creator,
     lang,
     ago,
@@ -80,17 +85,25 @@
     onnew,
     onroommenu,
     onsearch,
+    search,
     onjoin,
     onanswer,
     onconnect,
     ondismiss,
+    ongroup,
     company,
+    orgs,
+    onorg,
     oncompany,
     oncompanyopen,
     oncompanyclose,
     inbox,
+    smartTab,
+    oninbox,
+    away = false,
   }: HomeBridge = $props();
-  const account = $derived(personal.state);
+  const account = $derived(personal.state),
+    facts = $derived(personal.facts);
   const pwaView = $derived(pwa.state);
   // The phone's user center: how many rows it has (the bar's avatar shows the number).
   const centerCount = $derived(
@@ -101,123 +114,108 @@
     }),
   );
   const mobile = new MediaQuery(MOBILE_QUERY);
-  const onboarding = untrack(() => {
-      let storage: Storage | null = null;
-      try {
-        storage = localStorage;
-      } catch {
-        /* Browser storage may be disabled. */
-      }
-      return createOnboardingSession(personal, profile, creator, { storage });
-    }),
-    onboardingView = onboarding.state;
+  // The phone's announcements stay short (Gimenes, df22340d msg 3405): two cards at most, across your room invites,
+  // message requests and the rooms open to your company (flat there, msg 3404), in that order. Invites and requests
+  // past two show in place under "Ver todos (N)" (Requests `limit`); company rooms past the free cards are behind
+  // "Salas da empresa · Ver todas (N)", the sheet that was the top bar's 2×2 button.
+  const CARDS = 2;
+  const companyOn = $derived(
+    !!$account.me &&
+      !!(
+        corporateDomain($account.me.email) ||
+        (ORGS_PREVIEW && $orgs?.list.length)
+      ),
+  );
+  const companyCards = $derived.by(() => {
+    if (!companyOn) return [];
+    const taken =
+      ($account.me?.invites?.length ?? 0) + ($account.me?.requests.length ?? 0);
+    return [...($company ?? [])]
+      .sort((a, b) => Number(b.new) - Number(a.new))
+      .slice(0, Math.max(0, CARDS - taken));
+  });
+  const companyShown = $derived(
+    companyOn &&
+      (($company?.length ?? 0) > companyCards.length ||
+        !!(ORGS_PREVIEW && $orgs?.list.length)),
+  );
   const text = (
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
   ) => homeText(lang, key, vars);
-  // A phone's list of conversations: the Inbox's tabs as chips over it ("Todas" is the list itself), the
-  // same lists the desktop Home's tabs show (homeInboxLists). The page holds the Inbox open for them (AppShell).
+  // A phone's list (the smart Inbox's foot bar, PhoneTabs, picks it): Threads is the threads that are for you in all
+  // your rooms (ThreadInbox, "Pra você"); Salas is every room, group and DM. The page holds the Inbox open for it
+  // (AppShell).
   const appText = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
   const inboxView = untrack(() => inbox?.state);
-  // The chip you picked stays while you go into a room and back (this tab only).
-  const CHIP_KEY = "vb:home-chip";
-  let chip = $state<"all" | HomeInboxTab>(
-    untrack(() => {
-      try {
-        const saved = sessionStorage.getItem(CHIP_KEY);
-        return saved === "foryou" || saved === "mentions" || saved === "tasks"
-          ? saved
-          : "all";
-      } catch {
-        return "all";
-      }
-    }),
+  const listShown = $derived(smartTab === "threads" ? "foryou" : "all");
+  // Threads waits for its first page (inbox.ts `loaded`) under the home's skeleton, so a load shows one skeleton and
+  // the list draws in its final order (Gimenes, df22340d msgs 4040, 4121).
+  const threadsLoading = $derived(
+    listShown === "foryou" &&
+      !!$inboxView &&
+      !$inboxView.loaded &&
+      !$inboxView.error,
   );
-  const inboxLists = $derived(
+  // The search in place (HomeSearch): with words in the field, its results take the place of the list and the
+  // announcements, which stay drawn under them (hidden), so Back finds them as they were.
+  const searchView = untrack(() => search?.state);
+  const found = $derived(
+    !!$searchView?.open && $searchView.inline && !!$searchView.query.trim(),
+  );
+  const threadRows = $derived(
     $inboxView && $account.me
-      ? homeInboxLists({
-          data: $inboxView.data,
-          hidden: $inboxView.hidden,
-          me: $account.me,
-          lang: lang === "en" ? "en" : "pt",
-          t: appText,
-        })
-      : null,
+      ? inboxThreadRows(
+          $facts,
+          "threads",
+          new Set($inboxView.threads.map((thread) => threadKey(thread))),
+          $account.me.notification_level,
+        )
+      : [],
   );
-  const chips = $derived([
-    { id: "all" as const, label: appText("Todas"), count: 0 },
-    ...(inbox
-      ? HOME_INBOX_TABS.map((tab) => ({
-          id: tab.id,
-          label: appText(tab.label),
-          count: inboxLists?.[tab.id].length ?? 0,
-        }))
-      : []),
+  // The Threads tab's pills (version B, msg 4745): Pra você and its filters, as the computer's Inbox. No DMs pill: the
+  // foot bar's DMs is that list on a phone (PhoneTabs, kept as is).
+  // The last one you clicked, the computer's too (list-pills/memory.ts); its DMs is Pra você here.
+  const savedPill = pillMemory.inbox();
+  let threadsPill = $state<Exclude<InboxPill, "dms">>(
+    savedPill === "dms" ? "all" : savedPill,
+  );
+  const threadsCounts = $derived(inboxCounts(threadRows, []));
+  const threadsPills = $derived([
+    {
+      id: "all" as const,
+      label: appText("Pra você"),
+      tooltip: appText("Threads e conversas para você, de todas as salas"),
+    },
+    {
+      id: "unread" as const,
+      label: appText("Não lidas"),
+      tooltip: appText("Só o que tem novidade para você"),
+      count: threadsCounts.unread,
+    },
+    {
+      id: "waiting" as const,
+      label: appText("Esperando você"),
+      tooltip: appText("Pedem algo a você"),
+      count: threadsCounts.waiting,
+    },
+    {
+      id: "open" as const,
+      label: appText("Abertas"),
+      tooltip: appText("Threads abertas, sem as DMs"),
+    },
   ]);
-  // The @s of you, from the Inbox's Menções: their rooms get the "@" badge in Todas, their rows in the chips.
-  const mentionKeys = $derived(
-    new Set((inboxLists?.mentions ?? []).map((card) => card.key)),
-  );
-  const mentionRooms = $derived(
-    new Set((inboxLists?.mentions ?? []).map((card) => card.book)),
-  );
-  const chipItems = $derived(chip === "all" ? [] : (inboxLists?.[chip] ?? []));
-  function chipEmpty(tab: HomeInboxTab) {
-    switch (tab) {
-      case "foryou":
-        return appText("Nada esperando você.");
-      case "mentions":
-        return appText("Nenhuma menção.");
-      case "tasks":
-        return appText("Nenhuma tarefa aberta.");
-      default: {
-        const never: never = tab;
-        return never;
-      }
-    }
-  }
-  const cardTarget = (card: HomeInboxCard): RoomTarget => ({
-    roomId: card.book,
-    thread: card.thread || "main",
-    messageId: card.message?.messageId ?? card.message?.mention?.msg_id,
-  });
-  /** The row's name: the room and its thread (a task: its thread). */
-  const cardLabel = (card: HomeInboxCard) =>
-    card.kind === "thread" || !card.where
-      ? card.room
-      : `${card.room} › ${card.where}`;
-  /** Under it: who wrote and what; a task or a thread says itself. */
-  const cardMeta = (card: HomeInboxCard) =>
-    card.kind === "task"
-      ? card.text
-      : card.kind === "thread"
-        ? [card.text, card.where].filter(Boolean).join(" · ")
-        : `${homeInboxWho(card, $account.me, appText)}: ${inboxPreview(homeInboxSaid(card))}`;
-  /** A card's StateBadge: its waits and the ones folded under it; a held @mention is a message for you. */
-  function cardBadge(card: HomeInboxCard) {
-    const waits = [card, ...(card.folded ?? [])].flatMap((item) =>
-      item.wait ? [item.wait] : [],
-    );
-    return {
-      waits:
-        waits.length || !mentionKeys.has(card.key)
-          ? waits
-          : [{ ref: "m", text: "", author: "" }],
-    };
-  }
-  function openCard(card: HomeInboxCard) {
-    const binding = $inboxView?.binding;
-    if (inbox && binding && inbox.owns(binding))
-      homeInboxLeave(inbox, binding, card, onnavigate);
-    else onnavigate(cardTarget(card));
-  }
+  // The rooms where a thread unread for you mentions you: their rows get the "@" badge in Todas.
+  const mentionRooms = $derived(mentionedRooms(threadRows));
   // The desk home: what waits on you as a hand of cards, most important in the middle.
   const waits = $derived(byImportance($account.me?.waits ?? []));
   // An installed app's window shows the title only when it starts with the app name (tabTitle).
   const installed = new MediaQuery(INSTALLED_QUERY, false);
   // The tab's icon carries a red dot while the title shows "(n)".
-  const waiting = $derived(totalNeedsYou(countsOf($account.me)));
-  $effect(() => setFaviconBadge(waiting > 0));
+  const waiting = $derived(badge($facts, "all"));
+  $effect(() => {
+    if (!away) setFaviconBadge(waiting > 0);
+  });
   onDestroy(() => setFaviconBadge(false));
   // Triage filters over the cards; a filter with nothing in it hides. Picking
   // one scrolls down to the cards, so they deal out already filtered.
@@ -268,7 +266,7 @@
       box.scrollTo({ top: Math.max(box.scrollTop + offset, 8), behavior });
     else scrollTo({ top: Math.max(scrollY + offset, 8), behavior });
   }
-  // On a phone, your rooms as a home screen of icons under the ask box: one tap
+  // On a phone, your rooms as a home screen of icons under the greeting: one tap
   // to any of them, in the rail's order so they stay where your thumb expects.
   // Two rows at most; past that the last icon opens search, which lists all.
   const GRID = 8;
@@ -360,22 +358,20 @@
     claudeWait(wait)
       ? text("yourClaude")
       : wait.author === "ai"
-        ? "@vibe"
+        ? "chat"
         : wait.author_name || wait.author.split("@")[0] || "";
   const plainClick = (event: MouseEvent) =>
     !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey);
   let mounted = false,
     agentTimer: ReturnType<typeof setTimeout> | undefined,
     copyStatus = $state("");
-  onDestroy(() => {
-    onboarding.dispose();
-  });
   onMount(() => {
     mounted = true;
     void personal.refresh();
     const poll = () => {
       if (!mounted) return;
-      if (!$onboardingView.visible && !$account.agents?.agents.length)
+      // Not while a phone keeps this list under another page: a person with no agent would ask in every room.
+      if (!away && !$account.agents?.agents.length)
         void personal.refreshAgents();
       agentTimer = setTimeout(poll, 15_000);
     };
@@ -385,9 +381,16 @@
       clearTimeout(agentTimer);
     };
   });
-  const setup = $derived(
-    `Read ${location.origin}/llms.txt and set up deco.chat for this project.`,
-  );
+  // Back on screen: your account again, as when the page is built.
+  let left = false;
+  $effect(() => {
+    if (away) left = true;
+    else if (left) {
+      left = false;
+      untrack(() => void personal.refresh());
+    }
+  });
+  const setup = $derived(setupPrompt(location.origin));
   async function copy() {
     try {
       if (!navigator.clipboard) throw Error("unavailable");
@@ -399,7 +402,7 @@
   }
 </script>
 
-<!-- Connecting an agent, inline under the ask box: the agents' marks, the
+<!-- Connecting an agent, inline under the greeting: the agents' marks, the
      instruction itself and one click to copy it for Claude Code. -->
 {#snippet connectAgent()}<div
     data-home-connect
@@ -407,10 +410,10 @@
   >
     <div class="flex items-center gap-2.5">
       <span class="flex shrink-0 items-center -space-x-1.5"
-        >{#each ["claude", "codex", "gemini"] as via (via)}<AgentMark
-            {via}
-            tint
+        >{#each ["claude", "codex", "gemini"] as via (via)}<Avatar
+            subject={{ kind: "agent", via }}
             size="xs"
+            tint
             class="rounded-full ring-2 ring-card"
           />{/each}</span
       >
@@ -434,7 +437,7 @@
         class={[
           "m-0 text-xs",
           copyStatus === "copyFailed"
-            ? "text-destructive"
+            ? "text-destructive-text"
             : "text-muted-foreground",
         ]}
       >
@@ -443,123 +446,79 @@
   </div>{/snippet}
 
 <svelte:head
-  ><title>{tabTitle("", waiting, installed.current)}</title></svelte:head
+  >{#if !away}<title>{tabTitle("", waiting, installed.current)}</title
+    >{/if}</svelte:head
 >
-<!-- The first run is a dialog over this Home, not a page of its own (Valls). -->
-<Onboarding owner={onboarding} {lang} />
-{#if mobile.current && !$account.me && !$account.error}
-  <!-- A phone while your account loads: the list's bar, title on the left (Gimenes #3878). -->
-  <HomeSkeleton label={text("loading")} title={text("chatsTitle")} chats />
-{:else if mobile.current && $account.me && chatList($account.me).length}
+{#if mobile.current && ((!$account.me && !$account.error) || threadsLoading)}
+  <!-- A phone while your account loads, and on Threads until the list's first page too: the search, rows and + where
+       the home draws them (Gimenes msg 3437). The one skeleton of a load: the list draws no second one (msg 4121). -->
+  <HomeSkeleton label={text("loading")} {lang} chats />
+{:else if mobile.current && $account.me && roomRows($facts, "all").length}
   <!-- A phone: the home is the list of conversations, like a chat app (Gimenes #3800).
        Someone with no conversation yet gets the desk below, with its way in.
        Like WhatsApp's chats screen: its own bar ("Conversas" / "Chats" and you; no inbox, Gimenes #4144),
-       a search field, the Inbox tabs as filter chips, the list, and the ask box docked at the foot
-       (its + makes a room or a message, where the floating + was).
+       a search field and the list the foot bar picks (PhoneTabs). The bar's + makes a room or a message.
        The shell hides the app's phone bar and the DM list under this layout. -->
   <main
     data-view="home"
     data-home-layout="chats"
-    class="min-h-full bg-background px-2 pb-[calc(5.5rem+env(safe-area-inset-bottom))] font-sans text-base leading-6 text-foreground"
+    data-home-tab={smartTab}
+    class={[
+      "min-h-full bg-background px-2 font-sans text-base leading-6 text-foreground",
+      // The last row scrolls clear of the floating +.
+      smartTab
+        ? "pb-[calc(9rem+env(safe-area-inset-bottom))]"
+        : "pb-[calc(8rem+env(safe-area-inset-bottom))]",
+    ]}
   >
-    <header
-      data-home-bar
-      class="sticky top-0 z-40 -mx-2 flex h-14 items-center gap-2 bg-background pr-3 pl-4"
-    >
-      <!-- A 28px title (PO: WhatsApp's 34px was too big), its search field (44px, 17px type) and its rows (ChatList). -->
-      <h1
-        class="m-0 min-w-0 flex-1 truncate text-[1.75rem] leading-9 font-bold tracking-tight"
-      >
-        {text("chatsTitle")}
+    <!-- Only search on top (Gimenes, df22340d msg 3388): no title (the foot bar names the list; the h1 stays for
+      screen readers), no buttons. + is the floating button at the bottom right, you are the foot bar's last item
+      (PhoneTabs), and "Salas da empresa" is a row of the announcements under the search. -->
+    <header data-home-bar class={HOME_BAR}>
+      <h1 class="sr-only">
+        {smartTab
+          ? appText(
+              smartTab === "threads"
+                ? "Inbox"
+                : smartTab === "dms"
+                  ? "DMs"
+                  : "Salas",
+            )
+          : text("chatsTitle")}
       </h1>
-      <!-- Rooms open to your company that you did not join (2×2 grid): never in the list, join one from here. -->
-      {#if $account.me && corporateDomain($account.me.email)}<CompanyRooms
-          phone
-          rooms={$company ?? []}
-          {lang}
-          onjoin={oncompany}
-          onopen={oncompanyopen}
-          onclose={oncompanyclose}
-        />{/if}
-      <!-- New: a DM (people from your rooms, or an email) or a room (Gui #4572), as WhatsApp's top-right action. -->
-      {#if $account.me}<NewMessage
-          me={$account.me}
-          {lang}
-          sheet
-          {onconnect}
-          {ondismiss}
-          onroom={(trigger) => {
-            if (trigger?.isConnected) onnew(trigger);
-            else onnew();
-          }}
-          >{#snippet trigger({ props })}<Button
-              {...props}
-              variant="secondary"
-              data-home-new
-              aria-label={text("newMessage")}
-              class="size-10 shrink-0 rounded-full p-0"
-              ><Icon icon="plus" class="size-[22px]" /></Button
-            >{/snippet}</NewMessage
+      {#if search}<HomeSearch {search} {lang} {away} />{:else}<button
+          type="button"
+          data-home-search
+          class={[
+            HOME_SEARCH,
+            "cursor-pointer outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+          ]}
+          onclick={() => onsearch()}
+          ><Icon icon="search-md" class="size-5 shrink-0" /><span
+            class="min-w-0 truncate">{text("searchPlaceholder")}</span
+          ></button
         >{/if}
-      <AccountRow
-        me={$account.me}
-        row={false}
-        badge={{
-          count: centerCount,
-          label:
-            centerCount === 1
-              ? text("centerOne")
-              : text("centerMany", { n: centerCount }),
-        }}
-      />
+      <!-- The pills are in the sticky bar: they stay on top with the search while the list scrolls (Gimenes,
+        df22340d msg 4928). -->
+      {#if listShown === "foryou"}<ListPills
+          pills={threadsPills}
+          active={threadsPill}
+          onpick={(pill) => {
+            threadsPill = pill;
+            pillMemory.saveInbox(pill);
+          }}
+          label={appText("Lista da barra lateral")}
+          class={found ? "hidden" : "-mx-4 mt-1 px-4"}
+        />{/if}
     </header>
-    <div class="px-2 pb-2">
-      <button
-        type="button"
-        data-home-search
-        class="flex h-11 w-full cursor-pointer items-center gap-3 rounded-full border-0 bg-muted px-4 text-left font-sans text-lg text-muted-foreground outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-        onclick={() => onsearch()}
-        ><Icon icon="search-md" class="size-5 shrink-0" /><span
-          class="min-w-0 truncate">{text("searchPlaceholder")}</span
-        ></button
+    <!-- The announcements (the phone's user center, Gimenes step 4): the desktop sidebar's rows, in its order, under
+      the search, then "Salas da empresa" (rooms open to your company: the old 2×2 button of the top bar). Room invites
+      and message requests are cards with their two answers. Each notice goes when it is done; inside a room only
+      their count shows, on ← (RoomHeader). This list draws only on a phone. -->
+    {#if centerCount || companyCards.length || companyShown}<div
+        hidden={found}
+        class="mb-2 px-2"
       >
-    </div>
-    <!-- The Inbox's tabs as WhatsApp's filter chips ("Todas · Não lidas 16 · …"): one row that scrolls
-         sideways, the count after the label, the chosen one filled. -->
-    {#if chips.length > 1}<div
-        role="group"
-        aria-label={appText("Caixa de entrada")}
-        data-home-chips
-        class="-mx-2 flex gap-2 overflow-x-auto overscroll-x-contain px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {#each chips as option (option.id)}<button
-            type="button"
-            data-home-chip={option.id}
-            aria-pressed={chip === option.id}
-            class={[
-              "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3.5 font-sans text-[15px] leading-5 font-medium whitespace-nowrap outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
-              chip === option.id
-                ? "bg-primary text-primary-foreground"
-                : "bg-muted text-muted-foreground",
-            ]}
-            onclick={() => {
-              chip = option.id;
-              try {
-                sessionStorage.setItem(CHIP_KEY, option.id);
-              } catch {
-                /* No storage: the chip resets when you come back. */
-              }
-              scrollTo({ top: 0 });
-            }}
-            >{option.label}{#if option.count}<span
-                data-home-chip-count
-                class="tabular-nums">{option.count}</span
-              >{/if}</button
-          >{/each}
-      </div>{/if}
-    <!-- The phone's user center (Gimenes, step 4): the desktop sidebar's rows, in its order, under the search. Each row
-      goes when it is done; inside a room only their count shows, on ← (RoomHeader). This list draws only on a phone. -->
-    {#if centerCount}<div class="mb-2 px-2">
         <UserCenter phone
           ><UpdateRow show={!!$account.updateAvailable} {lang} /><InstallCard
             owner={pwa}
@@ -567,95 +526,130 @@
             row
           /><NotifyOffer owner={pwa} {lang} row /><Requests
             center
+            cards
+            variant="list"
+            limit={CARDS}
+            company={companyCards}
+            {oncompany}
             invites={$account.me.invites ?? []}
             requests={$account.me.requests}
             {lang}
             {onjoin}
             {onanswer}
-          /><AskRow
-            waits={$account.me.waits}
-            {lang}
-            onopen={onnavigate}
-            onanswered={() => {
-              personal.invalidate();
-              void personal.refresh();
-            }}
-          /></UserCenter
+          />{#if companyShown}<CompanyRooms
+              phone
+              row
+              rooms={$company ?? []}
+              orgs={$orgs?.list ?? []}
+              orgsState={$orgs?.state ?? "fresh"}
+              {lang}
+              onjoin={oncompany}
+              onopenorg={onorg}
+              onopen={oncompanyopen}
+              onclose={oncompanyclose}
+            />{/if}<!-- No "N precisam de você · Abrir Inbox" here: the foot bar's Inbox tab carries that number and opens
+              the Inbox (Gimenes, df22340d msg 3484). The computer's sidebar keeps it (AppShell). --></UserCenter
         >
       </div>{/if}
-    {#if chip === "all"}<ChatList
+    <!-- New, as WhatsApp's floating button: a DM, a group, a room (Gui #4572) or an announcement, in the same sheet as
+      the old top bar's +. 56px at the bottom right, over the foot bar and the safe area; you (the profile) are the
+      bar's last item under it. With no foot bar, your face sits under it instead. -->
+    <div
+      data-home-fab
+      class={[HOME_FAB, smartTab ? HOME_FAB_OVER_TABS : HOME_FAB_ALONE]}
+    >
+      <NewMessage
         me={$account.me}
-        seen={$account.seen}
+        {lang}
+        sheet
+        {onconnect}
+        {ondismiss}
+        {ongroup}
+        onbroadcast={openBroadcastComposer}
+        onthread={() => openNewThread({ mode: "inbox" })}
+        onroom={(trigger) => {
+          if (trigger?.isConnected) onnew(trigger);
+          else onnew();
+        }}
+        >{#snippet trigger({ props })}<Button
+            {...props}
+            data-home-new
+            aria-label={text("newMessage")}
+            class={HOME_FAB_BUTTON}><Icon icon="plus" class="size-6" /></Button
+          >{/snippet}</NewMessage
+      >{#if !smartTab}<AccountRow me={$account.me} row={false} />{/if}
+    </div>
+    {#if search && found}<HomeSearchResults
+        {search}
+        me={$account.me}
+        facts={$facts}
+        now={$account.now}
+        {lang}
+        {ago}
+        onmenu={onroommenu}
+        mentioned={mentionRooms}
+      />{/if}
+    {#if listShown === "all"}<ChatList
+        hidden={found}
+        kind={smartTab === "dms"
+          ? "dms"
+          : smartTab === "rooms"
+            ? "rooms"
+            : "all"}
+        me={$account.me}
+        facts={$facts}
         now={$account.now}
         {lang}
         {ago}
         {onnavigate}
         onmenu={onroommenu}
         mentioned={mentionRooms}
-      />{:else if chipItems.length}{@const me = $account.me}
-      <nav
-        data-home-inbox-list={chip}
-        aria-label={chips.find((option) => option.id === chip)?.label}
-        class="w-full"
+      />{:else}<nav
+        hidden={found}
+        data-home-inbox-list={listShown}
+        aria-label={appText("Pra você")}
+        class="w-full px-2"
       >
-        <ul class="m-0 list-none space-y-0.5 p-0">
-          {#each chipItems as card (card.key)}{@const dm = dmEntry(
-              me,
-              card.book,
-            )}
-            <li data-home-inbox-item={card.kind}>
-              <RoomRow
-                href={targetHref(cardTarget(card))}
-                label={cardLabel(card)}
-                meta={cardMeta(card)}
-                urgent={card.kind === "claude"}
-                variant="chats"
-                onopen={() => openCard(card)}
-              >
-                {#snippet leading()}<RoomAvatar
-                    size="chat"
-                    title={dm ? dm.name : card.room}
-                    icon={card.summary ? roomIcon(card.summary) : undefined}
-                    person={dm}
-                    {lang}
-                    surface="background"
-                  />{/snippet}
-                {#snippet trailing()}<ChatRowEnd
-                    time={card.ts ? ago(card.ts) : null}
-                    badge={cardBadge(card)}
-                    {lang}
-                  />{/snippet}
-              </RoomRow>
-            </li>{/each}
-        </ul>
-      </nav>{:else}<p
-        data-home-inbox-empty={chip}
-        role="status"
-        class="m-0 px-4 py-10 text-center text-base text-muted-foreground"
-      >
-        {$inboxView?.phase === "ready" || $inboxView?.phase === "error"
-          ? chipEmpty(chip)
-          : text("loading")}
-      </p>{/if}
-    <!-- The home's ask box, docked where a chat's composer is (thumb reach): what you type goes to the room
-         and thread it fits; where it goes opens above the field, over the list's foot. It rides above the
-         on-screen keyboard (keyboardInset). -->
-    <div
-      use:keyboardInset
-      data-home-dock
-      class="fixed inset-x-0 bottom-0 z-30 bg-background px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] data-keyboard:pb-2"
-    >
-      <div
-        data-home-ask="dock"
-        class="flex min-w-0 flex-col-reverse [&>:last-child:has(>*)]:mb-2"
-      >
-        <HomeAsk {personal} {lang} {onnavigate} {onnew} {onsearch} dock />
-      </div>
-    </div>
+        <!-- The phone's Inbox (Escada, Gui 2026-12-27): "chat" pinned over the threads for you, as in the approved demo. -->
+        <!-- ChatPinned pulls itself out to a sidebar's edges (-mx-4 on a phone): px-4 lines it up with the rows. -->
+        {#if oninbox}<div class="px-4">
+            <ChatPinned
+              me={$account.me}
+              facts={$facts}
+              selected={false}
+              {lang}
+              now={$account.now}
+              onopen={oninbox}
+            />
+          </div>{/if}
+        <ThreadInbox
+          rows={threadRows}
+          me={$account.me.email}
+          loading={!$inboxView?.loaded && !$inboxView?.error}
+          holding={$inboxView?.phase === "loading"}
+          t={appText}
+          {ago}
+          name={(email) => email.split("@")[0] ?? email}
+          avatarVersion={(email) => personVersion($account.me ?? null, email)}
+          roomIcon={roomIconById($account.me)}
+          {lang}
+          onopen={(row) => onnavigate(inboxTarget(row))}
+          {...inboxFoot(inbox, $inboxView)}
+          empty={threadsPill === "unread"
+            ? appText("Nada novo agora.")
+            : threadsPill === "waiting"
+              ? appText("Nada esperando você agora.")
+              : threadsPill === "open"
+                ? appText("Nenhuma thread aberta.")
+                : appText("Nada pra você agora.")}
+          filter={inboxFilter(threadsPill)}
+          menuOwner={inbox}
+        />
+      </nav>{/if}
   </main>
 {:else}
   <!-- The desk home: the agent's cube, one sentence on what waits on you, the
-       ask box, and what waits as a hand of cards at the foot of the screen
+       way in (first room, connect your agent), and what waits as a hand of cards at the foot of the screen
        (scrolling deals them into a grid). Your rooms follow the cards. -->
   <main
     bind:this={home}
@@ -688,13 +682,13 @@
             $account.me.name?.split(" ")[0]}<Heading
             level={1}
             class="m-0 mt-1 text-center text-4xl font-medium tracking-tight text-balance tabular-nums max-md:text-[28px] max-md:leading-9"
-            >{#if waits.length}{headline}{:else}<!-- Nothing waits: a greeting and a question, the ask box answers it. -->
+            >{#if waits.length}{headline}{:else}<!-- Nothing waits: a greeting, and that nothing waits. -->
               <span class="block"
                 >{first
                   ? text("deskHello", { name: first })
                   : text("deskHelloAnon")}</span
               ><span class="block text-muted-foreground"
-                >{text("deskQuestion")}</span
+                >{text("deskNone")}</span
               >{/if}</Heading
           >{:else if $account.error}<Heading
             level={1}
@@ -702,11 +696,11 @@
             >{text("deskLoadFailed")}</Heading
           >
           <!-- A known issue gets its sentence; a raw server code stays out of the way. -->
-          {#if homeIssue(lang, $account.error) !== $account.error}<p
+          {#if homeIssueKnown(lang, $account.error)}<p
               class="m-0 mt-2 text-muted-foreground"
               role="alert"
             >
-              {homeIssue(lang, $account.error)}
+              {homeIssueKnown(lang, $account.error)}
             </p>{/if}
           <Button
             class="mt-5"
@@ -719,21 +713,17 @@
             >{#if $account.loading}<Spinner size="xs" />{/if}{text(
               "retry",
             )}</Button
-          >{:else}<HomeSkeleton
-            label={text("loading")}
-            title={text("chatsTitle")}
-          />{/if}
+          >{:else}<HomeSkeleton label={text("loading")} {lang} />{/if}
       </section>
       {#if $account.me}{@const me = $account.me}
         <div
-          data-home-ask="desk"
-          class="relative z-30 mt-7 flex w-full max-w-[640px] flex-col items-center gap-3 [&>[data-chat-field]]:w-full"
+          data-home-actions
+          class="relative z-30 mt-7 flex w-full max-w-[640px] flex-col items-center gap-3"
         >
-          <HomeAsk {personal} {lang} {onnavigate} {onnew} {onsearch} />
           {#if !me.books.length}<!-- No rooms yet: one clear way in. -->
             <div
               data-home-first-room
-              class="mt-6 flex flex-col items-center gap-3 text-center"
+              class="flex flex-col items-center gap-3 text-center"
             >
               <Button
                 size="lg"
@@ -756,9 +746,9 @@
             </p>{/if}
           {#if $account.error}<p
               role="alert"
-              class="m-0 text-xs break-words text-destructive"
+              class="m-0 text-xs break-words text-destructive-text"
             >
-              {homeIssue(lang, $account.error)}
+              {homeIssue(lang, $account.error, "Não deu para atualizar.")}
               <button
                 type="button"
                 class="cursor-pointer p-0 text-foreground underline underline-offset-4"
@@ -776,8 +766,8 @@
                 {lang}
                 size="xl"
                 now={$account.now}
-                seen={$account.seen[room.id] ?? 0}
-                waiting={needsYouHere(me, room.id)}
+                news={roomRow($facts, room.id)?.news ?? null}
+                waiting={roomRow($facts, room.id)?.red ?? 0}
                 {onnavigate}
                 onmenu={onroommenu}
               />{/each}
@@ -814,7 +804,7 @@
                     "tabular-nums",
                     filter !== option.kind &&
                       (option.kind === "claude"
-                        ? "text-destructive"
+                        ? "text-destructive-text"
                         : "text-muted-foreground"),
                   ]}>{option.count}</span
                 ></Button
@@ -871,17 +861,20 @@
                   ]}
                   ><span
                     class="flex min-w-0 items-center gap-2 text-xs leading-5 text-muted-foreground"
-                    >{#if dm}<PersonAvatar
-                        email={dm.email}
-                        version={dm.version}
+                    >{#if dm}<Avatar
+                        subject={{
+                          kind: "person",
+                          email: dm.email,
+                          version: dm.version,
+                        }}
+                        size="xs"
                         class="size-6"
-                      />{:else if room && roomIcon(room)}<img
-                        src={roomIcon(room)}
-                        alt=""
-                        loading="lazy"
-                        class="size-6 shrink-0 rounded-md object-cover"
-                      />{:else}<OrgAvatar
-                        name={wait.room}
+                      />{:else}<Avatar
+                        subject={{
+                          kind: "room",
+                          title: wait.room,
+                          picture: room && roomIcon(room),
+                        }}
                         size="xs"
                       />{/if}<span class="min-w-0 truncate"
                       >{roomLabel(me, wait.book_id, wait.room, lang)}{wait.topic
@@ -892,20 +885,25 @@
                     class="flex min-w-0 items-center gap-2 text-xs leading-5 text-muted-foreground"
                     >{#if task}<Icon icon="check" size={14} /><span
                         class="min-w-0 flex-1 truncate">{text("deskTask")}</span
-                      >{:else if claudeWait(wait)}<AgentMark
+                      >{:else if claudeWait(wait)}<Avatar
+                        subject={{ kind: "agent" }}
                         size="2xs"
                         class="text-[10px]"
                       /><span
-                        class="min-w-0 flex-1 truncate font-medium text-destructive"
+                        class="min-w-0 flex-1 truncate font-medium text-destructive-text"
                         >{who(wait)} · {text("needsYou")}</span
-                      >{:else if wait.author === "ai"}<VibeCube
+                      >{:else if wait.author === "ai"}<Avatar
+                        subject={{ kind: "chat" }}
                         size="2xs"
                         class="text-[10px]"
                       /><span class="min-w-0 flex-1 truncate">{who(wait)}</span
-                      >{:else}<PersonAvatar
+                      >{:else}<Avatar
+                        subject={{
+                          kind: "person",
+                          email: wait.author,
+                          version: personVersion(me, wait.author),
+                        }}
                         size="2xs"
-                        email={wait.author}
-                        version={personVersion(me, wait.author)}
                       /><span class="min-w-0 flex-1 truncate">{who(wait)}</span
                       >{/if}<span class="shrink-0 tabular-nums"
                       >{ago(wait.ts)}</span

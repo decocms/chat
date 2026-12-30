@@ -1,4 +1,4 @@
-import { client } from "../../lib/client/api";
+import { client, coded } from "../../lib/client/api";
 import {
   ErrorBody,
   OkResult,
@@ -6,7 +6,6 @@ import {
   PushSubscribeBody,
   PushTestResult,
 } from "../../../shared/schemas";
-import { LEGACY_PUSH_LOCK } from "../../../shared/legacy";
 import type { FetchLike } from "../../app/transport";
 async function value(response: {
   ok: boolean;
@@ -16,8 +15,12 @@ async function value(response: {
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const failure = ErrorBody.safeParse(body);
-    throw new Error(
-      failure.success ? failure.data.error : `HTTP ${response.status}`,
+    throw coded(
+      new Error(
+        failure.success ? failure.data.error : `HTTP ${response.status}`,
+      ),
+      body,
+      response.status,
     );
   }
   return body;
@@ -53,7 +56,7 @@ export type PushApi = ReturnType<typeof createPushApi>;
 export function withPushEndpointLock(api: PushApi): PushApi {
   const exclusive = <T>(action: () => Promise<T>) =>
     typeof navigator !== "undefined" && navigator.locks
-      ? navigator.locks.request(LEGACY_PUSH_LOCK, action)
+      ? navigator.locks.request("deco-chat.push.endpoint", action)
       : action();
   return {
     ...api,

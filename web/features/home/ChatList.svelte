@@ -1,58 +1,60 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import type { MeResult, OrgRoom } from "../../../shared/schemas";
-  import Button from "../../lib/studio/Button.svelte";
-  import RoomLink from "../app-navigation/RoomLink.svelte";
-  import RoomRow from "../app-navigation/RoomRow.svelte";
-  import SectionHeader from "../room-sidebar/SectionHeader.svelte";
+  import InboxRow from "../room-sidebar/InboxRow.svelte";
+  import { createFlipList } from "../../lib/components/flipList";
+  import { untrack } from "svelte";
+  import { createApplicationCopy } from "../application/copy";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import {
     roomMenuTrigger,
     type MenuPoint,
   } from "../app-navigation/roomMenuTrigger";
   import { homeText, type HomeLanguage } from "./copy";
-  import { byImportance } from "./deskHand";
-  import ChatRowEnd from "./ChatRowEnd.svelte";
-  import { needsYouHere } from "../waits/model";
+  import { roomRows } from "../../../shared/state/select";
+  import type { Facts } from "../../../shared/state/types";
   import {
-    chatList,
-    claudeWait,
     callText,
-    dmEntry,
+    conversationEntries,
     lastLine,
-    homeWaitText,
     roomIcon,
-    roomLabel,
+    rowTitle,
     targetHref,
     asksYou,
-    unreadCount,
-    waitTarget,
     waitsByRoom,
+    type ChatListKind,
     type RoomTarget,
-    type Wait,
   } from "./model";
   /**
-   * The phone's home, like a chat app's: what waits on you pinned on top (the
-   * most pressing first, a few at most; "See all" opens the rest in place,
-   * as WhatsApp does, Gimenes #3942), then every room and DM, the newest message first, each with its
+   * The phone's home, like a chat app's: one list, no sections (Gimenes, after Inbox v3: no "Waiting for you"
+   * above "Chats"; what waits on you is its room's badge, and the "Pra você" chip lists it). Every room and DM,
+   * the newest message first, each with its
    * avatar (✻, waits), its name, who wrote last and what, and when with the
-   * unread count and an @ when it mentions you (ChatRowEnd). A room where an
+   * unread count and an @ when it mentions you (its StateBadge). A room where an
    * agent works says so in place of its last line. Invites and message
    * requests ("Pedidos") are not here: they are rows of the phone's user
    * center, over this list (HomePanel).
+   * Every row is the Inbox's ("Pra você" chip, ThreadInbox): the same InboxRow, avatar size, type and badge
+   * (Gimenes: "all should copy for you and use the same sizes"). The avatar is the room's (or the DM's person, or
+   * a group's two faces), at the Inbox avatar's 40px.
    */
-  const PINNED = 3;
   let {
     me,
-    seen,
+    facts,
     now,
     lang,
     ago,
     onnavigate,
     onmenu,
     mentioned,
+    kind = "all",
+    only,
+    label,
+    hidden = false,
   }: {
     me: MeResult;
-    seen: Record<string, number>;
+    /** The state module's facts: the rows, their order, bold and red number (`roomRows`). */
+    facts: Facts;
     now: number;
     lang: HomeLanguage;
     ago: (time: number) => string;
@@ -61,112 +63,106 @@
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
     /** Rooms with an @ of you not yet seen (the Inbox's mentions); asks waiting on you count without it. */
     mentioned?: ReadonlySet<string>;
+    /** The foot bar's Salas (rooms) or DMs (DMs and groups); "all" with no foot bar. */
+    kind?: ChatListKind;
+    /** Only these rooms and DMs, in the list's own order: the phone home's search in place (HomeSearchResults). */
+    only?: readonly string[];
+    /** The list's name for a screen reader, when it is not the home's list ("Conversas"). */
+    label?: string;
+    /** Out of sight but kept, with its rows and scroll: the home while its search shows results. */
+    hidden?: boolean;
   } = $props();
   const mentionsYou = (roomId: string) =>
     !!mentioned?.has(roomId) ||
     (byRoom.get(roomId) ?? []).some((wait) => asksYou(wait));
-  const rows = $derived(chatList(me));
+  const rows = $derived(roomRows(facts, only ? { rooms: only } : kind));
+  // A DM's row shows its person, a group's two of its people's faces (a group's Avatar), not the room's.
+  const conversations = $derived(conversationEntries(me));
   const byRoom = $derived(waitsByRoom(me.waits));
-  const waits = $derived(byImportance(me.waits));
-  let expanded = $state(false);
-  const pinned = $derived(expanded ? waits : waits.slice(0, PINNED));
-  const who = (wait: Wait) =>
-    claudeWait(wait)
-      ? homeText(lang, "yourClaude")
-      : wait.author === "ai"
-        ? "@vibe"
-        : (wait.author_name || wait.author.split("@")[0] || "").split(" ")[0];
-  const place = (wait: Wait) =>
-    roomLabel(me, wait.book_id, wait.room, lang) +
-    (wait.topic ? ` · ${wait.topic}` : "");
+  const t = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
+  const href = (id: string) => targetHref({ roomId: id });
+  // A chat with a new message goes to the top, and the rows slide there (flipList.ts).
+  let list = $state<HTMLElement | null>(null);
+  const order = $derived(rows.map((row) => row.room.id).join());
+  const flip = createFlipList(() =>
+    list ? list.querySelectorAll<HTMLElement>(":scope > li") : [],
+  );
+  $effect.pre(() => {
+    void order;
+    untrack(flip.measure);
+  });
+  $effect(() => {
+    void order;
+    untrack(flip.play);
+  });
 </script>
 
-<nav data-home-chats aria-label={homeText(lang, "chats")} class="w-full">
-  {#if pinned.length}<section data-home-waiting class="mb-2">
-      <SectionHeader
-        level={4}
-        title={homeText(lang, "waiting", { n: waits.length })}
-      />
-      <ul class="m-0 list-none space-y-0.5 p-0">
-        {#each pinned as wait (wait.book_id + wait.ref)}{@const room =
-            me.books.find((book) => book.id === wait.book_id)}{@const dm =
-            dmEntry(me, wait.book_id)}
-          <li>
-            <RoomRow
-              href={targetHref(waitTarget(wait))}
-              label={place(wait)}
-              meta={`${who(wait)}: ${homeWaitText(wait, lang)}`}
-              urgent
-              variant="chats"
-              onopen={() => onnavigate(waitTarget(wait))}
-            >
-              {#snippet leading()}<RoomAvatar
-                  size="chat"
-                  title={dm ? dm.name : wait.room}
-                  icon={room ? roomIcon(room) : undefined}
-                  person={dm}
-                  {lang}
-                  surface="background"
-                />{/snippet}
-              {#snippet trailing()}<ChatRowEnd
-                  time={ago(wait.ts)}
-                  badge={{ waits: [wait] }}
-                  {lang}
-                />{/snippet}
-            </RoomRow>
-          </li>{/each}
-      </ul>
-      {#if waits.length > PINNED}<Button
-          variant="ghost"
-          size="sm"
-          class="ml-1"
-          data-home-waiting-more
-          aria-expanded={expanded}
-          onclick={() => (expanded = !expanded)}
-          >{expanded
-            ? homeText(lang, "showLess")
-            : homeText(lang, "seeAllWaiting", { n: waits.length })}</Button
-        >{/if}
-    </section>
-    <SectionHeader level={4} title={homeText(lang, "chats")} />{/if}
-  <ul class="m-0 list-none space-y-0.5 p-0">
-    {#each rows as { room, dm } (room.id)}
+<nav
+  {hidden}
+  data-home-chats={only ? undefined : kind}
+  aria-label={label ?? homeText(lang, "chats")}
+  class="w-full px-2"
+>
+  <ul bind:this={list} class="m-0 list-none p-0">
+    {#each rows as row (row.room.id)}{@const room = row.room}{@const here = {
+        count: row.red,
+        waits: byRoom.get(room.id) ?? [],
+      }}{@const entry = conversations.get(room.id)}{@const dm =
+        entry && "dm" in entry ? entry.dm : undefined}{@const group =
+        entry && "group" in entry ? entry.group : undefined}{@const title =
+        rowTitle(room, entry, lang)}
       <li
         use:roomMenuTrigger={onmenu
           ? (trigger, point) => onmenu(room.id, trigger, point)
           : undefined}
       >
-        <RoomLink
-          {room}
-          {dm}
-          selfLabel={homeText(lang, "you")}
-          seen={seen[room.id] ?? 0}
-          waiting={needsYouHere(me, room.id)}
-          {now}
-          {lang}
-          variant="chats"
-          line={callText(room, lang) ||
-            ((room.busy_until ?? 0) > now
-              ? homeText(lang, "agentWorking")
-              : lastLine(room, me, lang, dm) || homeText(lang, "noMessages"))}
-          {onnavigate}
+        <InboxRow
+          data-home-chat={room.id}
+          href={href(room.id)}
+          {title}
+          time={row.at ? ago(row.at) : null}
+          strong={row.unread}
+          preview={{
+            text:
+              callText(room, lang) ||
+              ((room.busy_until ?? 0) > now
+                ? homeText(lang, "agentWorking")
+                : lastLine(room, me, lang, dm) || homeText(lang, "noMessages")),
+            who: null,
+          }}
+          badge={{
+            waits:
+              here.waits.length || !mentionsYou(room.id)
+                ? here.waits
+                : [{ ref: "m", text: "", author: "" }],
+            count: here.count,
+            unread: row.newCount,
+          }}
+          {t}
+          labels={{ you: t("Você") }}
+          onopen={() => onnavigate({ roomId: room.id })}
         >
-          {#snippet trailing()}{@const here = needsYouHere(
-              me,
-              room.id,
-            )}<ChatRowEnd
-              time={room.updated_at ? ago(room.updated_at) : null}
-              badge={{
-                waits:
-                  here.waits.length || !mentionsYou(room.id)
-                    ? here.waits
-                    : [{ ref: "m", text: "", author: "" }],
-                count: here.count,
-                unread: unreadCount(room, seen[room.id] ?? 0),
-              }}
-              {lang}
-            />{/snippet}
-        </RoomLink>
+          {#snippet avatar()}{#if group}<Avatar
+                subject={{
+                  kind: "group",
+                  people: group.others,
+                  label: homeText(lang, "groupWith", {
+                    names: group.others.map((person) => person.name).join(", "),
+                  }),
+                }}
+                size="base"
+                surface="background"
+              />{:else}<RoomAvatar
+                size="base"
+                {title}
+                icon={roomIcon(room)}
+                person={dm}
+                {lang}
+                surface="background"
+                busy={(room.busy_until ?? 0) > now}
+                call={callText(room, lang) || null}
+              />{/if}{/snippet}
+        </InboxRow>
       </li>{/each}
   </ul>
 </nav>

@@ -3,15 +3,13 @@
 </script>
 
 <script lang="ts">
-  import AgentAvatar from "../../../lib/studio/AgentAvatar.svelte";
+  import Avatar from "../../../lib/components/Avatar.svelte";
   import Button from "../../../lib/studio/Button.svelte";
   import Icon from "../../../lib/studio/Icon.svelte";
   import Matrix from "../Matrix.svelte";
 
   let { story }: { story: string } = $props();
 
-  const AGENT_FACE =
-    "https://assets.decocache.com/decocms/fd07a578-6b1c-40f1-bc05-88a3b981695d/f7fc4ffa81aec04e37ae670c3cd4936643a7b269.png";
   const STATE_ROWS = [
     "default",
     "secondary",
@@ -60,13 +58,13 @@
 {:else if story === "agent"}
   <div class="flex items-center gap-2">
     <Button variant="agent" size="sm"
-      ><AgentAvatar src={AGENT_FACE} size={20} /> Ask</Button
+      ><Avatar subject={{ kind: "agent", via: "claude" }} size="2xs" /> Ask</Button
     >
     <Button variant="agent"
-      ><AgentAvatar src={AGENT_FACE} size={26} /> Ask</Button
+      ><Avatar subject={{ kind: "agent", via: "claude" }} size="xs" /> Ask</Button
     >
     <Button variant="agent" size="lg"
-      ><AgentAvatar src={AGENT_FACE} size={32} /> Ask</Button
+      ><Avatar subject={{ kind: "agent", via: "claude" }} size="sm" /> Ask</Button
     >
   </div>
 {:else if story === "states"}
@@ -79,7 +77,7 @@
     {#snippet cell(variant, index)}
       <Button {variant} data-pseudo={STATES[index]} disabled={index === 4}>
         {#if variant === "agent"}
-          <AgentAvatar src={AGENT_FACE} size={26} /> Ask
+          <Avatar subject={{ kind: "agent", via: "claude" }} size="xs" /> Ask
         {:else}
           New task
         {/if}

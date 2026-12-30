@@ -11,6 +11,8 @@ import { agentClashes } from "../shared/refs";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
 import { namesRoom, type NamesDb } from "./refsNames";
 import { LIVE_SEAT } from "./liveSeat";
+import { AGENT_NAME_REMEMBER } from "./roomAgents";
+import { avatarProblem, putAvatar, type PictureStore } from "./avatarStore";
 
 type Stmt = {
   bind(...values: unknown[]): Stmt;
@@ -66,8 +68,9 @@ const agentIn = (db: AdminDb, email: string, book: string, id: string) =>
     .bind(id, email, book)
     .first<{ row_id: string; name: string; kind: string | null }>();
 
-/** Rename one of your agents in the room: the name must be free for you there. Its process keeps running and reads the
- *  new name at its next call (read_room's you_are). Also while it runs or its machine is offline. */
+/** Rename one of your agents in the room: the name must be free for you there. Its process keeps running; the route
+ *  wakes its listen, which says it was renamed, and its next read_room has the new name and `you_are.renamed_from`
+ *  (Gimenes #9182). Also while it runs or its machine is offline. */
 export async function renameAgent(db: AdminDb, email: string, book: string, id: string, raw: string): Promise<{ ok: true; name: string } | AdminError> {
   const name = raw.trim().toLowerCase().replace(/^@/, "");
   if (!AGENT_NAME.test(name)) return nameError;
@@ -79,6 +82,14 @@ export async function renameAgent(db: AdminDb, email: string, book: string, id: 
   if (agentClashes(await namesRoom(db as unknown as NamesDb, book), { id: a.row_id, email, name }).length) return clashError;
   try {
     await db.prepare(`UPDATE room_agents SET name = ? WHERE id = ?`).bind(name, a.row_id).run();
+    // Both names stay the agent's (src/roomAgents.ts agent_names): a tag with the old one still links to it. Never fails the rename.
+    const now = Date.now();
+    await db
+      .batch([
+        db.prepare(AGENT_NAME_REMEMBER).bind(id, book, email, a.name, now),
+        db.prepare(AGENT_NAME_REMEMBER).bind(id, book, email, name, now),
+      ])
+      .catch((e) => console.error("agent_names", String(e)));
   } catch {
     return takenError; // the unique index (room_agents_name) lost a race
   }
@@ -101,4 +112,28 @@ export async function removeAgent(db: AdminDb, email: string, book: string, id: 
     db.prepare(`UPDATE room_agents SET removed_at = ?1, on_ = 0 WHERE id = ?2 AND ${LIVE_SEAT()}`).bind(now, a.row_id),
   ]);
   return { ok: true };
+}
+
+/** The R2 key of an agent's picture (one per agent, `a_…`, which lives in one room). */
+export const agentAvatarKey = (agent: string) => `agent-avatars/${agent}`;
+/** Set (or, with null, clear) the picture of one of your agents. It goes in R2 and its version in the seat's `avatar`
+ *  column, which the room's roster and "your agents" carry; the picture is served by the room's GET route. */
+export async function setAgentAvatar(
+  db: AdminDb,
+  files: PictureStore,
+  email: string,
+  book: string,
+  id: string,
+  img: { type: string; body: ArrayBuffer } | null,
+): Promise<{ ok: true; avatar: number | null } | { error: string; status: 404 | 413 | 415 }> {
+  const a = await agentIn(db, email, book, id);
+  if (!a) return notYours;
+  let avatar: number | null = null;
+  if (img) {
+    const bad = avatarProblem(img);
+    if (bad) return bad;
+    avatar = await putAvatar(files, agentAvatarKey(id), img);
+  } else await files.delete(agentAvatarKey(id));
+  await db.prepare(`UPDATE room_agents SET avatar = ? WHERE id = ?`).bind(avatar, a.row_id).run();
+  return { ok: true, avatar };
 }

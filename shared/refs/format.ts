@@ -1,6 +1,7 @@
 // Ids and names to what people and agents read. PR 1 of the refs plan: the labels that call sites built by hand,
 // moved here with the same bytes, and the agent full form (`<handle>-<agent>`, refs plan PR 3): the only way an agent
 // is mentioned, by everyone.
+import { channelBotId } from "../channelBot";
 import { foldHandle } from "../mention";
 
 /** An agent's handle as it is written in a message and in tool results: `@<name>`. */
@@ -10,15 +11,27 @@ export const agentLabel = (name: string) => `@${name}`;
 export const viaLabel = (via: string | null | undefined, owner: string) =>
   `${via || "Claude"} de ${owner}`;
 
+/** you_are's note (shared/agentRules.ts says the same): the server decides who a message is for, by agent id. */
+export const YOU_ARE_NOTE =
+  "Your name can change: read you_are again in each read_room. A message of your human is for you unless it has not_for_you: true. A post of another of your human's agents is for you only when it mentions you or replies to you. to_agent_ids lists the ids of the agents that get it, and yours is you_are.agent_id. Never decide by comparing @names in the text. to_agent lists the same agents by their current names: when it lists more than you, ack doing before any work. If ack returns claimed: false, or the message has claimed_by_id that is not your agent_id, another agent took it: do not act on it and do not reply. queued: the agents it is for are offline and it waits for them.";
+
 /** read_room's `you_are` for an agent with a seat (src/agent.ts). No `primary` field (msg 7268, PR 3: there is no
  *  Primary). It was kept as `true` for older CLIs, but no CLI reads it and agents with an older plugin text took it as
- *  "I am the Primary" (msg 7390). */
-export const youAre = (self: { name: string; evicted?: boolean }) => ({
+ *  "I am the Primary" (msg 7390). `renamedFrom`: its name when this session last read the room, if a person renamed it
+ *  since (Gimenes #9182): `renamed_from` and the note say so, once. */
+export const youAre = (self: {
+  name: string;
+  evicted?: boolean;
+  renamedFrom?: string;
+}) => ({
   name: agentLabel(self.name),
   ...(self.evicted ? { evicted: true } : {}),
+  ...(self.renamedFrom && !self.evicted
+    ? { renamed_from: agentLabel(self.renamedFrom) }
+    : {}),
   note: self.evicted
     ? `Another session of your human took ${agentLabel(self.name)} in this room (a newer session, or --take). Do not act here; stop listening. To take it back: deco-chat listen --take ${agentLabel(self.name)}.`
-    : "A message of your human is for you unless it has not_for_you: true. to_agent lists all the agents that get it: when it lists more than you, ack doing before any work. If ack returns claimed: false, or the message has claimed_by that is not you, another agent took it: do not act on it and do not reply. queued: the agents it is for are offline and it waits for them.",
+    : `${self.renamedFrom ? `You were renamed from ${agentLabel(self.renamedFrom)} to ${agentLabel(self.name)}: messages to ${agentLabel(self.name)} are for you, and so are the ones to ${agentLabel(self.renamedFrom)} from before. ` : ""}${YOU_ARE_NOTE}`,
 });
 
 /** The @handle a person is written as when their agent's full form is built: their users.handle, else their email's
@@ -37,6 +50,16 @@ export const agentTagOf = (
   handles: Readonly<Record<string, string | null | undefined>>,
 ) => agentFullName(name, ownerHandle(email, handles[email]));
 
+/** An agent as people read it (a mention's label, a chip, a quote): its full form, but a channel bot by its own @name.
+ *  A bot has no person: its owner is a synthetic `bot-<id>@channel.invalid` that is never shown (Gimenes: "@dex", not
+ *  "@bot-<id>-dex"). Only the label: what a typed full form names is still agentTagOf's. */
+export const agentShownTag = (
+  name: string,
+  email: string,
+  handles: Readonly<Record<string, string | null | undefined>>,
+) =>
+  channelBotId(email) ? foldHandle(name) : agentTagOf(name, email, handles);
+
 /** The room's agents by the full form a text names them with (a message with no refs: a live one before its refs
  *  are written, or an old cached one). Keyed by folded tag, valued by agent id. */
 export function agentFullForms(agents: RefAgents): Record<string, string> {
@@ -47,7 +70,10 @@ export function agentFullForms(agents: RefAgents): Record<string, string> {
 
 /** The agents a client knows by id (the room's roster, or read_room's participants): their current @name and person. */
 export type RefAgents = Readonly<
-  Record<string, { name: string; email: string; full?: string }>
+  Record<
+    string,
+    { name: string; email: string; full?: string; avatar?: number }
+  >
 >;
 /** A message's refs by tag (refs plan, item 10): what each @tag in `text` was resolved to when it was posted. The
  *  chips read this first and fall back to the text. Keyed by the folded tag, so a slice of the text finds it too. */

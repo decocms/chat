@@ -1,5 +1,13 @@
 # Content API (`POST /api/rpc`) and the ws-me data flow
 
+## Thread notifications
+
+`room.command` accepts `{ t: "thread.dismiss", id, client_id, seen_id? }` from a room member. The action applies to the caller's account and one open thread. It records a quiet system line and clears the caller's unread notification. Clients reuse the same `client_id` when they retry the action and send the last message ID shown when opening the menu as `seen_id`. This includes a question shown from their agent. Use zero when the row has no message. The server also counts posts the caller has already read in that thread. If a post that would restore following is newer than both positions, the command returns `thread changed`. Open the thread and try again. Once dismissed, a direct mention or a message from the person or their agent restores following. Reading a thread keeps the existing preference.
+
+`room.command` also accepts `{ t: "thread.undismiss", id, via: "undo" | "list" }`: it ends the caller's private dismissal of that thread (the smart Inbox's "Dispensar"), as if it never happened (`undo`) or marked "voltou: você trouxe de volta" (`list`). A public dismissal or a thread that is not dismissed answers `NOT_FOUND`. The caller gets the `threadFollow` event.
+
+`room.get` includes `dismissedThreads` for the caller. The `threadFollow` room event carries `{ dismissed: string[], unread?: string }` for the same person. The optional unread value is the restored thread when its new message is unread. The logged state notice uses `what: "threadFollow"`. The Inbox reads the preference through its existing endpoints. Account waits can include `thread_dismissed: 1` so they stay available as tasks or questions and stay out of the Inbox while dismissed. Older clients can still connect and use the existing commands. Until a client consumes the new snapshot field and event, it can mark a dismissed thread unread when new activity arrives. A client that ignores the account wait field can also show a task or question from that thread in its Inbox.
+
 This document describes the content API and the ws-me data flow (the realtime data flow). It is on for everyone (Gimenes, 2026-12-01). The Worker var `DATAFLOW_WSME` turns it off for all, or limits it to a list (see "The flag").
 
 ## The data flow
@@ -22,6 +30,7 @@ This document describes the content API and the ws-me data flow (the realtime da
 3. The app reads the messages with `messages.getMany`. It applies the message as it is now (added if it is not there, then every field), so events that arrive out of order still end on the newest message. It writes them to the open room and to IndexedDB. A saved room that is not open is also updated (background prefetch), but never over a room that opened meanwhile.
 4. The open room has no `/ws/:id` socket:
    - It reads the room with `room.get` (resumed from the room it has). Every other event for that room waits until this read is applied, and the reads run one after the other, so an older read never overwrites a newer one.
+   - A `room.get` that answers FORBIDDEN or NOT_FOUND ends the room when `/api/me` does not list it: "Você não tem acesso a esta sala.", or "Você foi removido desta sala." when the room was on screen or saved. When `/api/me` lists the room, the app reads `/api/me` again and asks the room again. Every other failure (no network, a timeout, an HTTP status such as 401, 403, 404, 429 or 5xx) is only asked again: those say nothing about the room.
    - It sends `room.here` now and every 30 seconds, and `here: false` when it leaves. While it is here, the room counts the person as online, reads what arrives in that thread for them, and sends them its live events over `/realtime`:
 
      ```json
@@ -32,10 +41,16 @@ This document describes the content API and the ws-me data flow (the realtime da
      }
      ```
 
-     A live event is the room socket's event as it is (typing, streaming `delta`, `online`, the call, threads, files, members, doc, polls, receipts). Message events never go live: they go by id. Live events are not logged and have no seq.
+     A live event is the room socket's event as it is (typing, streaming `delta`, `online`, the typing indicator, the call, threads, files, members, doc, polls, receipts). Message events never go live: they go by id. Live events are not logged and have no seq.
+
+   - The typing indicator: while a person types, the app sends the command `typing.start` (`thread`) by `room.command`, at most once each 3 seconds (`TYPING_REFRESH_MS`). It sends `typing.end` when the box is empty, on a send, on a blur and when you go to another thread of the room. After a switch to another room or a closed tab, the 5 second expiry ends it. The app sends no typing command while the box answers a private request of your Claude. The `Book` stores nothing. It sends `{ t: "typingStart" | "typingEnd", by, thread }` to the room's other sockets (iOS and Android open a room socket). On the data flow (the web app and the desktop), it sends it only to the viewers whose `room.here` thread is that thread and that are not a look (`peek`), because each viewer costs one `Person` call. A viewer who goes to another thread gets no `typingEnd` for the old thread: the 5 second expiry removes it. If a person has the room open on two threads in two tabs, `room.here` keeps one thread for that person, so the other tab can miss the line. The sender's own socket and the sender's own app on the data flow do not get it; the sender's other room sockets get it and drop it. A thread that the room does not have is ignored. A client forgets a `typingStart` after 5 seconds (`TYPING_TTL_MS`), so a lost `typingEnd` does not stay. A new message of that person in that thread also ends it (a message of their agent, or a message that the room already had, sent again for an edit or a reaction, does not). A `typingEnd` for another thread than the person's last `typingStart` does not end it (another tab). After a `typingEnd` or a new message of a person, the client drops a `typingStart` of that person in that thread for 1.5 seconds (`TYPING_QUIET_MS`): over the data flow each command is its own request, so a start sent before the send can arrive after it. The app waits 1.5 seconds after its `typing.end` before its next `typing.start`.
 
    - A `state` event reads the room again (resumed, once for a burst of 500 ms).
    - Every command goes by `room.command`: the same commands as the room socket, with the same rules.
+
+### Read receipts and message sources
+
+Room members see read receipts in rooms and DMs. The `receipts` event and its cadence stay the same. New messages with a known source carry `sent_via`; older messages keep their stored fields. For released clients, `/api/me` reports both former switches as true, and the old POST routes `/api/me/read-receipts` and `/api/me/message-via` return `{ "on": true }` without changing any data.
 
 ### Catch-up
 
@@ -63,7 +78,7 @@ JSON-RPC 2.0 (<https://www.jsonrpc.org/specification>) over `POST /api/rpc`, wit
 ### Who may call
 
 - The app (session cookie) and a native app (`person` token): every method.
-- A CLI's agent grant (scope `rooms`, the token of `deco-chat login`; the CLI hub's replica, [replica.md](replica.md) "The CLI hub"): only the reads (`messages.get`, `messages.getMany`, `messages.list`, `events.since`, `room.get`; `CONTENT_READS` in `src/contentRpc.ts`). `room.command` and `room.here` answer `-32601` ("method not allowed for this token"), also as notifications: a hub is never presence and never writes. A sandbox's login (its grant has `room` or `sandbox`) gets HTTP 403: it reaches only its own room (`agentRpcEmail` in `src/agentGrant.ts`).
+- A CLI's agent grant (scope `rooms`, the token of `deco-chat login`; the CLI hub's replica, [replica.md](replica.md) "The CLI hub"): only the reads (`messages.get`, `messages.getMany`, `messages.list`, `events.since`, `room.get`, `room.agents`; `CONTENT_READS` in `src/contentRpc.ts`). `room.command` and `room.here` answer `-32601` ("method not allowed for this token"), also as notifications: a hub is never presence and never writes. A sandbox's login (its grant has `room` or `sandbox`) gets HTTP 403: it reaches only its own room (`agentRpcEmail` in `src/agentGrant.ts`).
 - Rate limit: 600 calls a minute per person (`RPC_LIMIT`), the app and the person's CLI hubs together. Over it: HTTP 429 with `retry-after: 10` and a JSON-RPC error `-32000`.
 
 - The params are by name (an object). Params by position get `-32602`.
@@ -71,26 +86,29 @@ JSON-RPC 2.0 (<https://www.jsonrpc.org/specification>) over `POST /api/rpc`, wit
 - A notification (no `id`) gets no answer. A request with only notifications gets HTTP 204. A read sent as a notification is not run. `room.command` and `room.here` are run.
 - The body is at most 64 KB, counted in bytes (HTTP 413). An empty body is a parse error (HTTP 400).
 - Every signed-in person has the endpoint, unless the flag is off for them (HTTP 404). Each call still checks that you are a member of the room.
-- The reads (`messages.*`, `room.get`, `events.since`) are safe to retry. `room.command` is as safe as the same command on the room socket: a message send carries its `client_id`, and a retry gets the first message back.
+- The reads (`messages.*`, `room.get`, `room.agents`, `events.since`) are safe to retry. `room.command` is as safe as the same command on the room socket: a message send carries its `client_id`, and a retry gets the first message back.
 - Each answer has `Cache-Control: private, no-store`.
 - One `Book` answers each call from one consistent snapshot of the room (a Durable Object runs one call at a time). Two calls in a batch can see different snapshots.
 - The schemas are in `shared/contentRpc.ts`. The Worker checks the params and the browser checks the results with the same schemas. `createContentRpcClient` is the typed client.
 
 ### Methods
 
-| Method             | Params                                                                                     | Result                                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `messages.get`     | `room`, `id`                                                                               | `{ item, acks }`                                                                                       |
-| `messages.getMany` | `room`, `ids` (1 to 100)                                                                   | `{ items, acks, missing }`. `items` are in id order. `missing` are the ids that are not there for you. |
-| `messages.list`    | `room`, `thread` (`"main"`), `cursor?`, `direction` (`"before"`), `limit` (1 to 100, `50`) | `{ items, acks, nextCursor, hasMore }`                                                                 |
-| `events.since`     | `seq` (0 or more)                                                                          | `{ events, seq, reset }`                                                                               |
-| `room.get`         | `room`, `thread` (`"main"`), `resume?` (`since`, `at`, `eh?`, `rev`)                       | The room socket's `state` event (with `resume`, only what changed)                                     |
-| `room.command`     | `room`, `command` (a room command, `shared/commands.ts`)                                   | `{ events }`: what the room socket sends to your tab alone (files, doc, versions, history, a repeat)   |
-| `room.here`        | `room`, `thread` (`"main"`), `here` (`true`), `peek?`                                      | `{ online }`                                                                                           |
-| `call.get`         | `room`                                                                                     | The room socket's `call` event (who is in the call, the ring, the call's thread)                       |
+| Method             | Params                                                                                     | Result                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `messages.get`     | `room`, `id`                                                                               | `{ item, acks }`                                                                                                                 |
+| `messages.getMany` | `room`, `ids` (1 to 100)                                                                   | `{ items, acks, missing }`. `items` are in id order. `missing` are the ids that are not there for you.                           |
+| `messages.list`    | `room`, `thread` (`"main"`), `cursor?`, `direction` (`"before"`), `limit` (1 to 100, `50`) | `{ items, acks, nextCursor, hasMore }`                                                                                           |
+| `events.since`     | `seq` (0 or more)                                                                          | `{ events, seq, reset }`                                                                                                         |
+| `room.get`         | `room`, `thread` (`"main"`), `resume?` (`since`, `at`, `eh?`, `rev`)                       | The room socket's `state` event (with `resume`, only what changed)                                                               |
+| `room.command`     | `room`, `command` (a room command, `shared/commands.ts`)                                   | `{ events }`: what the room socket sends to your tab alone (files, doc, versions, history, a repeat)                             |
+| `scheduled.unsent` | `room`                                                                                     | `{ items }`: the caller's own scheduled messages that were not sent. It does not need membership, and it has nothing of the room |
+| `room.here`        | `room`, `thread` (`"main"`), `here` (`true`), `peek?`, `reads?`, `visible?` (`true`)       | `{ online }`                                                                                                                     |
+| `call.get`         | `room`                                                                                     | The room socket's `call` event (who is in the call, the ring, the call's thread)                                                 |
 
-- `room.get` makes your DM when you open it for the first time (`openDm`, as `/ws/:id` did). Only for the app: a CLI hub's grant does not make DMs.
+- `room.get` makes your DM when you open it for the first time, and lets you into a room open to your company (`openRoom` in `src/rooms.ts`, as `/ws/:id` does). Only for the app: a CLI hub's grant does not make DMs or join rooms.
 - `room.here` with `peek: true` is a look at the room from the Home (the Inbox's open item). You get the live events of the room. You are not online, and the room does not read for you. A look never replaces the room that is open in a tab of the same person.
+- `room.here` with `visible: false` (Gimenes, deco.chat df22340d msg 3748): the tab is hidden or its window has no focus. You stay online (presence does not change), but the room reads nothing for you: not what arrives (no read point in `human_reads`, no thread read, so the `u` wait comes), and not on the heartbeat. Send `room.here` again with `visible` true (or without it) at once when the room shows again: that counts as an open, and the room is read then. A client that sends no `visible` reads as before. An old `Book` ignores the argument for the one deploy of skew.
+- `room.here` with `peek: true` and `reads: true` is the Inbox's open thread. The room reads that thread for you, as a tab that shows it: what is there now and what arrives while it is open. No `u` wait and no push come for that thread. You are still not online, and the other threads of the room stay unread. With the data flow off, it is `/ws/:id?peek=1&reads=1`.
 
 A message is the same `Message` as the room socket sends (`shared/room.ts`): thread, edits, deletes (`deleted`, with no text), reactions, choices, card and files. Another person's private message is `missing` (or `-32002`).
 
@@ -222,6 +240,7 @@ The `Book` does not call a `Person` for each event. It has an outbox: for each p
 - Message events of one kind for one room become one event with all the ids (one log entry).
 - The same lasting change (`state`, same `what`) is sent once, after the live events queued before it.
 - A live event that carries the whole value (`online`, `receipts`, `call`, `members`, `files`, `pins`, `reminders`, `decisions`, `suggestions`, `requests`, `conns`, `docNotes`, and `typing` and `delta` for one message) replaces the older one. Ten streaming chunks of one message are one event.
+- `typingStart` and `typingEnd` are not merged: each one is about one person, and the newest of one kind would drop another person's.
 - Live events are never logged.
 
 The open room skips its read again for a `state` event when a live event of the same kind is still pending, not yet matched with its state event (the Book queues the live event first): it has the change already. A resync forgets them.

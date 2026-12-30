@@ -30,7 +30,7 @@ export type LinkPorts = {
 };
 
 const PRIVATE = { kind: "private" } as const satisfies LinkResolution;
-const fallbackName = (email: string) => (email === "ai" ? "vibe" : email.split("@")[0] || email);
+const fallbackName = (email: string) => (email === "ai" ? "chat" : email.split("@")[0] || email);
 
 /** A message only the viewer may not see: a fire (a personal instruction), one saved for someone else, someone
  *  else's Claude asking its owner. The chat hides these (web/features/chat/privacy.ts); the chip does too. */

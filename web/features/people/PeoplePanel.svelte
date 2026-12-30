@@ -1,41 +1,55 @@
 <script lang="ts">
-  import { onDestroy, tick, untrack, type Snippet } from "svelte";
+  import { errorText } from "../snackbar/errors";
+  import Avatar from "../../lib/components/Avatar.svelte";
+  import { onDestroy, untrack, type Snippet } from "svelte";
   import {
     canRemove,
     isInvited,
     inviteMessage,
-    normalizeEmail,
     peopleModel,
     type PeopleRoom,
   } from "./model";
+  import { createPeopleRequest, type PeopleRequest } from "./api";
   import {
-    createPeopleRequest,
-    createRoomOrgApi,
-    type PeopleRequest,
-  } from "./api";
-  import { corporateDomain, isDmId } from "../../../shared/dm";
-  import Switch from "../../lib/studio/Switch.svelte";
+    closedRoom,
+    corporateDomain,
+    isSmartInboxId,
+  } from "../../../shared/dm";
   import { createPeopleSession } from "./session";
   import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
-  import InlineAdd from "../../lib/components/InlineAdd.svelte";
+  import InviteDialog from "./InviteDialog.svelte";
+  import OpenToCompany from "./OpenToCompany.svelte";
+  import OpenToOrg from "./OpenToOrg.svelte";
+  import { ORGS_PREVIEW } from "../orgs/flag";
   import PresenceDot from "../../lib/components/PresenceDot.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import TapTooltip from "../../lib/components/TapTooltip.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
+  import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
+  import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
+  import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
+  import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
+  import { studioType } from "../../lib/components/type";
   import { cn } from "../../lib/studio/utils";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
+  import BotsSection from "../hooks/BotsSection.svelte";
+  import { teamWide } from "../room-layout/teamWide";
   let {
     room,
     friends = [],
     vb,
     agents,
+    marks,
+    you,
+    onself,
+    selfHint,
     request,
     hideSelf = false,
     onopen,
     members = false,
+    phone = false,
   }: {
     room: PeopleRoom;
     friends?: string[];
@@ -44,8 +58,19 @@
       name: (email: string) => string;
       ago: (ts: number) => string;
       avatarVersion: (email: string) => number | null | undefined;
+      /** The room's notice at the foot of the screen ("Convite enviado"). */
+      notice?: (text: string) => void;
     };
+    /** Under a person's row (the sidebar: their agents; Equipe: "Adicionar agent" under yours). */
     agents?: Snippet<[string]>;
+    /** On the right of a person's row (Equipe): their agents' chip (AgentMarks). */
+    marks?: Snippet<[string]>;
+    /** The word after your own name in the members pane ("você"). */
+    you?: string;
+    /** The members pane: a click or tap on your own row opens your agents with their switches (`anchor`: the row). */
+    onself?: (anchor: HTMLElement) => void;
+    /** The short hint on your row's hover ("Seus agents"). */
+    selfHint?: string;
     request?: PeopleRequest;
     /** Desktop sidebar: you sit at its foot, not in the list. */
     hideSelf?: boolean;
@@ -54,50 +79,26 @@
     /** The pane beside the chat, like Discord's member list: Online / Offline / Invited with counts, bigger
      * faces, offline people dimmed. */
     members?: boolean;
+    /** A phone (members pane): ⋮ on each row with "Abrir conversa" and "Remover da sala". */
+    phone?: boolean;
   } = $props();
   const session = untrack(() => createPeopleSession(room.id));
   /** "Aberta pra @<domain>": a member with a company email opens the room to that domain (never a DM). */
-  const orgApi = untrack(() => createRoomOrgApi(room.id));
   const domain = $derived(
-    isDmId(room.id) || !room.members.includes(room.me)
+    closedRoom(room.id) || !room.members.includes(room.me)
       ? null
       : corporateDomain(room.me),
   );
-  let org = $state<string | null>(null),
-    orgLoaded = $state(false),
-    orgBusy = $state(false),
-    orgError = $state("");
-  $effect(() => {
-    if (!domain) return;
-    const abort = new AbortController();
-    orgApi.get(abort.signal).then(
-      (result) => {
-        org = result.org;
-        orgLoaded = true;
-      },
-      () => {},
-    );
-    return () => abort.abort();
-  });
-  async function setOrg(open: boolean) {
-    if (orgBusy) return;
-    orgBusy = true;
-    orgError = "";
-    const before = org;
-    org = open ? domain : null;
-    try {
-      org = (await orgApi.set(open)).org;
-    } catch (error) {
-      org = before;
-      orgError = error instanceof Error ? error.message : String(error);
-    } finally {
-      orgBusy = false;
-    }
-  }
+  /** A member of an open-able room: "Aberta para membros da organização" shows when the room has an organization.
+   *  Only with ?preview=orgs (web/features/orgs/flag.ts). */
+  const inRoom = $derived(
+    ORGS_PREVIEW && !closedRoom(room.id) && room.members.includes(room.me),
+  );
+  /** A smart Inbox is only for its owner: nobody to invite. */
+  const solo = $derived(isSmartInboxId(room.id));
   const http = untrack(() => createPeopleRequest(room.id));
   const view = session.state;
   const model = $derived(peopleModel(room, friends));
-  const ids = $props.id();
   let dialogOpen = $state(false),
     deletion = $state<{ email: string; action: "remove" | "deny" } | null>(
       null,
@@ -117,10 +118,9 @@
   }
   let trigger = $state<HTMLElement | null>(null),
     root = $state<HTMLElement | null>(null);
-  /** The invite row: the `+` in the header turns into a row you type an email into (friends are suggested). */
+  /** "Convidar pessoas" opens the invite modal (Discord's pattern, Pamela, thread 9fea5a73). */
   let inviting = $state(false),
-    toggle = $state<HTMLButtonElement | null>(null),
-    input = $state<HTMLInputElement | null>(null);
+    toggle = $state<HTMLButtonElement | null>(null);
   const origin = typeof location === "undefined" ? "" : location.origin;
   const label = (email: string) => room.names?.[email] || vb.name(email);
   const everyone = $derived(
@@ -131,16 +131,18 @@
   /** You are always online to yourself: the page you are looking at is connected. */
   const isOnline = (email: string) =>
     room.online.includes(email) || email === room.me;
-  const issueText = (issue: string) =>
+  /** Never the server's text (snackbar/errors.ts): a known issue, else the action's line. */
+  const issueText = (
+    issue: string,
+    action = "Não deu para atualizar a equipe.",
+  ) =>
     issue === "invalid-email"
       ? vb.t("Email inválido.")
       : issue === "already-member"
         ? vb.t("Esta pessoa já está na sala.")
         : issue === "unconfirmed"
-          ? vb.t(
-              "Ainda não recebi a confirmação. Confira antes de tentar de novo.",
-            )
-          : issue;
+          ? vb.t("Não sabemos se deu certo. Confira.")
+          : vb.t(errorText(issue, action));
   $effect(() => {
     session.sync(room);
     if (
@@ -165,32 +167,10 @@
         Promise.reject(new Error("clipboard unavailable")),
     );
   }
-  function invite(raw: string): Promise<boolean> {
-    const email = normalizeEmail(raw);
-    if ($view.pending[email]) return Promise.resolve(false);
-    const action = room.pending?.includes(email) ? "resend" : "invite";
-    return session.mutate(action, email, request || http);
-  }
-  async function openInvite() {
+  function openInvite(event: MouseEvent) {
+    if (event.currentTarget instanceof HTMLButtonElement)
+      toggle = event.currentTarget;
     inviting = true;
-    await tick();
-    input?.focus();
-  }
-  async function closeInvite() {
-    inviting = false;
-    session.edit("");
-    await tick();
-    if (toggle?.isConnected) toggle.focus();
-  }
-  async function submitInvite(event: SubmitEvent) {
-    event.preventDefault();
-    const email = $view.draft;
-    if (!email.trim()) return input?.focus();
-    if (await invite(email)) {
-      inviting = false;
-      await tick();
-      if (toggle?.isConnected) toggle.focus();
-    }
   }
   function confirm(
     email: string,
@@ -219,60 +199,16 @@
     "hidden group-hover/member:inline-flex group-focus-within/member:inline-flex [@media(hover:none)]:inline-flex";
 </script>
 
-{#snippet inviteForm()}
-  <form
-    id="invite"
-    data-invite-form
-    class={inviting ? (members ? "p-1" : "") : "hidden"}
-    onsubmit={submitInvite}
-  >
-    <InlineAdd
-      type="email"
-      bind:ref={input}
-      bind:value={() => $view.draft, (value) => session.edit(value)}
-      placeholder={vb.t("convidar por email")}
-      aria-label={vb.t("convidar por email")}
-      list={`${ids}-friends`}
-      autocomplete="off"
-      autocapitalize="none"
-      spellcheck={false}
-      enterkeyhint="send"
-      confirmDisabled={!!$view.pending[normalizeEmail($view.draft)]}
-      confirmLabel={vb.t("convidar por email")}
-      cancelLabel={vb.t("Cancelar")}
-      oncancel={closeInvite}
-    />
-    <datalist id={`${ids}-friends`}
-      >{#each model.friends as email (email)}<option value={email}
-          >{label(email)}</option
-        >{/each}</datalist
-    >
-  </form>
-{/snippet}
-{#snippet openToCompany()}{#if domain}<div
-      data-room-org={org ? "open" : "private"}
+{#snippet openToCompany()}{#if domain}<OpenToCompany
+      roomId={room.id}
+      {domain}
+      t={vb.t}
       class={members ? "px-3" : "px-2 pt-3"}
-    >
-      <label class="flex min-h-10 cursor-pointer items-center gap-2">
-        <Icon
-          icon="users-01"
-          size={16}
-          class="shrink-0 text-muted-foreground"
-        />
-        <span class="min-w-0 flex-1 truncate"
-          >{vb.t("Aberta pra @{domain}", { domain })}</span
-        >
-        <Switch
-          checked={!!org}
-          disabled={orgBusy || !orgLoaded}
-          aria-busy={orgBusy || undefined}
-          onCheckedChange={(open) => void setOrg(open)}
-        />
-      </label>
-      {#if orgError}<p role="alert" class="m-0 pb-2 text-xs text-destructive">
-          {orgError}
-        </p>{/if}
-    </div>{/if}{/snippet}
+    />{/if}{#if inRoom}<OpenToOrg
+      roomId={room.id}
+      t={vb.t}
+      class={members ? "px-3" : "px-2 pt-3"}
+    />{/if}{/snippet}
 {#snippet outcomes()}
   {#each Object.entries($view.pending) as [email]}{#if $view.issues[email] !== "unconfirmed"}<p
         role="status"
@@ -282,7 +218,7 @@
       </p>{/if}{/each}
   {#each Object.entries($view.issues) as [email, issue]}<p
       role="alert"
-      class="m-0 px-2 whitespace-pre-wrap break-words text-xs text-destructive"
+      class="m-0 px-2 whitespace-pre-wrap break-words text-xs text-destructive-text"
     >
       {email} · {issueText(issue)}
     </p>{/each}
@@ -293,10 +229,7 @@
       data-invite-clipboard={$view.clipboard.status}
     >
       {$view.clipboard.status === "failed"
-        ? vb.t(
-            'Não consegui copiar. Use "copiar" ao lado de {email} em Pessoas.',
-            { email: $view.clipboard.email },
-          )
+        ? vb.t("Não deu para copiar.")
         : vb.t(
             "Copiei a mensagem com o link da sala e o setup do agent para {name}: cola no WhatsApp.",
             { name: vb.name($view.clipboard.email) },
@@ -308,19 +241,36 @@
     !room.pending?.includes(email) && !!room.declined?.includes(email)}
   {@const pending = declined || (room.pending?.includes(email) ?? false)}
   {@const here = isOnline(email)}
+  {@const self = members && !!onself && email === room.me}
+  <!-- Your row opens your agents: the row itself takes the click (its own buttons keep theirs), and the hint or the
+       chevron is the keyboard's way in. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div
     class={cn(
       row,
       members && "h-11 gap-3",
+      self && "cursor-pointer",
       !here &&
         (members ? "opacity-50 hover:opacity-100" : "text-muted-foreground"),
     )}
     data-person={email}
+    data-self-row={self ? "" : undefined}
+    onclick={self
+      ? (event) => {
+          if (
+            event.target instanceof Element &&
+            event.target.closest("button, a, input") &&
+            !event.target.closest("[data-self-agents]")
+          )
+            return;
+          onself?.(event.currentTarget);
+        }
+      : undefined}
   >
     {#if pending}<span class="flex shrink-0"
-        ><PersonAvatar
-          {email}
-          version={vb.avatarVersion(email)}
+        ><Avatar
+          subject={{ kind: "person", email, version: vb.avatarVersion(email) }}
+          size="xs"
           class={members ? "size-8" : "size-5"}
         /></span
       >{:else}
@@ -330,9 +280,13 @@
           aria-label={`${label(email)} · ${here ? vb.t("Online") : vb.t("Offline")}`}
           data-presence={here ? "online" : "offline"}
           class="relative flex shrink-0 cursor-default rounded-full border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          ><PersonAvatar
-            {email}
-            version={vb.avatarVersion(email)}
+          ><Avatar
+            subject={{
+              kind: "person",
+              email,
+              version: vb.avatarVersion(email),
+            }}
+            size="xs"
             class={members ? "size-8" : "size-5"}
           /><PresenceDot
             online={here}
@@ -345,7 +299,7 @@
         label={here ? vb.t("Online") : vb.t("Offline")}
         trigger={face}
       />{/if}
-    <span class="flex min-w-0 flex-1 flex-col"
+    <span class={cn("flex min-w-0 flex-col", !members && "flex-1")}
       >{#if onopen && !pending}<button
           type="button"
           data-open-dm={email}
@@ -362,11 +316,34 @@
         >{:else}<span
           class={cn("min-w-0 flex-1 truncate", members && "text-[0.9375rem]")}
           title={email}>{label(email)}</span
-        >{/if}{#if label(email) !== email}<!-- The email is the identity: anyone can set any name and photo (Gui #7256). --><span
-          class="block truncate text-xs text-muted-foreground"
+        >{/if}{#if label(email) !== email}<!-- The email is the identity: anyone can set any name and photo (Gui #7256). In the members pane it shows on hover or focus only (Pamela, mock v3). --><span
+          class={cn(
+            "block truncate text-xs text-muted-foreground",
+            members &&
+              "hidden group-hover/member:block group-focus-within/member:block",
+          )}
           data-person-email>{email}</span
         >{/if}</span
-    >
+    >{#if members && you && email === room.me}<span
+        data-person-you
+        class="-ml-1 shrink-0 text-xs text-muted-foreground">{you}</span
+      >{/if}{#if members}<span class="flex-1"></span>{/if}
+    {#if self}<button
+        type="button"
+        data-self-agents="hint"
+        aria-haspopup="dialog"
+        class="hidden shrink-0 cursor-pointer items-center gap-0.5 rounded-sm border-0 bg-transparent p-0 font-sans text-xs text-muted-foreground group-hover/member:inline-flex group-focus-within/member:inline-flex focus-visible:outline-2 focus-visible:outline-ring max-md:hidden!"
+        >{selfHint}<Icon icon="chevron-right" class="size-3.5" /></button
+      >{/if}
+    {@render marks?.(email)}
+    {#if self}<button
+        type="button"
+        data-self-agents="chevron"
+        aria-label={selfHint}
+        aria-haspopup="dialog"
+        class="hidden shrink-0 cursor-pointer items-center rounded-sm border-0 bg-transparent p-0 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex"
+        ><Icon icon="chevron-right" class="size-4" /></button
+      >{/if}
     {#if pending}
       <Badge
         variant="muted"
@@ -397,7 +374,60 @@
           }}>{vb.t("reenviar")}</Button
         >{/if}
     {/if}
-    {#if canRemove(room, email)}<IconButton
+    {#if members && !pending && phone}{#if email !== room.me && (onopen || canRemove(room, email))}<!-- A phone: ⋮ with the row's two actions, as on iOS and Android (Pamela, mock "B" v3). -->
+        <DropdownMenu>
+          <DropdownMenuTrigger>
+            {#snippet child({ props })}<IconButton
+                {...props}
+                size="icon-sm"
+                class="shrink-0 text-muted-foreground"
+                data-person-menu={email}
+                label={vb.t("Mais ações para {name}", { name: label(email) })}
+                ><Icon icon="dots-vertical" /></IconButton
+              >{/snippet}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            sideOffset={4}
+            data-person-actions={email}
+            class={cn(studioType, "w-60")}
+          >
+            {#if onopen}<DropdownMenuItem onSelect={() => void open(email)}
+                ><Icon icon="message-circle-01" />{vb.t(
+                  "Abrir conversa com {name}",
+                  { name: label(email) },
+                )}</DropdownMenuItem
+              >{/if}
+            {#if canRemove(room, email)}<DropdownMenuItem
+                variant="destructive"
+                data-remove={email}
+                disabled={!!$view.pending[email]}
+                onSelect={() => {
+                  const button = root?.querySelector<HTMLElement>(
+                    `[data-person-menu="${CSS.escape(email)}"]`,
+                  );
+                  if (button) confirm(email, "remove", button);
+                }}
+                ><Icon icon="user-minus-01" />{vb.t(
+                  "Remover da sala",
+                )}</DropdownMenuItem
+              >{/if}
+          </DropdownMenuContent>
+        </DropdownMenu>{/if}{:else if members && !pending}<!-- The remove button keeps its place on every row, so the
+         row does not move on hover; never on your own row (Pamela, mock "B" v3). -->
+      <span data-remove-slot class="flex size-6 shrink-0"
+        >{#if canRemove(room, email)}<IconButton
+            variant="ghost-destructive"
+            size="icon-xs"
+            class="invisible group-hover/member:visible group-focus-within/member:visible focus-visible:visible [@media(hover:none)]:visible"
+            data-remove={email}
+            label={vb.t("Remover da sala")}
+            tooltipSide="bottom"
+            disabled={!!$view.pending[email]}
+            onclick={(event) => confirm(email, "remove", event.currentTarget)}
+            ><Icon icon="user-minus-01" /></IconButton
+          >{/if}</span
+      >{:else if canRemove(room, email)}<IconButton
         variant="ghost-destructive"
         size="icon-xs"
         class={quiet}
@@ -416,7 +446,7 @@
   bind:this={root}
   tabindex="-1"
   data-people-panel
-  class="mt-auto shrink-0 space-y-0.5 font-sans text-sm leading-5 text-sidebar-foreground outline-none"
+  class="@container mt-auto shrink-0 space-y-0.5 font-sans text-sm leading-5 text-sidebar-foreground outline-none"
 >
   {#if room.requests?.length}<div class="mb-6 space-y-0.5">
       <SectionHeader title={vb.t("Pedindo pra entrar")} level={4} />
@@ -425,9 +455,13 @@
           data-access-request={access.email}
           title={`${access.email} · ${vb.t("pediu {ago}", { ago: vb.ago(access.ts) })}`}
         >
-          <PersonAvatar
-            email={access.email}
-            version={vb.avatarVersion(access.email)}
+          <Avatar
+            subject={{
+              kind: "person",
+              email: access.email,
+              version: vb.avatarVersion(access.email),
+            }}
+            size="xs"
             class="size-5"
           />
           <span class="min-w-0 flex-1">
@@ -460,33 +494,33 @@
           >
         </div>{/each}
     </div>{/if}
-  {#if members}<!-- Inviting and who may walk in, one card of rows like the account settings. -->
+  {#if solo}{:else if members}<!-- Inviting and who may walk in, one card of rows like the account settings. -->
     <div
       data-people-access
       class="mb-4 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
     >
-      {#if !inviting}<Button
-          variant="ghost"
-          class="h-10 w-full justify-start rounded-none px-3 font-normal has-[>svg]:px-3"
-          data-invite-toggle
-          bind:ref={toggle}
-          onclick={openInvite}
-          ><Icon
-            icon="user-plus-01"
-            size={16}
-            class="text-muted-foreground"
-          />{vb.t("Convidar pessoas")}</Button
-        >{/if}{@render inviteForm()}{@render openToCompany()}
+      <Button
+        variant="ghost"
+        class="h-10 w-full justify-start rounded-none px-3 font-normal has-[>svg]:px-3"
+        data-invite-toggle
+        aria-haspopup="dialog"
+        onclick={openInvite}
+        ><Icon
+          icon="user-plus-01"
+          size={16}
+          class="text-muted-foreground"
+        />{vb.t("Convidar pessoas")}</Button
+      >{@render openToCompany()}
     </div>{:else}
-    <SectionHeader title={vb.t("Pessoas e agents")}>
-      {#snippet action()}{#if !inviting}<IconButton
-            size="icon-xs"
-            tooltipSide="bottom"
-            label={vb.t("Convidar")}
-            data-invite-toggle
-            bind:ref={toggle}
-            onclick={openInvite}><Icon icon="plus" /></IconButton
-          >{/if}{/snippet}
+    <SectionHeader title={vb.t("Equipe")}>
+      {#snippet action()}<IconButton
+          size="icon-xs"
+          tooltipSide="bottom"
+          label={vb.t("Convidar pessoas")}
+          data-invite-toggle
+          aria-haspopup="dialog"
+          onclick={openInvite}><Icon icon="plus" /></IconButton
+        >{/snippet}
     </SectionHeader>
   {/if}
   {#if members}{@const groups = [
@@ -508,7 +542,24 @@
       >
         {group.title} — {group.list.length}
       </h4>
-      {#each group.list as email (email)}{@render member(email)}{/each}{/each}
+      {#if $teamWide === "b"}<!-- Preview option B (`?team=b`): in a wide column, one card per person in a grid; a narrow one keeps the list. -->
+        <div
+          data-member-grid
+          class="space-y-0.5 @xl:grid @xl:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] @xl:gap-2 @xl:space-y-0"
+        >
+          {#each group.list as email (email)}<div
+              data-member-card
+              class={cn(
+                "min-w-0 @xl:rounded-xl @xl:border @xl:border-border @xl:bg-card @xl:p-1",
+                // Your own card holds your agents and their setup: the whole row.
+                email === room.me && "@xl:col-span-full",
+              )}
+            >
+              {@render member(email)}
+            </div>{/each}
+        </div>{:else}{#each group.list as email (email)}{@render member(
+            email,
+          )}{/each}{/if}{/each}
   {:else}
     {#each everyone as email (email)}{@render member(email)}{/each}
     {#if model.invited.length}<SectionHeader
@@ -518,9 +569,10 @@
       {#each model.invited as email (email)}{@render member(email)}{/each}{/if}
   {/if}
   <!-- Only you here: invite someone, like Pinned's and Epics' empty rows. -->
-  {#if !everyone.length && !inviting}<button
+  {#if !everyone.length && !solo}<button
       type="button"
       data-people-empty
+      aria-haspopup="dialog"
       class="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg border border-dashed border-border bg-transparent px-2 text-left font-sans text-sm leading-5 text-muted-foreground transition-colors duration-150 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid"
       onclick={openInvite}
     >
@@ -529,9 +581,23 @@
       >
       <span class="min-w-0 truncate">{vb.t("Convidar alguém pra sala")}</span>
     </button>{/if}
-  {#if !members}{@render inviteForm()}{@render openToCompany()}{/if}
+  {#if !members}{@render openToCompany()}{/if}
+  {#if !closedRoom(room.id)}<BotsSection roomId={room.id} t={vb.t} />{/if}
   {@render outcomes()}
 </section>
+<InviteDialog
+  bind:open={inviting}
+  {room}
+  {friends}
+  vb={{
+    t: vb.t,
+    name: vb.name,
+    avatarVersion: vb.avatarVersion,
+    notice: vb.notice,
+  }}
+  {request}
+  returnFocus={() => (toggle?.isConnected ? toggle : root)}
+/>
 <ConfirmDialog
   bind:open={dialogOpen}
   title={deletion?.action === "deny"
@@ -553,7 +619,7 @@
   )}
   confirmDisabled={!!(deletion && $view.pending[deletion.email])}
   error={deletion && $view.issues[deletion.email]
-    ? issueText($view.issues[deletion.email])
+    ? issueText($view.issues[deletion.email], "Não deu para remover da sala.")
     : ""}
   onconfirm={() => {
     void remove();

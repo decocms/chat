@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { MediaQuery } from "svelte/reactivity";
   import type { Presence } from "./model";
@@ -9,7 +10,6 @@
     contextTone,
   } from "./model";
   import { prettyModel } from "../chat/model";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
   import HoverCard from "../../lib/components/HoverCard.svelte";
   import { agentProvider } from "../../lib/components/agent";
   import Progress from "../../lib/studio/Progress.svelte";
@@ -42,7 +42,7 @@
   const rows = $derived(presenceRows(presence, email, me));
   // The Studio bar paints its current color: green, yellow from 60%, red from 80%.
   const METERS = {
-    hot: "[&_progress]:text-destructive",
+    hot: "[&_progress]:text-destructive-text",
     mid: "[&_progress]:text-warning",
     ok: "[&_progress]:text-brand",
   } as const;
@@ -86,10 +86,10 @@
     >
       <span class="flex w-full items-center gap-2">
         <span class="relative inline-flex shrink-0">
-          <AgentMark
+          <Avatar
+            subject={{ kind: "agent", via: agent.via }}
             size={large ? "xs" : "2xs"}
             tint
-            via={agent.via}
             class={large ? "text-xs" : "text-[0.625rem]"}
           /><span
             data-status-dot={agent.listening ? "listening" : "idle"}

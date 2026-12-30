@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ProfileResult } from "../../../shared/schemas";
   import { compact, rank, titleFor, type Axis } from "../../../shared/titles";
-  import Avatar from "../../lib/studio/Avatar.svelte";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
   import Card from "../../lib/studio/Card.svelte";
   import Progress from "../../lib/studio/Progress.svelte";
@@ -60,10 +60,8 @@
       class="pointer-events-none absolute -top-24 -right-24 size-64 rounded-full bg-brand-purple/15 blur-3xl"
     ></span>
     <Avatar
-      shape="circle"
+      subject={{ kind: "person", name: profile.name, picture: profile.avatar }}
       size="2xl"
-      url={profile.avatar ?? undefined}
-      fallback={profile.name}
       class="ring-4 ring-brand-purple/30"
     />
     <div class="relative flex min-w-0 flex-col gap-1">

@@ -10,7 +10,6 @@ export type DocumentPane =
   | "apps"
   | "decisions"
   | "reminders"
-  | "agents"
   | "people"
   | "search"
   | "view";
@@ -51,5 +50,5 @@ export type DocumentProps = {
   onAuthorize(): void;
   onMode?(mode: "preview" | "edit"): void;
   apps?: AppsProps;
-  openApp?(target: { connection: string; tool: string }): void;
+  openApp?(target: import("../apps/model").AppTarget): void;
 };

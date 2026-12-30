@@ -1,3 +1,7 @@
+import { createListPlace } from "../navigation/listPlace";
+import { endEntrances, slidePages } from "../navigation/slide";
+import { listenPageSeen, pageSeen } from "./seen";
+import { roomsCovered } from "../rum/browser";
 import { tick } from "svelte";
 import { createApplicationServices } from "./services";
 import type { ApplicationBrowser } from "./types";
@@ -9,14 +13,21 @@ import { createAuthLogoutApi } from "../auth/api";
 import { createAgentsApi } from "../agents/api";
 import { createMessagesApi } from "../root-room/api";
 import { createRoomCache } from "../room-cache/store";
+import { dropThreadWindows } from "../room-cache/threadWindows";
+import { readAccountCopy } from "../state/accountCache";
 import { createContentRpcClient } from "../../../shared/contentRpc";
-import { pwaLogoutWarning, pwaLogoutFailure } from "../pwa/copy";
+import { pwaLogoutWarning, pwaLogoutFailure, pwaReload } from "../pwa/copy";
+import { snackbar } from "../snackbar/store";
+/** How long "Não deu para sair." stays before the page reloads to check the session. */
+const LOGOUT_RELOAD_MS = 4_000;
 import {
   resolveApplicationLanguage,
   applicationLocale,
   createApplicationCopy,
 } from "./copy";
 import { roomVisits } from "../navigation/recent";
+import { MOBILE_QUERY } from "../../lib/breakpoints";
+import { watchSignedOut } from "./signedOut";
 
 /** IndexedDB, or undefined where reading it throws (a private window, blocked site data): rooms then stay in memory. */
 function readIndexedDb(win: Window): IDBFactory | undefined {
@@ -60,15 +71,84 @@ export function createBrowserApplicationServices(options: {
       return url.href;
     },
     visible: () => doc.visibilityState === "visible",
+    phone: () => win.matchMedia?.(MOBILE_QUERY).matches ?? true,
     listenVisibility(callback) {
       doc.addEventListener("visibilitychange", callback);
       return () => doc.removeEventListener("visibilitychange", callback);
     },
+    seen: () => pageSeen(doc),
+    listenSeen: (callback) => listenPageSeen(win, doc, callback),
     listenPop(callback) {
-      win.addEventListener("popstate", callback);
-      return () => win.removeEventListener("popstate", callback);
+      const popped = (event: PopStateEvent) =>
+        callback(event.hasUAVisualTransition === true);
+      win.addEventListener("popstate", popped);
+      return () => win.removeEventListener("popstate", popped);
     },
     enqueue: (callback) => win.queueMicrotask(callback),
+    listPlace: createListPlace(win, doc),
+    slide(motion, ready, update, { still, drawn, first, moved }) {
+      // Read from the tap on, while the browser takes its picture of this page.
+      const saved =
+        ready &&
+        Promise.race([
+          ready(),
+          // Two steps: when the page is busy, the first timer is late and comes with the read's answer, or before it.
+          new Promise((done) =>
+            win.setTimeout(() => win.setTimeout(done, 60), 120),
+          ),
+        ]);
+      const run = async () => {
+        await saved;
+        update();
+        await tick();
+        drawn();
+      };
+      if (
+        still ||
+        typeof doc.startViewTransition !== "function" ||
+        win.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+      ) {
+        void run().then(() => moved?.());
+        return;
+      }
+      // A room switch still running ends here: the slide has no layer of its own for the chat.
+      delete doc.documentElement.dataset.vt;
+      let moving = false,
+        built = false,
+        rest: (() => void) | null = null;
+      const change = () => {
+        moving = true;
+        const next = rest;
+        rest = null;
+        if (next) next();
+        else if (built) moved?.();
+      };
+      latestTransition = slidePages(
+        doc,
+        motion,
+        async () => {
+          await saved;
+          if (moving || !first?.()) {
+            await run();
+            built = true;
+            if (moving) moved?.();
+            return;
+          }
+          // Before the picture is drawn: if that fails, or a touch comes, the page itself still opens.
+          rest = () => {
+            update();
+            // The page that takes the picture's place is already in view: what comes in with a fade is there at once.
+            void tick().then(() => {
+              endEntrances(doc);
+              moved?.();
+            });
+          };
+          await tick();
+          drawn();
+        },
+        change,
+      );
+    },
     viewTransition(update) {
       const root = doc.documentElement;
       if (
@@ -149,12 +229,26 @@ export function createBrowserApplicationServices(options: {
     },
     reload: () => win.location.reload(),
     logoutPost: createAuthLogoutApi(win.fetch.bind(win)),
-    logoutWarning: () => win.alert(pwaLogoutWarning(language)),
-    logoutFailure: () => win.alert(pwaLogoutFailure(language)),
+    // The app's snackbar, not a blocking `alert()` (warnings pass 2). A sign-out that was not confirmed still reloads
+    // to check the session (account/logout.ts), a few seconds later so the line can be read; "Recarregar" does it now.
+    logoutWarning: () => {
+      snackbar.notice(pwaLogoutWarning(language), 8_000);
+    },
+    logoutFailure: (reload) => {
+      snackbar.notice(pwaLogoutFailure(language), null, {
+        label: pwaReload(language),
+        run: reload,
+      });
+      setTimeout(reload, LOGOUT_RELOAD_MS);
+    },
     shellVersion: options.shellVersion,
     storage,
   };
-  const fetcher: typeof fetch = win.fetch.bind(win);
+  // A 401 of any API call asks the services to check the session (signedOut.ts); bound once they exist.
+  let suspectSignedOut = () => {};
+  const fetcher = watchSignedOut(win.fetch.bind(win), win.location.origin, () =>
+    suspectSignedOut(),
+  );
   const device = browserDeviceLock();
   const services = createApplicationServices({
     browser,
@@ -165,11 +259,14 @@ export function createBrowserApplicationServices(options: {
     agentsApi: createAgentsApi(fetcher),
     messagesApi: createMessagesApi(fetcher),
     contentRpc: createContentRpcClient(fetcher),
-    roomCache: createRoomCache(readIndexedDb(win)),
+    roomCache: createRoomCache(readIndexedDb(win), { onKept: roomsCovered }),
+    dropThreadWindows: () => dropThreadWindows(readIndexedDb(win), storage),
+    accountCopy: readAccountCopy(win),
     runnerFetch: fetcher,
     onIdentityReset: options.onIdentityReset,
     visits: roomVisits,
   });
+  suspectSignedOut = services.checkSession;
   return {
     ...services,
     device,

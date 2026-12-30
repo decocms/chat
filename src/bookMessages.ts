@@ -10,6 +10,7 @@ import {
 } from "../shared/room";
 import { cardOf, type Card } from "../shared/card";
 import type { MessageRefs } from "../shared/refs";
+import { sentViaOf } from "../shared/sentVia";
 import { record } from "../shared/validation";
 import type { StoredIssue } from "./bookStored";
 const ignore: StoredIssue = () => {};
@@ -111,7 +112,7 @@ export function storedAttachments(
     return [];
   });
 }
-const Ref = z.pick(AttachmentSchema, { id: true, name: true });
+const Ref = z.pick(AttachmentSchema, { id: true, name: true, embed: true });
 export function storedFileRefs(raw: unknown, issue: StoredIssue = ignore) {
   const value = json(raw, "file-refs-json", issue);
   if (value == null) return [];
@@ -204,6 +205,7 @@ export function storedMessageRows(
       ...row,
       text: row.text ?? "", // raw-text: the stored projection (the room's wire, rendered as markdown)
       answers_ask: answersAsk,
+      quiet: row.quiet_line === 1 ? true : row.quiet,
       agent_name:
         typeof row.agent_name === "string" && row.agent_name
           ? row.agent_name
@@ -217,6 +219,8 @@ export function storedMessageRows(
         typeof row.agent_id === "string" && row.agent_id
           ? row.agent_id
           : undefined,
+      // Only when set: a null on every message is bytes on every room open.
+      sent_via: sentViaOf(row.sent_via) ?? undefined,
     });
     if (
       !base.success ||

@@ -5,12 +5,19 @@ export async function copyChatText(text: string): Promise<void> {
   textarea.readOnly = true;
   textarea.className = "fixed left-0 top-0 opacity-0 text-base";
   const focused = document.activeElement;
-  document.body.append(textarea);
+  // A modal dialog traps focus: a field outside it cannot be focused, so execCommand copies nothing
+  // (and still reports success). Mount the field inside the open dialog instead.
+  (
+    focused?.closest('[role="dialog"]') ??
+    [...document.querySelectorAll('[role="dialog"]')].at(-1) ??
+    document.body
+  ).append(textarea);
   textarea.focus({ preventScroll: true });
   textarea.setSelectionRange(0, text.length);
   let copied = false;
   try {
-    copied = document.execCommand("copy");
+    copied =
+      document.activeElement === textarea && document.execCommand("copy");
   } catch {
   } finally {
     textarea.remove();

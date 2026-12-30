@@ -10,7 +10,7 @@ export function createChatPresentation(
     suspended = false;
   return {
     capture(nextKeep: KeepChat, visible: boolean) {
-      const measured = viewport.capture();
+      const measured = viewport.capture(nextKeep === "anchor");
       if (!suspended && measured) {
         before = measured;
         keep = nextKeep;

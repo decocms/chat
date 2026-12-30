@@ -112,6 +112,12 @@ export function hubReplica(deps: {
         }),
       );
     },
+    /** The room's agents by id, removed ones too (room.agents): read fresh for each local read_room, so a rename
+     *  shows as the server's read_room shows it. null: the read failed. */
+    async agents(id: string) {
+      const out = await deps.client.call("room.agents", { room: id }).catch(() => null);
+      return out?.ok ? out.result.agents : null;
+    },
     /** The room as the hub has it now, after the steps that wait for it. */
     async get(id: string): Promise<Followed | null> {
       await (chains.get(id) ?? Promise.resolve());

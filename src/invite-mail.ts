@@ -15,13 +15,15 @@ export async function sendInviteEmail(
   if (env.DEV_EMAIL || !(await env.LOGIN_LIMIT.limit({ key: `invite:${o.inviter}` })).success) return false;
   const { origin, inviter, who, room } = o;
   const [book, known] = await Promise.all([
-    room ? env.DB.prepare(`SELECT title FROM books WHERE id = ?`).bind(room.id).first<{ title: string }>() : null,
+    room ? env.DB.prepare(`SELECT title, private FROM books WHERE id = ?`).bind(room.id).first<{ title: string; private: number | null }>() : null,
     env.DB.prepare(`SELECT lang FROM users WHERE email = ?`).bind(who).first<{ lang: string | null }>(),
   ]);
   // The invitee's own language when they've used deco.chat, else the inviter's (likely the same team).
   const en = (known?.lang ?? o.lang ?? "pt") === "en";
   const name = inviter.split("@")[0];
-  const mail = room ? roomMail(en, origin, inviter, name, book?.title ?? (en ? "a room" : "uma sala"), await inviteLink(env, origin, who, room.id), room) : chatMail(en, origin, inviter, name);
+  // A "Sala privada" is not named outside deco.chat: the email names it "Sala privada".
+  const title = book?.private === 1 ? (en ? "Private room" : "Sala privada") : (book?.title ?? (en ? "a room" : "uma sala"));
+  const mail = room ? roomMail(en, origin, inviter, name, title, await inviteLink(env, origin, who, room.id), room) : chatMail(en, origin, inviter, name);
   ctx.waitUntil(
     env.EMAIL.send({ to: who, from: { email: mailFrom(env, "convite"), name: "deco.chat" }, ...mail }).catch((e) =>
       console.error("invite email failed", { who, error: String(e) }),

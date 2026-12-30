@@ -99,11 +99,10 @@ try {
     .getAttribute("content");
   const root = page.locator("[data-room-layout]"),
     slider = page.getByRole("slider", { name: "Document width" }),
-    documentCell = page.locator("[data-room-document]"),
-    scrim = page.locator("[data-room-scrim]");
+    documentCell = page.locator("[data-room-document]");
   const width = () =>
     documentCell.evaluate((node) => node.getBoundingClientRect().width);
-  // The threads drawer's scrim exists only while the drawer is open (lib/studio/DrawerContent.svelte).
+  // No room drawer has a scrim: the doc takes the chat's place, and phones have no threads drawer (msg 3135).
   const alpha = () =>
     page!.evaluate(() => {
       const node = document.querySelector("[data-room-scrim]");
@@ -181,41 +180,11 @@ try {
   // The doc pane is not a drawer: no scrim.
   await expect.poll(alpha).toBe(0);
   assert.equal(await page.evaluate(() => history.length), initialHistory + 1);
-  await page.getByRole("button", { name: "Open sidebar", exact: true }).click();
-  await expect.poll(sheet).toBe("side");
-  assert.equal(await page.evaluate(() => history.length), initialHistory + 1);
   await page.goBack();
   await expect.poll(sheet).toBe("closed");
-  await page.goForward();
-  await expect.poll(sheet).toBe("side");
-  await page
-    .getByRole("button", { name: "Close sidebar", exact: true })
-    .click();
-  await expect.poll(sheet).toBe("closed");
   await expect.poll(alpha).toBe(0);
-  // A tap on the dimmed room under the title menu closes it (Gimenes #3781). The scrim only dims: a blur redrawn on
-  // every frame of a slide drops frames on phones (Gimenes #6252).
-  await page.getByRole("button", { name: "Open sidebar", exact: true }).click();
-  await expect.poll(sheet).toBe("side");
-  await expect.poll(alpha).toBe(1);
-  assert.equal(
-    await scrim.evaluate((node) => getComputedStyle(node).backdropFilter),
-    "none",
-  );
-  await page.mouse.click(195, 990);
-  await expect.poll(sheet).toBe("closed");
-  await expect.poll(alpha).toBe(0);
-  // A swipe up on the glass slides the menu away too (Gimenes #3786).
-  await page.getByRole("button", { name: "Open sidebar", exact: true }).click();
-  await expect.poll(sheet).toBe("side");
-  await expect.poll(alpha).toBe(1);
-  await page.mouse.move(195, 990);
-  await page.mouse.down();
-  for (let step = 1; step <= 10; step++)
-    await page.mouse.move(195, 990 - step * 60);
-  await page.mouse.up();
-  await expect.poll(sheet).toBe("closed");
-  await expect.poll(alpha).toBe(0);
+  // Phones have no threads drawer (Gimenes, df22340d msg 3135): the layout draws no sidebar at 390 px.
+  await expect(page.locator("[data-room-sidebar]")).toHaveCount(0);
   // Closing changes presentation before Back completes. Do not let a pending
   // sheet traversal contaminate this independent media-query transition.
   const historyPage = page;
@@ -256,13 +225,24 @@ try {
   const pane = await documentCell.evaluate((node) => {
     const box = node.getBoundingClientRect(),
       root = node.closest("[data-room-layout]")!.getBoundingClientRect();
-    return { bottom: box.bottom, rootBottom: root.bottom, height: box.height };
+    const composer = node
+      .closest("[data-room-layout]")!
+      .querySelector("[data-room-composer]")!
+      .getBoundingClientRect();
+    return {
+      bottom: box.bottom,
+      composerTop: composer.top,
+      composerBottom: composer.bottom,
+      rootBottom: root.bottom,
+      height: box.height,
+    };
   });
   samples.push(pane);
   assert(pane.height > 0);
   assert(
-    Math.abs(pane.bottom - pane.rootBottom) < 1,
-    "The phone pane reaches the bottom of the room, where the chat was",
+    Math.abs(pane.bottom - pane.composerTop) < 1 &&
+      Math.abs(pane.composerBottom - pane.rootBottom) < 1,
+    "The phone doc takes the chat's place, over the room's composer (Gui #11950)",
   );
   await page.keyboard.press("Escape");
   await expect.poll(alpha).toBe(0);
@@ -314,14 +294,6 @@ try {
     .click();
   await expect(page.locator("[data-layout-navigations]")).toHaveText("1");
   await expect(page).toHaveURL(/#layout-deferred$/);
-  await page.getByRole("button", { name: "Open sidebar", exact: true }).click();
-  const pickHistory = await page.evaluate(() => history.length);
-  // A thread row inside the drawer (the drawer is modal: what is under it can't be clicked).
-  await page
-    .getByRole("button", { name: "Choose fixture thread", exact: true })
-    .click();
-  await expect(page).toHaveURL(/#layout-picked$/);
-  assert.equal(await page.evaluate(() => history.length), pickHistory);
   checkpoint("dispose/no-style-writes");
   await page
     .getByRole("button", { name: "Dispose layout", exact: true })
@@ -426,10 +398,322 @@ try {
     "Initial mobile Chat must have positive usable height with real setup content and default closed sheets",
   );
 
+  // Your agents (Gimenes): every face one box, the open list's faces in one column, vertically centred in its row,
+  // and the loading skeleton's face on the loaded face's exact pixels (no shift when the agents land).
+  await page.goto(`${base}${galleryPath}?probe=agent-foot`, {
+    waitUntil: "domcontentloaded",
+  });
+  const foot = page.locator("[data-agent-foot-probe]");
+  const faces = () =>
+    foot.evaluate((root) =>
+      [...root.querySelectorAll('[data-avatar="agent"]')].map((face) => {
+        const box = face.getBoundingClientRect();
+        const row = face.closest(
+          "[data-agent-skeleton], [data-agent], [data-agent-sandbox]",
+        )!;
+        const line = row.getBoundingClientRect();
+        return {
+          width: box.width,
+          height: box.height,
+          x: box.x,
+          centerY: box.y + box.height / 2,
+          rowCenterY: line.y + line.height / 2,
+          loading: !!face.closest('[data-agent-foot="loading"]'),
+        };
+      }),
+    );
+  // "Adicionar agent" is always the last row, in one place while the list loads, lands, grows and shrinks (Gimenes,
+  // thread 0d4fa0f9 msg 11141): its box on every frame.
+  await foot.evaluate((root) => {
+    const seen = new Set<string>();
+    Object.assign(window, { addSpots: seen });
+    const look = () => {
+      const row = root.querySelector("[data-agent-foot] > button:last-child");
+      const box = row?.getBoundingClientRect();
+      seen.add(box ? `${box.x},${box.y},${box.height}` : "none");
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  const sameFaces = (list: Awaited<ReturnType<typeof faces>>) => {
+    const [first] = list;
+    assert(first, "Your agents shows a face");
+    for (const face of list) {
+      assert.equal(face.width, 32, JSON.stringify(list));
+      assert.equal(face.height, first.height, JSON.stringify(list));
+      assert(Math.abs(face.x - first.x) < 0.5, JSON.stringify(list));
+      assert(
+        Math.abs(face.centerY - face.rowCenterY) < 0.5,
+        JSON.stringify(list),
+      );
+    }
+    return first;
+  };
+  await expect(foot.locator('[data-agent-foot="loading"]')).toBeVisible();
+  const loadingFaces = await faces();
+  assert.equal(loadingFaces.length, 1);
+  const skeletonFace = sameFaces(loadingFaces);
+  await page.getByRole("button", { name: "Load agents", exact: true }).click();
+  await expect(foot.locator("[data-agent-sandbox]")).toBeVisible();
+  const loadedFaces = await faces();
+  assert.equal(loadedFaces.length, 4, JSON.stringify(loadedFaces));
+  sameFaces(loadedFaces);
+  // The one loading row was the last row of the list.
+  const lastFace = loadedFaces.at(-1)!;
+  for (const key of ["width", "height", "x", "centerY"] as const)
+    assert(
+      Math.abs(lastFace[key] - skeletonFace[key]) < 0.5,
+      `skeleton face ${key} ${skeletonFace[key]} vs loaded ${lastFace[key]}`,
+    );
+  await page.getByRole("button", { name: "Arrive", exact: true }).click();
+  await expect(foot.locator("[data-agent]")).toHaveCount(4);
+  // The trash shows with the mouse over its row.
+  await foot.locator("[data-agent]").first().hover();
+  await foot.locator("[data-agent-remove]").first().click();
+  await expect(foot.locator("[data-agent]")).toHaveCount(3);
+  // A second visit loads with as many rows as the room had.
+  await page.getByRole("button", { name: "Unload", exact: true }).click();
+  await expect(foot.locator("[data-agent-skeleton]")).toHaveCount(4);
+  await page.getByRole("button", { name: "Load agents", exact: true }).click();
+  await expect(foot.locator("[data-agent-sandbox]")).toBeVisible();
+  // The dialog: a click opens your computers, the other way keeps its button in place, and a name in use (409) takes
+  // the next one.
+  const dialog = page.locator("[data-agent-wizard]");
+  await foot.locator("[data-agent-new]").click();
+  await expect(dialog.locator("[data-agent-bring]")).toHaveCount(4);
+  const wayAt = async () => {
+    const box = (await dialog.locator("[data-agent-way]").boundingBox())!;
+    return [box.x, box.y];
+  };
+  // The dialog scales in: wait for its full size.
+  await page.waitForTimeout(500);
+  const wayBefore = await wayAt();
+  await dialog.locator("[data-agent-way]").click();
+  // The page has reduced motion: the film is its last picture, still. With motion it types the prompt and connects.
+  await expect(dialog.locator('[data-agent-tutorial="done"]')).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(dialog.locator('[data-agent-tutorial="done"]')).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(dialog.locator('[data-agent-tutorial="typing"]')).toBeVisible();
+  await expect(dialog.locator('[data-agent-tutorial="done"]')).toBeVisible({
+    timeout: 15_000,
+  });
+  assert.deepEqual(await wayAt(), wayBefore, "the way button moved");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await dialog.locator("[data-agent-way]").click();
+  await dialog.locator('[data-agent-bring="codex"]').first().click();
+  await expect(dialog).toHaveCount(0);
+  await expect(foot.locator("[data-agent]")).toHaveCount(4);
+  const spots = await page.evaluate(() => [
+    ...(window as unknown as { addSpots: Set<string> }).addSpots,
+  ]);
+  assert.equal(spots.length, 1, `Adicionar agent moved: ${spots.join(" | ")}`);
+  report.agentFaces = { loading: loadingFaces, loaded: loadedFaces };
+
+  // A thread row's one end slot (RowEnd): a red @, else the red number, else the tasks, else a done thread's ✓. The
+  // same in the room's list and in the Inbox, on one axis, and hover moves nothing.
+  await page.goto(`${base}${galleryPath}?probe=row-end`, {
+    waitUntil: "domcontentloaded",
+  });
+  const lists = page.locator("[data-row-end-probe]");
+  await expect(
+    lists.locator('[data-row-end-list="room"] [data-inbox-row]'),
+  ).toHaveCount(10);
+  const slots = (list: "room" | "inbox") =>
+    lists.locator(`[data-row-end-list="${list}"]`).evaluate((root) =>
+      [
+        ...root.querySelectorAll<HTMLElement>(
+          "[data-inbox-row], [data-thread-inbox-row]",
+        ),
+      ].map((row) => {
+        const line = row.querySelector("[data-inbox-preview-line]")!;
+        const end = [...line.children].slice(1);
+        const box = end[0]?.getBoundingClientRect();
+        return {
+          id: (row.dataset.inboxRow ?? row.dataset.threadInboxRow)!
+            .split("/")
+            .at(-1)!,
+          count: end.length,
+          html: end.map((one) => one.outerHTML).join(""),
+          label:
+            end[0]?.getAttribute("aria-label") ??
+            end[0]?.querySelector("[aria-label]")?.getAttribute("aria-label") ??
+            null,
+          fromRight: box
+            ? line.getBoundingClientRect().right - (box.x + box.width / 2)
+            : null,
+          height: row.getBoundingClientRect().height,
+        };
+      }),
+    );
+  const roomSlots = await slots("room"),
+    inboxSlots = await slots("inbox");
+  report.rowEnds = { room: roomSlots, inbox: inboxSlots };
+  // The Inbox lists open threads only: the two done ones, last, are the room's.
+  assert.equal(inboxSlots.length, 8);
+  assert.deepEqual(
+    inboxSlots,
+    roomSlots.slice(0, 8),
+    "Both lists draw the same end slot",
+  );
+  assert.deepEqual(
+    Object.fromEntries(roomSlots.map((slot) => [slot.id, slot.label])),
+    {
+      mention: "menção pra você",
+      selected: "menção pra você",
+      number: "1 conversa não lida pra você",
+      long: "1 conversa não lida pra você",
+      question: "2/6 tarefas",
+      progress: "3/7 tarefas",
+      complete: "5/5 tarefas",
+      nothing: null,
+      "done-tasks": "4/4 tarefas",
+      done: "Feito",
+    },
+  );
+  // What waits on you takes the last line's place beside the slot, with the same words in both lists.
+  for (const [id, words] of [
+    ["mention", "Bruno pede algo a você"],
+    ["selected", "Carla pede algo a você"],
+    ["question", "Seu agent pergunta"],
+  ] as const)
+    for (const row of [
+      `[data-inbox-row="${id}"]`,
+      `[data-thread-inbox-row="fixture/${id}"]`,
+    ])
+      await expect(lists.locator(`${row} [data-inbox-reason]`)).toHaveText(
+        words,
+      );
+  await expect(lists.locator("[data-inbox-reason]")).toHaveCount(6);
+  for (const slot of roomSlots) {
+    assert.equal(slot.count, slot.id === "nothing" ? 0 : 1, slot.id);
+    assert.equal(slot.height, roomSlots[0]!.height, slot.id);
+    if (["mention", "selected", "number", "long", "done"].includes(slot.id))
+      assert.equal(slot.fromRight, 9, `${slot.id} is off the number's axis`);
+  }
+  await lists.locator('[data-inbox-row="mention"]').hover();
+  await expect(
+    lists.locator('[data-inbox-row="mention"] [data-inbox-digit]'),
+  ).toHaveCSS("opacity", "1");
+  assert.deepEqual(await slots("room"), roomSlots, "Hover moves no end slot");
+
+  // The Inbox's next pages under a pill (InboxPagesFixture): 35 threads on a server, 10 at a time. A page with no row
+  // for the pill does not stop the list, and the loading row is in view only while a read is on its way.
+  checkpoint("desktop/inbox-pages");
+  const tab = page;
+  const pages = tab.locator("[data-inbox-pages-probe]");
+  const loadingRow = pages.locator("[data-inbox-skeleton]:visible");
+  const openPages = (query: string) =>
+    tab.goto(`${base}${galleryPath}?probe=inbox-pages&${query}`, {
+      waitUntil: "domcontentloaded",
+    });
+  const reads = async () => Number(await pages.getAttribute("data-reads"));
+  // At rest: no loading row and no read for 400 ms. Between two pages there is a moment with neither, before the foot
+  // asks for the next page, so one look is not enough.
+  const settled = async () => {
+    for (let look = 0; look < 25; look++) {
+      const before = await reads();
+      await tab.waitForTimeout(400);
+      if ((await reads()) === before && !(await loadingRow.count())) return;
+    }
+    assert.fail(
+      `The list never rests: ${await reads()} reads, ${await loadingRow.count()} loading rows in view`,
+    );
+  };
+  await openPages("unread=2,25");
+  await expect(pages.locator("[data-thread-inbox-row]")).toHaveCount(2);
+  await settled();
+  await openPages("unread=25");
+  await expect(pages.locator("[data-thread-inbox-row]")).toHaveCount(1);
+  await settled();
+  await openPages("unread=");
+  await expect(pages.locator("[data-thread-inbox-empty]")).toBeVisible();
+  await settled();
+  await openPages("unread=all");
+  await expect(pages.locator("[data-thread-inbox-row]")).not.toHaveCount(0);
+  await settled();
+  // A failed page: a button, not a loading row, and no read until it is pressed.
+  await openPages("unread=2,25&fail=2");
+  const retry = pages.getByRole("button", { name: "Tentar de novo" });
+  await expect(retry).toBeVisible();
+  await settled();
+  assert.equal(await reads(), 2);
+  await retry.click();
+  await expect(pages.locator("[data-thread-inbox-row]")).toHaveCount(2);
+  await settled();
+  // The next page fails each time. The list reads again when something waits on you: the button stays, and the page is
+  // not asked for again without a click.
+  await openPages("unread=2,25&fail=pages");
+  await expect(retry).toBeVisible();
+  await settled();
+  for (let event = 1; event <= 2; event++) {
+    const failed = await reads();
+    await pages.locator("[data-inbox-pages-wait]").evaluate((button) => {
+      (button as HTMLButtonElement).click();
+    });
+    await tab.waitForTimeout(2500);
+    assert.equal(await reads(), failed + 1, "Only the refresh reads");
+    await expect(retry).toBeVisible();
+  }
+  // No row in a long list: the reads stop, and a button goes on.
+  await openPages("unread=990&total=1000&delay=5");
+  const next = pages.getByRole("button", { name: "Mostrar mais" });
+  await expect(next).toBeVisible();
+  await settled();
+  assert((await reads()) <= 12, "The reads for one pill have a limit");
+  await next.click();
+  await expect
+    .poll(async () => {
+      if (await next.isVisible()) await next.click();
+      return pages.locator("[data-thread-inbox-row]").count();
+    })
+    .toBe(1);
+  // The list found an unread thread on a later page and stopped. Then something waits on you in another thread: the
+  // list reads again, and keeps the row, the stop and the button.
+  await openPages("unread=84&total=1000&delay=5");
+  const found = pages.locator('[data-thread-inbox-row="fixture/t84"]');
+  await expect(found).toBeVisible();
+  await expect(next).toBeVisible();
+  await settled();
+  const beforeWait = await reads();
+  await found.evaluate((row) => {
+    const seen = window as unknown as { rowGone?: boolean };
+    new MutationObserver(() => {
+      if (!document.querySelector('[data-thread-inbox-row="fixture/t84"]'))
+        seen.rowGone = true;
+    }).observe(document.body, { childList: true, subtree: true });
+    void row;
+  });
+  await pages.locator("[data-inbox-pages-wait]").evaluate((button) => {
+    (button as HTMLButtonElement).click();
+  });
+  await expect.poll(reads).toBeGreaterThan(beforeWait);
+  await settled();
+  await expect(found).toBeVisible();
+  await expect(next).toBeVisible();
+  assert.equal(
+    await tab.evaluate(
+      () => (window as unknown as { rowGone?: boolean }).rowGone ?? false,
+    ),
+    false,
+    "The unread row never leaves the list",
+  );
+  assert(
+    (await reads()) - beforeWait <= 4,
+    "A refresh reads four pages at most",
+  );
+  // A room's Pra você has the same rules.
+  await openPages("list=room&fail=2");
+  await expect(retry).toBeVisible();
+  await settled();
+  assert.equal(await reads(), 2);
+  assert.deepEqual(errors, []);
+
   report.status = "passed";
 } catch (error) {
   report.status = interrupted ? "interrupted" : "failed";
   report.failure = error instanceof Error ? error.message : String(error);
+  console.error(`[room-layout] ${report.phase}: ${report.status}`, error);
   process.exitCode = interrupted ? 130 : 1;
 } finally {
   await closeBrowser();

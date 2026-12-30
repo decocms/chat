@@ -3,7 +3,7 @@
 // lets them in at once, as their own click on "Entrar" would, so the mention reaches them like any member's. A room
 // that is not open invites them (the People tab's invite: it waits for their yes). Only D1 here, so the rules run
 // in bun tests; the Book gives the ports.
-import { isDmId } from "../shared/dm";
+import { closedRoom } from "../shared/dm";
 import { orgDomain } from "./orgDomains";
 import { DECLINE_HOLD_MS } from "./inviteHold";
 import { mentioned } from "./mentionmail";
@@ -39,7 +39,7 @@ export async function mentionInvites(
 ): Promise<{ joined: string[]; invited: string[] }> {
   const out = { joined: [] as string[], invited: [] as string[] };
   const domain = await orgDomain(p.db, o.author);
-  if (!o.asked?.length || !domain || isDmId(o.roomId)) return out;
+  if (!o.asked?.length || !domain || closedRoom(o.roomId)) return out;
   if (!o.members.includes(o.author)) return out;
   const named = [
     ...new Set(o.asked.map((email) => email.trim().toLowerCase())),
@@ -50,10 +50,11 @@ export async function mentionInvites(
     .slice(0, MENTION_INVITE_MAX);
   if (!asked.length) return out;
   const room = await p.db
-    .prepare(`SELECT org FROM books WHERE id = ? AND dm IS NULL`)
+    .prepare(`SELECT org, private FROM books WHERE id = ? AND dm IS NULL`)
     .bind(o.roomId)
-    .first<{ org: string | null }>();
-  if (!room) return out;
+    .first<{ org: string | null; private: number | null }>();
+  // A Sala privada (shared/privateRoom.ts): a mention never brings anyone in.
+  if (!room || room.private) return out;
   const open = room.org === domain;
   for (const email of asked) {
     const user = await p.db

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy, untrack } from "svelte";
   import type { Decision, PanelProps } from "../../app/panels";
   import type { IconName } from "../../lib/studio/icons";
@@ -10,9 +12,7 @@
     type DecisionKind,
   } from "./model";
   import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
   import { agentVia } from "../../lib/components/agent";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import PaneEmpty from "../../lib/components/PaneEmpty.svelte";
@@ -86,13 +86,10 @@
   const issueText = (issue?: string) =>
     !issue
       ? ""
-      : ["offline", "disconnected"].includes(issue)
-        ? vb.t("sem conexão")
-        : ["timeout", "unconfirmed"].includes(issue)
-          ? vb.t(
-              "Ainda não recebi a confirmação. Confira antes de tentar de novo.",
-            )
-          : issue;
+      : ["timeout", "unconfirmed"].includes(issue)
+        ? vb.t("Não sabemos se deu certo. Confira.")
+        : // Never the server's text (snackbar/errors.ts); offline is the room's snackbar.
+          vb.t(errorText(issue, "Não deu para apagar a decisão."));
   $effect(() => {
     session.sync(list);
     if (deletion && !list.some((d) => d.id === deletion!.id)) {
@@ -114,16 +111,19 @@
     {#if decision.email}<span
         data-decision-avatar
         class="relative mr-0.5 inline-flex shrink-0"
-        ><PersonAvatar
-          data-avatar="person"
+        ><Avatar
+          subject={{
+            kind: "person",
+            email: decision.email,
+            version: vb.avatarVersion(decision.email),
+          }}
           size="2xs"
+          data-avatar="person"
           class="size-4 shadow-[0_0_0_1.5px_var(--vb-background)]"
-          email={decision.email}
-          version={vb.avatarVersion(decision.email)}
-        />{#if decision.via}<AgentMark
+        />{#if decision.via}<Avatar
+            subject={{ kind: "agent", via: agentVia(decision) }}
             size="3xs"
             tint
-            via={agentVia(decision)}
             class="absolute -right-1 -bottom-1 rounded-full text-[7px] shadow-[0_0_0_1.5px_var(--vb-background)]"
           />{/if}</span
       ><span class="break-words"
@@ -143,7 +143,7 @@
     </span>{/if}
   {#if $view.issues[decision.id]}<span
       role="alert"
-      class="block mt-1 whitespace-pre-wrap break-words text-sm text-destructive"
+      class="block mt-1 whitespace-pre-wrap break-words text-sm text-destructive-text"
     >
       {issueText($view.issues[decision.id])}
     </span>{/if}

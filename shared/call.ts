@@ -23,6 +23,13 @@ export const callRoster = (peers: readonly { email: string }[]) =>
 /** The room's call chat: the thread id of the chat beside the call's stage, one per room for every call. It is not
  *  an epic: no listing of threads shows it (the sidebar, Open/Done, read_room's epics). A DM's call uses "main". */
 export const CALL_THREAD = "call";
+/** The tag of the call's own lines in the chat: the recording's summary, the recorder's notices and a transcript line
+ *  whose speaker is not one person of the call (src/book.ts callNote). Their author is "ai" (not a person), but the
+ *  app, read_room and notifications show them as the call's, not as @vibe's. */
+export const CALL_NOTE_TAG = "recorder";
+/** A line of the call itself (CALL_NOTE_TAG), not @vibe's. */
+export const isCallNote = (m: { author: string; tag?: string | null }) =>
+  m.author === "ai" && m.tag === CALL_NOTE_TAG;
 /** A thread of this room that a person can open and write in: main, the call chat (not in a DM), an epic. */
 export const roomHasThread = (
   room: { book: { dm?: boolean | null }; epics: readonly { id: string }[] },

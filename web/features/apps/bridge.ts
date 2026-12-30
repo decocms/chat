@@ -10,9 +10,8 @@ import {
   type CallToolResult,
 } from "@modelcontextprotocol/sdk/types.js";
 import { OpaqueAppTransport } from "./transport";
+import { SandboxProxyTransport, type SandboxCsp } from "./sandboxProxy";
 import { APP_COMPOSE, appDraft, safeOpenLink, type AppDraft } from "./model";
-import { LEGACY_MCP_NAME, OLD_APP_COMPOSE, usesOldAppKeys } from "./legacy";
-import type { LegacyClientKind } from "../../../shared/legacy";
 import { toolError, type AppAsk } from "./tools";
 export type RoomAppBridgeOptions = {
   frame: HTMLIFrameElement;
@@ -26,13 +25,15 @@ export type RoomAppBridgeOptions = {
   ask: AppAsk;
   open(url: string): void;
   first?: Promise<CallToolResult>;
+  /** The arguments of the first call (the default args of a marker, pin or app_open), sent as ui/notifications/tool-input. */
+  input?: Record<string, unknown>;
   contextText?: (text: string) => Promise<void>;
   resize?: (height: number) => void;
   embed?: boolean;
   t(text: string, vars?: Record<string, string | number>): string;
   revoked?(): void;
-  /** The app used an old name (shared/legacy.ts). */
-  legacy?(kind: LegacyClientKind): void;
+  /** Origin of the sandbox proxy (https://<label>.apps.decocms.com). Without it the app loads in the opaque document host (room apps). */
+  sandboxOrigin?: string;
 };
 /** The installed SDK owns negotiation, request schemas and protocol lifecycle. Host policy owns capabilities and scope. */
 export function createRoomAppBridge(options: RoomAppBridgeOptions) {
@@ -69,11 +70,33 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
   };
   const context = (): McpUiHostContext =>
     options.compose
-      ? { ...options.context(), [APP_COMPOSE]: true, [OLD_APP_COMPOSE]: true }
+      ? { ...options.context(), [APP_COMPOSE]: true }
       : options.context();
-  const bridge = new AppBridge(
+  class HostContextAppBridge extends AppBridge {
+    override sendHostContextChange(
+      params: Parameters<AppBridge["sendHostContextChange"]>[0],
+    ) {
+      const sent = super.sendHostContextChange(params);
+      // The SDK's setHostContext does not await the notification.
+      void sent?.catch((error: unknown) => {
+        if (
+          (!active || !options.frame.isConnected) &&
+          error instanceof Error &&
+          (error.message === "App is no longer active" ||
+            error.message === "App document authorization expired")
+        ) {
+          return;
+        }
+        if (typeof globalThis.reportError === "function")
+          globalThis.reportError(error);
+        else console.error(error);
+      });
+      return sent;
+    }
+  }
+  const bridge = new HostContextAppBridge(
     null,
-    { name: LEGACY_MCP_NAME, version: "1" },
+    { name: "deco-chat", version: "1" },
     {
       openLinks: {},
       serverTools: {},
@@ -83,16 +106,24 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
     },
     { hostContext: context() },
   );
-  const transport = new OpaqueAppTransport(
-    options.frame,
-    ownerCurrent,
-    (value) => {
-      if ("height" in value) {
-        if (Number.isFinite(value.height)) options.resize?.(value.height);
-      } else void message(value.text).catch(() => {});
-    },
-    options.revoked,
-  );
+  const legacy = (value: { height: number } | { text: string }) => {
+    if ("height" in value) {
+      if (Number.isFinite(value.height)) options.resize?.(value.height);
+    } else void message(value.text).catch(() => {});
+  };
+  const transport = options.sandboxOrigin
+    ? new SandboxProxyTransport(
+        options.frame,
+        options.sandboxOrigin,
+        ownerCurrent,
+        legacy,
+      )
+    : new OpaqueAppTransport(
+        options.frame,
+        ownerCurrent,
+        legacy,
+        options.revoked,
+      );
   bridge.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: current() ? options.tools : [],
   }));
@@ -111,7 +142,6 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
     }
   };
   bridge.onmessage = async (params) => {
-    if (usesOldAppKeys(params.content)) options.legacy?.("app_key");
     const compose = options.compose,
       draft = compose ? appDraft(params.content) : null;
     if (compose && draft !== null) {
@@ -169,11 +199,6 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
     }
     return {};
   };
-  // The embed bridge (src/embed.ts) logs the first read of the old global (./legacy.ts).
-  bridge.onloggingmessage = ({ logger, data }) => {
-    if (logger === "deco-chat" && data === "legacy:embed_global")
-      options.legacy?.("embed_global");
-  };
   bridge.onrequestdisplaymode = async () => ({
     mode: options.embed ? "inline" : "fullscreen",
   });
@@ -187,7 +212,7 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
     const first = options.first;
     if (!first) return;
     void (async () => {
-      await bridge.sendToolInput({ arguments: {} });
+      await bridge.sendToolInput({ arguments: options.input ?? {} });
       const result = await first;
       if (current()) await bridge.sendToolResult(result);
     })().catch(() => {});
@@ -199,7 +224,7 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
     ready,
     attest,
     active: current,
-    loadHtml: (html: string) => transport.loadHtml(html),
+    loadHtml: (html: string, csp?: SandboxCsp) => transport.loadHtml(html, csp),
     loadFile: (url: string) => transport.loadFile(url),
     update() {
       if (current()) bridge.setHostContext(context());

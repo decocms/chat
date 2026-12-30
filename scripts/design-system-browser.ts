@@ -7,6 +7,7 @@ import { verifyStudioPalette } from "./studio-browser";
 import { browserFixtures } from "./browser-fixtures";
 import { auditDesignSystemInbox } from "./design-system-inbox-browser";
 import { galleryPath, serveBuiltGallery } from "./browser-static-gallery";
+import { auditComposerProps } from "./composer-props-browser";
 import { resolve } from "node:path";
 
 const expect = baseExpect.configure({ timeout: 60_000 });
@@ -26,10 +27,10 @@ assert(
 const onlyInbox = args[0] === "--inbox-only";
 const onlyGallery = args[0] === "--gallery-only";
 results.scope = onlyInbox
-  ? "Current RoomInbox"
+  ? "Inbox threads"
   : onlyGallery
     ? "Atomic gallery and Studio"
-    : "Gallery and RoomInbox";
+    : "Gallery and Inbox threads";
 results.sourceRevision = process.env.TEST_APP_REVISION ?? null;
 const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-design-system";
 let ownedBrowser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
@@ -67,8 +68,8 @@ try {
   page.on("console", (message) => {
     if (message.type() !== "error") return;
     if (
-      (message.location().url.endsWith("/api/waits/resolve") ||
-        message.location().url.endsWith("/api/inbox")) &&
+      new URL(message.location().url, "http://x").pathname ===
+        "/api/inbox/threads" &&
       /500/.test(message.text())
     )
       expectedNetworkFailures.push(message.text());
@@ -273,6 +274,7 @@ try {
       await metrics.send("Emulation.clearDeviceMetricsOverride");
       await metrics.detach();
     }
+    await auditComposerProps(context, `${gallery.base}${galleryPath}`);
     console.log(
       "PASS gallery: fonts, controls, keyboard tabs, focus trap/restoration, scroll lock, sheet, light/dark/mobile axe",
     );

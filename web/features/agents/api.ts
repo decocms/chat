@@ -1,4 +1,4 @@
-import { client } from "../../lib/client/api";
+import { client, coded } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
 import {
   UNAUTHENTICATED,
@@ -16,7 +16,6 @@ import {
   SandboxesResult,
   SandboxSetupResult,
   SandboxTerminalResult,
-  StudioProjectsResult,
 } from "../../../shared/schemas";
 export class AgentsFailure extends Error {
   constructor(
@@ -38,8 +37,12 @@ async function read<T>(
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const error = ErrorBody.safeParse(value);
-    throw new AgentsFailure(
-      error.success ? error.data.error : `HTTP ${response.status}`,
+    throw coded(
+      new AgentsFailure(
+        error.success ? error.data.error : `HTTP ${response.status}`,
+        response.status,
+      ),
+      value,
       response.status,
     );
   }
@@ -77,13 +80,6 @@ export function createAgentsApi(fetcher?: FetchLike) {
       room.agents
         .$get({ param: roomParam(id) }, { init: { signal, cache: "no-store" } })
         .then((response) => read(response, AgentsResult)),
-    focus: (id: string, signal?: AbortSignal) =>
-      room.focus
-        .$post(
-          { param: roomParam(id) },
-          { init: { signal, cache: "no-store" } },
-        )
-        .then((response) => read(response, OkResult)),
     toggle: (id: string, on: boolean, signal?: AbortSignal) =>
       room.claude
         .$post(
@@ -134,6 +130,27 @@ export function createAgentsApi(fetcher?: FetchLike) {
           { init: { signal, cache: "no-store" } },
         )
         .then((response) => read(response, RoomAgentResult)),
+    /** The picture of one of your agents, as raw bytes with their own content-type; null clears it. */
+    setAgentAvatar: (id: string, aid: string, file: Blob | null) => {
+      const param = { ...roomParam(id), aid: encodeURIComponent(aid) };
+      return (
+        file
+          ? room["room-agents"][":aid"].avatar.$put(
+              { param },
+              {
+                init: {
+                  body: file,
+                  headers: { "content-type": file.type },
+                  cache: "no-store",
+                },
+              },
+            )
+          : room["room-agents"][":aid"].avatar.$delete(
+              { param },
+              { init: { cache: "no-store" } },
+            )
+      ).then((response) => read(response, RoomAgentResult));
+    },
     removeAgent: (id: string, aid: string, signal?: AbortSignal) =>
       room["room-agents"][":aid"]
         .$delete(
@@ -145,15 +162,10 @@ export function createAgentsApi(fetcher?: FetchLike) {
       room.sandboxes
         .$get({ param: roomParam(id) }, { init: { signal, cache: "no-store" } })
         .then((response) => read(response, SandboxesResult)),
-    create: (
-      id: string,
-      name: string,
-      signal?: AbortSignal,
-      studio?: { org: string; project?: string },
-    ) =>
+    create: (id: string, name: string, signal?: AbortSignal) =>
       room.sandboxes
         .$post(
-          { param: roomParam(id), json: studio ? { name, studio } : { name } },
+          { param: roomParam(id), json: { name } },
           { init: { signal, cache: "no-store" } },
         )
         .then((response) => read(response, CreateSandboxResult)),
@@ -199,18 +211,6 @@ export function createAgentsApi(fetcher?: FetchLike) {
         .then((response) => read(response, OkResult)),
     removeKey: (signal?: AbortSignal) =>
       api.freestyle
-        .$delete({}, { init: { signal, cache: "no-store" } })
-        .then((response) => read(response, OkResult)),
-    /** The projects of one of your deco Studio organizations (the project picker of a Studio agent). */
-    studioProjects: (org: string, signal?: AbortSignal) =>
-      api.studio.orgs[":org"].projects
-        .$get(
-          { param: { org: encodeURIComponent(org) } },
-          { init: { signal, cache: "no-store" } },
-        )
-        .then((response) => read(response, StudioProjectsResult)),
-    removeStudio: (signal?: AbortSignal) =>
-      api.studio
         .$delete({}, { init: { signal, cache: "no-store" } })
         .then((response) => read(response, OkResult)),
     saveToken: (token: string, signal?: AbortSignal) =>

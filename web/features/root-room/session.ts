@@ -10,29 +10,71 @@ import {
 import { readThread, reduceRoom } from "../../app/roomStore";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { RoomCache } from "../room-cache/store";
-import { resumeOf } from "../../../shared/replica/sync";
+import {
+  checkKept,
+  reduceState,
+  resumeOf,
+  type MessagesByIds,
+} from "../../../shared/replica/sync";
 import { classify, createOverlay } from "../optimistic";
-import { optimisticWaits } from "../waits/optimistic";
-import { unreadWaitRef } from "../../../shared/threadForYou";
+import { roomOpened, roomRead, roomSynced } from "../rum/browser";
+import { scheduled, scheduledKey } from "../schedule/store";
+import {
+  pruneTypers,
+  sameTypers,
+  shownTypers,
+  typersAfter,
+  TYPING_TTL_MS,
+  type Typers,
+  type TypersShown,
+} from "./typers";
 
 export type RootConnection = ReturnType<typeof createRoomConnection>;
 export type RootRoomSnapshot = {
   roomId: string | null;
   room: Room | null;
   thread: string;
-  phase: "idle" | "loading" | "cached" | "live" | "removed" | "unavailable";
+  /** "stalled": the room kept here does not have the thread you asked for, and the server did not answer in
+   *  STALLED_MS. It is still asked: its state makes the room "live". */
+  phase:
+    | "idle"
+    | "loading"
+    | "stalled"
+    | "cached"
+    | "live"
+    | "removed"
+    | "unavailable";
   generation: number;
   snapshotGeneration: number;
   connection: RootConnection | null;
   typingNotes: ReadonlyMap<number, string>;
+  /** A second page for a cursor can add rows inside the current window. */
+  historyPage?: { thread: string; before: number; dataOnly: boolean };
+  /** Who types in this room now (typingStart / typingEnd): view state, never reduced or saved. */
+  typers: TypersShown;
 };
 export type RootRoomTransition = {
   event: RoomEvent;
+  /** The cursor of a local HTTP request. Legacy socket events do not identify it. */
+  historyBefore?: number;
   previous: Room | null;
   snapshot: RootRoomSnapshot;
 };
 /** Events that are only true now: a saved room never waits on them. */
-const TRANSIENT = new Set<RoomEvent["t"]>(["typing", "delta", "online"]);
+const TRANSIENT = new Set<RoomEvent["t"]>([
+  "typing",
+  "typingStart",
+  "typingEnd",
+  "delta",
+  "online",
+  "threadActivity",
+]);
+/** How long a thread that the kept room does not have shows as opening before the page says that it could not open. */
+export const STALLED_MS = 10_000;
+/** The room here does not have this thread. Only a state read after you asked for it says that the thread is gone: a
+ *  saved room takes new messages while it is closed, not new threads (ws-me-dataflow `prefetch`). */
+export const lacksThread = (room: Room, thread: string) =>
+  !thread.startsWith("pre:") && !roomHasThread(room, thread);
 export function createRootRoomSession(options: {
   url(
     roomId: string,
@@ -54,15 +96,31 @@ export function createRootRoomSession(options: {
   connection?: (options: RoomConnectionOptions) => RootConnection;
   /** Rooms saved in IndexedDB (cache plan PR 3); without it, rooms live in memory only. */
   persist?: RoomCache;
+  /** Messages by id over HTTP (messages.getMany), null when it failed. With it, a whole state does not drop the older
+   *  messages that this device has of the thread on screen and of the unread ones: they are read again one time. */
+  byIds?: (
+    roomId: string,
+    ids: readonly number[],
+  ) => Promise<MessagesByIds | null>;
   /** The signed-in person before any state arrives (a reload): which account's saved rooms to read. */
   whenAccount?: (found: (email: string) => void) => () => void;
   schedule?: (fn: () => void, ms: number) => unknown;
+  /** The page is seen (application/seen.ts pageSeen: the tab shows and its window has focus). Only then is the thread
+   *  on screen read, as the room reads it (room.here `visible`, #1502). Without it, the page is always seen. */
+  seen?: () => boolean;
+  /** Calls back when `seen` changes. */
+  listenSeen?: (callback: () => void) => () => void;
+  /** The one read of the app (docs/architecture.md, "The state module"): the thread on screen of the open room is
+   *  read, and the room up to `upto` (its newest message here, 0 when none is loaded yet). Only when the page is seen:
+   *  on open, on a thread selected, on a message in it, and when the page is seen again. */
+  onRead?: (roomId: string, thread: string, upto: number) => void;
   /** Scroll-back over HTTP (GET /messages, cache plan PR 1): "older" goes here instead of the socket; null = send it
    *  on the socket as before. */
   older?: (
     roomId: string,
     thread: string,
     before: number | undefined,
+    signal: AbortSignal,
   ) => Promise<MessagesPage | null>;
   /** The room's snapshot over HTTP (GET /room, compressed; a WebSocket frame is not). With it, the socket opens light
    *  (lite=1) and answers hello; null = reconnect without lite, so the socket sends the state as before. */
@@ -81,13 +139,47 @@ export function createRootRoomSession(options: {
     snapshotGeneration: 0,
     connection: null,
     typingNotes: new Map(),
+    typers: new Map(),
   });
   const state = writable<RootRoomSnapshot>(blank(0));
   const cache = new Map<string, Room>();
+  // In request order, for this room generation. A timeout still permits a late answer.
+  type HistoryRead = {
+    thread: string;
+    before?: number;
+    controller: AbortController;
+    deliveredIn?: number;
+  };
+  const historyReads = new Set<HistoryRead>();
   let active = true,
     generation = 0,
     account: string | null = null;
+  /** The room kept here, not drawn because it does not have the thread you asked for (lacksThread): the read resumes
+   *  from it. */
+  let held: Room | null = null;
   const read = () => get(state);
+  const seen = () => options.seen?.() ?? true;
+  /** The thread on screen is read: the state module's `read` (onRead). Nothing while the page is not seen. */
+  function readShown() {
+    const { roomId, room, thread } = read();
+    if (!active || !roomId || thread.startsWith("pre:") || !seen()) return;
+    options.onRead?.(
+      roomId,
+      thread,
+      room?.messages.reduce((top, m) => Math.max(top, m.id), 0) ?? 0,
+    );
+  }
+  // The page is seen again: what came in the thread on screen while it was hidden is read now (the room reads it too).
+  const stopSeen = options.listenSeen?.(() => {
+    if (!seen()) return;
+    const { room, thread } = read();
+    if (room) {
+      const next = readThread(room, thread);
+      if (next !== room)
+        state.update((current) => ({ ...current, room: next }));
+    }
+    readShown();
+  });
   // A thread you create (`epic` with its id) shows in the room at once and can be opened (optimistic/index.ts): its
   // pending epic is drawn over the server's copy until that copy has it, and goes if the create is refused. It is view
   // state only: never reduced, cached or saved. The create's answer (HTTP) and its epic (/realtime) come on different
@@ -122,9 +214,34 @@ export function createRootRoomSession(options: {
   });
   const owns = (ticket: number, connection: RootConnection) =>
     active && ticket === generation && read().connection === connection;
+  // The typers with their times, for the room of `ticket`. The snapshot gets only who types where (TypersShown), so a
+  // typingStart that only moves a shown typer's time (every 3 s while they type) redraws nothing.
+  let typing: { ticket: number; typers: Typers } = {
+    ticket: -1,
+    typers: new Map(),
+  };
+  function typersAt(ticket: number, next: (typers: Typers) => Typers) {
+    typing = {
+      ticket,
+      typers: next(typing.ticket === ticket ? typing.typers : new Map()),
+    };
+    const before = read().typers,
+      shown = shownTypers(typing.typers, Date.now());
+    return sameTypers(shown, before) ? before : shown;
+  }
+  function pruneLater(ticket: number, connection: RootConnection) {
+    // A typingStart that is not sent again leaves when its time is up, also with no other event to redraw the room.
+    (options.schedule ?? setTimeout)(() => {
+      if (!owns(ticket, connection)) return;
+      const typers = typersAt(ticket, (all) => pruneTypers(all, Date.now()));
+      if (typers !== read().typers) state.set({ ...read(), typers });
+    }, TYPING_TTL_MS + 50);
+  }
   function leave() {
     const connection = read().connection;
     creating.clear();
+    historyReads.clear();
+    held = null;
     generation++;
     state.set(blank(generation));
     // After the blank state: nothing is drawn over a room that is gone.
@@ -142,6 +259,8 @@ export function createRootRoomSession(options: {
     if (current.roomId && phase === "removed")
       options.persist?.drop(current.roomId);
     // Revoke public state before notifying consumers or disposing pending requests.
+    historyReads.clear();
+    held = null;
     generation++;
     const next = { ...blank(generation), roomId: current.roomId, phase };
     state.set(next);
@@ -154,10 +273,29 @@ export function createRootRoomSession(options: {
     roomId: string,
     ticket: number,
     connection: RootConnection,
+    dataOnly = false,
+    historyBefore?: number,
+    /** A local change after the event's. */
+    also: (room: Room) => Room = (room) => room,
   ) {
     if (!owns(ticket, connection)) return;
     const before = read(),
       previous = canonical(before.room);
+    // Typing changes only the typers: no reduce, no saved copy, no transition (the room view redraws from the state).
+    if (event.t === "typingStart" || event.t === "typingEnd") {
+      if (!previous) return;
+      const typers = typersAt(ticket, (all) =>
+        typersAfter(all, event, Date.now()),
+      );
+      if (typers !== before.typers) state.set({ ...before, typers });
+      if (event.t === "typingStart") pruneLater(ticket, connection);
+      return;
+    }
+    // Yours alone, and no part of the room's copy: kept in memory only (schedule/store.ts), never saved.
+    if (event.t === "scheduled") {
+      if (previous) scheduled.receive(scheduledKey(previous.me, roomId), event);
+      return;
+    }
     if (event.t === "epicsPatch" && previous) {
       const known = new Set([
         ...previous.epics.map((epic) => epic.id),
@@ -176,13 +314,22 @@ export function createRootRoomSession(options: {
         options.persist?.clear();
       }
       account = event.me;
+      scheduled.expire(scheduledKey(event.me, roomId));
     }
     const shown = options.thread?.() ?? before.thread;
-    const reduced = reduceRoom(previous, event, roomId);
+    const value = (options.byIds ? reduceState : reduceRoom)(
+        event.t === "state" ? (previous ?? held) : previous,
+        event,
+        roomId,
+        shown,
+      ),
+      reduced = value && also(value);
     const presented =
       reduced && options.present ? options.present(reduced) : reduced;
-    // The thread on screen is read: what arrives in it is not new to you (the Book reads it for this tab too).
-    const room = presented && readThread(presented, shown);
+    // The thread on screen is read when the page is seen: what arrives in it is not new to you (the Book reads it for
+    // this tab too). A hidden tab reads nothing: the thread stays bold.
+    const room =
+      presented && (seen() ? readThread(presented, shown) : presented);
     if (!room) {
       if (event.t === "error")
         options.onTransition({ event, previous, snapshot: before });
@@ -204,13 +351,39 @@ export function createRootRoomSession(options: {
     const next: RootRoomSnapshot = {
       ...before,
       room: draw(room),
+      historyPage:
+        historyBefore !== undefined && event.t === "older"
+          ? { thread: event.thread, before: historyBefore, dataOnly }
+          : undefined,
       thread: shown,
       phase: event.t === "state" ? "live" : before.phase,
       snapshotGeneration:
         before.snapshotGeneration + (event.t === "state" ? 1 : 0),
       typingNotes: notes,
+      // Only a new message ends its author's typing: the data flow sends `msg` again for an edit or a reaction.
+      typers:
+        event.t === "msg" && !previous?.messages.some((m) => m.id >= event.m.id)
+          ? typersAt(ticket, (all) => typersAfter(all, event, Date.now()))
+          : before.typers,
     };
-    if (event.t === "state") cache.delete(roomId);
+    if (event.t === "state") {
+      held = null;
+      cache.delete(roomId);
+      // Browser RUM: the first answer after a room drawn from the local replica, and how many messages it added.
+      // Only the thread on screen: a saved room keeps a window of each thread, so other threads can gain old
+      // messages that are not news.
+      if (before.phase === "cached" && previous) {
+        const newest = previous.messages.reduce(
+          (m, x) => (x.thread === shown ? Math.max(m, x.id) : m),
+          0,
+        );
+        roomSynced(
+          roomId,
+          room.messages.filter((x) => x.thread === shown && x.id > newest)
+            .length,
+        );
+      } else roomSynced(roomId, null);
+    }
     if (isRoomMember(room) && (options.cacheAllowed?.(room) ?? true)) {
       cache.set(roomId, room);
       // Durable changes only: typing, streaming deltas and presence are never written.
@@ -231,8 +404,42 @@ export function createRootRoomSession(options: {
     }
     state.set(next);
     pendingEpics.sync();
-    if (owns(ticket, connection))
-      options.onTransition({ event, previous, snapshot: read() });
+    if (event.t === "state" || (event.t === "msg" && event.m.thread === shown))
+      readShown();
+    if (!dataOnly && owns(ticket, connection))
+      options.onTransition({
+        event,
+        previous,
+        snapshot: read(),
+        ...(historyBefore !== undefined ? { historyBefore } : {}),
+      });
+    if (event.t === "state") verifyKept(roomId, ticket, connection);
+  }
+  /** The messages that a whole state did not have and this device kept are read one time: an edit or a delete that this
+   *  device missed applies. A read that failed waits for the next state. */
+  function verifyKept(
+    roomId: string,
+    ticket: number,
+    connection: RootConnection,
+  ) {
+    const asked = canonical(read().room);
+    if (!owns(ticket, connection) || !options.byIds || !asked?.kept?.length)
+      return;
+    const answer = options.byIds(roomId, asked.kept).catch(() => null);
+    void answer.then((found) => {
+      if (!found || !owns(ticket, connection)) return;
+      receive(
+        { t: "ackRows", acks: found.acks },
+        roomId,
+        ticket,
+        connection,
+        false,
+        undefined,
+        (room) => checkKept(room, asked, found),
+      );
+      // One that changed here during the read.
+      verifyKept(roomId, ticket, connection);
+    });
   }
   function request(
     command: RoomCommand,
@@ -303,26 +510,45 @@ export function createRootRoomSession(options: {
       delete: (id: string) => cache.delete(id),
       clear: () => cache.clear(),
     },
-    open(roomId: string, selected = "main") {
+    /** The room on screen, or the one kept in memory, without opening it. */
+    kept(roomId: string, who: string | null): Room | null {
+      const open = read(),
+        room = open.roomId === roomId ? open.room : cache.get(roomId);
+      return room && who && room.me === who && isRoomMember(room) ? room : null;
+    },
+    /** Brings the room that is about to open from IndexedDB into memory, so its first draw is the room and not the
+     *  loading state for one frame. `who`: the account that /api/me answered, null while it is not known (then nothing
+     *  is read). It never waits for the network; `open` resumes from it as from any kept room. */
+    async warm(roomId: string, who: string | null) {
+      const persist = options.persist;
+      const mine = () => active && (account === null || account === who);
+      if (!mine() || !persist || !who || read().roomId === roomId) return;
+      if (cache.has(roomId)) return;
+      const saved = await persist.load(who, roomId).catch(() => null);
+      if (!saved || !mine() || read().roomId === roomId) return;
+      if (cache.has(roomId) || saved.me !== who || !isRoomMember(saved)) return;
+      cache.set(roomId, options.present ? options.present(saved) : saved);
+    },
+    /** `confirm`: a thread that the kept room does not have waits for the server's state; false = the kept room draws
+     *  at once (a thread that you did not ask for). */
+    open(roomId: string, selected = "main", confirm = true) {
       if (!active) return;
       const intent = generation + 1;
       leave();
       if (!active || generation !== intent) return;
       const ticket = generation;
       const cached = cache.get(roomId);
-      const room =
+      const kept =
         cached &&
         isRoomMember(cached) &&
         (account === null || cached.me === account)
           ? cached
           : null;
-      const thread =
-        room &&
-        selected !== "main" &&
-        !selected.startsWith("pre:") &&
-        !roomHasThread(room, selected)
-          ? "main"
-          : selected;
+      const lacks = !!kept && lacksThread(kept, selected);
+      const room = lacks && confirm ? null : kept;
+      // Browser RUM (web/features/rum/): where this room's first messages come from.
+      roomOpened(roomId, !!room);
+      const thread = room && lacks ? "main" : selected;
       // A light socket (lite=1) sends hello; the state comes over HTTP with the params this socket was opened with.
       // Events after hello wait in `queue` until that state is applied: each one is newer than the read (the Book
       // sends hello first), and each kind is an upsert by id or a whole value, so applying it again is safe.
@@ -361,7 +587,7 @@ export function createRootRoomSession(options: {
           const current = options.thread?.() ?? read().thread;
           // The room this socket already has (a reconnect, or a cached room opened again) resumes from it, by the
           // change log (rev). A room kept without a rev (an old cache) opens whole: the Book resumes only from the log.
-          const had = read().roomId === roomId ? read().room : null;
+          const had = read().roomId === roomId ? (read().room ?? held) : null;
           asked = {
             thread: current.startsWith("pre:") ? "main" : current,
             resume: resumeOf(had),
@@ -390,14 +616,27 @@ export function createRootRoomSession(options: {
         phase: room ? "cached" : "loading",
         connection,
       };
+      const schedule = options.schedule ?? setTimeout;
+      const hold = (value: Room) => {
+        held = value;
+        schedule(() => {
+          if (owns(ticket, connection) && !read().room)
+            state.update((current) => ({ ...current, phase: "stalled" }));
+        }, STALLED_MS);
+      };
+      if (kept && !room) hold(kept);
       state.set(next);
       if (owns(ticket, connection)) options.onOpen(next);
+      // The socket's open reads the thread it shows (src/book.ts, `t`): its news goes at once, as selectThread's, so
+      // the list you go back to draws it read in its place on the first frame (Gimenes, df22340d msg 3922).
+      if (owns(ticket, connection)) readShown();
       // Not in memory: the room saved in IndexedDB draws first and the socket resumes from it (cache plan PR 3).
-      // The read waits at most 300 ms, then the socket starts anyway. After a reload the account is not known
-      // yet: it waits for it in the same 300 ms, and a saved room never draws for an account that is not known.
+      // The socket waits at most 300 ms for that read, then it starts anyway, and the saved room still draws if it is
+      // here before the server's state. After a reload the account is not known yet: a saved room never draws for an
+      // account that is not known.
       const persist = options.persist;
       const whenAccount = options.whenAccount;
-      if (room || !persist || (!account && !whenAccount)) {
+      if (kept || !persist || (!account && !whenAccount)) {
         if (owns(ticket, connection)) connection.start();
         return;
       }
@@ -407,31 +646,37 @@ export function createRootRoomSession(options: {
         started = true;
         connection.start();
       };
-      const schedule = options.schedule ?? setTimeout;
       schedule(start, 300);
+      let stopAccount: (() => void) | undefined;
       const who = account
         ? Promise.resolve(account)
         : new Promise<string | null>((resolve) => {
-            const stop = whenAccount!((email) => resolve(email));
-            schedule(() => {
-              stop();
-              resolve(null);
-            }, 300);
+            stopAccount = whenAccount!(resolve);
           });
+      let readAt = 0;
       void who
-        .then((who) => (who && !started ? persist.load(who, roomId) : null))
+        .then((who) => {
+          stopAccount?.();
+          if (!who || !owns(ticket, connection) || read().room) return null;
+          // Only a read that happens is timed (not the 300 ms timeout without an account).
+          readAt = performance.now();
+          return persist.load(who, roomId);
+        })
         .then((saved) => {
-          if (
+          const usable = !!(
             saved &&
-            !started &&
             owns(ticket, connection) &&
             !read().room &&
             isRoomMember(saved) &&
             (account === null || saved.me === account)
-          )
+          );
+          const drawn = usable && !(confirm && lacksThread(saved!, selected));
+          if (usable && !drawn) hold(saved!);
+          if (readAt) roomRead(roomId, performance.now() - readAt, drawn);
+          if (drawn)
             state.update((current) => ({
               ...current,
-              room: options.present ? options.present(saved) : saved,
+              room: options.present ? options.present(saved!) : saved,
               phase: "cached",
             }));
           start();
@@ -443,20 +688,14 @@ export function createRootRoomSession(options: {
       state.update((current) => ({
         ...current,
         thread,
-        room: current.room && readThread(current.room, thread),
+        room:
+          current.room &&
+          (seen() ? readThread(current.room, thread) : current.room),
       }));
-      // The Book reads the thread for this tab, and what arrives in it while it shows (a suggestion is no thread).
-      // Its news (u<thread>, src/book.ts readThread) goes at once, before /api/me says so.
+      // The Book reads the thread for this tab, and what arrives in it while it shows.
       if (before.thread !== thread && !thread.startsWith("pre:")) {
         before.connection?.send({ t: "thread.open", thread });
-        const roomId = before.roomId;
-        if (roomId)
-          optimisticWaits
-            .hide(
-              (wait) =>
-                wait.book_id === roomId && wait.ref === unreadWaitRef(thread),
-            )
-            .settle("ok");
+        readShown();
       }
     },
     send(command: RoomCommand): boolean {
@@ -466,18 +705,58 @@ export function createRootRoomSession(options: {
         return connection?.send(command) ?? false;
       // The page comes back as the socket's events would (ackRows, then older), so nothing above changes.
       const ticket = generation;
+      const operation: HistoryRead = {
+        thread: command.thread,
+        before: command.before,
+        controller: new AbortController(),
+      };
+      historyReads.add(operation);
       void options
-        .older(roomId, command.thread, command.before)
+        .older(
+          roomId,
+          command.thread,
+          command.before,
+          operation.controller.signal,
+        )
         .then((page) => {
-          if (!owns(ticket, connection)) return;
-          if (!page) return void connection.send(command);
-          if (page.acks.length)
-            receive(
-              { t: "ackRows", acks: page.acks },
-              roomId,
-              ticket,
-              connection,
-            );
+          if (!owns(ticket, connection) || !historyReads.has(operation)) return;
+          // The viewport sees only the thread. Only the first success for this cursor
+          // should advance it. Later attempts can still bring new data.
+          const snapshot = read().snapshotGeneration;
+          const delivered = operation.deliveredIn === snapshot;
+          if (!delivered && page && page.thread === operation.thread) {
+            let earlier = true;
+            for (const other of historyReads) {
+              if (other === operation) {
+                earlier = false;
+                continue;
+              }
+              if (
+                other.thread !== operation.thread ||
+                other.before !== operation.before
+              )
+                continue;
+              if (earlier) {
+                historyReads.delete(other);
+                other.controller.abort();
+              } else other.deliveredIn = snapshot;
+            }
+          }
+          historyReads.delete(operation);
+          if (!page) {
+            if (!delivered) connection.send(command);
+            return;
+          }
+          let acks = page.acks;
+          if (acks.length && read().room?.acks?.length) {
+            // A previous page or the socket may already have a newer status.
+            const key = (a: MessagesPage["acks"][number]) =>
+              `${a.msg_id}|${a.agent ?? a.email}`;
+            const seen = new Map(read().room?.acks?.map((a) => [key(a), a.ts]));
+            acks = acks.filter((a) => (seen.get(key(a)) ?? -Infinity) <= a.ts);
+          }
+          if (acks.length)
+            receive({ t: "ackRows", acks }, roomId, ticket, connection);
           receive(
             {
               t: "older",
@@ -488,6 +767,8 @@ export function createRootRoomSession(options: {
             roomId,
             ticket,
             connection,
+            delivered,
+            operation.before ?? 0,
           );
         });
       return true;
@@ -513,6 +794,15 @@ export function createRootRoomSession(options: {
     resync() {
       if (active) read().connection?.resync();
     },
+    /** `present` again on the open room, with no event: what it reads outside the room changed (/api/me says the
+     *  room is a group conversation, markGroup). Same room when nothing changes, so nothing redraws. */
+    represent() {
+      const room = read().room;
+      if (!active || !room || !options.present) return;
+      const next = options.present(room);
+      if (next !== room)
+        state.update((current) => ({ ...current, room: next }));
+    },
     leave,
     resetAccount() {
       cache.clear();
@@ -523,6 +813,7 @@ export function createRootRoomSession(options: {
     dispose() {
       if (!active) return;
       active = false;
+      stopSeen?.();
       leave();
       cache.clear();
       account = null;

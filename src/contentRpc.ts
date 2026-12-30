@@ -1,7 +1,8 @@
 // POST /api/rpc: the content API's JSON-RPC 2.0 endpoint (shared/contentRpc.ts is the method table; docs/content-rpc.md).
-// Pure: the Worker gives it the signed-in person's ports. The reads (messages.*, events.since, room.get) are safe to
+// Pure: the Worker gives it the signed-in person's ports. The reads (messages.*, events.since, room.get, room.agents) are safe to
 // retry; room.command is as safe as the same command on the room socket (a message send carries its client_id).
 import { JSONRPC, RpcErrorCode, RpcId } from "../shared/jsonRpc";
+import type { ErrorCode } from "../shared/errorCodes";
 import {
   CONTENT_MAX_BATCH,
   ContentErrorCode,
@@ -17,6 +18,7 @@ import {
 import type { Message, Ack } from "../shared/room";
 import type { PersonEvent } from "../shared/person";
 import type { RoomCommand } from "../shared/commands";
+import type { ScheduledItem } from "../shared/schedule";
 
 export type ContentPorts = {
   isMember(room: string): Promise<boolean>;
@@ -28,15 +30,25 @@ export type ContentPorts = {
   eventsSince(seq: number): Promise<{ events: Extract<PersonEvent, { t: "room" }>[]; seq: number; reset: boolean }>;
   /** Book.roomState: the room's `state` event (resume = the room the app has). */
   roomState(room: string, q: { t: string; since?: number; at?: number; eh?: string; rev?: number; ed: "1"; fp: "1" }): Promise<unknown>;
+  /** src/roomAgents.ts linkAgents: the room's agents by id, removed ones too. */
+  agents(room: string): Promise<{ agent_id: string; owner: string; name: string; gone?: boolean }[]>;
   /** Book.httpCommand: one room command, as the socket runs it. */
-  command(room: string, command: RoomCommand): Promise<{ ok: true; events: unknown[] } | { ok: false; error: string }>;
+  command(
+    room: string,
+    command: RoomCommand,
+  ): Promise<
+    | { ok: true; events: unknown[]; dismiss_revision?: number }
+    | { ok: false; error: string; status?: number; code?: ErrorCode }
+  >;
   /** Book.roomHere: the app shows the room (or left it). peek: only a look from the Home. */
-  here(room: string, thread: string, here: boolean, peek: boolean): Promise<{ online: string[] }>;
+  here(room: string, thread: string, here: boolean, peek: boolean, reads?: boolean, visible?: boolean): Promise<{ online: string[] }>;
   /** Book.callState: the room's `call` event. */
   call(room: string): Promise<unknown>;
-  /** Not a member: your DM, opened for the first time (src/dm.ts openDm, as /ws/:id did). Only for room.get, and only
-   *  for the app (a CLI hub's grant has none). True when you are a member now. */
-  openDm?(room: string): Promise<boolean>;
+  /** Book.scheduledUnsent: the caller's own, of a room that exists. No membership (shared/contentRpc.ts). */
+  unsent(room: string): Promise<ScheduledItem[]>;
+  /** Not a member: your DM, opened for the first time, or a room open to your company (src/rooms.ts openRoom, as
+   *  /ws/:id). Only for room.get, and only for the app (a CLI hub's grant has none). True when you are a member now. */
+  openRoom?(room: string): Promise<boolean>;
 };
 
 type Handlers = { [M in ContentMethod]: (p: ContentParsedParams<M>, ports: ContentPorts) => Promise<ContentResult<M>> };
@@ -80,19 +92,45 @@ const handlers: Handlers = {
     return ports.eventsSince(p.seq);
   },
   async "room.get"(p, ports) {
-    if (!(await ports.isMember(p.room)) && !(await ports.openDm?.(p.room))) throw forbidden(p.room);
+    if (!(await ports.isMember(p.room)) && !(await ports.openRoom?.(p.room))) throw forbidden(p.room);
     // ed/fp: this client merges epics and files patches by id (Book.epicsDelta, Book.filesSince).
     return ports.roomState(p.room, { t: p.thread, ed: "1", fp: "1", ...(p.resume ?? {}) });
+  },
+  async "room.agents"(p, ports) {
+    if (!(await ports.isMember(p.room))) throw forbidden(p.room);
+    return { agents: await ports.agents(p.room) };
   },
   async "room.command"(p, ports) {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);
     const out = await ports.command(p.room, p.command);
-    if (!out.ok) throw new ContentRpcError(ContentErrorCode.REFUSED, out.error, { room: p.room, command: p.command.t });
-    return { events: out.events };
+    if (!out.ok)
+      throw new ContentRpcError(
+        out.status === 403
+          ? ContentErrorCode.FORBIDDEN
+          : out.status === 404
+            ? ContentErrorCode.NOT_FOUND
+            : ContentErrorCode.REFUSED,
+        out.error,
+        {
+          room: p.room,
+          command: p.command.t,
+          // The stable reason (shared/errorCodes.ts), for the client's text.
+          ...(out.code ? { code: out.code } : {}),
+        },
+      );
+    return {
+      events: out.events,
+      ...(out.dismiss_revision !== undefined
+        ? { dismiss_revision: out.dismiss_revision }
+        : {}),
+    };
   },
   async "room.here"(p, ports) {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);
-    return ports.here(p.room, p.thread, p.here, p.peek ?? false);
+    return ports.here(p.room, p.thread, p.here, p.peek ?? false, (p.peek && p.reads) ?? false, p.visible ?? true);
+  },
+  async "scheduled.unsent"(p, ports) {
+    return { items: await ports.unsent(p.room) };
   },
   async "call.get"(p, ports) {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);
@@ -105,7 +143,7 @@ const record = (v: unknown): v is Record<string, unknown> => typeof v === "objec
 const ACTS = new Set<ContentMethod>(["room.command", "room.here"]);
 /** The reads: all a CLI hub's grant may call (src/index.ts, docs/content-rpc.md "Who may call"). Never room.here
  *  (a hub is not presence) nor room.command. */
-export const CONTENT_READS: ReadonlySet<ContentMethod> = new Set<ContentMethod>(["messages.get", "messages.getMany", "messages.list", "events.since", "room.get"]);
+export const CONTENT_READS: ReadonlySet<ContentMethod> = new Set<ContentMethod>(["messages.get", "messages.getMany", "messages.list", "events.since", "room.get", "room.agents"]);
 type Response = { jsonrpc: typeof JSONRPC; id: RpcId | null; result?: unknown; error?: ContentError };
 const fail = (id: RpcId | null, code: number, message: string, data?: unknown): Response => ({ jsonrpc: JSONRPC, id, error: { code, message, ...(data !== undefined ? { data } : {}) } });
 

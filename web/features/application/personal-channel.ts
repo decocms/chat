@@ -26,8 +26,10 @@ export function createApplicationPersonalChannel(options: {
     | "refreshAgents"
     | "setPushed"
     | "presence"
+    | "alerted"
   >;
-  agents: Pick<AgentsService, "refreshAccount">;
+  agents: Pick<AgentsService, "refreshAccount"> &
+    Partial<Pick<AgentsService, "reconnectRead" | "onVisibleGrants">>;
   listenIdentity(
     callback: (identity: PersonalChannelIdentity) => void,
   ): () => void;
@@ -45,6 +47,8 @@ export function createApplicationPersonalChannel(options: {
   live?: ConnectionOptions["onLive"];
   /** The app came back to the screen (after the usual refresh). */
   onScreen?: () => void;
+  /** The socket was refused or closed for an ended session: check the session (signedOut.ts). */
+  onRefused?: () => void;
   url: ConnectionOptions["url"];
   visible: ConnectionOptions["visible"];
   listenVisibility: ConnectionOptions["listenVisibility"];
@@ -99,9 +103,24 @@ export function createApplicationPersonalChannel(options: {
       if (!owns()) return;
       void options.personal.refresh();
       if (!owns()) return;
-      void options.personal.refreshAgents();
+      const accept =
+        !connected && captured.account
+          ? options.agents.onVisibleGrants?.(captured.account)
+          : undefined;
+      const read =
+        (connected || accept) && captured.account
+          ? options.agents.reconnectRead?.(captured.account)
+          : undefined;
+      void options.personal.refreshAgents(
+        read,
+        read &&
+          accept &&
+          ((value) => {
+            if (owns()) accept(value);
+          }),
+      );
       if (!owns()) return;
-      if (connected) void options.agents.refreshAccount();
+      if (connected) void options.agents.refreshAccount(read);
       if (!owns()) return;
       if (room()) options.refreshRoom();
     }
@@ -149,15 +168,24 @@ export function createApplicationPersonalChannel(options: {
       onLive(book, event) {
         if (owns()) options.live?.(book, event);
       },
-      onAlert(book) {
-        if (owns() && book !== options.currentRoom()) options.alert?.(book);
+      onAlert(book, unread) {
+        if (!owns() || book === options.currentRoom()) return;
+        // The red number and the chime come from the same notice, in the same tick.
+        if (unread !== undefined) options.personal.alerted(book, unread);
+        options.alert?.(book);
       },
-      onConnected: () => {
-        refresh(true);
+      onConnected: (again) => {
+        // A reconnect (a deploy reconnects every client at once): /api/me and the agents' reads after a random 0-10 s,
+        // so they do not all reach D1 in the same second. The first connect reads at once.
+        if (again) clock.schedule(() => refresh(true), Math.random() * 10_000);
+        else refresh(true);
         if (owns()) options.personal.setPushed(true);
       },
       onDisconnected: () => {
         if (owns()) options.personal.setPushed(false);
+      },
+      onRefused: () => {
+        if (owns()) options.onRefused?.();
       },
       onVisible: () => {
         refresh(false);

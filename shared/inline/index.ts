@@ -5,3 +5,4 @@ export * from "./mention";
 export * from "./flatten";
 export * from "./nodes";
 export * from "./link";
+export * from "./time";

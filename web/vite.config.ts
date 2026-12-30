@@ -1,4 +1,5 @@
 import { chunkDiagnostics } from "./build/chunkDiagnostics.ts";
+import { lazyChunkList } from "./build/lazyChunks.ts";
 import { serviceWorkerDevelopment } from "./build/serviceWorkerDevelopment.ts";
 import tailwindcss from "@tailwindcss/vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
@@ -11,7 +12,6 @@ import {
   workerRoutes,
 } from "./build/appDevelopment.ts";
 import { clientBoundary, projectRoot } from "./build/clientBoundary.ts";
-import { OLD_HOME_DIR } from "../shared/legacy.ts";
 
 const entries = (mode: string): Record<string, string> =>
   mode === "gallery"
@@ -53,7 +53,6 @@ export default defineConfig(({ mode, command }) => ({
         "**/.env.*",
         "**/.dev.vars",
         "**/.dev.vars.*",
-        `**/${OLD_HOME_DIR}/**`,
         "**/.deco-chat/**",
         "**/.wrangler/**",
         "**/.api-types/**",
@@ -83,6 +82,7 @@ export default defineConfig(({ mode, command }) => ({
     clientBoundary({ projectRoot }),
     tailwindcss(),
     svelte({ compilerOptions: { css: "external" } }),
+    lazyChunkList(),
     chunkDiagnostics({
       root: projectRoot,
       enabled: process.env.DECO_CHAT_CHUNK_DIAGNOSTICS === "1",

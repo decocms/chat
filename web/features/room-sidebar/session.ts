@@ -2,7 +2,7 @@ import { writable } from "svelte/store";
 import type { Epic, Room, Suggestion } from "../../../shared/room";
 import type { RoomCommand } from "../../../shared/commands";
 import type { RequestRoomCommand } from "../../app/roomConnection";
-import { attempt, createOverlay } from "../optimistic";
+import { attempt, createOverlay, type Child } from "../optimistic";
 import { suggestionIdentity } from "./model";
 /** The changes drawn at once (optimistic): a thread's state and title. */
 export type EpicEdit = Extract<
@@ -23,7 +23,9 @@ const shows = (epic: Epic, patch: EpicPatch) =>
 type Draw =
   | { kind: "edit"; id: string; patch: EpicPatch }
   | { kind: "order"; ids: string[] }
-  | { kind: "suggestion"; index: number; accept: boolean; identity: string };
+  | { kind: "suggestion"; index: number; accept: boolean; identity: string }
+  // "Deletar thread": hidden at once; `undone` once "Desfazer" asked for it back (the room's copy brings it).
+  | { kind: "kill"; id: string; undone?: boolean };
 /** The room's copy shows the drawn order (of the threads it still has). */
 function ordered(room: Room, ids: string[]) {
   const wanted = new Set(ids),
@@ -41,6 +43,8 @@ function confirmedBy(room: Room | undefined, draw: Draw) {
     return !room.suggestions.some(
       (value) => suggestionIdentity(value) === draw.identity,
     );
+  if (draw.kind === "kill")
+    return draw.undone || !room.epics.some((epic) => epic.id === draw.id);
   const epic = room.epics.find((item) => item.id === draw.id);
   return !epic || shows(epic, draw.patch);
 }
@@ -58,6 +62,9 @@ export function createRoomMutations(
     cancel: (timer: unknown) =>
       clearTimeout(timer as ReturnType<typeof setTimeout>),
   },
+  /** A change's effect on your account facts, drawn by the state module with it (a thread marked done leaves every
+   *  list of threads at once: state/intents.ts `done`). Settled with the change. */
+  accountEffect?: (command: RoomCommand) => Child | undefined,
 ) {
   const state = writable<MutationState>({ phase: "idle", error: "" });
   let active = true,
@@ -82,10 +89,13 @@ export function createRoomMutations(
     if (!active || !room || !request) return false;
     const go = request;
     state.set({ phase: "idle", error: "" });
-    const child = edits.add(draw);
+    const child = edits.add(draw),
+      effect = accountEffect?.(command);
     const { outcome, answer, error } = await attempt(() => go(command));
     child.settle(outcome);
+    effect?.settle(outcome);
     if (outcome !== "refused") return true;
+    if (active) console.warn("room change refused", answer ?? error);
     if (active)
       state.set({
         phase: "error",
@@ -157,6 +167,29 @@ export function createRoomMutations(
         id: command.id,
         patch: patchOf(command),
       });
+    },
+    /** A thread killed here and not brought back yet: drawn as gone before the room's copy drops it. */
+    killed(id: string): boolean {
+      return edits
+        .values()
+        .some((draw) => draw.kind === "kill" && draw.id === id && !draw.undone);
+    },
+    /** "Deletar thread" (shared/threadKill.ts): gone at once; a refused one comes back with its error. */
+    kill(id: string, via: "menu" | "card" | "header") {
+      if (!room?.epics.some((epic) => epic.id === id))
+        return Promise.resolve(false);
+      return send({ t: "epic.kill", id, via }, { kind: "kill", id });
+    },
+    /** "Desfazer": the thread comes back with the room's copy (its data left the room when it was killed). */
+    async restore(id: string) {
+      if (!active || !room || !request) return false;
+      for (const draw of edits.values())
+        if (draw.kind === "kill" && draw.id === id) draw.undone = true;
+      edits.touch();
+      const { outcome } = await attempt(() =>
+        request!({ t: "epic.restore", id }),
+      );
+      return outcome !== "refused";
     },
     order(ids: string[]) {
       return send({ t: "epic.order", ids }, { kind: "order", ids });

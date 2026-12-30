@@ -8,6 +8,9 @@
   import { appFocusRequest } from "../room-layout/focus";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import AttachmentCard, { cardIconClass } from "./AttachmentCard.svelte";
+  import ShareButton from "../apps/ShareButton.svelte";
+  import { previewImage } from "../../../shared/composition";
+  import { soloAudio } from "../voice/solo";
   let {
     roomId,
     files = [],
@@ -21,6 +24,7 @@
     actions: ChatActions;
     vb: ChatBridge;
   } = $props();
+  soloAudio();
   let active = true;
   onDestroy(() => {
     active = false;
@@ -108,7 +112,12 @@
             actions.openApp?.({ connection: "room", tool });
           }}
         >
-          {#snippet trailing()}<IconButton
+          {#snippet trailing()}{#if actions.appShare}<ShareButton
+                share={actions.appShare}
+                fileId={file.id}
+                {tool}
+                t={vb.t}
+              />{/if}<IconButton
               label={vb.t("Abrir ao lado")}
               data-room-app-beside
               size="icon"
@@ -158,7 +167,12 @@
       {:else if file.type.startsWith("audio/")}<div
           class="max-w-full space-y-1"
         >
-          <audio controls preload="metadata" src={url(file)} class="max-w-full"
+          <audio
+            controls
+            data-message-audio
+            preload="metadata"
+            src={url(file)}
+            class="max-w-full"
           ></audio><a
             href={url(file)}
             target="_blank"
@@ -168,7 +182,26 @@
             >{file.name} · {kb(file.size)}</a
           >
         </div>
-      {:else if file.type.startsWith("image/")}<a
+      {:else if file.type.startsWith("video/")}<div
+          data-message-video
+          class="max-w-[min(420px,100%)] space-y-1"
+        >
+          <!-- svelte-ignore a11y_media_has_caption -->
+          <video
+            controls
+            preload="metadata"
+            src={url(file)}
+            class="block max-h-[320px] max-w-full rounded-control border border-border"
+          ></video><a
+            href={url(file)}
+            target="_blank"
+            rel="noopener"
+            download={file.name}
+            class="block break-words text-xs text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current"
+            >{file.name} · {kb(file.size)}</a
+          >
+        </div>
+      {:else if previewImage(file.type)}<a
           data-message-image
           href={url(file)}
           target="_blank"

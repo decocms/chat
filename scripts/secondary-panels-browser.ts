@@ -231,9 +231,13 @@ try {
   );
   await openPeople(page);
   const people = page.locator("[data-people-panel]");
-  const input = people.locator('form input[type="email"]');
+  await people.locator("[data-invite-toggle]").click();
+  const inviteDialog = page.locator("[data-invite-dialog]");
+  const input = inviteDialog.locator("[data-invite-input]");
   await input.fill(invitedEmail);
   await input.press("Enter");
+  await inviteDialog.locator("[data-invite-send]").click();
+  await expect(inviteDialog).toHaveCount(0);
   await expect
     .poll(() => roomStore.get()?.invited?.includes(invitedEmail))
     .toBe(true);
@@ -245,7 +249,6 @@ try {
   await expect(
     people.getByRole("alert").filter({ hasText: /copiar|copy/i }),
   ).toBeVisible();
-  await expect(input).toHaveValue("");
   assert.equal(
     await people.locator(`[data-remove="${ownerEmail}"]`).count(),
     0,

@@ -3,78 +3,78 @@
   import { MediaQuery } from "svelte/reactivity";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import Snapshot from "../../lib/components/Snapshot.svelte";
-  import type { ApplicationInbox, InboxBinding } from "./inbox";
+  import { inboxFoot, type ApplicationInbox, type InboxBinding } from "./inbox";
   import type { BrowserApplicationServices } from "./browser";
-  import type { ComposerDrafts } from "../composer/drafts";
-  import RoomInbox from "./RoomInbox.svelte";
+  import type { Snippet } from "svelte";
+  import type { ApplicationRoomList } from "./shellTypes";
   import HomeDesk from "./HomeDesk.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
+  import ThreadInbox from "./ThreadInbox.svelte";
+  import Requests from "../app-navigation/Requests.svelte";
+  import ErrorState from "../../lib/components/ErrorState.svelte";
+  import { personVersion, roomIconById } from "../home/model";
+  import { inboxTarget, inboxThreadRows, threadKey } from "./threadInbox";
+  import { rowAgo } from "../room-sidebar/inbox";
   import { homeText } from "../home/copy";
   import { mountCube } from "../home/cube";
-  import HomeAsk from "../home/HomeAsk.svelte";
-  import { roomInboxModel } from "./roomInboxModel";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { setFaviconBadge } from "../notifications/favicon";
-  import { countsOf, totalNeedsYou } from "../waits/model";
+  import { badge } from "../../../shared/state/select";
   /**
-   * The home's page (`/` on a desktop, `/?inbox` on a phone): your Inbox for
-   * all rooms, the same triage list as a room's (RoomInbox). It has no room, so
-   * it has no scope. On a desktop its bar is a room's: the search on the left,
-   * where a room has "Buscar em <sala>" (RoomHeader). "Resolve all" is in the
-   * Responder label's menu (HomeDesk); phones: RoomInbox draws it itself.
-   * On a phone, inbox zero is the reward: the agent's cube, "All caught up"
-   * and the home's ask box, for what comes next. On a desktop the cube, a
-   * line and the ask box are always on top, over the Inbox grouped by what
-   * you have to do (HomeDesk).
+   * The home's page (`/` and `/?inbox` on a desktop, `/?inbox` on a phone): your Inbox for all rooms, the threads
+   * that are for you (ThreadInbox: the room sidebar's rows, with the room's name). It has no room, so it has no
+   * scope. On a desktop the list is in the app's sidebar (InboxNav, Gimenes's Inbox v3) and this page is what is
+   * beside it (HomeDesk): the thread you opened, or, with none open, the smart Inbox opening (`/` lands there) (the room itself, `room`). On a phone this page
+   * is the list, and a tap opens the thread in its room, which reads it; inbox zero is the reward: the agent's cube
+   * and "All caught up".
    */
   let {
     owner,
     services,
-    drafts,
+    room,
+    idle,
   }: {
     owner: ApplicationInbox;
     services: BrowserApplicationServices;
-    drafts: ComposerDrafts;
+    /** On a computer, the room the list opened (AppShell's room view beside the list). */
+    room?: Snippet<[ApplicationRoomList]>;
+    /** On a computer, what is beside the list with no thread open (AppShell: the smart Inbox opening, or its error). */
+    idle?: Snippet;
   } = $props();
   const inbox = untrack(() => owner.state),
     t = untrack(() => services.t),
-    personal = untrack(() => services.personal.state);
+    personal = untrack(() => services.personal.state),
+    facts = untrack(() => services.personal.facts),
+    application = untrack(() => services.state);
   const lang = $derived(services.language === "en" ? "en" : "pt");
   const mobile = new MediaQuery(MOBILE_QUERY);
   // The window's name and the tab's dot carry what waits for you, as on a room (RoomHeader) and the phone's Home.
   const installed = new MediaQuery(INSTALLED_QUERY, false);
-  const waiting = $derived(totalNeedsYou(countsOf($personal.me)));
+  const waiting = $derived(badge($facts, "all"));
   $effect(() => setFaviconBadge(waiting > 0));
   onDestroy(() => setFaviconBadge(false));
-  // Zero: nothing at all in the Inbox (asks, mentions, reviews, your tasks)
-  // once this binding has read it (a later refresh keeps the cube up), nothing
-  // failed and no Undo is pending. Open tasks keep the list, so its "Suas
-  // tarefas" chip stays reachable.
+  // Zero: no thread for you and no invite or message request, once this
+  // binding has read it (a later refresh keeps the cube up), and nothing failed.
   let loaded = $state.raw<InboxBinding | null>(null);
   $effect(() => {
     if ($inbox.phase === "ready" && $inbox.binding) loaded = $inbox.binding;
   });
-  const left = $derived.by(() => {
-    const model = roomInboxModel($inbox.data, "", true),
-      hidden = new Set($inbox.hidden);
-    const waits = [
-      ...model.messages.flatMap((message) =>
-        message.wait ? [message.wait] : [],
-      ),
-      ...model.oks,
-    ];
-    return (
-      model.messages.filter((message) => !message.wait).length +
-      waits.filter((wait) => !hidden.has(`${wait.book_id}/${wait.ref}`))
-        .length +
-      model.groups.reduce((sum, group) => sum + group.tasks.length, 0)
-    );
-  });
+  const rows = $derived(
+    inboxThreadRows(
+      $facts,
+      "threads",
+      new Set($inbox.threads.map((thread) => threadKey(thread))),
+      $personal.me?.notification_level,
+    ),
+  );
+  const invites = $derived($personal.me?.invites ?? []),
+    requests = $derived($personal.me?.requests ?? []);
+  const left = $derived(rows.length + invites.length + requests.length);
+  const nameOf = (email: string) => email.split("@")[0] ?? email;
+  const ago = (ts: number) => rowAgo(ts, Date.now(), t("agora"));
   const zero = $derived(
     !!$inbox.binding &&
       loaded === $inbox.binding &&
       !$inbox.error &&
-      !$inbox.undo &&
       left === 0,
   );
   const first = $derived($personal.me?.name?.split(" ")[0] ?? "");
@@ -84,8 +84,11 @@
   });
 </script>
 
+<!-- The room the list opened names the tab itself (RoomHeader). -->
 <svelte:head
-  ><title>{tabTitle("", waiting, installed.current)}</title></svelte:head
+  >{#if $application.route.kind !== "room"}<title
+      >{tabTitle("", waiting, installed.current)}</title
+    >{/if}</svelte:head
 >
 
 <div
@@ -93,31 +96,29 @@
   data-home-inbox
   class="flex h-full min-h-0 min-w-0 flex-col"
 >
-  <header
-    class="hidden h-13 shrink-0 items-center gap-2 border-b border-border pr-3 pl-5 font-sans text-sm text-foreground md:flex"
-  >
-    <h2 class="sr-only">{t("Caixa de entrada")}</h2>
-    <div class="flex min-w-0 flex-1 items-center">
-      <button
-        type="button"
-        data-home-inbox-search
-        class="flex h-8 w-full max-w-80 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-muted px-2.5 text-left font-sans text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        onclick={() => services.navigation.openSearch()}
-        ><Icon icon="search-md" size={14} class="shrink-0" /><span
-          class="min-w-0 truncate">{homeText(lang, "searchPlaceholder")}</span
-        ></button
-      >
-    </div>
-  </header>
   {#if !mobile.current}{#if $inbox.binding}{#key $inbox.binding}<Snapshot
           value={$inbox.binding}
           >{#snippet children(binding)}<HomeDesk
               {owner}
               {binding}
               {services}
-              {drafts}
+              {room}
+              {idle}
             />{/snippet}</Snapshot
-        >{/key}{/if}
+        >{/key}
+    {:else if $application.route.kind === "home" && !$personal.me}
+      <!-- While your account loads, the shell draws the list's skeleton beside this page (AppShell `deskListLoading`):
+           no spinner here. -->
+      {#if $personal.error}
+        <div class="m-auto max-w-md p-4">
+          <ErrorState
+            title={homeText(lang, "deskLoadFailed")}
+            onretry={() => void services.personal.refresh()}
+            retryLabel={homeText(lang, "retry")}
+          />
+        </div>
+      {/if}
+    {/if}
   {:else if zero}<section
       data-home-inbox-zero
       class="flex min-h-0 flex-1 animate-in flex-col items-center justify-center overflow-auto px-8 pt-8 pb-[12vh] duration-500 ease-out [--tw-enter-opacity:0] [--tw-enter-scale:0.97] motion-reduce:animate-none"
@@ -133,28 +134,51 @@
         class="m-0 mt-1 text-center text-4xl font-medium tracking-tight text-balance"
       >
         {first ? t("Tudo em dia, {name}.", { name: first }) : t("Tudo em dia.")}
-        <span class="text-muted-foreground"
-          >{t("O que vamos fazer agora?")}</span
-        >
       </h1>
-      <div
-        data-home-ask="inbox"
-        class="mt-7 flex w-full max-w-[640px] flex-col items-center gap-3"
-      >
-        <HomeAsk
-          personal={services.personal}
+      <p class="m-0 mt-3 max-w-80 text-center text-muted-foreground">
+        {t("Quando alguém precisar de você, aparece aqui.")}
+      </p>
+    </section>
+  {:else if $inbox.binding}<section
+      data-home-phone-inbox
+      aria-label={t("Caixa de entrada")}
+      class="h-full min-h-0 flex-1 overflow-auto bg-background px-2 pt-2 pb-16 font-sans text-foreground"
+    >
+      <div data-home-invites>
+        <Requests
+          {invites}
+          {requests}
+          title={homeText(lang, "invitesAndRequests")}
           {lang}
-          onnavigate={(target) => services.actions.navigate(target)}
-          onnew={(trigger) => services.navigation.openCreate(trigger)}
-          onsearch={() => services.navigation.openSearch()}
+          variant="list"
+          onjoin={services.navigation.callbacks.answerInvite}
+          onanswer={services.navigation.callbacks.answerRequest}
         />
       </div>
-    </section>
-  {:else if $inbox.binding}{#key $inbox.binding}<Snapshot value={$inbox.binding}
-        >{#snippet children(binding)}<RoomInbox
-            {owner}
-            {binding}
-            {services}
-          />{/snippet}</Snapshot
-      >{/key}{/if}
+      {#if $inbox.error}<ErrorState
+          title={t("Não deu para carregar a caixa de entrada.")}
+          compact
+          onretry={() => {
+            const binding = $inbox.binding;
+            if (binding && owner.owns(binding)) owner.retry(binding);
+          }}
+          retryLabel={t("Tentar de novo")}
+        />{/if}
+      {#if !$inbox.error || ($inbox.loaded && rows.length)}<ThreadInbox
+          {rows}
+          me={$personal.me?.email ?? ""}
+          loading={!$inbox.loaded}
+          holding={$inbox.phase === "loading"}
+          {t}
+          {ago}
+          name={nameOf}
+          avatarVersion={(email) => personVersion($personal.me ?? null, email)}
+          {lang}
+          roomIcon={roomIconById($personal.me)}
+          onopen={(row) => services.actions.navigate(inboxTarget(row))}
+          {...inboxFoot(owner, $inbox.error ? undefined : $inbox)}
+          empty={left ? "" : t("Nada pra você agora.")}
+          menuOwner={owner}
+        />{/if}
+    </section>{/if}
 </div>

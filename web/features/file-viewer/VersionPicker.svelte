@@ -49,7 +49,7 @@
         aria-label={label}
         data-file-version-target={$view.target.id}
         size="sm"
-        class="w-auto max-w-full min-w-0"
+        class="w-auto max-w-full min-w-0 text-foreground"
       >
         <SelectValue />
       </SelectTrigger>

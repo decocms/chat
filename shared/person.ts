@@ -25,15 +25,16 @@ export const PersonEventSchemas = {
     to: z.optional(z.array(z.string())),
   }),
   agents: z.object({ t: z.literal("agents"), book: z.string() }),
-  focus: z.object({ t: z.literal("focus"), book: z.string() }),
   /** Something in a room you do not have open is for you (a DM, a mention, your agent asks): the app plays the
    *  chime, the same one a message in the open room plays. Sent with the web push (src/book.ts notify). `thread` and
-   *  `msg`: the message, so a native app can open it. */
+   *  `msg`: the message, so a native app can open it. `unread: 1`: the conversation became unread for you
+   *  (src/book.ts pingUnread); the app draws its red number at once, before /api/me counts it. */
   alert: z.object({
     t: z.literal("alert"),
     book: z.string(),
     thread: z.optional(z.string()),
     msg: z.optional(z.number()),
+    unread: z.optional(z.literal(1)),
   }),
   /** A DM's call rings you (src/book.ts ringStart): `from` calls until `until`. Without `from`, it stopped ringing
    *  (declined, answered, hung up, or the time ran out). */
@@ -89,7 +90,6 @@ export const PersonEventSchemas = {
 export const PersonEventSchema = z.discriminatedUnion("t", [
   PersonEventSchemas.me,
   PersonEventSchemas.agents,
-  PersonEventSchemas.focus,
   PersonEventSchemas.alert,
   PersonEventSchemas.presence,
   PersonEventSchemas.ring,

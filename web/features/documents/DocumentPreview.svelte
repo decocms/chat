@@ -29,6 +29,10 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { paneIcons } from "./paneIcons";
+  import { paneFocus } from "../room-layout/focus";
+  import { OWN_ACTION, quotedText } from "./caret";
+  import Popover from "../../lib/studio/Popover.svelte";
+  import PopoverContent from "../../lib/studio/PopoverContent.svelte";
   let {
     text,
     epic,
@@ -42,9 +46,10 @@
   } = $props();
   const idPrefix = $props.id();
   // A question just became this epic and its Claude is on it, but the doc is still the seed (Gui #2720): show that
-  // the answer is coming instead of an empty doc. Seed = epicDocSeed's empty Contexto and Decisões.
+  // the answer is coming instead of an empty doc. Seed = epicDocSeed: title and goal only (older docs: with empty
+  // Contexto and Decisões).
   const SEED =
-    /## Contexto\s*\n\s*-\s*\n[\s\S]*## Decisões\s*\n\s*-\s*(?:\n## Tarefas[\s\S]*)?$/;
+    /## Contexto\s*\n\s*-\s*\n[\s\S]*## Decisões\s*\n\s*-\s*(?:\n## Tarefas[\s\S]*)?$|^#\s.*\s+\*\*Objetivo:\*\*.*\s*(?:## Tarefas[\s\S]*)?$/;
   const isAnswer = $derived(
     !!epic && !!props.room.epics.find((e) => e.id === epic)?.answer,
   );
@@ -146,11 +151,103 @@
     if ("node" in block) collect(block.node);
     return keys.length ? "apps:" + JSON.stringify(keys) : "block:" + index;
   }
+  let root = $state<HTMLElement>(),
+    content = $state<HTMLElement>(),
+    width = $state(0);
+  // Under 600 px (a phone, a narrow pane) a table of 3+ columns reads as cards (Pamela, deco.chat thread f1559c1d).
+  const tableCards = $derived(width > 0 && width < 600);
+  // A click on the text only selects (Gui, deco.chat msg 8757); "Editar" in the doc bar edits. Text selected in the
+  // doc: "Citar na resposta" over it puts the passage in the composer as a quote chip (the apps' compose: quotes
+  // go before the typed text, then the composer takes the focus).
+  let pick = $state<{ text: string; rect: DOMRect } | null>(null);
+  const pickAnchor = $derived(
+    pick ? { getBoundingClientRect: () => pick!.rect } : null,
+  );
+  function pickSelection() {
+    const selection = getSelection();
+    const range =
+      selection && !selection.isCollapsed && selection.rangeCount
+        ? selection.getRangeAt(0)
+        : null;
+    const text = range ? selection!.toString().trim() : "";
+    pick =
+      content &&
+      range &&
+      text &&
+      props.apps?.compose &&
+      content.contains(range.commonAncestorContainer)
+        ? { text, rect: range.getBoundingClientRect() }
+        : null;
+  }
+  function quote() {
+    const text = pick?.text;
+    pick = null;
+    if (!text || !current()) return;
+    props.apps?.compose?.({
+      text: "",
+      quotes: [{ label: text.replace(/\s+/g, " "), text: quotedText(text) }],
+    });
+    getSelection()?.removeAllRanges();
+  }
+  // ⌘A / Ctrl+A with the preview focused selects only the doc, not the page.
+  function selectAll(event: KeyboardEvent) {
+    if (
+      !content ||
+      !(event.metaKey || event.ctrlKey) ||
+      event.altKey ||
+      event.key.toLowerCase() !== "a" ||
+      (event.target instanceof Element &&
+        event.target.closest("input, textarea, select, [contenteditable]"))
+    )
+      return;
+    event.preventDefault();
+    const range = document.createRange();
+    range.selectNodeContents(content);
+    const selection = getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+  // A drag that selects text near the preview's top or bottom edge scrolls it.
+  let dragY: number | null = null,
+    frame = 0;
+  const EDGE = 40;
+  function edgeScroll() {
+    frame = 0;
+    if (dragY === null || !root) return;
+    const box = root.getBoundingClientRect(),
+      over =
+        dragY < box.top + EDGE
+          ? dragY - (box.top + EDGE)
+          : dragY > box.bottom - EDGE
+            ? dragY - (box.bottom - EDGE)
+            : 0;
+    if (!over) return;
+    root.scrollTop +=
+      Math.sign(over) * Math.min(24, Math.ceil(Math.abs(over) / 3));
+    frame = requestAnimationFrame(edgeScroll);
+  }
+  function stopDrag() {
+    dragY = null;
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+  }
+  onDestroy(stopDrag);
   const appCurrent = createDocumentAppAuthority(
     () => get(owner.state).text,
     current,
   );
 </script>
+
+<svelte:window
+  onpointermove={(event) => {
+    if (dragY === null) return;
+    if (!(event.buttons & 1)) return stopDrag();
+    dragY = event.clientY;
+    if (!frame) frame = requestAnimationFrame(edgeScroll);
+  }}
+  onpointerup={stopDrag}
+  onpointercancel={stopDrag}
+/>
 
 {#snippet appSlot(index: number)}
   {#if props.apps && appMarkers[index]}
@@ -178,23 +275,25 @@
     <Tasks {...taskProps} thread={epic ?? "main"} />
   </section>{/snippet}
 {#snippet cardSlot(source: string, node: import("../rich-text/types").RichNode)}
-  <DeferredDocumentCard
-    {source}
-    room={props.room}
-    actions={{
-      ...actions,
-      openApp: (target) => {
-        if (current()) props.openApp?.(target);
-      },
-    }}
-    t={props.taskProps.vb.t}
-    {current}
-    lang={props.lang}
-    >{#snippet fallback()}<RichNodes
-        nodes={[node]}
-        {actions}
-      />{/snippet}</DeferredDocumentCard
-  >
+  <div data-document-card class="contents">
+    <DeferredDocumentCard
+      {source}
+      room={props.room}
+      actions={{
+        ...actions,
+        openApp: (target) => {
+          if (current()) props.openApp?.(target);
+        },
+      }}
+      t={props.taskProps.vb.t}
+      {current}
+      lang={props.lang}
+      >{#snippet fallback()}<RichNodes
+          nodes={[node]}
+          {actions}
+        />{/snippet}</DeferredDocumentCard
+    >
+  </div>
 {/snippet}
 {#snippet writing()}{#if writer}<div
       role="status"
@@ -210,9 +309,29 @@
           class="block h-3 animate-pulse rounded-md bg-muted {width}"
         ></i>{/each}
     </div>{/if}{/snippet}
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
+  bind:this={root}
+  bind:clientWidth={width}
   data-document-preview
-  class="min-h-0 min-w-0 flex-1 overflow-auto p-4 font-sans text-foreground break-words"
+  tabindex="-1"
+  class={[
+    "min-h-0 min-w-0 flex-1 overflow-auto p-4 font-sans text-foreground break-words outline-none",
+    // In Expand the composer floats over the doc's foot: the end scrolls clear of it.
+    $paneFocus && "pb-32",
+  ]}
+  onkeydown={selectAll}
+  onkeyup={pickSelection}
+  onpointerup={pickSelection}
+  onpointerdown={(event) => {
+    pick = null;
+    if (
+      event.button === 0 &&
+      event.pointerType === "mouse" &&
+      !(event.target instanceof Element && event.target.closest(OWN_ACTION))
+    )
+      dragY = event.clientY;
+  }}
 >
   {#if !epic && text.trim() && props.room.docNotes?.length}<aside
       aria-label={props.lang === "en"
@@ -240,7 +359,7 @@
           : "Escreva pra que serve esta sala"}
       description={epic
         ? en
-          ? "The plan, the decisions and what was delivered in this epic."
+          ? "The plan, the decisions and what was delivered in this thread."
           : "O plano, as decisões e o que foi entregue nesta thread."
         : en
           ? "The goal, what's in and what's out, and how you'll know it worked. Every Claude in the room reads this first."
@@ -264,33 +383,59 @@
         ? "Preview shown as plain text. The full document remains available to read, copy and edit."
         : "Prévia em texto simples. O documento completo continua disponível para ler, copiar e editar."}
     </p>{/if}
-  {#each blocks as block, index (blockKey(block, index))}
-    {#if "tasks" in block}{@render writing()}
-      <section data-document-tasks class="my-3">
-        <Tasks {...taskProps} thread={epic ?? "main"} />
-      </section>
-    {:else}{@const diagram = mermaidSource(
-        block.node,
-      )}{#if diagram !== null}<Mermaid
-          source={diagram}
-          {context}
-          {actions}
-          lang={props.lang}
-        />{:else}<div
-          class={block.node.kind === "text"
-            ? "whitespace-pre-wrap break-words"
-            : "min-w-0"}
-        >
-          <RichNodes
-            nodes={[block.node]}
-            {actions}
-            {taskSlot}
-            {appSlot}
-            {cardSlot}
-            cardSource={documentCardSource}
-            appKey={(index) => documentAppKey(appMarkers[index]!)}
-          />
-        </div>{/if}{/if}
-  {/each}
+  <!-- The doc's text: a click selects, as text anywhere else; "Editar" in the doc bar edits. -->
+  <div bind:this={content} data-document-text>
+    {#each blocks as block, index (blockKey(block, index))}
+      {#if "tasks" in block}{@render writing()}
+        <section data-document-tasks class="my-3">
+          <Tasks {...taskProps} thread={epic ?? "main"} />
+        </section>
+      {:else}{@const diagram = mermaidSource(
+          block.node,
+        )}{#if diagram !== null}<div data-document-diagram>
+            <Mermaid source={diagram} {context} {actions} lang={props.lang} />
+          </div>{:else}<div
+            class={block.node.kind === "text"
+              ? "whitespace-pre-wrap break-words"
+              : "min-w-0"}
+          >
+            <RichNodes
+              nodes={[block.node]}
+              {actions}
+              {taskSlot}
+              {appSlot}
+              {cardSlot}
+              {tableCards}
+              lang={props.lang}
+              cardSource={documentCardSource}
+              appKey={(index) => documentAppKey(appMarkers[index]!)}
+            />
+          </div>{/if}{/if}
+    {/each}
+  </div>
   {#if writer && !blocks.some((block) => "tasks" in block)}{@render writing()}{/if}
 </div>
+{#if pickAnchor}<Popover
+    open
+    onOpenChange={(open) => {
+      if (!open) pick = null;
+    }}
+    ><PopoverContent
+      customAnchor={pickAnchor}
+      side="top"
+      sideOffset={6}
+      class="w-auto p-1"
+      data-doc-quote
+      onOpenAutoFocus={(event) => event.preventDefault()}
+      onCloseAutoFocus={(event) => event.preventDefault()}
+      ><Button
+        variant="ghost"
+        size="sm"
+        onpointerdown={(event: PointerEvent) => event.preventDefault()}
+        onclick={quote}
+        ><Icon icon="align-left" size={16} />{props.lang === "en"
+          ? "Quote in reply"
+          : "Citar na resposta"}</Button
+      ></PopoverContent
+    ></Popover
+  >{/if}

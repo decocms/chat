@@ -1,5 +1,4 @@
 import "server-only";
-import { OLD_HOST } from "../shared/legacy";
 
 /**
  * Where this Worker lives, for what can't read it from the request: emails, push, links in the alarm.
@@ -14,8 +13,8 @@ export const publicHost = (env: HostEnv) => new URL(publicOrigin(env)).host;
 export const mailFrom = (env: HostEnv, local: string) => `${local}@${env.MAIL_DOMAIN || publicHost(env)}`;
 
 /**
- * Every host this app is served from, old and new (the move to deco's account, Nov 2026). The Worker never fetches
+ * Every host this app is served from. The Worker never fetches
  * them for someone (`checkUrl`), and a referrer from them is not an external visit (analytics).
  */
-export const OWN_HOSTS = [OLD_HOST, "chat.decocms.com"];
+export const OWN_HOSTS = ["chat.decocms.com"];
 export const isOwnHost = (host: string) => OWN_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));

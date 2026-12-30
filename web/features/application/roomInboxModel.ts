@@ -42,7 +42,7 @@ export function roomInboxModel(
     asks = waits.filter((wait) => !/^[te]/.test(wait.ref)),
     oks = waits.filter((wait) => wait.ref.startsWith("t"));
   // Your open threads: the full list (Suas threads), with the fresher copy from your waits where there is one (a
-  // thread ready to close or called about by @vibe is in both).
+  // thread ready to close or called about by chat is in both).
   const fresh = new Map(
     waits
       .filter((wait) => wait.ref.startsWith("e"))
@@ -62,8 +62,9 @@ export function roomInboxModel(
   );
   const rows: RoomInboxMessage[] = [
     ...asks.filter(shown).map((wait) => ({
-      // A thread's news (u) is part of its conversation, like an answer: the thread's one row.
-      kind: wait.ref.startsWith("m")
+      // A thread's news (u) is part of its conversation, like an answer: the thread's one row. A broadcast (c) is a
+      // person's ask to you (shared/broadcast.ts), never your Claude's.
+      kind: /^[mc]/.test(wait.ref)
         ? ("ask" as const)
         : /^[ru]/.test(wait.ref)
           ? ("reply" as const)
@@ -170,6 +171,16 @@ export function roomInboxModel(
   }
   return { messages, oks, threads, groups: [...groups.values()] };
 }
+/** "Pra fazer" (Gimenes, 04/12: notification = unread): what waits on you to act, apart from what is unread for you
+ *  (the red number): a task in review, your Claude's question (a, b), and a thread of yours ready to close or called
+ *  about (e). Each has its ✓ Feito (or Marcar como feita) in the row. Its number is only on its chip in the Inbox. */
+export const inboxToDo = (row: {
+  kind: string;
+  open?: { ready?: boolean; stale?: boolean } | null;
+}) =>
+  row.kind === "review" ||
+  row.kind === "claude" ||
+  (row.kind === "thread" && (!!row.open?.ready || !!row.open?.stale));
 export function inboxTopic(
   item: RoomInboxMessage,
   room: Room | null,
@@ -253,10 +264,3 @@ export function pruneResolved(
     ? data
     : { ...data, waits, mentions };
 }
-/** The message an open Inbox item scrolls to: the one it opened on. A thread's row moves to its newest message as the
- *  thread goes on (one row per thread), and following it scrolled the open thread back down to each new message while
- *  you read up (França). Another item is another workspace (HomeDesk's {#key}), with its own. */
-export const openedFocus = (
-  opened: number | undefined,
-  next: number | undefined,
-) => opened ?? next;

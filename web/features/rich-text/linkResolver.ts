@@ -12,7 +12,7 @@ import { appLinkKey, type AppLink } from "../../../shared/inline/urls";
 
 const PRIVATE: LinkResolution = { kind: "private" };
 const fallbackName = (email: string) =>
-  email === "ai" ? "vibe" : email.split("@")[0] || email;
+  email === "ai" ? "chat" : email.split("@")[0] || email;
 
 /** The answer from the open room's state, without a request; null = the room's state doesn't have it (another room,
  *  a message not loaded, the room itself, whose icon only the server has). */

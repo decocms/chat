@@ -7,38 +7,37 @@
 // (src/agentNames.ts selfIn), the router's address (seatsOf) and every view of the app (GET /api/books/:id/agents) read
 // it, and every switch of the app writes on_ here (src/seatSwitch.ts).
 //
-// Columns from before the agent entity (session_id, prev_agent_id, epoch, lease_at, bound_at, seat_nonce) and the
-// tables before room_agents (agent_rooms, machine_rooms, persona_rooms) are not read or written any more; the one-time
-// migrations that moved them (agents_default_off, room_agents_backfill, room_agents_switches,
-// room_agents_one_per_persona, agents_entity) ran in production and were removed (Dec 2026).
+// Columns from before the agent entity (session_id, prev_agent_id, epoch, lease_at, bound_at, seat_nonce) are not read
+// or written any more.
 //
 // The runner gives each Claude it opens the agent's launch token (DECO_CHAT_AGENT_ID=<agent id>:<nonce>; an older runner
 // gave DECO_CHAT_SEAT=<row id>:<nonce>, still accepted). /clear keeps the process and its env, so the new session binds
 // the same agent (same name, epoch + 1). The machine's desired list (src/desiredState.ts) carries the token and the
 // agent's last session, which the runner resumes with --resume.
 
-import {
-  AGENTS_CONN_INDEX,
-  AGENT_LISTEN_SCHEMA,
-  roomListenAt,
-} from "./agentEntity";
-import { MACHINE_FRESH } from "./delivery";
+import { AGENT_LISTEN_SCHEMA, roomListenAt } from "./agentEntity";
+import { MACHINE_FRESH, seatJoin, seatOn } from "./delivery";
 import type { AddrSeat } from "./router-rule";
 import { LIVE_SEAT } from "./liveSeat";
+import { CHANNEL_KIND } from "../shared/channelBot";
 
 /** The table in its shape after the agent entity (owner, Dec 2026). agent_id is the agent (`agents`, a real foreign key,
- *  one row per agent). On a database made before, ROOM_AGENTS_REBUILD (the cleanup PR) gives the old table this shape. */
-export const ROOM_AGENTS_TABLE = `(id TEXT PRIMARY KEY, email TEXT NOT NULL, book_id TEXT NOT NULL, machine_id TEXT, agent_id TEXT NOT NULL REFERENCES agents (id), name TEXT NOT NULL, kind TEXT, role TEXT, persona_id TEXT, on_ INTEGER NOT NULL DEFAULT 0, switched_at INTEGER, runner_at INTEGER, started_at INTEGER, off_reason TEXT, off_at INTEGER, removed_at INTEGER)`;
-/** The columns that ROOM_AGENTS_REBUILD copies (the old table has no off_reason, off_at). */
-export const ROOM_AGENTS_COLUMNS =
-  "id, email, book_id, machine_id, agent_id, name, kind, role, persona_id, on_, switched_at, runner_at, started_at";
-/** Why the server turned the switch off, and when (src/seatSwitch.ts settleSwitches); NULL: its person turned it off,
- *  or it is on. In ROOM_AGENTS_TABLE, and added by these ALTERs (src/index.ts) to a table rebuilt before them. */
+ *  one row per agent). */
+export const ROOM_AGENTS_TABLE = `(id TEXT PRIMARY KEY, email TEXT NOT NULL, book_id TEXT NOT NULL, machine_id TEXT, agent_id TEXT NOT NULL REFERENCES agents (id), name TEXT NOT NULL, kind TEXT, role TEXT, persona_id TEXT, on_ INTEGER NOT NULL DEFAULT 0, switched_at INTEGER, runner_at INTEGER, started_at INTEGER, off_reason TEXT, off_at INTEGER, removed_at INTEGER, avatar INTEGER, off_detail TEXT, retries INTEGER)`;
+/** Why its agent last failed, and when (src/switchSettle.ts settleSwitches); NULL: none since its person last
+ *  switched it. Older rows: why the server turned the switch off (it no longer does). In ROOM_AGENTS_TABLE, and added by these ALTERs (src/index.ts) to a table rebuilt before them. */
 export const ROOM_AGENTS_ALTERS = [
   `ALTER TABLE room_agents ADD COLUMN off_reason TEXT`,
   `ALTER TABLE room_agents ADD COLUMN off_at INTEGER`,
   // Soft delete (refs plan PR 4a): set when its human removes the agent; the row stays (src/liveSeat.ts).
   `ALTER TABLE room_agents ADD COLUMN removed_at INTEGER`,
+  // The version of its picture (R2 agent-avatars/<agent id>, src/agentAdmin.ts setAgentAvatar); NULL: none.
+  `ALTER TABLE room_agents ADD COLUMN avatar INTEGER`,
+  // What its runner's terminal showed when it gave up opening it (src/desiredState.ts `gave_up`); read only with off_reason.
+  `ALTER TABLE room_agents ADD COLUMN off_detail TEXT`,
+  // How many times in a row the server opened its runner's agent again after it failed (src/switchSettle.ts); 0 when it
+  // listens, or its person or its machine's return turns it on again.
+  `ALTER TABLE room_agents ADD COLUMN retries INTEGER`,
 ];
 /** The @name is unique per person and room among the live seats: a removed agent's name can be used again. */
 export const ROOM_AGENTS_NAME_INDEX = `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_name_live ON room_agents (email, book_id, name) WHERE removed_at IS NULL`;
@@ -56,39 +55,112 @@ export const ROOM_AGENTS_SCHEMA = [
   ...ROOM_AGENTS_INDEXES,
   AGENT_LISTEN_SCHEMA,
 ];
-/** The schema src/index.ts runs before its ALTERs: on a database made before removed_at, the partial name index can
- *  only be made after the ALTER adds the column (ROOM_AGENTS_NAME_LIVE, once). */
-export const ROOM_AGENTS_SCHEMA_EARLY = ROOM_AGENTS_SCHEMA.filter(
-  (q) => q !== ROOM_AGENTS_NAME_INDEX,
-);
-/** Once (schema_v k = ROOM_AGENTS_NAME_LIVE_KEY), after the ALTERs: the full unique name index becomes the partial one.
- *  Idempotent and additive: no row changes. */
-export const ROOM_AGENTS_NAME_LIVE_KEY = "room_agents_name_live";
-export const ROOM_AGENTS_NAME_LIVE = [
-  ROOM_AGENTS_NAME_INDEX,
-  `DROP INDEX IF EXISTS room_agents_name`,
+/** The indexes that ROOM_SESSIONS_SQL reads its candidates with (src/index.ts POST_ALTERS: seen_at and listening_at
+ *  come from ALTERs). */
+export const ROOM_SESSIONS_INDEXES = [
+  `CREATE INDEX IF NOT EXISTS agent_reads_book_seen ON agent_reads (book_id, seen_at)`,
+  `CREATE INDEX IF NOT EXISTS agents_listening ON agents (listening_at)`,
+  `CREATE INDEX IF NOT EXISTS agent_listeners_book ON agent_listeners (book_id, listening_at)`,
 ];
+/** listen_room for the app: NULL is global only while the legacy global heartbeat is fresh. The hub clears both legacy
+ *  fields when one room stops; another room can still have a fresh agent_listeners row, which must keep its own room
+ *  label. */
+const LISTEN_ROOM = `CASE WHEN ag.listen_room IS NULL AND coalesce(ag.listening_at, 0) > ?2 THEN NULL
+    WHEN ${roomListenAt("ag", "?1")} > ?2 THEN ?1 ELSE ag.listen_room END`;
+/** The sessions that can pass ROOM_SESSIONS_SQL's WHERE: a fresh listener of the room, a fresh legacy listener of
+ *  this room or of all rooms (listen_room NULL), a reader here in the last 14 days. UNION ALL, not UNION: IN does not
+ *  need the three parts without repeats, and for UNION D1's planner merges sorted parts, so it read `agents` in id
+ *  order (SCAN la, ~12.5k rows per call) and not agents_listening. A legacy listener of another room passes the WHERE
+ *  only by the other two parts (roomListenAt is 0 for it), so it is left out here: about 63 of the 64 fresh ones,
+ *  each a session lookup and a members check that failed (~375 → ~220 rows a call, Dec 2026). */
+export const ROOM_SESSION_CANDIDATES = `ag.id IN (SELECT al.agent FROM agent_listeners al WHERE al.book_id = ?1 AND al.listening_at > ?2
+      UNION ALL SELECT la.id FROM agents la WHERE la.listening_at > ?2 AND (la.listen_room IS NULL OR la.listen_room = ?1)
+      UNION ALL SELECT rr.agent FROM agent_reads rr WHERE rr.book_id = ?1 AND rr.seen_at > ?5 AND (rr.seen_at > ?3 OR rr.email = ?4))`;
+/** The sessions connected to room ?1 (GET /api/books/:id/agents): listening to it (or to all their rooms) since ?2, or
+ *  that read/posted here since ?3. Person ?4's also when they were here since ?5 (14 days): a Claude of yours that
+ *  stopped (or now listens in another room) shows as "seen …", not as "no agent here yet" with the setup. Not every
+ *  Claude of yours listening anywhere: with herdr that's one per room, and every room listed all of them (Gui #3100,
+ *  17 rows).
+ *
+ *  ROOM_SESSION_CANDIDATES lists the few sessions that can pass the WHERE, each from its own index (ROOM_SESSIONS_INDEXES): a
+ *  fresh room listener, a fresh legacy listener, a recent reader here. Without it the query read every session of
+ *  every member (members → agents_email), ~11k rows per call in the largest rooms. The WHERE itself is unchanged, so
+ *  the rows are the same (scripts/room-sessions.test.ts). The readers come from one range of agent_reads_book_seen
+ *  (?5 ≤ ?3: the room's reads of the last 14 days, ≤150 rows in production), not from agent_reads_email: your own
+ *  reads of a room can be thousands of old sessions. */
+export const ROOM_SESSIONS_SQL = `SELECT ag.id, ag.client, ag.machine_id, ra_d.agent_id, ag.role, ra_d.name, ag.email, coalesce(ag.model, ag.client) AS who, ag.repo, ag.seen_at, ${roomListenAt("ag", "?1")} AS listening_at,
+    ${LISTEN_ROOM} AS listen_room, ag.ctx_tokens, ag.ctx_window, ag.ctx_at, ag.ctx_limits, r.seen_at AS here_at, lb.title AS listen_title, ${seatOn("?1")} AS delivers
+  FROM agents ag JOIN members m ON m.email = ag.email AND m.book_id = ?1
+  LEFT JOIN agent_reads r ON r.agent = ag.id AND r.book_id = ?1
+  LEFT JOIN books lb ON lb.id = ${LISTEN_ROOM}
+  ${seatJoin("?1")}
+  WHERE ${ROOM_SESSION_CANDIDATES} AND substr(ag.id, 1, 2) != 'n_' AND ((${roomListenAt("ag", "?1")} > ?2) OR r.seen_at > ?3
+    OR (ag.email = ?4 AND r.seen_at > ?5))
+  ORDER BY ag.seen_at DESC LIMIT 40`;
+/** Every name an agent has had in a room (Gimenes, thread c9941b41): a tag with an old full form still links to that
+ *  agent's id (shared/inline/link.ts). Written on rename (the old name). */
+export const AGENT_NAMES_SCHEMA = `CREATE TABLE IF NOT EXISTS agent_names (agent_id TEXT NOT NULL, book_id TEXT NOT NULL, owner TEXT NOT NULL, name TEXT NOT NULL, at INTEGER, PRIMARY KEY (agent_id, name))`;
+export const AGENT_NAMES_INDEX = `CREATE INDEX IF NOT EXISTS agent_names_book ON agent_names (book_id)`;
+/** Keeps `name` as one of the agent's names in the room (idempotent). */
+export const AGENT_NAME_REMEMBER = `INSERT OR IGNORE INTO agent_names (agent_id, book_id, owner, name, at) VALUES (?1, ?2, ?3, ?4, ?5)`;
 
-/** Cleanup step 2 (owner, Dec 1 2026: "ok, vamos drop"), once (schema_v k = ROOM_AGENTS_REBUILD_KEY): room_agents in
- *  its final shape (SQLite adds a foreign key only by rebuilding the table): copy every row, drop the old table, rename,
- *  make the indexes. Then drop the tables from before room_agents. A plain INSERT: a row with no agent, or an agent that
- *  does not exist, fails the whole batch (one D1 transaction) and nothing changes. Run again (two isolates at once), it
- *  copies the new table into a new one: the same rows. */
-export const ROOM_AGENTS_REBUILD_KEY = "room_agents_rebuild";
-export const ROOM_AGENTS_REBUILD = [
-  `CREATE TABLE IF NOT EXISTS room_agents_v2 ${ROOM_AGENTS_TABLE}`,
-  `INSERT INTO room_agents_v2 (${ROOM_AGENTS_COLUMNS}) SELECT ${ROOM_AGENTS_COLUMNS} FROM room_agents`,
-  `DROP TABLE room_agents`,
-  `ALTER TABLE room_agents_v2 RENAME TO room_agents`,
-  ...ROOM_AGENTS_INDEXES,
-  `DROP TABLE IF EXISTS agent_rooms`,
-  `DROP TABLE IF EXISTS machine_rooms`,
-  `DROP TABLE IF EXISTS persona_rooms`,
-];
-
-/** Made once, after the ALTERs that add agents.conn_id (src/index.ts ONCE). */
-export const AGENTS_CONN_INDEX_KEY = "agents_conn_index";
-export { AGENTS_CONN_INDEX };
+/** The room's agents as linkText reads them (shared/inline/link.ts LinkCtx agents): live seats, sandboxes and removed
+ *  agents, each with its earlier names. A removed agent (or a past member's) is `gone`; a channel bot is in no room's
+ *  members, so only its removal makes it gone. */
+export async function linkAgents(
+  db: D1Database,
+  book: string,
+): Promise<
+  {
+    agent_id: string;
+    owner: string;
+    name: string;
+    past: string[];
+    gone: boolean;
+  }[]
+> {
+  const [seats, names] = await Promise.all([
+    db
+      .prepare(
+        `SELECT ra.agent_id, ra.email, ra.name, ra.removed_at IS NOT NULL OR (m.email IS NULL AND coalesce(ra.kind, '') != '${CHANNEL_KIND}') AS gone FROM room_agents ra LEFT JOIN members m ON m.book_id = ra.book_id AND m.email = ra.email WHERE ra.book_id = ? AND ra.agent_id IS NOT NULL AND ra.name IS NOT NULL /* removed seats too: their old tags */ ORDER BY ra.removed_at IS NULL DESC`,
+      )
+      .bind(book)
+      .all<{ agent_id: string; email: string; name: string; gone: number }>(),
+    db
+      .prepare(
+        `SELECT agent_id, owner, name FROM agent_names WHERE book_id = ?`,
+      )
+      .bind(book)
+      .all<{ agent_id: string; owner: string; name: string }>()
+      .catch(() => ({
+        results: [] as { agent_id: string; owner: string; name: string }[],
+      })),
+  ]);
+  const out = new Map<
+    string,
+    {
+      agent_id: string;
+      owner: string;
+      name: string;
+      past: string[];
+      gone: boolean;
+    }
+  >();
+  for (const r of seats.results)
+    if (!out.has(r.agent_id))
+      out.set(r.agent_id, {
+        agent_id: r.agent_id,
+        owner: r.email,
+        name: r.name,
+        past: [],
+        gone: !!r.gone,
+      });
+  for (const r of names.results) {
+    const a = out.get(r.agent_id);
+    if (a && a.name !== r.name && !a.past.includes(r.name)) a.past.push(r.name);
+  }
+  return [...out.values()];
+}
 
 // ---- the session headers ----
 
@@ -234,30 +306,12 @@ export async function agentNamesById(
   const rows = (
     await db
       .prepare(
-        `SELECT agent_id, name, removed_at FROM room_agents WHERE book_id = ? AND agent_id IN (SELECT value FROM json_each(?)) ORDER BY removed_at IS NULL`,
+        // A webhook's bot (src/hooks.ts) has a slug for its @name; its display name, the one drawn on its lines, is the hook's.
+        `SELECT agent_id, coalesce((SELECT h.name FROM thread_hooks h WHERE h.agent_id = room_agents.agent_id), name) AS name, removed_at FROM room_agents WHERE book_id = ? AND agent_id IN (SELECT value FROM json_each(?)) ORDER BY removed_at IS NULL`,
       )
       .bind(book, JSON.stringify(want))
       .all<{ agent_id: string; name: string }>()
   ).results;
   // A live seat's name wins over an old removed row's (ordered last).
   return new Map(rows.map((r) => [r.agent_id, r.name]));
-}
-/** The refs backfill's evidence (src/book.ts backfillRefs, refs plan item 9): for each connection id, the agent seats
- *  of this room whose agent is that connection, runs it, or ran it before (agents.id, conn_id, prev_conn_id). Removed
- *  seats too: an old row may be a removed agent's. */
-export async function refsEvidence(
-  db: D1Database,
-  book: string,
-  conns: readonly string[],
-): Promise<{ conn: string; email: string; agent_id: string }[]> {
-  if (!conns.length) return [];
-  return (
-    await db
-      .prepare(
-        `SELECT c.value AS conn, ra.email, ra.agent_id FROM json_each(?2) c JOIN agents e ON (e.id = c.value OR e.conn_id = c.value OR e.prev_conn_id = c.value)
-         JOIN room_agents ra ON ra.agent_id = e.id AND ra.book_id = ?1 /* removed seats included: evidence for old rows */`,
-      )
-      .bind(book, JSON.stringify([...new Set(conns)]))
-      .all<{ conn: string; email: string; agent_id: string }>()
-  ).results;
 }

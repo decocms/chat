@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { untrack } from "svelte";
+  import Avatar from "../../lib/components/Avatar.svelte";
+  import ComposerSlot from "../composer/ComposerSlot.svelte";
+  import { snackbar } from "../snackbar/store";
   import type { Room } from "../../../shared/room";
   import type { SendRoomCommand } from "../../../shared/commands";
   import Button from "../../lib/studio/Button.svelte";
@@ -22,7 +25,6 @@
   import DropdownMenuRadioItem from "../../lib/studio/DropdownMenuRadioItem.svelte";
   import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
   import { SYSTEM_DEVICE } from "./devices";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { meetLink, meetMessage } from "./meet";
   import CameraDialog, { mirrored } from "./CameraDialog.svelte";
   import { isRecorder } from "../../../shared/call";
@@ -96,26 +98,18 @@
   ];
   async function toggleCleanup(key: keyof MicCleanup) {
     if (!(await call.toggleCleanup(key)))
-      showToast(
-        t("Não consegui reabrir o microfone. A call segue como estava."),
-      );
+      showToast(t("Não deu para mudar o microfone."));
   }
   const devices = $derived(call.devices);
   const micLevel = $derived(call.micLevel);
   const hearingMe = $derived(call.hearingMe);
   async function chooseMic(id: string) {
     if (!(await call.chooseMic(id)))
-      showToast(
-        t("Não consegui usar esse microfone. A call segue com o anterior."),
-      );
+      showToast(t("Não deu para trocar o microfone."));
   }
   async function chooseSpeaker(id: string) {
     if (!(await call.chooseSpeaker(id)))
-      showToast(
-        t(
-          "Não consegui tocar o som nessa saída. A call segue no padrão do sistema.",
-        ),
-      );
+      showToast(t("Não deu para trocar a saída de som."));
   }
   const name = (email: string) =>
     (room.names?.[email] ?? email.split("@")[0] ?? "").split(/\s+/)[0];
@@ -128,33 +122,36 @@
   );
   const errors = $derived({
     "": "",
-    mic: t("Não consegui usar o microfone. Libere o acesso no navegador."),
-    failed: t("A call falhou."),
-    dropped: t(
-      "Você saiu da call (a conexão caiu ou você entrou por outra aba).",
-    ),
+    mic: t("Sem acesso ao microfone."),
+    failed: t("Não deu para entrar na call."),
+    dropped: t("Você saiu da call."),
   });
   const notices = $derived({
     "": "",
-    alone: t("Só você está na call: não há ninguém para ver a sua tela."),
-    idle: t(
-      "Sua tela parou de ser compartilhada: ela ficou 10 minutos sem mudar.",
-    ),
+    alone: t("Ninguém mais na call para ver sua tela."),
+    idle: t("Compartilhamento parado por inatividade."),
   });
-  // Every problem or notice of the call is a toast for a few seconds, not a line in the room.
-  let toast = $state<{ text: string; error: boolean; retry: boolean } | null>(
-    null,
-  );
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  // Every problem or notice of the call is a result in the composer's slot for a few seconds, not a line in the room.
   function showToast(text: string, error = true, retry = false) {
-    toast = { text, error, retry };
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (toast = null), 6000);
+    return snackbar.notice(
+      text,
+      6_000,
+      retry
+        ? { label: t("Tentar de novo"), run: () => void call.join() }
+        : undefined,
+      { tone: error ? "failed" : "info" },
+    );
   }
-  onDestroy(() => clearTimeout(toastTimer));
+  const problem = $derived($view.error);
   $effect(() => {
-    const error = $view.error;
-    if (error) showToast(errors[error], true, error !== "mic");
+    void call;
+    if (!problem) return;
+    // Its button joins this call and opens the microphone: it goes with the room, and when the call starts again.
+    const retry = problem !== "mic",
+      id = untrack(() => showToast(errors[problem], true, retry));
+    return () => {
+      if (retry) snackbar.dismiss({ id });
+    };
   });
   $effect(() => {
     const notice = $view.notice;
@@ -356,9 +353,12 @@
           size === "big" ? "object-contain" : "object-cover",
           peer.email === room.me && $mirrored && "-scale-x-100",
         ]}
-      ></video>{:else}<PersonAvatar
-        email={peer.email}
-        version={avatar(peer.email)}
+      ></video>{:else}<Avatar
+        subject={{
+          kind: "person",
+          email: peer.email,
+          version: avatar(peer.email),
+        }}
         size={size === "small" || (size === "grid" && !fill && grid.rows > 1)
           ? "base"
           : !fill || grid.rows > 2
@@ -379,7 +379,7 @@
       ]}
       ><span class="truncate">{name(peer.email)}</span>{#if mutedOf(peer)}<span
           data-call-muted
-          class="flex shrink-0 text-destructive"
+          class="flex shrink-0 text-destructive-text"
           ><Icon icon="microphone-off-01" size={12} /><span class="sr-only"
             >{t("Microfone desligado")}</span
           ></span
@@ -577,9 +577,7 @@
           class="mx-3 mt-2 space-y-2 rounded-xl bg-card p-3 text-card-foreground"
         >
           <p class="m-0 text-xs text-muted-foreground">
-            {t(
-              "O limite de tela deste mês acabou. Abra um Google Meet, cole o link aqui e todo mundo da call recebe.",
-            )}
+            {t("Limite de tela do mês atingido.")}
           </p>
           <div class="flex flex-wrap items-center gap-2">
             <Button
@@ -612,6 +610,15 @@
             >
           </div>
         </div>{/if}
+      <!-- No composer beside the stage (its full screen, the chat hidden): the slot is here, over the controls. -->
+      <div class="relative">
+        <ComposerSlot
+          {t}
+          place="stage"
+          active={full || !!chatHidden}
+          class="absolute bottom-2 z-10"
+        />
+      </div>
       <!-- The controls, like a video app's: microphone and camera, then screen, chat and more, then leave. -->
       <div
         data-call-controls
@@ -824,9 +831,12 @@
       ><span class="shrink-0 font-medium text-foreground"
         >{t("Na call · {n}", { n: peers.length })}</span
       ><span class="flex min-w-0 flex-1 -space-x-1.5"
-        >{#each peers.slice(0, 5) as peer (peer.email)}<PersonAvatar
-            email={peer.email}
-            version={avatar(peer.email)}
+        >{#each peers.slice(0, 5) as peer (peer.email)}<Avatar
+            subject={{
+              kind: "person",
+              email: peer.email,
+              version: avatar(peer.email),
+            }}
             size="xs"
             class="ring-2 ring-background"
           />{/each}</span
@@ -837,37 +847,6 @@
         onclick={() => call.join()}
         ><Icon icon="phone" size={14} />{t("Entrar na call")}</Button
       >{/if}
-  </div>{/if}
-{#if toast}<div
-    data-call-toast
-    role={toast.error ? "alert" : "status"}
-    class={[
-      // Low, just over the composer: the chat stays readable. Phones keep it over their composer; on the stage it
-      // stays over the round controls.
-      staged && $view.phase === "in" ? "bottom-24" : "bottom-24 md:bottom-6",
-      "fixed left-1/2 z-[60] flex w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-xl bg-foreground py-2 pr-2 pl-3.5 font-sans text-sm text-background shadow-lg",
-    ]}
-  >
-    <Icon
-      icon={toast.error ? "alert-circle" : "info-circle"}
-      size={16}
-      class={toast.error ? "shrink-0 text-destructive" : "shrink-0"}
-    />
-    <p class="m-0 min-w-0 flex-1">{toast.text}</p>
-    {#if toast.retry}<Button
-        size="sm"
-        variant="secondary"
-        class="shrink-0 rounded-full"
-        onclick={() => {
-          toast = null;
-          call.join();
-        }}>{t("Tentar de novo")}</Button
-      >{/if}
-    <IconButton
-      label={t("Fechar")}
-      class="size-8 shrink-0 rounded-full text-background hover:bg-background/15 hover:text-background"
-      onclick={() => (toast = null)}><Icon icon="x" size={14} /></IconButton
-    >
   </div>{/if}
 <CameraDialog
   bind:open={cameraOpen}

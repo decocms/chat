@@ -2,6 +2,7 @@
 // and isomorphic: the browser (web/app/roomStore.ts, the ws-me data flow) and the CLI use the same rules, so a
 // replica built in either place is the same room. No Svelte, no DOM, no node: imports here.
 import type { Room, RoomEvent, Message, Ack, FilesPatch } from "../room";
+import { unreadLine } from "../threadForYou";
 
 /** The threads after a patch: the changed ones replace theirs, in the Book's order (an id not in it is gone).
  *  null when the order names a thread the room does not have. */
@@ -27,15 +28,9 @@ export function mergeFiles(
     ...(files ?? []).filter((f) => !out.has(f.id)),
   ].sort((a, b) => b.ts - a.ts);
 }
-/** A message that makes its thread unread for `me` (the same rule as Book.unreadThreads): not your own words, not a
- *  quiet line, not a reminder for someone else. An agent's line counts, your own Claude's too. */
-export function countsAsUnread(
-  message: Pick<Message, "author" | "kind" | "quiet" | "for_who">,
-  me: string,
-) {
-  if (message.author === me && !message.kind) return false;
-  return !message.quiet && (!message.for_who || message.for_who === me);
-}
+/** A message that makes its thread unread (bold) for `me`: the one rule of the room and the replica
+ *  (shared/threadForYou.ts unreadLine). */
+export const countsAsUnread = unreadLine;
 /** The room without `thread` among its unread ones: the thread is on screen. */
 export function readThread(room: Room, thread: string): Room {
   return room.unread?.includes(thread)
@@ -60,6 +55,36 @@ export function wholeThreads(
     return count !== undefined && (held.get(thread) ?? 0) >= count;
   });
 }
+/** An edit or a reaction can bring one old message of a thread that this copy has from a later message on, or not at
+ *  all. Alone it would make a hole: the pages before it come, the ones after it never do. It comes with its page. */
+function leavesHole(room: Room, m: Message): boolean {
+  if (m.id > (room.countsAt ?? 0)) return false;
+  const first = room.messages.find((held) => held.thread === m.thread);
+  return first ? m.id < first.id : !!room.counts?.[m.thread];
+}
+/** The newest messages that a state has of the thread it was asked for (Book.roomWindow). */
+const WINDOW = 60;
+/** The messages of a resume that join the room: not the ones that leave a hole, but the asked thread's window does. */
+function resumedMessages(room: Room, state: Pick<Room, "messages" | "counts">) {
+  const have = new Set(room.messages.map((m) => m.id)),
+    rows = new Map<string, number[]>();
+  for (const m of state.messages)
+    rows.set(m.thread, [...(rows.get(m.thread) ?? []), m.id]);
+  /** Where the window of a thread starts, if the state has that window. */
+  const start = (thread: string) => {
+    const ids = rows.get(thread)!.sort((a, b) => a - b);
+    return ids.length >= Math.min(WINDOW, state.counts?.[thread] ?? 0)
+      ? (ids.at(-WINDOW) ?? ids[0]!)
+      : Infinity;
+  };
+  const from = new Map(
+    [...rows.keys()].map((thread) => [thread, start(thread)]),
+  );
+  return state.messages.filter(
+    (m) =>
+      have.has(m.id) || m.id >= from.get(m.thread)! || !leavesHole(room, m),
+  );
+}
 export function reduceRoom(
   current: Room | null,
   event: RoomEvent,
@@ -77,7 +102,7 @@ export function reduceRoom(
       ...rest
     } = event;
     const messages = new Map(current.messages.map((m) => [m.id, m]));
-    for (const m of event.messages) messages.set(m.id, m);
+    for (const m of resumedMessages(current, event)) messages.set(m.id, m);
     const fresh = new Set((event.acks ?? []).map((a) => a.msg_id));
     // ed=1 resume: only the changed threads came. One the room lacks (it should not happen): keep ours, and no eh,
     // so the next open gets them whole.
@@ -123,14 +148,32 @@ export function reduceRoom(
   const updateMessage = (msgId: number, patch: Partial<Message>) =>
     s.messages.map((m) => (m.id === msgId ? { ...m, ...patch } : m));
   switch (event.t) {
+    case "threadFollow": {
+      const unread = (s.unread ?? []).filter(
+        (thread) => !event.dismissed.includes(thread),
+      );
+      if (event.unread && !unread.includes(event.unread))
+        unread.push(event.unread);
+      return {
+        ...s,
+        dismissedThreads: event.dismissed,
+        unread,
+      };
+    }
     case "msg": {
       if (s.messages.some((m) => m.id === event.m.id)) return s;
+      if (leavesHole(s, event.m)) return s;
       // A new line in a thread makes it unread (Book.unreadThreads); the session drops the thread you look at.
       const unread =
-        countsAsUnread(event.m, s.me) && !s.unread?.includes(event.m.thread)
+        countsAsUnread(event.m, s.me) &&
+        !s.dismissedThreads?.includes(event.m.thread) &&
+        !s.unread?.includes(event.m.thread)
           ? { unread: [...(s.unread ?? []), event.m.thread] }
           : {};
-      return { ...s, messages: [...s.messages, event.m], ...unread };
+      const messages = [...s.messages, event.m];
+      if (event.m.id < (s.messages.at(-1)?.id ?? 0))
+        messages.sort((a, b) => a.id - b.id);
+      return { ...s, messages, ...unread };
     }
     case "msgCard":
       return {
@@ -211,6 +254,11 @@ export function reduceRoom(
       return { ...s, docNotes: event.notes };
     case "briefs":
       return { ...s, briefs: event.briefs };
+    // Not a part of the room's copy: your scheduled messages have their own store (web/features/schedule/store.ts).
+    case "scheduled":
+      return s;
+    case "approveRules":
+      return { ...s, approveRules: event.rules };
     case "doc": {
       const docs = { ...s.docs };
       if (event.stale) {
@@ -229,6 +277,9 @@ export function reduceRoom(
           ...(event.title ? { title: event.title } : {}),
           ...(event.folder ? { folder: event.folder } : {}),
           ...(event.summary ? { summary: event.summary } : {}),
+          ...(event.archived !== undefined
+            ? { archived: event.archived ?? undefined }
+            : {}),
         },
       };
     case "suggestions":
@@ -265,6 +316,9 @@ export function reduceRoom(
         filesN:
           (s.filesN ?? s.files?.length ?? 0) +
           ((s.files ?? []).some((f) => f.id === event.file.id) ? 0 : 1),
+        ...(event.msg
+          ? { fileMsgs: { ...s.fileMsgs, [event.file.id]: event.msg } }
+          : {}),
       };
     case "filesPatch":
       // Never sets filesAll: a short list gets the changed files and stays short.

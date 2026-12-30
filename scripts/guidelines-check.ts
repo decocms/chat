@@ -2,7 +2,6 @@
 // a failing check. Old code breaks some rules, so the counts per rule and file
 // are a ratchet in scripts/data/guidelines-baseline.json: a new violation or a
 // higher count fails, and a lower count asks for a lower baseline (`--update`).
-import { LEGACY_PLUGIN_DIR } from "../shared/legacy";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 
@@ -16,7 +15,8 @@ export type Rule =
   | "markdown-file"
   | "markdown-link"
   | "folder-map"
-  | "native-icon";
+  | "native-icon"
+  | "avatar";
 export type Violation = {
   rule: Rule;
   file: string;
@@ -42,7 +42,6 @@ const MARKDOWN_ALLOWED = [
   /^AGENTS\.md$/,
   /^docs\/[^/]+\.md$/,
   /^claude-plugin\/commands\/[^/]+\.md$/,
-  new RegExp(`^${LEGACY_PLUGIN_DIR}/commands/[^/]+\\.md$`),
   /^claude-plugin\/skills\/[^/]+\/SKILL\.md$/,
   /^herdr-plugin\/README\.md$/,
   /^tray\/README\.md$/,
@@ -98,6 +97,12 @@ const isSvelteSource = (path: string) =>
   !/(?:^|\/)vite\.config\.ts$/.test(path) &&
   !path.endsWith(".d.ts");
 
+/** The files that may draw an avatar tile: the one Avatar component and the design system's own parts. */
+const AVATAR_DRAWERS = new Set([
+  "web/lib/components/Avatar.svelte",
+  "web/lib/studio/AvatarTile.svelte",
+]);
+
 /** The app proper: features, lib, app and the root files of web/. */
 const isAppSource = (path: string) =>
   isSvelteSource(path) &&
@@ -132,6 +137,15 @@ export function auditSvelte(path: string, text: string): Violation[] {
     // Icons come only from the design system (AGENTS.md): type="search" makes the browser draw its own ✕.
     if (path.endsWith(".svelte") && /\btype=["']search["']/.test(line))
       add("native-icon", i);
+    // One avatar component (Gimenes): only lib/components/Avatar.svelte draws the tile, after avatarOf picked the picture.
+    if (
+      isAppSource(path) &&
+      !AVATAR_DRAWERS.has(path) &&
+      /["'][^"']*\/studio\/Avatar(?:Tile|Root|Image|Fallback)\.svelte["']/.test(
+        line,
+      )
+    )
+      add("avatar", i);
     if (
       path !== "web/styles.ts" &&
       /(?:import\s*\(?\s*|from\s+)["'][^"']+\.css(?:\?[^"']*)?["']/.test(line)

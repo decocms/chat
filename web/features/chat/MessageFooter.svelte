@@ -5,16 +5,92 @@
 </script>
 
 <script lang="ts">
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import type { ChatBridge } from "../../app/chatTypes";
-  import type { MessageFooter } from "./model";
-  import { agentOf, prettyModel } from "./model";
+  import type { ChatActions } from "../../app/chatTypes";
+  import type { MessageFooter, MessageStatus } from "./model";
+  import {
+    RESUME_TRIES,
+    agentOf,
+    agentOfPerson,
+    footerFaces,
+    isBotOwner,
+    prettyModel,
+  } from "./model";
   import { agentMark } from "../../lib/components/agent";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
   import AvatarStack from "../../lib/components/AvatarStack.svelte";
+  import ReaderFace from "./ReaderFace.svelte";
   import Button from "../../lib/studio/Button.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
   import { onDestroy } from "svelte";
-  let { footer, vb }: { footer: MessageFooter; vb: ChatBridge } = $props();
+  let {
+    footer,
+    vb,
+    onresume,
+    agentSwitch,
+    onopen,
+    fresh,
+  }: {
+    footer: MessageFooter;
+    vb: ChatBridge;
+    /** "Pedir de novo": replies to the message with "@<agent> retoma isto?" (Message). Resolves false when it did not go. */
+    onresume?: (status: MessageStatus) => Promise<boolean>;
+    agentSwitch?: ChatActions["agentSwitch"];
+    /** Opens the thread that an agent took a message to. */
+    onopen?: (thread: string) => void;
+    /** The faces (`agent|email`) that came after the first draw: they fade in. */
+    fresh?: (face: string) => boolean;
+  } = $props();
+  const doing = $derived(footer.statuses.filter((s) => s.kind === "doing"));
+  const others = $derived(
+    footer.statuses.filter((s) => s.kind !== "doing" && s.kind !== "blocked"),
+  );
+  // Another person's agent that stopped (stopped.ts): one line; more are a number. Yours is in the composer's slot.
+  const paused = $derived(
+    footer.statuses.filter((status) => status.kind === "blocked"),
+  );
+  // What the working line says, on one line: one agent by its name; more are a number, their names are in the list.
+  const work = $derived.by(() => {
+    const [one] = doing;
+    if (!one) return null;
+    const alone = doing.length === 1,
+      epic = doing.every((s) => s.work?.epic?.id === one.work?.epic?.id)
+        ? one.work?.epic
+        : undefined,
+      task = epic ? undefined : one.work?.task,
+      nth = alone ? one.on?.nth : undefined;
+    const says = epic
+      ? vb.t(alone ? "está trabalhando em" : "estão trabalhando em")
+      : nth
+        ? `${vb.t("está fazendo a {n}ª mensagem", { n: nth })}${task ? ":" : ""}`
+        : task
+          ? vb.t(alone ? "está fazendo:" : "estão fazendo:")
+          : doing.every((s) => s.work?.elsewhere)
+            ? vb.t(alone ? "está trabalhando nisso" : "estão trabalhando nisso")
+            : alone
+              ? vb.t("está fazendo isso")
+              : vb.t("estão fazendo isso");
+    return {
+      who: alone ? who(one.ack) : vb.t("{n} agentes", { n: doing.length }),
+      mark: agentMark(one.ack.kind || one.ack.who),
+      says,
+      epic,
+      task,
+      ts: alone && !epic && !task ? one.ack.ts : 0,
+    };
+  });
+  // One try at a time: the button waits for the room's answer; the room's copy of the reply then turns the line to
+  // "está fazendo isso" (model.ts resumeStatuses).
+  let asking = $state(false);
+  async function resume(status: MessageStatus) {
+    if (asking || !onresume) return;
+    asking = true;
+    try {
+      await onresume(status);
+    } finally {
+      asking = false;
+    }
+  }
   let opened = $state(false),
     hovered = $state(false),
     focused = $state(false),
@@ -65,10 +141,20 @@
   });
   // The popover's two groups, people first; their labels show only when both are there.
   const people = $derived(footer.readers.filter((r) => r.receipt.person));
+  // An agent at work on a message of this run has its own row.
   const agentReaders = $derived(
-    footer.readers.filter((r) => !r.receipt.person),
+    footer.readers.filter(
+      ({ receipt }) =>
+        !receipt.person &&
+        !doing.some(
+          ({ ack }) =>
+            agentOf(ack) === agentOf(receipt) && ack.email === receipt.email,
+        ),
+    ),
   );
-  const agentCount = $derived(agentReaders.length + footer.passed.length);
+  const agentCount = $derived(
+    agentReaders.length + footer.passed.length + doing.length,
+  );
   type AgentRow = {
     name?: string | null;
     who: string;
@@ -78,6 +164,9 @@
   /** An agent's name as its parts, in the language's order ("claude-3 de Ana", "Ana's claude-3"): the app's
    *  "{via} de {who}" with the agent cut out, so the person's part can be muted. */
   const agentName = (row: AgentRow) => {
+    // A bot has no person part (agentOfPerson).
+    if (isBotOwner(row.email))
+      return { before: "", agent: row.name || prettyModel(row.who), after: "" };
     const [before = "", after = ""] = vb
       .t("{via} de {who}", { via: "\u0000", who: vb.name(row.email) })
       .split("\u0000");
@@ -85,31 +174,8 @@
   };
   const read = $derived(footer.readers.filter((r) => r.read).length);
   // Readers and the agents that looked and passed, one face each.
-  const faces = $derived([
-    ...footer.readers.map((r) => ({
-      who: agentOf(r.receipt),
-      kind: r.receipt.kind || r.receipt.who,
-      email: r.receipt.email,
-      read: r.read as boolean | undefined,
-      person: !!r.receipt.person,
-    })),
-    ...footer.passed
-      .filter(
-        (p) =>
-          !footer.readers.some(
-            (r) =>
-              agentOf(r.receipt) === agentOf(p.ack) &&
-              r.receipt.email === p.ack.email,
-          ),
-      )
-      .map((p) => ({
-        who: agentOf(p.ack),
-        kind: p.ack.kind || p.ack.who,
-        email: p.ack.email,
-        read: undefined as boolean | undefined,
-        person: false,
-      })),
-  ]);
+  // Two or more at work: their faces too, so the list that names them opens.
+  const faces = $derived(footerFaces(footer, doing.length > 1));
   const STACK = 3;
   const stack = $derived(faces.slice(0, STACK));
   const more = $derived(Math.max(0, faces.length - STACK));
@@ -122,10 +188,7 @@
   );
   /** An agent with its person, as its messages sign: "claude-3 de Ana" (its @name here), or the model on older rows. */
   const who = (row: { name?: string | null; who: string; email: string }) =>
-    vb.t("{via} de {who}", {
-      via: row.name || prettyModel(row.who),
-      who: vb.name(row.email),
-    });
+    agentOfPerson(vb, row.name || prettyModel(row.who), row.email);
   /** A reader's name: a person's own ("Ana"), an agent's with its person ("claude-3 de Ana"). */
   const readerName = (reader: MessageFooter["readers"][number]) =>
     reader.receipt.person ? vb.name(reader.receipt.email) : who(reader.receipt);
@@ -144,32 +207,47 @@
     }
     return vb.t("Visto por {names}", { names: list });
   });
-  const label = $derived(
-    seenBy && read < footer.readers.length
-      ? `${seenBy} · ${count}`
-      : seenBy || count,
+  const partial = $derived(
+    footer.readers
+      .filter((r) => r.upTo)
+      .map((r) => `${readerName(r)} ${readState(r)}`),
   );
+  const label = $derived(
+    [
+      seenBy && read < footer.readers.length
+        ? `${seenBy} · ${count}`
+        : seenBy || count,
+      ...partial,
+    ].join(" · "),
+  );
+  /** Whether a reader read it, or how far in the run. */
+  function readState(reader: MessageFooter["readers"][number]) {
+    if (reader.read) return vb.t("leu");
+    if (reader.upTo)
+      return reader.upTo === 1
+        ? vb.t("leu só a 1ª")
+        : vb.t("leu até a {n}ª", { n: reader.upTo });
+    return vb.t(reader.receipt.person ? "leu em parte" : "recebeu");
+  }
 </script>
 
 <!-- A row's face in the popover, 20px: a person's own avatar, or an agent's ✻ tile with its person in the corner, as
      the messages draw them. -->
-{#snippet rowAvatar(email: string, agent?: AgentRow)}{#if !agent}<PersonAvatar
-      data-avatar="person"
+{#snippet rowAvatar(email: string, agent?: AgentRow)}{#if !agent}<Avatar
+      subject={{ kind: "person", email, version: vb.avatarVersion(email) }}
       size="xs"
+      data-avatar="person"
       class="size-5 shrink-0"
-      {email}
-      version={vb.avatarVersion(email)}
     />{:else}<span class="relative size-5 shrink-0"
-      ><AgentMark
-        via={agent.kind || agent.who}
-        tint
+      ><Avatar
+        subject={{ kind: "agent", via: agent.kind || agent.who }}
         size="xs"
+        tint
         class="size-5 text-[10px]"
-      /><PersonAvatar
-        data-avatar="person"
+      /><Avatar
+        subject={{ kind: "person", email, version: vb.avatarVersion(email) }}
         size="3xs"
-        {email}
-        version={vb.avatarVersion(email)}
+        data-avatar="person"
         class="absolute -right-1 -bottom-1 size-3 ring-[1.5px] ring-popover"
       /></span
     >{/if}{/snippet}
@@ -207,15 +285,7 @@
     )}{@render rowName(
       reader.receipt.email,
       reader.receipt.person ? undefined : reader.receipt,
-    )}<span
-      >{vb.t(
-        reader.read
-          ? "leu"
-          : reader.receipt.person
-            ? "leu em parte"
-            : "recebeu",
-      )}</span
-    >
+    )}<span>{readState(reader)}</span>
   </div>{/snippet}
 
 <!-- Esc closes it also when only the pointer opened it (the stack has no focus then). -->
@@ -229,29 +299,63 @@
   }}
 />
 
-{#snippet oneFace(face: (typeof faces)[number])}<span
-    data-reader-read={face.read}
-    data-reader-person={face.person || undefined}
-    class="relative inline-flex"
-    >{#if face.person}<PersonAvatar
-        data-avatar="person"
-        size="xs"
-        class="size-4 ring-[1.5px] ring-background"
-        email={face.email}
-        version={vb.avatarVersion(face.email)}
-      />{:else}<!-- As in the messages: the agent's ✻ tile, its person in the corner (bottom-left here, where the next face never covers it). --><AgentMark
-        size="xs"
-        tint
-        via={face.kind}
-        class="size-4 text-[8px] ring-[1.5px] ring-background"
-      /><PersonAvatar
-        data-avatar="person"
-        size="3xs"
-        class="absolute -bottom-0.5 -left-0.5 size-2 ring-1 ring-background"
-        email={face.email}
-        version={vb.avatarVersion(face.email)}
-      />{/if}</span
-  >{/snippet}
+{#snippet oneFace(face: (typeof faces)[number])}<ReaderFace
+    {face}
+    {vb}
+    fresh={fresh?.(`${face.who}|${face.email}`)}
+  />{/snippet}
+
+<!-- The agents at work: always one line, cut with "…", so it never makes the row taller. The task's place stays whole. -->
+{#snippet doingLine()}{#if work}<span
+      data-ack-state="doing"
+      class="flex min-w-0 items-center gap-1"
+      title={[work.who, work.says, work.epic?.title ?? work.task?.title]
+        .filter(Boolean)
+        .join(" ")}
+      ><span
+        aria-hidden="true"
+        data-ack-mark
+        class="inline-block shrink-0 animate-spin motion-reduce:animate-none"
+        >{work.mark}</span
+      ><span
+        class={[
+          "min-w-8 truncate",
+          // On a narrow screen the name is cut before what it does ("está fazendo a 1ª mensagem").
+          !work.epic && !work.task && "shrink-[999]",
+        ]}>{work.who}</span
+      ><span class="min-w-0 truncate"
+        >{work.says}{#if work.epic}{@const epic = work.epic}{" "}<button
+            type="button"
+            data-working-epic={epic.id}
+            class="cursor-pointer border-0 bg-transparent p-0 font-sans font-medium text-inherit underline decoration-current/40 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            onclick={() => onopen?.(epic.id)}>{epic.title}</button
+          >{:else if work.task}{" "}<span data-working-task class="font-medium"
+            >{work.task.title}</span
+          >{/if}{#if work.ts}<span class="max-md:hidden"
+            >{" "}·
+            <time title={vb.dateTime?.(work.ts)}>{vb.ago(work.ts)}</time></span
+          >{/if}</span
+      >{#if work.task}<span class="shrink-0"
+          >· {vb.t("{i} de {n}", { i: work.task.k, n: work.task.n })}</span
+        >{/if}</span
+    >{/if}{/snippet}
+
+<!-- One line too, cut with "…". A phone has room for the words only in two short lines: both fit in the line's 24 px. -->
+{#snippet pausedLine()}{#if paused[0]}{@const says = vb.t(
+      "{who} está em pausa",
+      {
+        who: who(paused[0].ack),
+      },
+    )}<span
+      data-ack-state="blocked"
+      data-agent-notice="paused"
+      class="flex min-w-0 items-center gap-2"
+      ><span
+        class="min-w-0 max-md:line-clamp-2 max-md:text-[11px] max-md:leading-3 md:truncate"
+        title={says}>⏸ {says}</span
+      >{#if paused.length > 1}<span class="shrink-0">+{paused.length - 1}</span
+        >{/if}</span
+    >{/if}{/snippet}
 
 {#snippet check()}<span
     aria-hidden="true"
@@ -262,44 +366,63 @@
 
 <div
   data-message-footer
-  class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+  class={[
+    "flex items-center justify-end gap-2 text-xs text-muted-foreground",
+    // "Pedir de novo" is never cut: it may take a second line.
+    others.length > 0 && "flex-wrap",
+  ]}
 >
-  {#each footer.statuses as status (`${agentOf(status.ack)}|${status.ack.email}`)}
+  {#if doing.length}{@render doingLine()}{/if}{@render pausedLine()}
+  {#each others as status (`${agentOf(status.ack)}|${status.ack.email}|${status.on?.id ?? 0}`)}
     <span
       data-ack-state={status.kind}
-      class={status.kind === "blocked"
-        ? "whitespace-pre-wrap break-words text-warning"
+      class={status.kind === "waiting"
+        ? "min-w-0 truncate"
         : "whitespace-pre-wrap break-words"}
+      title={status.kind === "waiting"
+        ? vb.t("aguardando {who}", {
+            who: status.owners.map(vb.name).join(", "),
+          })
+        : undefined}
     >
-      {#if status.kind === "blocked"}⏸ {vb.t("{who} espera você no terminal", {
-          who: who(status.ack),
-        })}{status.ack.note ? `: ${status.ack.note}` : ""}
-      {:else if status.kind === "doing"}<span
-          aria-hidden="true"
-          data-ack-mark
-          class="inline-block animate-spin motion-reduce:animate-none"
-          >{agentMark(status.ack.kind || status.ack.who)}</span
-        >
-        {vb.t("{who} está fazendo isso", {
-          who: who(status.ack),
-        })}
-      {:else if status.kind === "waiting"}⏳ {vb.t("aguardando {who}", {
+      {#if status.kind === "waiting"}⏳ {vb.t("aguardando {who}", {
           who: status.owners.map(vb.name).join(", "),
         })}
       {:else}– {vb.t("{who} parou", {
           who: who(status.ack),
-        })}{/if}
-      {#if ["blocked", "doing", "idle"].includes(status.kind)}
+        })}{/if}{#if status.on}{` · ${vb.t("{n}ª mensagem", { n: status.on.nth })}`}{/if}
+      {#if status.resume && status.resume.tries >= RESUME_TRIES}
+        · <span data-resume-unanswered>{vb.t("sem resposta")}</span
+        >{:else if status.kind !== "waiting"}
         · <time title={vb.dateTime?.(status.ack.ts)}
           >{vb.ago(status.ack.ts)}</time
         >{/if}
     </span>
+    <!-- Only under your own request (resumeStatuses): ask the agent again, or turn it on when it is yours and off. -->
+    {#if status.resume && onresume}{#if agentSwitch?.off(status.ack)}<Button
+          variant="outline"
+          size="xs"
+          data-resume="turn-on"
+          onclick={() => agentSwitch?.turnOn(status.ack)}
+          >{vb.t("Ligar {agent}", {
+            agent: status.ack.name || prettyModel(status.ack.who),
+          })}</Button
+        >{:else}<Button
+          variant="outline"
+          size="xs"
+          data-resume="ask"
+          disabled={asking}
+          onclick={() => resume(status)}
+          ><Icon icon="refresh-cw-01" size={12} />{vb.t(
+            "Pedir de novo",
+          )}</Button
+        >{/if}{/if}
   {/each}
   {#if faces.length}
     <div
       role="group"
       aria-label={label}
-      class="relative"
+      class="relative shrink-0"
       bind:this={group}
       onpointerenter={() => {
         stay();
@@ -343,7 +466,7 @@
              top of the one to its left, then +X, then the ✓✓ on top, tucked into
              the last one's bottom-right. Each face's agent badge sits at its
              bottom-left, so the face to its right never covers it. -->
-        <!-- On a phone, one face and "+N": less to cover on a narrow screen. 16px faces (xs): they hang in the 24px gap under the message (Message). -->
+        <!-- On a phone, one face and "+N": less to cover on a narrow screen. 16px faces (xs): alone under a message, they are a 16px line (Message). -->
         <AvatarStack
           size="xs"
           class="max-md:hidden"
@@ -410,7 +533,23 @@
                         vb.t("Agents"),
                       )}{/if}{#each agentReaders as reader (`${agentOf(reader.receipt)}|${reader.receipt.email}`)}{@render readerRow(
                         reader,
-                      )}{/each}{#each footer.passed as status (`${agentOf(status.ack)}|${status.ack.email}`)}<div
+                      )}{/each}{#each doing as status, i (i)}<div
+                        data-ack-state="doing"
+                        data-reader-row="agent"
+                        class="flex items-center gap-2"
+                      >
+                        {@render rowAvatar(
+                          status.ack.email,
+                          status.ack,
+                        )}{@render rowName(status.ack.email, status.ack)}<span
+                          >{status.on
+                            ? vb.t("fazendo a {n}ª", { n: status.on.nth })
+                            : vb.t("fazendo")}{#if status.ack.ts}{" "}·
+                            <time title={vb.dateTime?.(status.ack.ts)}
+                              >{vb.ago(status.ack.ts)}</time
+                            >{/if}</span
+                        >
+                      </div>{/each}{#each footer.passed as status (`${agentOf(status.ack)}|${status.ack.email}`)}<div
                         data-ack-state={status.kind}
                         data-reader-row="agent"
                         class="flex items-center gap-2"

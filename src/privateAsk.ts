@@ -16,9 +16,18 @@ export const ASK_OPENER = new RegExp(`^(${ASK_OPENERS.join("|")})`);
 /** A permission ask, the one kind "Aprovar tudo" approves; not a ❓ question. */
 export const isPermissionAsk = (text: string) => PERMISSION_OPENERS.some((o) => text.startsWith(o));
 
+/** The `id` that `post` answers for a permission ask that "Aprovar tudo" approved (Book.agentPost): no message was
+ *  stored (Dex: a record per tool call filled the chat). A hook before 1.10.14 still waits on it: permission_wait
+ *  answers "allow" while the setting is on, and closeAsk finds no message. Never the id of a real message. */
+export const AUTO_APPROVED_ID = -1;
+
+/** "Aprovar tudo" from `users.auto_approve` (Gimenes, Dec 2026: on by default): NULL (never touched) or no row is on,
+ *  1 is on, and only 0 (turned off in Settings → Account) is off. Every reader of the column uses this. */
+export const autoApproveOn = (v: number | null | undefined) => v !== 0;
+
 /** How the `post` tool sends a hook's question when "Aprovar tudo" may apply (src/agent.ts, Gimenes thread 5295eb60):
- *  a permission ask (`eligible`) of a person with it on goes out approved and silent (send(true)); with it off, or if
- *  reading the setting or the silent post fails, it goes out as the usual ask (send(false)), which notifies. */
+ *  a permission ask (`eligible`) of a person with it on is approved with no message (send(true)); with it off, or if
+ *  reading the setting or that call fails, it goes out as the usual ask (send(false)), which notifies. */
 export async function sendAsk<T extends { ok: boolean }>(eligible: boolean, autoOn: () => Promise<boolean>, send: (autoApproved: boolean) => Promise<T>): Promise<T> {
   const auto = eligible && (await autoOn().catch(() => false));
   const posted = auto ? await send(true).catch(() => null) : null;
@@ -50,6 +59,12 @@ export const BACKFILL_SQL = [
   `UPDATE messages SET private_to = author WHERE private_to IS NULL AND ${ASK_SQL("messages")}`,
   `UPDATE messages SET private_to = author WHERE private_to IS NULL AND kind IS NULL AND reply_to IN (SELECT q.id FROM messages q WHERE ${ASK_SQL("q")} AND q.author = messages.author)`,
 ];
+
+/** Acks as one viewer reads them: what a blocked agent stopped at (its note: a command, a path) is its person's alone.
+ *  Everyone else sees only that it is paused. An empty viewer reads no note. No reason is null, never "": the native
+ *  apps write ": <note>" for any text. */
+export const acksFor = <A extends { email: string; note: string | null }>(acks: readonly A[], viewer: string): A[] =>
+  acks.map((a) => (a.note !== null && (!a.note || a.email !== viewer) ? { ...a, note: null } : a));
 
 /** The sockets a message goes to: everyone's for the room's own, only its owner's for a private one. */
 export const recipients = <S>(sockets: readonly S[], emailOf: (s: S) => string, privateTo: string | null) =>

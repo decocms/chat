@@ -4,21 +4,26 @@
 </script>
 
 <script lang="ts">
+  import { roomIconUrl } from "../../../shared/avatar";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { visibleMessage } from "../chat/privacy";
-  import { lastEditable } from "../chat/model";
+  import { isBot, lastEditable } from "../chat/model";
   import { startEditing } from "../chat/editing";
   import { roomHasThread } from "../../../shared/call";
-  import { COMPOSER_FRAME } from "./shape";
+  import { COMPOSER_COVERS, COMPOSER_FRAME } from "./shape";
+  import ComposerSlot from "./ComposerSlot.svelte";
   import { foldHandle } from "../../../shared/mention";
   import { browserSpeech } from "./speech";
   import { browserFireCapture } from "./fireAudio";
+  import type { VoiceIssue, VoiceRecording } from "../voice/recorder";
+  import { VOICE_MAX_MS } from "../../../shared/composition";
   import { onDestroy, onMount, untrack } from "svelte";
   import { get } from "svelte/store";
+  import { snackbar } from "../snackbar/store";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import type { ComposerProps } from "./types";
   import type { PendingAttachment } from "./model";
   import {
-    FILE_ACCEPT,
     knownMention,
     mentionInvitesIn,
     mentionPicks,
@@ -31,23 +36,25 @@
     appLinksIn,
     quoteSnippet,
     composerError,
+    composerLine,
+    composedText,
+    goesAsFile,
   } from "./model";
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
-  import Badge from "../../lib/studio/Badge.svelte";
-  import Avatar from "../../lib/studio/Avatar.svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Chip from "../../lib/studio/Chip.svelte";
-  import RoomMark from "../room-sidebar/RoomMark.svelte";
   import OrphanDrafts from "./OrphanDrafts.svelte";
   import ChatField from "./ChatField.svelte";
   import { linkResolver } from "../rich-text/linkResolver";
   import PollCreateDialog from "./PollCreateDialog.svelte";
   import ComposerMenuItems from "./ComposerMenuItems.svelte";
+  import MentionOptions from "./MentionOptions.svelte";
   import AttachmentCards from "./AttachmentCards.svelte";
+  import { createTypingSender, typingLine } from "./typing";
+  import TypingLine from "./TypingLine.svelte";
+  import { previewImage } from "../../../shared/composition";
   let {
     room,
     thread,
@@ -61,20 +68,69 @@
     rooms = [],
     colleagues = [],
     hidden = false,
+    placeholder,
+    typing = [],
+    sendTyping,
     speechFactory,
     mediaFactory,
     voice: voicePort,
+    voiceMessages = true,
+    onvoiceback,
     onsend,
+    suggestions = "field",
+    needs = [],
+    card,
+    answering = false,
+    covered = false,
+    schedule,
   }: ComposerProps = $props();
   const entry = untrack(() =>
     drafts.entry({ account: room.me, roomId: room.id, thread }),
   );
   const draft = entry.state;
   const uid = $props.id();
+  // Yours to the others (typing.start / typing.end); a refused or lost one only shows less.
+  const typingSender = untrack(() =>
+    createTypingSender(thread, (command) => sendTyping?.(command)),
+  );
+  const typingNow = $derived(typingLine(typing, vb.t));
   let dictating = $state(false),
     refining = $state(false),
     voiceWaiting = $state(false),
     voiceIssue = $state("");
+  // Nothing under the composer (warnings pass 2): a draft's error and the mic's are results in the slot, once each
+  // time they change. The send that failed stays in the thread ("Não enviada"). `field`: while you write an answer, they
+  // are the detail of its row (slotMachine.ts `note`).
+  let shownError = "";
+  $effect(() => {
+    const error = $draft.error;
+    if (error === shownError) return;
+    shownError = error;
+    if (!composerLine(error)) return;
+    untrack(() =>
+      snackbar.show("generic", undefined, composerError(error, vb.t), {
+        field: true,
+      }),
+    );
+  });
+  $effect(() => {
+    const issue = voiceIssue;
+    if (!issue) return;
+    untrack(() =>
+      snackbar.show(
+        "generic",
+        undefined,
+        vb.t(
+          issue === "not-allowed"
+            ? "Sem acesso ao microfone."
+            : issue === "invalid-result"
+              ? "O ditado parou."
+              : "Não deu para ditar.",
+        ),
+        { ms: issue === "invalid-result" ? 4_000 : undefined, field: true },
+      ),
+    );
+  });
   let active = true,
     field = $state<ChatField | null>(null),
     textarea = $state<HTMLTextAreaElement | null>(null),
@@ -92,6 +148,48 @@
   const ownedCaptureFactory = untrack(() =>
     mediaFactory === undefined ? browserFireCapture(window) : mediaFactory,
   );
+  const voiceFactory = untrack(() =>
+    !voiceMessages || mediaFactory === null
+      ? null
+      : (browserFireCapture(window, true) ?? null),
+  );
+  const keptVoice = entry.keptVoice,
+    unsent = entry.outbox;
+  const VOICE_ISSUES: Record<VoiceIssue, string> = {
+    denied: "Sem acesso ao microfone.",
+    "no-mic": "Nenhum microfone encontrado.",
+    failed: "Não deu para gravar.",
+    short: "Gravação curta demais.",
+    limit: "A gravação chegou ao limite de {n} minutos.",
+  };
+  // What a voice message's send reads. The props of a composer that is gone can be gone too, and a recording closes its
+  // file after that when you leave at once.
+  const voiceWords = () => ({
+    name: vb.t("voz"),
+    lang: vb.locale?.split("-")[0] || "pt",
+    back: onvoiceback,
+  });
+  let words = untrack(voiceWords);
+  $effect(() => {
+    words = voiceWords();
+  });
+  /** Not fenced by `canInteract`: a recording that ends after you left the thread is kept, never dropped. */
+  function sendVoice(recording: VoiceRecording) {
+    const two = (value: number) => String(value).padStart(2, "0"),
+      now = new Date(),
+      name = `${words.name}-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`,
+      type = recording.blob.type;
+    if (active) onsend?.();
+    if (
+      !entry.sendVoice(recording, {
+        name: `${name}.${/mp4/.test(type) ? "m4a" : /ogg/.test(type) ? "ogg" : "webm"}`,
+        textName: `${name}.md`,
+        lang: words.lang,
+        back: words.back,
+      })
+    )
+      keptVoice.set(recording);
+  }
   const ownedVoicePort = untrack(() => voicePort);
   const transcribe = ownedVoicePort
     ? (audio: Blob, signal: AbortSignal) =>
@@ -129,11 +227,39 @@
         )
       : null,
   );
+  // Over the room's limit the text goes as a .md file (drafts.ts submit): a quiet line says so, not an error.
+  const asFile = $derived(goesAsFile(composedText($draft)));
   // The people picked with "Convidar" in this draft (@handle → email): the send brings the ones still named in.
   let invitePicks = $state(new Map<string, string>());
   // Any link to this app in the draft asks the chat's resolver where it goes, so the field draws its chip (the plain
   // link shows until the answer comes). A link still being typed at the end of the text waits for what comes after
   // it; a paste or a drop asks at once.
+  /** "Programar envio": why what is in the box cannot wait for a time, or nothing. */
+  const scheduleOff = $derived(
+    answering
+      ? vb.t("responda agora")
+      : $draft.attachments.length
+        ? vb.t("sem anexos por enquanto")
+        : asFile
+          ? vb.t("texto longo demais")
+          : /\S/.test(composedText($draft)) || schedule?.count
+            ? undefined
+            : vb.t("escreva antes"),
+  );
+  async function scheduleAt(at: number): Promise<string | null> {
+    if (!canInteract() || scheduleOff) return scheduleOff ?? "";
+    typingSender.stop();
+    const invite = mentionInvitesIn($draft.text, invitePicks, room);
+    const refused = await entry.schedule(at, { invite });
+    if (refused) return composerError(refused, vb.t);
+    if (!active) return null;
+    if (invite.length) invitePicks = new Map();
+    schedule?.scheduled(at);
+    // On a touch screen the focus opens the keyboard over the messages.
+    if (!window.matchMedia("(pointer: coarse)").matches) void field?.focus();
+    return null;
+  }
+  $effect(() => schedule?.attach(scheduleAt));
   let linkText = "";
   $effect(() => {
     const text = $draft.text,
@@ -185,9 +311,9 @@
     });
   });
   function preview(item: PendingAttachment) {
-    if (item.meta && item.type.startsWith("image/"))
+    if (item.meta && previewImage(item.type))
       return `/api/books/${encodeURIComponent(room.id)}/files/${encodeURIComponent(item.meta.id)}`;
-    if (!item.file || !item.type.startsWith("image/")) return undefined;
+    if (!item.file || !previewImage(item.type)) return undefined;
     const previous = previews.get(item.id);
     if (previous?.file === item.file) return previous.url;
     if (previous) URL.revokeObjectURL(previous.url);
@@ -201,6 +327,7 @@
   let blurTimer: ReturnType<typeof setTimeout> | undefined;
   onDestroy(() => {
     active = false;
+    typingSender.stop();
     detachVoice?.();
     clearTimeout(blurTimer);
     detachFocus();
@@ -306,10 +433,10 @@
   }
   onMount(() => {
     // Paste and file drop work anywhere in the room. The Studio layout (#45) has no <main> around the room,
-    // so closest("main") alone left paste and drop dead. The Home's workspace (TaskWorkspace, where a DM or a
-    // thread opens from the Inbox) has neither, so it is a zone too; any other host keeps at least the composer.
+    // so closest("main") alone left paste and drop dead (a room the Home's list opens is a room layout too); any
+    // other host keeps at least the composer.
     const main =
-      root?.closest<HTMLElement>("[data-room-layout],[data-task-workspace]") ??
+      root?.closest<HTMLElement>("[data-room-layout]") ??
       root?.closest("main") ??
       root;
     const paste = (event: ClipboardEvent) => {
@@ -447,8 +574,11 @@
   class={hidden
     ? "hidden"
     : [
-        "relative flex shrink-0 flex-col gap-2 bg-background font-sans text-sm text-foreground",
+        // "panel": not positioned, so the suggestions hang from the host's box (Nova thread's dialog), not this one.
+        suggestions !== "panel" && "relative",
+        "flex shrink-0 flex-col gap-2 bg-background font-sans text-sm text-foreground",
         COMPOSER_FRAME,
+        COMPOSER_COVERS,
       ]}
 >
   {#if dragging}<div
@@ -457,6 +587,7 @@
     >
       {vb.t("Anexar arquivo")}
     </div>{/if}
+  {#if typingNow && !items.length}<TypingLine text={typingNow} />{/if}
   {#if items.length}<div
       id={`${uid}-mentions`}
       role="listbox"
@@ -465,7 +596,12 @@
         : places
           ? vb.t("Mencionar sala")
           : vb.t("Mencionar")}
-      class="absolute bottom-full left-3 z-20 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
+      data-composer-suggestions={suggestions}
+      class={suggestions === "below"
+        ? "order-last max-h-48 w-full overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
+        : suggestions === "panel"
+          ? "absolute bottom-full left-3 z-20 mb-2 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
+          : "absolute bottom-full left-3 z-20 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"}
     >
       {#if emojis}{#each emojis.items as item, index}<button
             id={`${uid}-mention-${index}`}
@@ -503,11 +639,12 @@
             ><span
               aria-hidden="true"
               class="flex size-4 shrink-0 items-center justify-center"
-              >{#if item.kind === "room"}<RoomMark
-                  title={item.title}
-                  src={item.icon
-                    ? `/api/books/${encodeURIComponent(item.id)}/icon?v=${item.icon}`
-                    : undefined}
+              >{#if item.kind === "room"}<Avatar
+                  subject={{
+                    kind: "room",
+                    title: item.title,
+                    picture: roomIconUrl(item.id, item.icon),
+                  }}
                   size="2xs"
                 />{:else}<Icon
                   icon="message-circle-01"
@@ -524,46 +661,14 @@
               />{/if}<span class="min-w-0 truncate font-medium"
               >{item.title}</span
             ></button
-          >{/each}{:else}
-        {#each mentions?.items || [] as item, index}<button
-            id={`${uid}-mention-${index}`}
-            type="button"
-            role="option"
-            data-mention-agent={item.agent_id}
-            aria-selected={selected === index}
-            class={selected === index
-              ? "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-accent px-2 py-1.5 text-left"
-              : "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent"}
-            onpointerdown={(event) => {
-              event.preventDefault();
-              choose(index);
-            }}
-            onclick={() => choose(index)}
-            >{#if item.agent}<AgentMark
-                size="xs"
-                via={item.kind}
-              />{:else if item.email}<PersonAvatar
-                data-avatar="person"
-                size="xs"
-                email={item.email}
-                version={vb.avatarVersion(item.email)}
-              />{:else}<Avatar
-                shape="circle"
-                size="xs"
-                aria-hidden="true"
-                fallback="@"
-              />{/if}{#if item.email && !item.agent}<b class="font-medium"
-                >{item.label}</b
-              ><small class="text-muted-foreground">@{item.handle}</small
-              >{#if item.invite}<Badge
-                  data-mention-invite
-                  variant="muted"
-                  size="sm"
-                  class="ml-auto">{vb.t("Convidar")}</Badge
-                >{/if}{:else}<b>@{item.handle}</b><small
-                class="text-muted-foreground">{vb.t(item.label)}</small
-              >{/if}</button
-          >{/each}{/if}
+          >{/each}{:else}<MentionOptions
+          items={mentions?.items || []}
+          {selected}
+          idPrefix={`${uid}-mention`}
+          {vb}
+          room={room.id}
+          onchoose={choose}
+        />{/if}
     </div>{/if}
   {#if refining || voiceWaiting}<p
       role="status"
@@ -575,8 +680,16 @@
         ? "Refining transcription…"
         : "Refinando transcrição…"}
     </p>{/if}
+  {#if onvoiceback && $unsent.some((item) => item.voice)}<p
+      role="status"
+      data-voice-sending
+      class="m-0 flex items-center gap-2 text-xs text-muted-foreground"
+    >
+      <Spinner size="2xs" />{vb.t("Enviando mensagem de voz…")}
+    </p>{/if}
   <ChatField
     bind:this={field}
+    account={room.me}
     bind:textarea
     bind:caret
     bind:selectionEnd
@@ -588,6 +701,7 @@
     revision={$draft.revision}
     onedit={(text) => {
       entry.edit(text);
+      typingSender.edit(text);
       mentionClosed = true;
     }}
     oninputtext={() => {
@@ -596,12 +710,14 @@
       mentionClosed = false;
     }}
     onblurfield={() => {
+      typingSender.stop();
       blurTimer = setTimeout(() => {
         if (active) mentionClosed = true;
       }, 100);
     }}
     onsubmit={() => {
       if (!canInteract()) return;
+      typingSender.stop();
       if (
         /\S/.test($draft.text) ||
         $draft.quotes.length ||
@@ -610,7 +726,7 @@
         onsend?.();
       const invite = mentionInvitesIn($draft.text, invitePicks, room);
       if (invite.length) invitePicks = new Map();
-      void entry.submit({ invite });
+      void entry.submit({ invite, fileName: vb.t("mensagem.md") });
     }}
     onkeydown={keydown}
     mention={(handle) =>
@@ -634,7 +750,7 @@
     locale={vb.locale || "pt-BR"}
     id="input"
     label={vb.t("Mensagem…")}
-    placeholder={vb.t("Mensagem…")}
+    placeholder={placeholder ?? vb.t("Mensagem…")}
     disabled={!allowed || hidden}
     enabled={() => canInteract()}
     ready={/\S/.test($draft.text) ||
@@ -649,6 +765,17 @@
     speechFactory={ownedSpeechFactory}
     captureFactory={ownedCaptureFactory}
     {transcribe}
+    recordFactory={voiceFactory}
+    onvoice={sendVoice}
+    keptVoice={$keptVoice}
+    onkeepvoice={(recording) => keptVoice.set(recording)}
+    onrecordissue={(issue) =>
+      snackbar.show(
+        "generic",
+        undefined,
+        vb.t(VOICE_ISSUES[issue], { n: VOICE_MAX_MS / 60_000 }),
+        { ms: issue === "short" ? 4_000 : undefined, field: true },
+      )}
     inputProps={{
       "aria-autocomplete": "list",
       "aria-controls": items.length ? `${uid}-mentions` : undefined,
@@ -659,7 +786,8 @@
     }}
   >
     {#snippet above()}
-      {#if $draft.replyId}<div
+      <ComposerSlot t={vb.t} {needs} {card} {covered} />
+      {#if $draft.replyId && !answering}<div
           data-composer-reply
           class="flex items-center gap-2 border-b border-border py-1 pr-1.5 pl-3.5 text-xs text-muted-foreground transition-[opacity,translate] duration-150 ease-[var(--vb-ease-out-cubic)] starting:translate-y-1 starting:opacity-0"
         >
@@ -670,13 +798,15 @@
                   >{vb.t("Respondendo a")}&nbsp;</span
                 ><b class="font-semibold text-foreground"
                   >{reply.author === "ai"
-                    ? "@vibe"
-                    : reply.kind === "agent"
-                      ? vb.t("{via} de {who}", {
-                          via: "Agent",
-                          who: vb.name(reply.author),
-                        })
-                      : vb.name(reply.author)}</b
+                    ? "chat"
+                    : isBot(reply)
+                      ? reply.agent_name || vb.t("Webhook")
+                      : reply.kind === "agent"
+                        ? vb.t("{via} de {who}", {
+                            via: "Agent",
+                            who: vb.name(reply.author),
+                          })
+                        : vb.name(reply.author)}</b
                 ></span
               ><span class="min-w-0 truncate"
                 >· {!reply.text && reply.poll
@@ -684,7 +814,7 @@
                   : quoteSnippet(reply)}</span
               ></span
             >{:else}<span class="min-w-0 flex-1 truncate"
-              >{vb.t("A mensagem não está mais disponível.")}</span
+              >{vb.t("Essa mensagem não existe mais.")}</span
             >{/if}
           <IconButton
             label={vb.t("Cancelar resposta")}
@@ -729,11 +859,12 @@
         }}
       />
     {/snippet}
-    {#snippet menu(close)}<ComposerMenuItems
+    {#snippet menu(close, _trigger, dictate)}<ComposerMenuItems
         t={vb.t}
         {close}
         allowed={(event) => canInteract(event)}
         onattach={() => fileInput?.click()}
+        ondictate={dictate}
         onmention={() => {
           const before = $draft.text.slice(0, caret);
           field?.insert(before && !/\s$/.test(before) ? " @" : "@");
@@ -745,13 +876,26 @@
           mentionClosed = false;
         }}
         onpoll={() => (poll = true)}
+        schedule={schedule && {
+          locale: vb.locale || "pt-BR",
+          off: scheduleOff,
+          list:
+            !scheduleOff && !/\S/.test(composedText($draft))
+              ? schedule.openList
+              : undefined,
+          pick: (at) =>
+            void scheduleAt(at).then((refused) => {
+              if (refused)
+                snackbar.show("generic", undefined, refused, { field: true });
+            }),
+          custom: schedule.openPicker,
+        }}
       />{/snippet}
   </ChatField>
   <input
     bind:this={fileInput}
     type="file"
     class="hidden"
-    accept={FILE_ACCEPT}
     multiple
     hidden
     onchange={(event) => {
@@ -760,11 +904,14 @@
       event.currentTarget.value = "";
     }}
   />
-  {#if $draft.error}<p
-      role="alert"
-      class="m-0 break-words text-xs text-destructive"
+  {#if asFile}<p
+      data-composer-as-file
+      role="status"
+      class="m-0 flex items-center gap-1 text-xs text-muted-foreground"
     >
-      {composerError($draft.error, vb.t)}
+      <Icon icon="file-02" size={12} class="shrink-0" />{vb.t(
+        "Vai como arquivo .md",
+      )}
     </p>{/if}
   <!-- A plain send needs no line under the chat (the message showing up says it): "Sent" is for screen readers only. -->
   {#if $draft.notice}<p
@@ -782,16 +929,9 @@
   {#if dictating}<p
       role="status"
       data-composer-dictating
-      class="m-0 text-xs text-destructive"
+      class="m-0 text-xs text-destructive-text"
     >
       {vb.t("Ouvindo… Escape para parar.")}
-    </p>{/if}
-  {#if voiceIssue}<p role="status" class="m-0 text-xs text-destructive">
-      {voiceIssue === "not-allowed"
-        ? vb.t("O navegador não deixou usar o microfone.")
-        : voiceIssue === "invalid-result"
-          ? vb.t("O ditado foi interrompido. Seu rascunho foi mantido.")
-          : vb.t("Não foi possível iniciar o ditado.")}
     </p>{/if}
   <OrphanDrafts {room} {drafts} {vb} />
   <PollCreateDialog form={entry} t={vb.t} bind:open={poll} />

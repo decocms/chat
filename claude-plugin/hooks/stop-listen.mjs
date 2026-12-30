@@ -5,10 +5,13 @@
 // alone, and a second stop in a row (stop_hook_active) is never blocked, so it cannot loop.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { cliHome, LISTEN_PROCESS, OLD_CLI } from "./legacy.mjs";
+import { homedir } from "node:os";
+
+/** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
+const cliHome = (env = process.env) => env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 
 /** The CLI's agent id for a Claude Code session (cli/deco-chat.ts agentId). */
 export const agentOf = (session) =>
@@ -22,8 +25,10 @@ function listening(pid) {
   } catch {
     return false;
   }
+  // Windows has no `ps -o` (Git Bash's ps has no -o, cmd has no ps): the pid runs, so it counts as listening.
+  if (process.platform === "win32") return true;
   try {
-    return LISTEN_PROCESS.test(execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" }));
+    return /deco-chat.*listen|cli\.mjs.*listen/.test(execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" }));
   } catch {
     return false;
   }
@@ -57,10 +62,16 @@ export function stoppedRoom(home, session, alive = listening) {
   return newest.slice(prefix.length, -".pid".length);
 }
 
-/** The CLI command on PATH: deco-chat, or its old name on a machine that has only that one. */
-export function cliName(path = process.env.PATH || "") {
-  const on = (n) => path.split(delimiter).some((d) => d && existsSync(join(d, n)));
-  return on("deco-chat") || !on(OLD_CLI) ? "deco-chat" : OLD_CLI;
+/** Whether the deco.chat runner wakes this Claude (its detached `listen --claude-wake`, CLI 1.10.208+): then the
+ *  Claude has no listen of its own to keep alive, and the hook must not ask it to start one. */
+export function runnerWakes(home, token = process.env.DECO_CHAT_AGENT_ID, alive = listening) {
+  const agent = token?.match(/^(a_[a-f0-9]{32}):/)?.[1];
+  if (!agent) return false;
+  try {
+    return alive(Number(readFileSync(join(home, `claude-wake-${agent}.pid`), "utf8")));
+  } catch {
+    return false;
+  }
 }
 
 export const reason = (room, vb = "deco-chat") =>
@@ -73,10 +84,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
     try { j = JSON.parse(d); } catch {}
     if (j.stop_hook_active || typeof j.session_id !== "string") return;
     const home = cliHome();
+    if (runnerWakes(home)) return;
     // A listen started in this same turn may not have written its pid yet: look again a moment later before blocking.
     if (!stoppedRoom(home, j.session_id)) return;
     await new Promise((r) => setTimeout(r, 1500));
     const room = stoppedRoom(home, j.session_id);
-    if (room) process.stdout.write(JSON.stringify({ decision: "block", reason: reason(room, cliName()) }));
+    if (room) process.stdout.write(JSON.stringify({ decision: "block", reason: reason(room) }));
   });
 }

@@ -1,4 +1,4 @@
-// How fast agents answer in a room (Gimenes, thread "Respostas mais rápidas na sala com subagents"). The Book records
+// How fast agents answer in a room (Gimenes, thread "Faster answers in the room with subagents"). The Book records
 // one `agent_latency` event in D1 `events` for each message of a person, and stage, the first time it occurs:
 //   ack    the first `ack` with status "doing" by an agent of that person ("está fazendo isso")
 //   reply  the first agent post of that person that answers it: `reply_to` = it, a post in the thread made from it,

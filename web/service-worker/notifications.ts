@@ -18,8 +18,8 @@ self.addEventListener("push", (event) => {
     data = parsed.success ? parsed.data : {};
   const options = {
     body: data.body || "",
-    icon: "/icon-192.png",
-    badge: "/icon-192.png",
+    icon: "/icon-192.png?v=deco",
+    badge: "/icon-192.png?v=deco",
     tag: data.tag || "deco-chat",
     renotify: true,
     data: { url: notificationTarget(data.url, self.location.origin) },

@@ -4,14 +4,21 @@
 // - product: Cloudflare's GraphQL analytics for the Worker `chat` (requests, errors, CPU/wall time, response bytes)
 //   and, in the zone CF_ZONE, only the requests to our own host (by kind, bandwidth by route, 5xx). The zone holds
 //   other sites too, so the zone-wide daily totals are not used. Needs CF_ANALYTICS_TOKEN (Account Analytics: Read,
-//   Zone Analytics: Read, Zone: Read); without it the report says so instead of showing numbers.
+//   Zone Analytics: Read, Zone: Read); without it the report says so instead of showing numbers. It also has the
+//   message sends as the browsers saw them (D1 `send` events, shared/sendMetrics.ts) and the browser RUM rollup
+//   (src/rum.ts: errors, unclean exits, heap, Web Vitals, boot), which need no token.
 // Test people (shared/testPeople.ts) are left out. Check: bun scripts/reports-check.ts (formatting only).
-import { AiSpend, type GrowthMetrics, type InfraMonitor, type InfraWindow } from "../shared/schemas";
-import { retention } from "./analytics";
+import { AiSpend, SendRecord, type GrowthMetrics, type GrowthSegment, type InfraMonitor, type InfraWindow, type SendHealth } from "../shared/schemas";
+import { SEND_ALERT, SEND_EVENT, newestSends, sendAlert, sendHealth, sendHours } from "../shared/sendMetrics";
+import { fitDims } from "./track";
+import { ROUTER, sharedReport, spendRows } from "./aiSpendStore";
+import { rumLine } from "./rum";
+import { activeDays, retention, RETENTION_WEEKS } from "./analytics";
+import { readD1 } from "./d1Read";
 import type { Env } from "./index";
 import { publicHost } from "./host";
-import { isOldHost } from "./legacy";
-import { notTestEmail } from "../shared/testPeople";
+import { isTestEmail, notTestEmail } from "../shared/testPeople";
+import { externalEmail } from "../shared/internalPeople";
 import * as z from "zod/mini";
 import { WorkerAnalytics, WorkerDailyAnalytics, KindAnalytics, BytesAnalytics, readAnalyticsResponse, readZoneResponse, parseSpendKey, parseIssueDimensions, reportError } from "./report-analytics";
 
@@ -95,64 +102,97 @@ export async function growthReport(env: Env, now = Date.now()) {
     .join("\n");
 }
 
+/** Who the growth numbers count. since: ms; only people whose account was made from then on (a signup cohort). */
+export type GrowthFilter = { segment?: GrowthSegment; since?: number | null };
+
+/** SQL that is true when the person in `column` is in the filter, "1" without one. since is a number, never text. */
+export function personFilter(column: string, filter: GrowthFilter = {}) {
+  const parts: string[] = [];
+  if (filter.segment === "external") parts.push(externalEmail(column));
+  if (filter.since != null && Number.isFinite(filter.since))
+    parts.push(`${column} IN (SELECT email FROM users WHERE created_at >= ${Math.floor(filter.since)})`);
+  return parts.length ? `(${parts.join(" AND ")})` : "1";
+}
+
 const GROWTH_EVENTS = ["pageview", "login", "signup", "book_created", "agent_connected", "invite_sent", "message"] as const;
 
 /**
  * The growth app's numbers (apps/growth.html, deco_chat_growth): per São Paulo day for 2 × window days, the window's
  * funnel, totals, retention and sources. Counts only: no e-mail leaves this function. Test people are left out.
+ * With a filter (segment=external, since), each number counts only those people: anonymous rows (visitors before they
+ * log in) have no person, so visitors and sources count only the pageviews of signed-in people then.
  */
-export async function growthMetrics(env: Env, window: InfraWindow, now = Date.now()): Promise<GrowthMetrics> {
+export async function growthMetrics(env: Env, window: InfraWindow, now = Date.now(), filter: GrowthFilter = {}): Promise<GrowthMetrics> {
+  const P = (column: string) => personFilter(column, filter);
+  const PU = P("user");
   const end = yesterday(now).end + DAY; // the end of today
   const from = end - 2 * window * DAY, start = end - window * DAY;
   const bucket = `CAST((ts - ${BRT}) / ${DAY} AS INTEGER)`;
-  const [events, people, active, agentMsgs, totals, rawRefs, utm, ret] = await Promise.all([
+  // dims is parsed only when valid, as in src/externalPeople.ts: one bad row must not fail the whole read.
+  const dim = (key: string) => `CASE WHEN json_valid(dims) THEN json_extract(dims, '$.${key}') END`;
+  // One read after the other, each one read again if D1 is busy: all at once, they were enough to overload D1, and one
+  // failed read loses the whole report.
+  const events = await readD1(() =>
     env.DB.prepare(
       `SELECT ${bucket} AS d, name, count(*) AS n, count(DISTINCT coalesce(nullif(visitor, ''), user)) AS v FROM events
-       WHERE name IN (${GROWTH_EVENTS.map(() => "?").join(",")}) AND ts >= ? AND ts < ? AND ${NOT_TEST} GROUP BY d, name`,
+       WHERE name IN (${GROWTH_EVENTS.map(() => "?").join(",")}) AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY d, name`,
     )
       .bind(...GROWTH_EVENTS, from, end)
       .all<{ d: number; name: string; n: number; v: number }>(),
-    // The funnel counts people, not events: one person makes many rooms.
+  );
+  // The funnel counts people, not events: one person makes many rooms.
+  const people = await readD1(() =>
     env.DB.prepare(
       `SELECT name, count(DISTINCT user) AS n FROM events
-       WHERE name IN ('login', 'signup', 'book_created', 'agent_connected') AND user != '' AND ts >= ? AND ts < ? AND ${NOT_TEST} GROUP BY name`,
+       WHERE name IN ('login', 'signup', 'book_created', 'agent_connected') AND user != '' AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY name`,
     )
       .bind(start, end)
       .all<{ name: string; n: number }>(),
-    env.DB.prepare(
-      `SELECT ${bucket} AS d, count(DISTINCT user) AS n FROM events
-       WHERE ts >= ? AND ts < ? AND user != '' AND name != 'login_code_sent' AND ${NOT_TEST} GROUP BY d`,
-    )
-      .bind(from, end)
-      .all<{ d: number; n: number }>(),
+  );
+  const agentMsgs = await readD1(() =>
     env.DB.prepare(
       `SELECT ${bucket} AS d, count(*) AS n FROM events
-       WHERE name = 'message' AND json_extract(dims, '$.agent') = 1 AND ts >= ? AND ts < ? AND ${NOT_TEST} GROUP BY d`,
+       WHERE name = 'message' AND ${dim("agent")} = 1 AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY d`,
     )
       .bind(from, end)
       .all<{ d: number; n: number }>(),
+  );
+  const totals = await readD1(() =>
     env.DB.prepare(
       `SELECT
-         (SELECT count(*) FROM users WHERE ${notTestEmail("email")}) AS people,
-         (SELECT count(*) FROM books WHERE dm IS NULL) AS rooms,
-         (SELECT count(DISTINCT email) FROM agents WHERE seen_at >= ?1 AND ${notTestEmail("email")}) AS agent_people,
-         (SELECT count(DISTINCT email) FROM machines WHERE kind IN ('app', 'herdr', 'herdr-app') AND seen_at >= ?1 AND ${notTestEmail("email")}) AS app_people,
-         (SELECT count(DISTINCT email) FROM machines WHERE kind = 'cli' AND seen_at >= ?1 AND ${notTestEmail("email")}) AS cli_people`,
+         (SELECT count(*) FROM users WHERE ${notTestEmail("email")} AND ${P("email")}) AS people,
+         (SELECT count(*) FROM books WHERE dm IS NULL AND ${P("owner")}) AS rooms,
+         (SELECT count(DISTINCT email) FROM agents WHERE seen_at >= ?1 AND ${notTestEmail("email")} AND ${P("email")}) AS agent_people,
+         (SELECT count(DISTINCT email) FROM machines WHERE kind IN ('app', 'herdr', 'herdr-app') AND seen_at >= ?1 AND ${notTestEmail("email")} AND ${P("email")}) AS app_people,
+         (SELECT count(DISTINCT email) FROM machines WHERE kind = 'cli' AND seen_at >= ?1 AND ${notTestEmail("email")} AND ${P("email")}) AS cli_people`,
     )
       .bind(now - 7 * DAY)
       .first<{ people: number; rooms: number; agent_people: number; app_people: number; cli_people: number }>(),
+  );
+  const rawRefs = await readD1(() =>
     env.DB.prepare(
-      `SELECT json_extract(dims, '$.ref') AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? GROUP BY k ORDER BY v DESC LIMIT 200`,
+      `SELECT ${dim("ref")} AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND ${PU} GROUP BY k ORDER BY v DESC LIMIT 200`,
     )
       .bind(start, end)
       .all<{ k: string | null; v: number }>(),
+  );
+  const utm = await readD1(() =>
     env.DB.prepare(
-      `SELECT json_extract(dims, '$.utm') AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND json_extract(dims, '$.utm') IS NOT NULL GROUP BY k ORDER BY v DESC LIMIT 10`,
+      `SELECT ${dim("utm")} AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND ${dim("utm")} IS NOT NULL AND ${PU} GROUP BY k ORDER BY v DESC LIMIT 10`,
     )
       .bind(start, end)
       .all<{ k: string | null; v: number }>(),
-    retention(env),
-  ]);
+  );
+  // One read of every event for the active people of each day and for the retention: 10 weeks cover 2 × 30 days.
+  const seen = await activeDays(env, now - RETENTION_WEEKS * 7 * DAY, end, P);
+  const active = new Map<number, Set<string>>();
+  for (const { user, d, ts } of seen) {
+    if (ts < from || isTestEmail(user)) continue;
+    const users = active.get(d);
+    if (users) users.add(user);
+    else active.set(d, new Set([user]));
+  }
+  const ret = await retention(env, P, now, seen);
   const first = Math.floor((from - BRT) / DAY);
   const days = Array.from({ length: 2 * window }, (_, i) => {
     const d = first + i;
@@ -165,7 +205,7 @@ export async function growthMetrics(env: Env, window: InfraWindow, now = Date.no
       signups: ev("signup")?.n ?? 0,
       rooms: ev("book_created")?.n ?? 0,
       agents_connected: ev("agent_connected")?.n ?? 0,
-      active: active.results.find((a) => a.d === d)?.n ?? 0,
+      active: active.get(d)?.size ?? 0,
       messages: ev("message")?.n ?? 0,
       agent_messages: agentMsgs.results.find((a) => a.d === d)?.n ?? 0,
       invites: ev("invite_sent")?.n ?? 0,
@@ -180,6 +220,8 @@ export async function growthMetrics(env: Env, window: InfraWindow, now = Date.no
   );
   return {
     window,
+    segment: filter.segment ?? "all",
+    since: filter.since != null ? new Date(filter.since).toISOString().slice(0, 10) : null,
     days,
     totals: {
       people: totals?.people ?? 0,
@@ -199,13 +241,39 @@ export async function growthMetrics(env: Env, window: InfraWindow, now = Date.no
   };
 }
 
+// The growth app read ~10 scans of events (60 days of every event for a 30-day window, 10 weeks for retention) at once,
+// on every open. With D1 "overloaded" (2026-12-21/22) one of them failed and the route answered 500. Like the costs and
+// AI spend reports, the result is stored in D1 for 10 minutes per window, segment and since, recomputed by one isolate
+// at a time (sharedReport), and a stale result is served at once while it is recomputed.
+// The first call's waitUntil keeps the read alive if that request ends; a joiner waits at most JOIN_MS, then reads alone
+// (as costsReport, src/costs.ts).
+const growthInflight = new Map<string, Promise<GrowthMetrics>>();
+const JOIN_MS = 25_000;
+export function sharedGrowth(env: Env, window: InfraWindow, filter: GrowthFilter = {}, waitUntil?: (p: Promise<unknown>) => void): Promise<GrowthMetrics> {
+  const since = filter.since != null && Number.isFinite(filter.since) ? Math.floor(filter.since) : "";
+  const key = `growth_${window}_${filter.segment ?? "all"}_${since}`;
+  const report = () => sharedReport(env.DB, key, () => growthMetrics(env, window, Date.now(), filter), () => 600_000, { waitUntil });
+  const running = growthInflight.get(key);
+  if (running) {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), JOIN_MS)));
+    return Promise.race([running, late])
+      .then((r) => (r === "late" ? report() : r))
+      .finally(() => timer && clearTimeout(timer));
+  }
+  const p = report().finally(() => growthInflight.delete(key));
+  growthInflight.set(key, p);
+  waitUntil?.(p.catch(() => {}));
+  return p;
+}
+
 /** Referrers folded to their host, our own pages left out (that's navigation, not a source). */
 export function externalRefs(rows: { k: string; v: number }[], own = "") {
   const by = new Map<string, number>();
   for (const r of rows) {
     let host = "";
     try { host = new URL(r.k).hostname.replace(/^www\./, ""); } catch { continue; }
-    if (!host || host === own || isOldHost(host) || /^127\.0\.0\.1$|^localhost$/.test(host)) continue;
+    if (!host || host === own || /^127\.0\.0\.1$|^localhost$/.test(host)) continue;
     by.set(host, (by.get(host) ?? 0) + r.v);
   }
   return [...by].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => ({ k, v }));
@@ -271,10 +339,21 @@ async function wsStateLine(env: Env, start: number, end: number) {
   // Reconnects by the close code of the socket they replace (rc): 1006 = dropped without a close (network/sleep), 1001 = going away (deploy/tab), none = a fresh open.
   const rcs = await env.DB.prepare(`SELECT coalesce(json_extract(dims, '$.rc'), '-') AS rc, count(*) AS n FROM events WHERE name = 'ws_state' AND ts >= ? AND ts < ? GROUP BY rc ORDER BY n DESC LIMIT 6`).bind(start, end).all<{ rc: string; n: number }>();
   const rcLine = rcs.results.map((x) => `${x.rc === "-" ? "abertura" : `rc ${x.rc}`} ${x.n}×`).join(" · ");
-  // Everything the rooms sent over their sockets, by event kind (Book.sendTo → ws_bytes, flushed hourly).
-  const wire = await env.DB.prepare(`SELECT json_extract(dims, '$.t') AS t, sum(json_extract(dims, '$.n')) AS n, sum(json_extract(dims, '$.bytes')) AS b FROM events WHERE name = 'ws_bytes' AND ts >= ? AND ts < ? GROUP BY t ORDER BY b DESC LIMIT 6`).bind(start, end).all<{ t: string; n: number; b: number }>();
-  const wireLine = wire.results.map((x) => `${x.t} ${bytes(x.b)} (${x.n}×, ${bytes(x.b / Math.max(1, x.n))} cada)`).join(" · ");
-  return `\n- Abrir sala (estado do WS, últimas 24h): **${r.n}×**, média ${bytes(r.avg ?? 0)}, maior ${bytes(r.mx)} (sala ${big?.book}: ${big?.top}${big?.msgs ? `; messages: ${big.msgs}` : ""})${httpLine}${people ? `\n  - Quem mais abriu: ${people}` : ""}${rcLine ? `\n  - Reconexões pelo código do socket anterior: ${rcLine}` : ""}${pushes ? `\n- Empurrões grandes pelo WS (≥20 KB): ${pushes}` : ""}${wireLine ? `\n- Tudo que saiu pelos sockets das salas, por tipo: ${wireLine}` : ""}`;
+  // Book.sendTo groups sends by UTC hour. Count finished hours by send time, with ts as the indexed receipt bound.
+  const hour = 3_600_000;
+  const endHour = Math.floor(end / hour);
+  const firstHour = endHour - 24;
+  const wire = await env.DB.prepare(
+    `SELECT json_extract(dims, '$.t') AS t, sum(json_extract(dims, '$.n')) AS n, sum(json_extract(dims, '$.bytes')) AS b
+     FROM events WHERE name = 'ws_bytes' AND ts >= ? AND ts < ?
+       AND json_extract(dims, '$.h') >= ? AND json_extract(dims, '$.h') < ?
+     GROUP BY t ORDER BY b DESC LIMIT 6`,
+  ).bind(firstHour * hour, end, firstHour, endHour).all<{ t: string; n: number; b: number }>();
+  const wireLine = wire.results.map((x) => {
+    const avg = Math.round(x.b / Math.max(1, x.n));
+    return `${x.t} ${x.b.toLocaleString("pt-BR")} (${x.n}×, ${avg.toLocaleString("pt-BR")} cada)`;
+  }).join(" · ");
+  return `\n- Abrir sala (estado do WS, últimas 24h): **${r.n}×**, média ${bytes(r.avg ?? 0)}, maior ${bytes(r.mx)} (sala ${big?.book}: ${big?.top}${big?.msgs ? `; messages: ${big.msgs}` : ""})${httpLine}${people ? `\n  - Quem mais abriu: ${people}` : ""}${rcLine ? `\n  - Reconexões pelo código do socket anterior: ${rcLine}` : ""}${pushes ? `\n- Empurrões grandes pelo WS (≥20 KB): ${pushes}` : ""}${wireLine ? `\n- Sockets das salas nas últimas 24 horas UTC completas de envio (agregados recebidos em unidades UTF-16 do JSON) · ${wireLine}` : ""}`;
 }
 
 /** The Claudes' tool calls (agent_call) by tool and client: what the /mcp requests are. */
@@ -289,9 +368,26 @@ async function agentCallLine(env: Env, start: number, end: number) {
   return `\n- Chamadas de tool dos Claudes (últimas 24h, sem as escutas wait_for_messages/claude_rooms): **${total.n}** · ${r.results.map((x) => `${x.tool}/${x.client || "?"} ${x.n}`).join(" · ")}${cap}`;
 }
 
+/** Message sends as the browsers saw them (shared/sendMetrics.ts), the last 24 hours: the share that went wrong by
+ *  phase, p50 / p95 per phase, and the worst hour. */
+export async function sendsLine(env: Env, now: number) {
+  const rows = await sendRows(env, now - DAY, now);
+  const all = sendHealth(newestSends(rows).map((r) => r.rec), new Date(now - DAY).toISOString());
+  if (!all.sends) return "";
+  const share = (n: number) => `${n} (${((n / all.sends) * 100).toFixed(1)}%)`;
+  const q = (x: SendHealth["rpc_ms"]) => `${x.p50 ?? "?"} / ${x.p95 ?? "?"} ms`;
+  const worst = sendHours(rows, now)
+    .filter((h) => h.sends >= SEND_ALERT.minSends)
+    .sort((a, b) => (b.bad_pct ?? 0) - (a.bad_pct ?? 0))[0];
+  return `\n- Envios de mensagem vistos pelo navegador (últimas 24h): **${all.sends}**, com problema **${all.bad_pct}%**` +
+    `\n  - Comando sem resposta: ${share(all.no_answer)} · respondeu mas a cópia não chegou em 10 s: ${share(all.no_confirm)} · reenviados: ${share(all.retried)} · recusados pela sala: ${all.refused}` +
+    `\n  - p50 / p95: comando ${q(all.rpc_ms)} · resposta → cópia ${q(all.copy_ms)} · envio → cópia ${q(all.confirm_ms)}` +
+    (worst ? `\n  - Pior hora: ${worst.from.slice(11, 16)} UTC, ${worst.bad_pct}% de ${worst.sends}` : "");
+}
+
 export async function productReport(env: Env, now = Date.now()) {
   const { start, end } = yesterday(now);
-  const head = `**⚙️ Produto · ${day(end - 1)}** (ontem, vs média diária dos 7 dias antes)\n\n${await issuesLine(env, start, end).catch((e: unknown) => `- Falhas reportadas pelos Claudes: não consegui ler (${reportError(e).slice(0, 160)})`)}${await unblockLine(env, start, end).catch(() => "")}${await wsStateLine(env, now - DAY, now).catch(() => "")}${await agentCallLine(env, now - DAY, now).catch(() => "")}`;
+  const head = `**⚙️ Produto · ${day(end - 1)}** (ontem, vs média diária dos 7 dias antes)\n\n${await issuesLine(env, start, end).catch((e: unknown) => `- Falhas reportadas pelos Claudes: não consegui ler (${reportError(e).slice(0, 160)})`)}${await sendsLine(env, now).catch((e: unknown) => `\n- Envios de mensagem: não consegui ler (${reportError(e).slice(0, 160)})`)}${await rumLine(env, now).catch((e: unknown) => `\n- Navegador (RUM): não consegui ler (${reportError(e).slice(0, 160)})`)}${await unblockLine(env, start, end).catch(() => "")}${await wsStateLine(env, now - DAY, now).catch(() => "")}${await agentCallLine(env, now - DAY, now).catch(() => "")}`;
   if (!env.CF_ANALYTICS_TOKEN) return `${head}\n\nSem números da Cloudflare ainda: falta o token de analytics (secret \`CF_ANALYTICS_TOKEN\`, leitura de analytics da conta e da zona ${env.CF_ZONE || "decocms.com"}).`;
   try {
     const iso = (ms: number) => new Date(ms).toISOString();
@@ -393,40 +489,75 @@ export const COST_EVENTS: Record<string, "jev" | "llm"> = {
   reminder_parse: "llm",
   mention_mail: "llm",
   mention_mail_preview: "llm",
-  // ai_run (the old @vibe chat, removed Nov 2026) is left out: its history stays in D1 and the admin.
+  // ai_run (the old @vibe chat, removed Nov 2026) is left out; its rows go after EVENTS_KEEP_DAYS like the others.
 };
-export async function aiSpend(env: Env, now = Date.now()): Promise<AiSpend> {
+// The AI spend (room app apps/gastos-ia.html, MCP ai_spend). It read every cost event of all time with json_extract and
+// all of router_log (~300k rows and ~1.6 s of D1 time per run on 2026-12-20), enough to push D1 into "overloaded" when
+// a few isolates read it at once. Now (src/aiSpendStore.ts) it reads a rollup per UTC day and the rows since its end,
+// and the result is stored in D1 for 10 minutes and recomputed by one isolate at a time (a lease). In front of that:
+// one read per isolate at a time, and the colo's Cache API.
+const spendInflight = new Map<string, Promise<AiSpend>>();
+const spendTtl = (env: Env, r: AiSpend) =>
+  // A failed OpenRouter read (openrouter_key null) is kept briefly, as infraMonitor keeps a Cloudflare failure.
+  env.OPENROUTER_API_KEY && !r.openrouter_key ? 60_000 : 600_000;
+export function aiSpend(env: Env, waitUntil?: (p: Promise<unknown>) => void): Promise<AiSpend> {
+  const running = spendInflight.get("v2");
+  if (running) return running;
+  const p = cachedSpend(env, waitUntil).finally(() => spendInflight.delete("v2"));
+  spendInflight.set("v2", p);
+  return p;
+}
+async function cachedSpend(env: Env, waitUntil?: (p: Promise<unknown>) => void): Promise<AiSpend> {
+  const key = new Request("https://ai-spend.internal/v2");
+  const cache = (globalThis as { caches?: { default?: Cache } }).caches?.default;
+  const hit = await cache?.match(key);
+  if (hit) return (await hit.json()) as AiSpend;
+  const result = await sharedReport(env.DB, "ai_spend", () => aiSpendFresh(env, Date.now()), (r) => spendTtl(env, r), { waitUntil });
+  await cache?.put(key, new Response(JSON.stringify(result), { headers: { "cache-control": `max-age=${spendTtl(env, result) / 1000}` } }));
+  return result;
+}
+async function aiSpendFresh(env: Env, now: number): Promise<AiSpend> {
   const names = Object.keys(COST_EVENTS);
-  const marks = names.map(() => "?").join(",");
-  // name IN (…) and ts: the (name, ts) index covers both.
-  const byEvent = await env.DB.prepare(
-    `SELECT name, coalesce(json_extract(dims, '$.model'), '') AS model, count(*) AS n, sum(coalesce(json_extract(dims, '$.cost'), 0)) AS cost, min(ts) AS first FROM events WHERE name IN (${marks}) GROUP BY name, model ORDER BY cost DESC`,
-  )
-    .bind(...names)
-    .all<{ name: string; model: string; n: number; cost: number; first: number }>();
-  const from = now - 30 * DAY;
-  const daily = await env.DB.prepare(
-    `SELECT CAST((ts - ?) / ${DAY} AS INTEGER) AS d, name, sum(coalesce(json_extract(dims, '$.cost'), 0)) AS cost FROM events WHERE name IN (${marks}) AND ts >= ? GROUP BY d, name`,
-  )
-    .bind(from, ...names, from)
-    .all<{ d: number; name: string; cost: number }>();
-  const router = await env.DB.prepare(`SELECT arm, count(*) AS n, sum(coalesce(cost, 0)) AS cost FROM router_log GROUP BY arm`)
-    .all<{ arm: string; n: number; cost: number }>()
-    .catch((): { results: { arm: string; n: number; cost: number }[] } => ({ results: [] }));
+  const rows = await spendRows(env.DB, names, now);
+  // The last 30 UTC days, today included (today so far).
+  const today = Math.floor(now / DAY);
+  const first = today - 29;
+  const days = Array.from({ length: 30 }, (_, d) => ({ day: new Date((first + d) * DAY).toISOString().slice(0, 10), jev: 0, llm: 0, router: 0 }));
+  const kind = (name: string) => COST_EVENTS[name] ?? "llm";
+  const byEvent = new Map<string, { name: string; model: string; n: number; cost: number; first: number | null }>();
+  const routerByArm = new Map<string, AiSpend["router"][number]>();
+  for (const r of rows) {
+    const day = r.day >= first ? days[r.day - first] : undefined;
+    if (r.name === ROUTER) {
+      const arm = routerByArm.get(r.k) ?? { arm: r.k, n: 0, cost: 0 };
+      arm.n += r.n;
+      arm.cost += r.cost;
+      routerByArm.set(r.k, arm);
+      if (day) day.router += r.cost;
+      continue;
+    }
+    const k = `${r.name}\u0000${r.k}`;
+    const e = byEvent.get(k) ?? { name: r.name, model: r.k, n: 0, cost: 0, first: null };
+    e.n += r.n;
+    e.cost += r.cost;
+    if (r.first != null) e.first = e.first == null ? r.first : Math.min(e.first, r.first);
+    byEvent.set(k, e);
+    if (day) day[kind(r.name)] += r.cost;
+  }
+  const events = [...byEvent.values()].sort((a, b) => b.cost - a.cost);
+  const routerArms = [...routerByArm.values()].sort((a, b) => (a.arm < b.arm ? -1 : a.arm > b.arm ? 1 : 0));
   let key: { usage: number; limit: number | null; daily: number | null; weekly: number | null; monthly: number | null } | null = null;
   try {
     const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}` }, signal: AbortSignal.timeout(5000) });
     if (r.ok) key = parseSpendKey(await r.json());
   } catch {}
-  const kind = (name: string) => COST_EVENTS[name] ?? "llm";
-  const days = Array.from({ length: 30 }, (_, d) => ({ day: new Date(from + d * DAY).toISOString().slice(0, 10), jev: 0, llm: 0, router: 0 }));
-  for (const r of daily.results) if (days[r.d]) days[r.d][kind(r.name)] += r.cost;
-  const routerTotal = router.results.reduce((s, r) => s + r.cost, 0);
-  const total = (k: "jev" | "llm") => byEvent.results.filter((r) => kind(r.name) === k).reduce((s, r) => s + r.cost, 0);
+  const routerTotal = routerArms.reduce((s, r) => s + r.cost, 0);
+  const total = (k: "jev" | "llm") => events.filter((r) => kind(r.name) === k).reduce((s, r) => s + r.cost, 0);
+  const firsts = events.flatMap((r) => (r.first == null ? [] : [r.first]));
   return AiSpend.parse({
-    recorded: { jev: total("jev"), llm: total("llm"), router: routerTotal, since: byEvent.results.length ? new Date(Math.min(...byEvent.results.map((r) => r.first))).toISOString() : null },
-    by_event: byEvent.results.map((r) => ({ event: r.name, kind: kind(r.name), model: r.model || (kind(r.name) === "jev" ? "jev" : ""), calls: r.n, cost: r.cost })),
-    router: router.results,
+    recorded: { jev: total("jev"), llm: total("llm"), router: routerTotal, since: firsts.length ? new Date(Math.min(...firsts)).toISOString() : null },
+    by_event: events.map((r) => ({ event: r.name, kind: kind(r.name), model: r.model || (kind(r.name) === "jev" ? "jev" : ""), calls: r.n, cost: r.cost })),
+    router: routerArms,
     days,
     openrouter_key: key,
     note: "recorded = the calls that log their cost in deco.chat's events; openrouter_key = OpenRouter's own total for the key (everything billed on it, including calls that don't log a cost).",
@@ -478,7 +609,42 @@ export async function infraMonitor(env: Env, window: InfraWindow, now = Date.now
     const n = (v: number | undefined) => (worker_error ? null : (v ?? 0));
     return { day, requests: n(w?.requests), errors: n(w?.errors), bytes: n(w?.bytes), cpu_p50_ms: w?.cpu ?? null, wall_p50_ms: w?.wall ?? null, visitors: visitors.get(day) ?? 0 };
   });
-  const result: InfraMonitor = { window, days, worker_error, generated_at: new Date(now).toISOString() };
+  let sends: Pick<InfraMonitor, "send_hours" | "send_last15" | "send_alert" | "send_error"> = { send_error: null };
+  try {
+    const rows = await sendRows(env, now - DAY, now);
+    const last15 = sendHealth(newestSends(rows.filter((r) => r.ts >= now - SEND_ALERT.windowMs)).map((r) => r.rec), new Date(now - SEND_ALERT.windowMs).toISOString());
+    sends = { send_hours: sendHours(rows, now), send_last15: last15, send_alert: sendAlert(last15), send_error: null };
+  } catch (e) {
+    sends = { send_error: reportError(e).slice(0, 300) };
+  }
+  const result: InfraMonitor = { window, days, worker_error, ...sends, generated_at: new Date(now).toISOString() };
   await cache?.put(key, new Response(JSON.stringify(result), { headers: { "cache-control": `max-age=${worker_error ? 60 : 600}` } }));
   return result;
+}
+
+// ponytail: raw rows parsed in JS (one row per copy of a send); move to SQL if a day ever passes this.
+const SEND_ROWS_MAX = 100_000;
+/** The send records stored in [from, to), oldest first (test people left out). A row that is not a record is skipped. */
+export async function sendRows(env: Env, from: number, to: number) {
+  const r = await env.DB.prepare(`SELECT ts, dims FROM events WHERE name = ? AND ts >= ? AND ts < ? AND ${NOT_TEST} ORDER BY ts LIMIT ${SEND_ROWS_MAX}`)
+    .bind(SEND_EVENT, from, to)
+    .all<{ ts: number; dims: string | null }>();
+  return r.results.flatMap((x) => {
+    try {
+      const rec = SendRecord.safeParse(JSON.parse(x.dims ?? "null"));
+      return rec.success ? [{ ts: x.ts, rec: rec.data }] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** POST /api/metrics/sends: one D1 `send` event per record copy (one batch). Never throws: the numbers are best effort. */
+export async function recordSends(env: Pick<Env, "DB">, email: string, sends: readonly SendRecord[]) {
+  const now = Date.now();
+  try {
+    await env.DB.batch(sends.map((r) => env.DB.prepare(`INSERT INTO events (name, user, dims, ts) VALUES (?, ?, ?, ?)`).bind(SEND_EVENT, email, fitDims(r), now)));
+  } catch (error) {
+    console.error("send records failed", { error: String(error) });
+  }
 }

@@ -1,14 +1,16 @@
-// What "done" is for each kind of wait (MeWait.ref): the actions the one bar over the composer offers (ComposerAsk),
+// What "done" is for each kind of wait (MeWait.ref): the actions the composer's slot offers (ComposerSlot),
 // the same in a room, in the Inbox and in the Home's workspace. Pure: it says what each action does; the caller runs it.
 //   m  a message for you:        Responder (your reply resolves it) · ✓ Feito (resolves it, with Desfazer)
-//   r  the answer to a request:  ✓ Ciente (resolves it); a reply resolves it too
-//   t  your task in review:      Aprovar (task done) · Devolver (task back to doing)
+//   t  your task in review:      no card: its row in the slot goes to the agent's message that
+//                                asks for the ok (reviewJumps; shared/reviewAsk.ts, the wait's `about`; Pamela, deco.chat
+//                                thread 3bf05c29). You answer the agent there, in the conversation.
 //   a  your Claude's question:   its choices (an answer that replies to it) · Outra coisa… (the composer)
-//   b  your agent stuck:         Responder · ✓ Feito
+//   b  your agent stopped:       its row in the slot comes from the room (chat/stopped.ts ownStopped), with "Tentar de novo".
 //   e  an open thread of yours:  Marcar feito (the thread is done) · Ainda não (this tab stops asking)
 // Every wait in /api/me is for the person who reads it, so "Feito" only ever shows to the person the wait is for.
 import type { RoomCommand } from "../../../shared/commands";
 import { choicesOf } from "../chat-interactive/model";
+import { reviewAgentName, reviewAsk } from "../../../shared/reviewAsk";
 
 export type DoneWait = {
   ref: string;
@@ -16,6 +18,7 @@ export type DoneWait = {
   text: string;
   author: string;
   about?: string | null;
+  ts?: number;
 };
 /** What an action does. `compose`: the composer takes the turn (its reply resolves the wait on the server). */
 export type DoneEffect =
@@ -34,8 +37,8 @@ export type DoneAction = {
   check?: boolean;
 };
 
-/** The kinds the bar handles, in the order it shows them (the badge's priority: b › a › m › t › r › e). */
-export const DONE_ORDER = ["b", "a", "m", "t", "r", "e"] as const;
+/** The kinds the bar handles, in the order it shows them (a › m › t › e). */
+export const DONE_ORDER = ["a", "m", "t", "e"] as const;
 export type DoneKind = (typeof DONE_ORDER)[number];
 export const doneKind = (wait: Pick<DoneWait, "ref">): DoneKind | null =>
   (DONE_ORDER as readonly string[]).includes(wait.ref[0] ?? "")
@@ -45,16 +48,10 @@ export const doneKind = (wait: Pick<DoneWait, "ref">): DoneKind | null =>
 /** The bar's title for a wait, in Portuguese. */
 export function doneTitle(wait: Pick<DoneWait, "ref">): string {
   switch (doneKind(wait)) {
-    case "b":
-      return "Seu agent espera você no terminal";
     case "a":
       return "Seu Claude pergunta";
     case "m":
       return "Uma mensagem pra você";
-    case "t":
-      return "Uma tarefa sua em revisão";
-    case "r":
-      return "Chegou a resposta do seu pedido";
     case "e":
       return "Isso foi entregue. Marcar a thread como feita?";
     default:
@@ -67,42 +64,12 @@ export function doneActions(wait: DoneWait): DoneAction[] {
   const id = wait.ref.slice(1);
   switch (doneKind(wait)) {
     case "m":
-    case "b":
       return [
         { label: "Responder", effect: { kind: "compose" }, primary: true },
         {
           label: "Feito",
           effect: { kind: "resolve", undo: true },
           check: true,
-        },
-      ];
-    case "r":
-      return [
-        {
-          label: "Ciente",
-          effect: { kind: "resolve", undo: false },
-          primary: true,
-          check: true,
-        },
-        { label: "Responder", effect: { kind: "compose" } },
-      ];
-    case "t":
-      return [
-        {
-          label: "Aprovar",
-          effect: {
-            kind: "command",
-            command: { t: "task.status", id, status: "done" },
-          },
-          primary: true,
-          check: true,
-        },
-        {
-          label: "Devolver",
-          effect: {
-            kind: "command",
-            command: { t: "task.status", id, status: "doing" },
-          },
         },
       ];
     case "a": {
@@ -155,4 +122,33 @@ export function firstDone<T extends DoneWait & { ts?: number }>(
         DONE_ORDER.indexOf(doneKind(a)!) - DONE_ORDER.indexOf(doneKind(b)!) ||
         (a.ts ?? 0) - (b.ts ?? 0),
     )[0];
+}
+
+/** The thread's tasks of yours in review that have a message to go to (the agent's ask, the wait's about.msg), the
+ *  oldest ask first: each press of "Ver" goes to the next one. A wait with no message (an older row, a review a
+ *  person chose with no agent post) is not in the slot: the Inbox still lists it. */
+export function reviewJumps<T extends DoneWait>(
+  waits: readonly T[],
+): { wait: T; msg: number }[] {
+  return waits
+    .filter((wait) => doneKind(wait) === "t")
+    .flatMap((wait) => {
+      const msg = reviewAsk(wait.about).msg;
+      return msg ? [{ wait, msg }] : [];
+    })
+    .sort((a, b) => a.msg - b.msg);
+}
+
+/** The review's title in the composer's slot: "<agent> pede seu ok" for one, "N esperando você" for two or more. `t`
+ *  translates. */
+export function reviewTitle(
+  jumps: readonly { wait: Pick<DoneWait, "about"> }[],
+  t: (pt: string, vars?: Record<string, string | number>) => string,
+) {
+  const first = jumps[0];
+  if (!first) return "";
+  if (jumps.length > 1) return t("{n} esperando você", { n: jumps.length });
+  const agent = reviewAsk(first.wait.about).agent;
+  const name = agent ? reviewAgentName(agent) : t("Um agent");
+  return t("{name} pede seu ok", { name });
 }

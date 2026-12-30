@@ -21,7 +21,7 @@ export const buttonVariants = tv(
         special: "bg-special text-special-foreground hover:bg-special/90",
         ghost: "hover:bg-accent hover:text-accent-foreground",
         "ghost-destructive":
-          "text-muted-foreground hover:bg-accent hover:text-destructive",
+          "text-muted-foreground hover:bg-accent hover:text-destructive-text",
         agent:
           "bg-card text-card-foreground shadow-edge hover:bg-accent has-[>[data-slot=agent-avatar]]:pl-[3px]",
         sidebar:

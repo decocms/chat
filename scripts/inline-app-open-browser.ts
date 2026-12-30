@@ -50,7 +50,7 @@ export type InlineAppOpenResult = {
   replacement?: {
     sameElement: boolean;
     sameWindow: boolean;
-    opaque: boolean;
+    origin: string | null;
     outcome: string | null;
     direct: string | null;
     negotiated: string | null;
@@ -328,7 +328,9 @@ export async function auditInlineAppOpen(
         }
       };
       const ready = async (tool: InlineTool) => {
-        const frame = widget(tool).frameLocator("iframe");
+        const frame = widget(tool)
+          .frameLocator("iframe")
+          .frameLocator("iframe");
         await expect(frame.locator("#result")).toHaveAttribute(
           "data-read",
           "ok",
@@ -343,9 +345,10 @@ export async function auditInlineAppOpen(
               (await frame.locator("#result").textContent()) === marker,
           )
           .toBe(true);
+        // The view runs in the sandbox proxy's inner frame, on the proxy's own origin (public/sandbox.html locally).
         await expect(frame.locator("#result")).toHaveAttribute(
           "data-origin",
-          "null",
+          /^http:\/\/[a-f0-9]{32}\.localhost:\d+$/,
         );
         const width = await widget(tool).evaluate((node) => {
           const frame = node.querySelector("iframe");
@@ -507,6 +510,7 @@ export async function auditInlineAppOpen(
               return true;
             const output = widget(tool)
               .frameLocator("iframe")
+              .frameLocator("iframe")
               .locator("#result");
             if ((await output.count()) !== 1) return false;
             return (
@@ -577,15 +581,17 @@ export async function auditInlineAppOpen(
           const reads = meter.reads;
           await widget("mutate_a")
             .frameLocator("iframe")
+            .frameLocator("iframe")
             .getByRole("button", { name: "Navigate", exact: true })
             .click();
           const child = widget("mutate_a")
             .frameLocator("iframe")
+            .frameLocator("iframe")
             .locator("#result");
-          await expect(child).toHaveAttribute("data-direct", "refused");
-          await expect(child).toHaveAttribute("data-negotiated", "refused");
-          await expect(child).toHaveAttribute("data-outcome", "refused");
-          await expect(child).toHaveAttribute("data-origin", "null");
+          // The proxy relays only its own origin: a document that the view navigated to gets no answer at all.
+          await expect(child).toHaveAttribute("data-outcome", "timeout", {
+            timeout: 30000,
+          });
           await quiet();
           const currentFrame = await widget("mutate_a")
             .locator("iframe")
@@ -604,7 +610,7 @@ export async function auditInlineAppOpen(
                 node instanceof HTMLIFrameElement && node.contentWindow === old,
               initialWindow,
             ),
-            opaque: (await child.getAttribute("data-origin")) === "null",
+            origin: await child.getAttribute("data-origin"),
             outcome: await child.getAttribute("data-outcome"),
             direct: await child.getAttribute("data-direct"),
             negotiated: await child.getAttribute("data-negotiated"),
@@ -613,14 +619,18 @@ export async function auditInlineAppOpen(
           assert(
             result.replacement.sameElement && result.replacement.sameWindow,
           );
-          assert.equal(result.replacement.opaque, true);
-          assert.equal(result.replacement.outcome, "refused");
-          assert.equal(result.replacement.direct, "refused");
-          assert.equal(result.replacement.negotiated, "refused");
+          assert.doesNotMatch(
+            result.replacement.origin ?? "",
+            /\.localhost:\d+$/,
+          );
+          assert.equal(result.replacement.outcome, "timeout");
+          assert.equal(result.replacement.direct, "timeout");
+          assert.equal(result.replacement.negotiated, "timeout");
           assert.equal(meter.reads, reads);
           assert(meter.replacements > 0);
           const remainingReads = meter.reads;
           await widget("mutate_b")
+            .frameLocator("iframe")
             .frameLocator("iframe")
             .getByRole("button", { name: "Read again", exact: true })
             .click();

@@ -1,7 +1,16 @@
+import {
+  formatAppArgs,
+  splitAppRef,
+  type AppArgs,
+} from "../../../shared/appArgs";
 import type { Attachment, Pin, Room } from "../../../shared/room";
 import { kb } from "../../app/panels";
 
-export type PinAppTarget = { connectionId: string; tool: string };
+export type PinAppTarget = {
+  connectionId: string;
+  tool: string;
+  args?: AppArgs;
+};
 export type PinTarget =
   | {
       kind: "link";
@@ -56,8 +65,14 @@ export function normalizePinLink(value: string): string | null {
 }
 
 export function pinAppTarget(ref: string): PinAppTarget | null {
-  const match = /^(?:((?:[a-f0-9]{12}|room))\/)?([\w.-]{1,100})$/.exec(ref);
-  return match ? { connectionId: match[1] ?? "room", tool: match[2] } : null;
+  const { target, args } = splitAppRef(ref);
+  const match = /^(?:((?:[a-f0-9]{12}|room))\/)?([\w.-]{1,100})$/.exec(target);
+  if (!match || !args) return null;
+  return {
+    connectionId: match[1] ?? "room",
+    tool: match[2]!,
+    ...(Object.keys(args).length ? { args } : {}),
+  };
 }
 
 /** Resolve against the current room, so removed/unknown targets remain removable without executable hrefs. */
@@ -157,9 +172,12 @@ export function pinFileDetail(
 /** Same pinned app as the one open in the apps pane (`connection` is the pane's name for it). */
 export function samePinApp(
   pin: PinAppTarget,
-  open: { connection: string; tool: string } | null | undefined,
+  open: { connection: string; tool: string; args?: AppArgs } | null | undefined,
 ) {
   return (
-    !!open && open.connection === pin.connectionId && open.tool === pin.tool
+    !!open &&
+    open.connection === pin.connectionId &&
+    open.tool === pin.tool &&
+    formatAppArgs(open.args) === formatAppArgs(pin.args)
   );
 }

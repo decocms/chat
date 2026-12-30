@@ -11,6 +11,8 @@
     type DownloadLang,
   } from "./copy";
   import {
+    PLAY_STORE,
+    browserAppOffer,
     browserPlatform,
     downloadsFor,
     type Download,
@@ -30,7 +32,20 @@
     load?: () => Promise<AppRelease | null>;
     detect?: () => Promise<DownloadPlatform>;
   } = $props();
-  const RELEASES = "https://github.com/decocms/chat/releases";
+  /** Where the app is released (decocms/chat-desktop since Dec 2026; up to 1.10.59 it was decocms/chat's tray-v). */
+  const RELEASES = "https://github.com/decocms/chat-desktop/releases";
+  /** This release's page, in the repo its files come from. */
+  const releasePage = (r: AppRelease) =>
+    `${
+      Object.values(r.assets)
+        .map(
+          (url) =>
+            url.match(
+              /^(https:\/\/github\.com\/[^/]+\/[^/]+\/releases)\/download\//,
+            )?.[1],
+        )
+        .find(Boolean) ?? RELEASES
+    }/tag/${r.tag}`;
   const text = (
     key: DownloadCopyKey | Download,
     vars?: Record<string, string>,
@@ -46,6 +61,8 @@
       live = false;
     };
   });
+  /** Android has the app on Google Play; iPhone and iPad keep the "on your computer" line (no App Store app yet). */
+  const android = browserAppOffer() === "android";
   const command = $derived(`curl -fsSL ${origin}/setup.sh | sh`);
   const files = $derived(downloadsFor(platform ?? { os: "other", arch: null }));
   const steps = $derived(
@@ -83,7 +100,7 @@
       <Button
         size="lg"
         class="w-full"
-        href={`${RELEASES}/latest`}
+        href={RELEASES}
         target="_blank"
         rel="noopener noreferrer"
         ><Icon icon="link-external-01" />{text("github")}</Button
@@ -109,11 +126,20 @@
               href={assets[file]}
               data-download={file}>{text(file)}</Button
             >{/if}{/each}
+      {:else if android}<Button
+          size="lg"
+          class="w-full"
+          href={PLAY_STORE}
+          target="_blank"
+          rel="noopener"
+          data-download="play"><Icon icon="download-01" />{text("play")}</Button
+        >
+        <p class="m-0 text-xs text-muted-foreground">{text("android")}</p>
       {:else}<p class="m-0">{text("phone")}</p>{/if}
       <p class="m-0 text-xs text-muted-foreground">
         <a
           class="text-muted-foreground underline-offset-2 hover:underline"
-          href={`${RELEASES}/tag/${release.tag}`}
+          href={releasePage(release)}
           target="_blank"
           rel="noopener noreferrer"
           >{text("version", { version: release.version })}</a
@@ -159,7 +185,7 @@
     </div>
     {#if copied === "failed"}<p
         role="alert"
-        class="m-0 text-xs text-destructive"
+        class="m-0 text-xs text-destructive-text"
       >
         {text("copyFailed")}
       </p>{/if}

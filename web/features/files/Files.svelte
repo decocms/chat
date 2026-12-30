@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import { onMount } from "svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -12,6 +13,7 @@
   import PaneEmpty from "../../lib/components/PaneEmpty.svelte";
   import PaneHeader from "../../lib/components/PaneHeader.svelte";
   import { paneIcons } from "../documents/paneIcons";
+  import { previewImage } from "../../../shared/composition";
   let {
     room,
     vb,
@@ -37,10 +39,11 @@
   $effect(() => {
     session.sync(room);
   });
-  const issueText = (issue: string) =>
+  /** Never the server's text (snackbar/errors.ts): a known code's line, else the action's. */
+  const issueText = (issue: string, action: string) =>
     issue === "unconfirmed"
-      ? vb.t("Ainda não recebi a confirmação. Confira antes de tentar de novo.")
-      : issue;
+      ? vb.t("Não sabemos se deu certo. Confira.")
+      : vb.t(errorText(issue, action));
   function select(kind: string, dir: string, folder = false) {
     if (!mounted) return;
     session.select(kind, dir);
@@ -167,7 +170,7 @@
             >
               <span
                 class="flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-border bg-muted"
-                >{#if file.type.startsWith("image/")}<img
+                >{#if previewImage(file.type)}<img
                     class="size-full object-contain p-2"
                     src={`/api/books/${encodeURIComponent(room.id)}/files/${encodeURIComponent(file.id)}`}
                     alt={file.name}
@@ -233,16 +236,16 @@
   {#if $fileState.loading}{#if room.files?.length}<LoadingState
         label={vb.t("Carregando…")}
       />{:else}<PaneLoading label={vb.t("Carregando…")} />{/if}{/if}
-  {#if $fileState.loadError}<p role="alert" class="text-destructive">
-      {issueText($fileState.loadError)}
+  {#if $fileState.loadError}<p role="alert" class="text-destructive-text">
+      {issueText($fileState.loadError, "Não deu para carregar os arquivos.")}
     </p>
     <Button
       variant="outline"
       onclick={() => {
         if (mounted) void session.load(request);
-      }}>{vb.t("Tentar novamente")}</Button
+      }}>{vb.t("Tentar de novo")}</Button
     >{/if}
-  {#if $fileState.error}<p role="alert" class="text-destructive">
-      {issueText($fileState.error)}
+  {#if $fileState.error}<p role="alert" class="text-destructive-text">
+      {issueText($fileState.error, "Não deu para fixar o arquivo.")}
     </p>{/if}
 </section>

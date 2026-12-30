@@ -7,7 +7,7 @@
 </script>
 
 <script lang="ts">
-  import Avatar from "../../../lib/studio/Avatar.svelte";
+  import Avatar from "../../../lib/studio/AvatarTile.svelte";
   import EntityCard from "../../../lib/studio/EntityCard.svelte";
   import EntityCardDescription from "../../../lib/studio/EntityCardDescription.svelte";
   import EntityCardFooter from "../../../lib/studio/EntityCardFooter.svelte";

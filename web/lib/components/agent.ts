@@ -25,7 +25,7 @@ const AGENT_MARKS: Record<AgentProvider, string> = {
   opencode: "▣",
 };
 /** The tinted tile behind an agent's glyph, by kind: text glyphs on the provider's color, not brand logos. Every agent
- *  avatar (AgentMark.svelte) reads it, so Claude is always the orange ✻ tile and Codex always the black/white ◎. */
+ *  avatar (lib/components/Avatar.svelte) reads it, so Claude is always the orange ✻ tile and Codex always the black/white ◎. */
 export const AGENT_TILES: Record<AgentProvider, string> = {
   claude: "bg-agent-claude text-agent-claude-foreground",
   codex: "bg-agent-codex text-agent-codex-foreground",
@@ -45,6 +45,15 @@ export const AGENT_NAMES: Record<AgentProvider, string> = {
   cursor: "text-agent-cursor-text",
   copilot: "text-agent-copilot-text",
   opencode: "text-agent-opencode-text",
+};
+/** A light wash of an agent's color behind something it is doing now (a task row in doing, thread 99c40a62). */
+export const AGENT_WASHES: Record<AgentProvider, string> = {
+  claude: "bg-agent-claude/10",
+  codex: "bg-agent-codex/10",
+  gemini: "bg-agent-gemini/10",
+  cursor: "bg-agent-cursor/10",
+  copilot: "bg-agent-copilot/10",
+  opencode: "bg-agent-opencode/10",
 };
 /** What picks a message's mark and color: the kind of the agent that posted it (agent_kind, stamped by the server),
  *  else the model it reported (older messages). */

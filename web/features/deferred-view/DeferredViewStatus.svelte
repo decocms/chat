@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from "../../lib/studio/Button.svelte";
   import PaneLoading from "../../lib/components/PaneLoading.svelte";
+  import { createApplicationCopy } from "../application/copy";
   let {
     phase,
     lang,
@@ -14,6 +15,7 @@
     retry(): void;
     current(): boolean;
   } = $props();
+  const t = $derived(createApplicationCopy(lang));
 </script>
 
 {#if phase === "error"}<section
@@ -22,15 +24,13 @@
     class="space-y-3 p-4 font-sans text-sm text-foreground"
   >
     <p role="alert">
-      {lang === "en"
-        ? "Could not load this view. Retry, or reload the page if it still fails."
-        : "Não foi possível carregar esta tela. Tente de novo ou recarregue a página se o erro continuar."}
+      {t("Não deu para carregar esta tela.")}
     </p>
     <Button
       variant="outline"
       onclick={(event) => {
         if (event.currentTarget.isConnected && current()) retry();
-      }}>{lang === "en" ? "Retry" : "Tentar de novo"}</Button
+      }}>{t("Tentar de novo")}</Button
     >
   </section>{:else}<section
     data-deferred-view

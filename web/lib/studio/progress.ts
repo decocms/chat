@@ -10,6 +10,7 @@ export const progressIndicatorVariants = tv(
         warning: "text-warning",
         dark: "text-primary",
         success: "text-success",
+        brand: "text-brand",
       },
     },
     defaultVariants: { tone: "default" },

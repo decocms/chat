@@ -16,9 +16,41 @@ export const HOLO_PROPERTIES = [
  *  same way. Nothing else. */
 export const ZOOM_SOURCE = "web/features/file-viewer/zoomStyle.ts";
 export const ZOOM_PROPERTIES = ["--zoom-x", "--zoom-y", "--zoom-s", "--zoom-w"];
+/** The room sidebar's windowed thread list: this one file may set the heights of the rows that are not drawn, above
+ *  and below the drawn ones, the same way. Nothing else. */
+export const INBOX_WINDOW_SOURCE = "web/features/room-sidebar/windowStyle.ts";
+export const INBOX_WINDOW_PROPERTIES = ["--inbox-before", "--inbox-after"];
+/** The onboarding's tour (Rafael, the deco.chat app's tour, decocms/chat-desktop#111): this one file may place the lit
+ *  area and its card over the page the same way. Nothing else. */
+export const TOUR_SOURCE = "web/features/onboarding/tourStyle.ts";
+export const TOUR_PROPERTIES = [
+  "--tour-x",
+  "--tour-y",
+  "--tour-w",
+  "--tour-h",
+  "--tour-card-x",
+  "--tour-card-y",
+];
+/** The triage's phone sheet (Pamela, thread 2ab5c1c0 m6614): this one file may move the item with the finger the same
+ *  way. Nothing else. */
+export const SWIPE_SOURCE = "web/features/smart-inbox/swipeStyle.ts";
+export const SWIPE_PROPERTIES = ["--swipe-x", "--swipe-r", "--swipe-o"];
+/** The composer's held microphone: this one file may move it with the finger and grow its ring with the voice, the same
+ *  way. Nothing else. */
+export const VOICE_HOLD_SOURCE = "web/features/voice/holdStyle.ts";
+export const VOICE_HOLD_PROPERTIES = [
+  "--hold-x",
+  "--hold-y",
+  "--hold-level",
+  "--hold-rest",
+];
 const STYLE_PROPERTY_SOURCES: Record<string, string[]> = {
+  [VOICE_HOLD_SOURCE]: VOICE_HOLD_PROPERTIES,
+  [SWIPE_SOURCE]: SWIPE_PROPERTIES,
   [HOLO_SOURCE]: HOLO_PROPERTIES,
   [ZOOM_SOURCE]: ZOOM_PROPERTIES,
+  [INBOX_WINDOW_SOURCE]: INBOX_WINDOW_PROPERTIES,
+  [TOUR_SOURCE]: TOUR_PROPERTIES,
 };
 import ts from "typescript";
 import { parse } from "svelte/compiler";
@@ -172,7 +204,7 @@ export function auditPresentation(
     // The card protocol's `props.style` is a closed semantic variant, not CSS.
     // Permit only strict comparisons with its catalog values, never mutation,
     // forwarding as inline CSS, computed access, or reading DOM style fields.
-    // `x.style.setProperty("--mx", …)` in HOLO_SOURCE (or ZOOM_SOURCE), with a name of its list as a string literal.
+    // `x.style.setProperty("--mx", …)` in HOLO_SOURCE (or ZOOM_SOURCE, INBOX_WINDOW_SOURCE, TOUR_SOURCE), with a name of its list as a string literal.
     const holoProperty = (node: ts.PropertyAccessExpression) => {
       const call = node.parent?.parent;
       const allowed = STYLE_PROPERTY_SOURCES[file];

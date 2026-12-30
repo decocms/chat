@@ -1,21 +1,24 @@
 <script lang="ts">
   import Skeleton from "../../lib/studio/Skeleton.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
   import { COMPOSER_BOX, COMPOSER_ROW } from "../composer/shape";
+  import { homeText, type HomeLanguage } from "./copy";
+  import { HOME_BAR, HOME_FAB, HOME_FAB_OVER_TABS, HOME_SEARCH } from "./shape";
   // The home's one loading state: the headline and the ask box as bars. The
   // shell draws it with `page` while the home's own module loads (an empty
   // square where the cube goes), and the home keeps the same bars until your
   // account answers, so nothing moves between the two.
-  // A phone gets the list's bar instead (`chats`, or `page` on a phone): the
-  // title ("Conversas" / "Chats") on the left and you, so the title does not
-  // start centred and then jump left (Gimenes #3878, #4144).
+  // A phone gets the list instead (`chats`, or `page` on a phone): only the search on top, rows, and the floating +
+  // over the foot bar, as HomePanel draws them (home/shape.ts); the foot bar is the shell's real PhoneTabs, drawn
+  // while your account loads too (Gimenes, df22340d msg 3437). No title: the loaded home has none.
   let {
     label,
-    title,
+    lang,
     page = false,
     chats = false,
   }: {
     label: string;
-    title: string;
+    lang: HomeLanguage;
     page?: boolean;
     chats?: boolean;
   } = $props();
@@ -33,41 +36,42 @@
     ></div>
   </div>{/snippet}
 
-<!-- HomePanel's phone list: the same bar, search field and rows, as bars. -->
+<!-- HomePanel's phone list: the search, the rows and the floating +, at their places. -->
 {#snippet list(only: string)}<main
     aria-busy="true"
     data-home-layout="chats"
     data-home-skeleton
     class={[
-      "min-h-full bg-background px-2 pb-28 font-sans text-base leading-6 text-foreground",
+      "min-h-full bg-background px-2 pb-[calc(9rem+env(safe-area-inset-bottom))] font-sans text-base leading-6 text-foreground",
       only,
     ]}
   >
     <div role="status" aria-label={label}>
-      <div class="-mx-2 flex h-14 items-center gap-2 pr-3 pl-4">
-        <span
-          class="m-0 min-w-0 flex-1 truncate text-[1.75rem] leading-9 font-bold tracking-tight"
-          >{title}</span
-        >
-        <span
-          aria-hidden="true"
-          class="grid size-10 shrink-0 place-items-center"
-          ><Skeleton class="size-8 rounded-full" /></span
-        >
-      </div>
-      <div class="px-2 pb-2">
-        <Skeleton class="h-11 w-full rounded-full" />
-      </div>
-      <div class="space-y-0.5">
-        {#each ["h-4 w-36", "h-4 w-28", "h-4 w-40", "h-4 w-24", "h-4 w-32"] as name (name)}<div
-            class="flex min-h-18 items-center gap-3 px-2 py-1"
+      <div aria-hidden="true" class={HOME_BAR}>
+        <div data-home-search-skeleton class={HOME_SEARCH}>
+          <Icon icon="search-md" class="size-5 shrink-0" /><span
+            class="min-w-0 truncate">{homeText(lang, "searchPlaceholder")}</span
           >
-            <Skeleton class="size-14 shrink-0 rounded-2xl" />
-            <div class="flex min-w-0 flex-1 flex-col gap-2.5">
+        </div>
+      </div>
+      <!-- The rows of ThreadInbox / ChatList: 64px, a 44px face, two lines. -->
+      <div class="px-2">
+        {#each ["h-4 w-40", "h-4 w-32", "h-4 w-44", "h-4 w-28", "h-4 w-36", "h-4 w-40", "h-4 w-32"] as name, index (index)}<div
+            class="flex h-16 items-center gap-2.5 px-3"
+          >
+            <Skeleton class="size-11 shrink-0 rounded-full" />
+            <div class="flex min-w-0 flex-1 flex-col gap-2">
               <Skeleton class={name} />
               <Skeleton class="h-3.5 w-48 max-w-full" />
             </div>
           </div>{/each}
+      </div>
+      <div
+        aria-hidden="true"
+        data-home-fab-skeleton
+        class={[HOME_FAB, HOME_FAB_OVER_TABS]}
+      >
+        <Skeleton class="size-14 rounded-full" />
       </div>
     </div>
   </main>{/snippet}

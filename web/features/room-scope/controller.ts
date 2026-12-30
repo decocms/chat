@@ -1,11 +1,25 @@
-import { countsOf, threadNeedsYou } from "../waits/model";
-import { rosterAgents } from "../chat/model";
-import { agentTagOf } from "../../../shared/refs";
+import { knownTint } from "../app-navigation/tints";
+import { rowAgo } from "../room-sidebar/inbox";
+import { CODE_COPY, errorText } from "../snackbar/errors";
+import { badge, readPoint, threadBold } from "../../../shared/state/select";
 import { chatTime, chatDateTime } from "../chat/time";
 import { CALL_THREAD, roomHasThread } from "../../../shared/call";
+import { roomIconUrl } from "../../../shared/avatar";
+import { isSmartInboxId } from "../../../shared/dm";
+import { sendRoomCommandOnceHttp } from "../../app/roomReact";
+import { HomeFailure } from "../home/api";
+import type { InboxBriefPort } from "../smart-inbox/brief";
+import type { TriageRoomPort } from "../smart-inbox/triageReply";
+import { loadLauncherRoom } from "../app-navigation/newThreadRoom";
 import { classify } from "../optimistic";
 import { derived, get, readonly, writable } from "svelte/store";
-import type { Attachment, Room, RoomEvent } from "../../../shared/room";
+import type {
+  Ack,
+  Attachment,
+  Message,
+  Room,
+  RoomEvent,
+} from "../../../shared/room";
 import type { RoomCommand, CommandOutcome } from "../../../shared/commands";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type {
@@ -18,6 +32,7 @@ import type {
   RootRoomSnapshot,
   RootRoomTransition,
 } from "../root-room/session";
+import { typingIn } from "../root-room/typers";
 import type {
   ApplicationRoomIntent,
   ApplicationRoomScope,
@@ -26,16 +41,19 @@ import {
   CHAT_WINDOW_DRAW,
   CHAT_WINDOW_PHONE,
   createChatViewport,
+  type ChatBelow,
   type KeepChat,
 } from "../chat-viewport/controller";
 import { createChatSurface } from "../chat-viewport/surface";
 import { createChatPresentation } from "../chat-viewport/presentation";
 import { createVoiceApi, VoiceFailure } from "../composer/voiceApi";
+import { speechPrompt } from "../composer/drafts";
 import { createRichFileIndex } from "../rich-text/roomFiles";
 import type { AppsAuthority } from "../apps/authority";
 import { createFilesSession } from "../files/session";
 import { createFileChipIndex } from "../rich-text/fileIndex";
 import { createSideFileSession, type SideFileInput } from "../file-viewer/side";
+import { SHARE_NOTICE_MS, createAppShare } from "../apps/share";
 import { createFileViewer } from "../file-viewer/session";
 import {
   createFileReadApi,
@@ -51,10 +69,20 @@ import {
   requestPinnedFiles,
 } from "../pins/session";
 import { createRoomMutations } from "../room-sidebar/session";
+import { done as doneIntent } from "../state/intents";
+import { dismissThread } from "../state/threads";
+import {
+  THREAD_KILL_UNDO_MS,
+  copyThreadLink,
+  killThread,
+  renameThread,
+  type NoticeAction,
+} from "../room-sidebar/threadActions";
 import { suggestionIdentity, suggestionAt } from "../room-sidebar/model";
 import { createDocumentSession } from "../documents/session";
 import { docVersionEvent } from "../documents/versions";
 import { appendDocumentApp, documentEmbedsApp } from "../documents/appMarkers";
+import { docDecisionsOpen } from "../documents/decisionsInDoc";
 import { createAppsSession } from "../apps/session";
 import {
   createAppsApi,
@@ -78,8 +106,14 @@ import {
   permissionAsk,
 } from "../chat/privacy";
 import { canAnswer, choicesOf } from "../chat-interactive/eligibility";
-import { threadWorkers, workerMemo } from "../chat/model";
-import { rosterRoom } from "../../../shared/callable";
+import { machineLabel } from "../agents/wizard";
+import {
+  agentOfPerson,
+  isBotOwner,
+  threadWorkers,
+  workerMemo,
+} from "../chat/model";
+import { rosterAll, rosterRoom } from "../../../shared/callable";
 import { forwardDestinations, searchThreads } from "../forward/destinations";
 import { forwardPackage, withDraft } from "../forward/model";
 import { holdForward, takeForward } from "../forward/pending";
@@ -92,7 +126,7 @@ import {
   agentPresence,
   agentQueue,
   agentStatus,
-  callableAgents,
+  callableOf,
 } from "../agents/model";
 import { agentMarkLabel } from "../agents/roomCopy";
 import type { RoomAgentSession } from "../agents/room";
@@ -100,8 +134,10 @@ import type { RichActions, RichNavigation } from "../rich-text/types";
 import type { AppLink } from "../../../shared/inline/urls";
 import type { ComposerUpload } from "../composer/types";
 import type { ComposerEntry } from "../composer/drafts";
+import { paneFocus } from "../room-layout/focus";
 import type { DocumentPane } from "../documents/types";
 import { createRoomApi } from "../../app/transport";
+import { snackbar } from "../snackbar/store";
 import {
   notificationFrom,
   notificationTitle,
@@ -113,6 +149,7 @@ import {
   roomMention,
   mentionRooms,
   mentionColleagues,
+  composerAgents,
 } from "./model";
 import type {
   RoomScopeOptions,
@@ -154,15 +191,33 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   );
   const selected = () => frame()?.thread ?? "main";
   const forThread = (thread: string) => current() && selected() === thread;
+  /** The doc is on screen and the chat is not: a phone's doc, or Expand on a computer. */
+  const docHidesChat = () => {
+    const view = layout.read();
+    return (
+      view.pane === "doc" &&
+      (view.mobile
+        ? view.sheet === "doc"
+        : view.documentVisible && get(paneFocus))
+    );
+  };
+  /** The thread that the composer writes to: the chat on screen, or the doc's own thread while the doc hides the chat.
+   *  The room's doc is the main thread's, also when you opened it from a thread (Gui #11950). */
+  const composerThread = () =>
+    docHidesChat() && get(document.state).target?.epicId === null
+      ? "main"
+      : selected();
   function composerRequestFor(thread: string): RequestRoomCommand {
     return (command) => {
-      if (!forThread(thread)) return failed();
+      if (!forThread(thread) && !(current() && composerThread() === thread))
+        return failed();
       if (command.t !== "msg") return request(command);
       if ((command.thread ?? "main") !== thread) return failed();
       const target = side.target();
       return request({
         ...command,
         viewing: target?.roomId === scope.roomId ? target.id : undefined,
+        from_doc: docHidesChat() || undefined,
       });
     };
   }
@@ -187,7 +242,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (id)
       void answer.then((outcome) => {
         if (classify(outcome) !== "refused" || !forThread(id)) return;
-        showNotice(t("Não deu pra criar a thread."));
+        showNotice(t("Não deu para criar a thread."));
         if (command.t === "epic" && command.from !== undefined)
           navigateMessage(command.from);
         else pickThread("main");
@@ -204,23 +259,29 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     const value = room();
     return value ? roomName(value, me(), email) : email.split("@")[0]!;
   };
-  const ago = (ts: number) => {
-    const m = Math.round((Date.now() - ts) / 60000);
-    return m < 1
-      ? t("agora")
-      : m < 60
-        ? `${m} min`
-        : m < 1440
-          ? `${Math.round(m / 60)} h`
-          : `${Math.round(m / 1440)} d`;
-  };
+  const ago = (ts: number) => rowAgo(ts, Date.now(), t("agora"));
   const pins = createPinsSession(scope.roomId),
     files = createFilesSession(scope.roomId, browser.clock);
   const mutations = createRoomMutations(
     scope.account,
     scope.roomId,
     browser.clock,
+    // A thread marked done here leaves every list of threads at once (the state module's `done`).
+    (command) =>
+      command.t === "epic.status" && command.status === "done"
+        ? services.stateModule.hold(doneIntent(scope.roomId, command.id))
+        : undefined,
   );
+  /** The threads of this room done as drawn (a thread marked done a moment ago too). */
+  let doneNow: ReadonlySet<string> = new Set();
+  const roomDone = derived(services.personal.facts, (facts) => {
+    const out = new Set<string>();
+    for (const one of facts.conversations.values())
+      if (one.room === scope.roomId && one.done) out.add(one.thread);
+    if (out.size !== doneNow.size || [...out].some((id) => !doneNow.has(id)))
+      doneNow = out;
+    return doneNow;
+  });
   const fileIndex = createFileChipIndex(
     scope.roomId,
     scope.account,
@@ -240,10 +301,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     filesElement: HTMLElement | null = null,
     attentionElement: HTMLElement | null = null;
   let chatSurface: ReturnType<typeof createChatSurface> | null = null;
-  let chatRevision = 0,
-    notice = "";
-  let noticeTimer: number | ReturnType<typeof setTimeout> | null = null,
-    noticeRevision = 0;
+  let chatRevision = 0;
+  // The room's notices are the app's one snackbar (features/snackbar/, proposta of warnings pass 2): those shown
+  // here go away with the room, so no button of theirs is in another one.
+  const noticeIds: number[] = [];
   let pendingMessage: {
     id: number;
     thread?: string;
@@ -256,9 +317,28 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   let appsStarted = false;
   let detachApplication = () => {};
   const clock = browser.clock;
+  // The ↓ button over the composer, the same on a phone and a computer (chat-viewport/controller.ts ChatBelow).
+  const below = writable<ChatBelow>({
+    show: false,
+    count: 0,
+    mentions: 0,
+  });
+  /** The rows of this thread that its picture had on screen: none of them goes and comes back. */
+  const pictureRows = () => {
+    const shown = services.keptThread.shown,
+      { roomId, thread } = services.rootRoom.read();
+    return shown?.roomId === roomId && shown.thread === thread ? shown.rows : 0;
+  };
   const viewport = createChatViewport({
     current,
-    size: () => (browser.phone?.() ? CHAT_WINDOW_PHONE : CHAT_WINDOW_DRAW),
+    size: () =>
+      browser.phone?.()
+        ? Math.max(CHAT_WINDOW_PHONE, pictureRows())
+        : CHAT_WINDOW_DRAW,
+    below: (value) => below.set(value),
+    // Your read point in the room as this open found it (the state module's `readPoint`, before this open moves it).
+    readPoint: (roomId, thread) =>
+      services.stateModule.openedReadPoint(roomId, thread),
     send,
     render: (value) => project(value),
     selectThread: (thread) => {
@@ -270,8 +350,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           kind === "searching"
             ? "Buscando a mensagem…"
             : kind === "missing"
-              ? "Não achei essa mensagem nesta sala."
-              : "sem conexão",
+              ? "Essa mensagem não existe mais."
+              : "Sem conexão. Reconectando…",
         ),
         kind === "searching" ? 1500 : 7000,
       ),
@@ -351,8 +431,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   const direct = createDirectMcp({
     current: () => current() && authority.current(),
     identity: (cid, signal) => guardApp(rawApps.identity(cid, signal)),
-    proxy: (cid, name, args, signal) =>
-      guardApp(rawApps.call(cid, name, args, signal)),
+    proxy: (cid, name, args, signal, studio) =>
+      guardApp(rawApps.call(cid, name, args, signal, studio)),
     fetcher: browser.fetcher,
     clock,
   });
@@ -382,9 +462,11 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       changeConnection(cid, signal, () => rawApps.refresh(cid, signal)),
     signout: (cid, signal) =>
       changeConnection(cid, signal, () => rawApps.signout(cid, signal)),
-    ui: (cid, tool, signal) => guardApp(rawApps.ui(cid, tool, signal)),
-    call: (cid, tool, args, signal) =>
-      guardApp(direct.call(cid, tool, args, signal)),
+    ui: (cid, tool, signal, studio) =>
+      guardApp(rawApps.ui(cid, tool, signal, studio)),
+    call: (cid, tool, args, signal, studio) =>
+      guardApp(direct.call(cid, tool, args, signal, studio)),
+    file: (fileId, signal) => guardApp(rawApps.file(fileId, signal)),
     context: (cid, tool, text, signal) =>
       guardApp(rawApps.context(cid, tool, text, signal)),
   };
@@ -462,34 +544,44 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       return true;
     return layout.deferNavigation(run);
   }
-  function clearNoticeTimer() {
-    if (noticeTimer !== null) {
-      if (clock) clock.cancel(noticeTimer);
-      else clearTimeout(noticeTimer);
-      noticeTimer = null;
-    }
+  /** A line of the room in the snackbar ("Copiado"; "Thread deletada" with "Desfazer"). `text` is already in the
+   *  person's language. */
+  function showNotice(
+    text: string,
+    duration = 7000,
+    action: NoticeAction | null = null,
+  ) {
+    const id = snackbar.notice(
+      text,
+      duration,
+      action
+        ? {
+            label: action.label,
+            run: () => {
+              if (current()) action.run();
+            },
+          }
+        : undefined,
+    );
+    noticeIds.push(id);
   }
-  function showNotice(text: string, duration = 7000) {
-    clearNoticeTimer();
-    const ticket = ++noticeRevision;
-    notice = text;
-    project("stay");
-    const expire = () => {
-      if (!current() || ticket !== noticeRevision) return;
-      noticeTimer = null;
-      notice = "";
-      project("stay");
-    };
-    noticeTimer = clock
-      ? clock.schedule(expire, duration)
-      : setTimeout(expire, duration);
+  /** Closes the open sheet before a navigation; true: the navigation takes its history entry. The
+   *  phone's threads list is the page that slides away: it stays until the route changes, which closes it. */
+  function leaveSheet() {
+    const { route } = get(services.state),
+      list =
+        route.kind === "room" &&
+        !!route.target.threads &&
+        selected() === "main" &&
+        layout.read().mobile &&
+        layout.read().sheet === "side";
+    return !list && layout.takeSheetEntry();
   }
   function pickThread(thread: string) {
     if (!current() || defer(() => pickThread(thread))) return;
     const value = room()!;
     if (!suggestionAt(value, thread) && !roomHasThread(value, thread)) return;
-    const replace = layout.takeSheetEntry();
-    services.actions.selectThread(thread, { replace });
+    services.actions.selectThread(thread, { replace: leaveSheet() });
   }
   function navigateMessage(id: number, thread?: string) {
     if (
@@ -508,7 +600,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         thread: message?.thread ?? thread ?? selected(),
         messageId: id,
       },
-      layout.takeSheetEntry(),
+      leaveSheet(),
     );
   }
   function openSideFile(file: SideFileInput): boolean {
@@ -547,11 +639,31 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (!current() || defer(() => richNavigate(target))) return;
     const thread = target.id ?? selected();
     if (!roomHasThread(room()!, thread)) {
-      showNotice(t("Essa thread não existe mais nesta sala."));
+      // The saved room, before the server's state: only that state says that the thread is gone.
+      if (services.rootRoom.read().phase === "cached") {
+        services.actions.navigate(
+          {
+            roomId: scope.roomId,
+            thread,
+            ...(target.kind === "document" ? { document: true } : {}),
+          },
+          leaveSheet(),
+        );
+        return;
+      }
+      showNotice(t("Esta thread não existe mais."));
       return;
     }
     if (thread !== selected()) pickThread(thread);
-    if (target.kind === "document" && current()) setPane("doc", { open: true });
+    if (target.kind === "document" && current()) openLinkedDoc(!target.id);
+  }
+  /** A doc link opens the doc it names, whatever the Doc pane showed (Decisões, or the other of room/thread doc): only
+   *  `setPane("doc")` left them up, so the click did nothing. `#doc:<thread>` is that thread's doc; a bare `#doc` in a
+   *  message or card is the room's (shared/card.ts LinkButton), its URL route `?t=<thread>#doc` the thread's. */
+  function openLinkedDoc(roomDoc = false) {
+    document.chooseRoom(roomDoc);
+    docDecisionsOpen.set(false);
+    setPane("doc", { open: true });
   }
   /** A link to this app in a message (rich-text/AppLinkChip): this room's own places open like its links do; another
    *  room is a navigation in this tab. */
@@ -566,6 +678,171 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       richNavigate({ kind: "thread", id: captured.thread });
     else if (selected() !== "main") pickThread("main");
   }
+  /** chat's summary of the day, only in your smart Inbox (web/features/smart-inbox/SmartBrief): it opens, concludes,
+   *  snoozes and reminds in your other rooms, through the Inbox's own routes. */
+  const briefPort:
+    | (InboxBriefPort & TriageRoomPort & { icon(book: string): string | null })
+    | null = isSmartInboxId(scope.roomId)
+    ? {
+        icon: (book) =>
+          roomIconUrl(book, me()?.books.find((b) => b.id === book)?.icon) ??
+          null,
+        open: ({ book, thread, msg }) => {
+          const t = thread !== "main" ? thread : undefined;
+          openAppLink({
+            room: book,
+            ...(t ? { thread: t } : {}),
+            ...(msg ? { message: msg } : {}),
+            path: `/b/${encodeURIComponent(book)}${t ? `?t=${encodeURIComponent(t)}` : ""}${msg ? `#m${msg}` : ""}`,
+          });
+        },
+        done: async (rows) => {
+          const api = services.personal.api;
+          const threads = await Promise.all(
+            rows
+              .filter((r) => r.thread !== "main")
+              .map((r) =>
+                api.threadDone(r.book, r.thread).then(
+                  () => true,
+                  // Done already (elsewhere, or by someone else): nothing left to do there.
+                  (e: unknown) => e instanceof HomeFailure && e.status === 404,
+                ),
+              ),
+          );
+          const refs = rows.flatMap((r) =>
+            (r.refs ?? []).map((ref) => ({
+              book_id: r.book,
+              ref,
+              ...(r.thread !== "main" ? { thread: r.thread } : {}),
+            })),
+          );
+          const cleared = refs.length
+            ? await api.resolveMany(refs).then(
+                () => true,
+                () => false,
+              )
+            : true;
+          if (threads.length || refs.length) void services.personal.refresh();
+          return cleared && threads.every(Boolean);
+        },
+        // The triage's other action on a concluded item: the thread opens again, as the sidebar's "Reabrir thread".
+        reopen: (row) =>
+          sendRoomCommandOnceHttp(row.book, row.thread, {
+            t: "epic.status",
+            id: row.thread,
+            status: "doing",
+          }).then(
+            (ok) => {
+              if (ok) void services.personal.refresh();
+              return ok;
+            },
+            () => false,
+          ),
+        // "Dispensar até precisar de você": a thread is dismissed for you only, with no line in the room (private); a
+        // room's main has no dismissal, so its waits are cleared and its next ask brings it back.
+        dismiss: async (rows, via) => {
+          const api = services.personal.api;
+          const threads = await Promise.all(
+            rows
+              .filter((r) => r.thread !== "main")
+              .map((r) =>
+                sendRoomCommandOnceHttp(r.book, r.thread, {
+                  t: "thread.dismiss",
+                  id: r.thread,
+                  private: true,
+                  ...(via ? { via } : {}),
+                  client_id: crypto.randomUUID(),
+                }).catch(() => false),
+              ),
+          );
+          const refs = rows
+            .filter((r) => r.thread === "main")
+            .flatMap((r) =>
+              (r.refs ?? []).map((ref) => ({ book_id: r.book, ref })),
+            );
+          const cleared = refs.length
+            ? await api.resolveMany(refs).then(
+                () => true,
+                () => false,
+              )
+            : true;
+          if (rows.length) void services.personal.refresh();
+          return cleared && threads.every(Boolean);
+        },
+        snooze: (row, until, undo) =>
+          services.personal.api
+            .smartSnooze(row.book, row.thread, until, undefined, undo)
+            .then(
+              () => true,
+              () => false,
+            ),
+        keep: (row, undo) =>
+          services.personal.api
+            .smartKeep(row.book, row.thread, undefined, undo)
+            .then(
+              () => true,
+              () => false,
+            ),
+        // The 5 s "Desfazer" of a private "Dispensar", and "Trazer de volta" in "N dispensadas".
+        undismiss: (row, via) =>
+          sendRoomCommandOnceHttp(row.book, row.thread, {
+            t: "thread.undismiss",
+            id: row.thread,
+            via,
+          }).then(
+            (ok) => {
+              if (ok) void services.personal.refresh();
+              return ok;
+            },
+            () => false,
+          ),
+        // The continuous triage: the summary of the day built again; a failure leaves the one on screen.
+        refresh: () =>
+          services.personal.api.smartBrief().then(
+            () => undefined,
+            () => undefined,
+          ),
+        peek: (rows) =>
+          services.personal.api
+            .smartTriage(
+              rows.map((r) => ({ book_id: r.book, thread: r.thread })),
+            )
+            .then(
+              (r) => r.items,
+              () => null,
+            ),
+        thread: (row) =>
+          services.personal.api
+            .smartTriageThread(row.book, row.thread)
+            .catch(() => null),
+        remind: (row, text) =>
+          sendRoomCommandOnceHttp(row.book, row.thread, {
+            t: "msg",
+            thread: row.thread,
+            text,
+            client_id: crypto.randomUUID(),
+          }),
+        // The triage's "Responder": the room's own composer, bound to the item's room as "Nova thread" binds it.
+        room: async (row) => {
+          const reads = services.actions.newThreadRoom,
+            who = me();
+          if (!who) return null;
+          const got = await loadLauncherRoom(row.book, who.email, {
+            room: reads.read,
+            agents: reads.agents,
+          }).catch(() => null);
+          return got
+            ? {
+                ...got,
+                run: reads.run(row.book),
+                upload: reads.upload(row.book),
+                rooms: mentionRooms(who.books),
+                colleagues: mentionColleagues(who),
+              }
+            : null;
+        },
+      }
+    : null;
   const rich: RichActions = {
     navigate: navigateMessage,
     openAppLink,
@@ -582,22 +859,27 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       if (current()) services.actions.openPerson?.(email);
     },
   };
-  function openApp(target: AppTarget, requireOpeningConsent = false) {
+  function openApp(target: AppTarget, how?: Parameters<typeof apps.open>[1]) {
     const captured = { ...target };
     if (
       !current() ||
       !/^(room|[a-f0-9]{12})$/.test(target.connection) ||
       !/^[\w.-]{1,100}$/.test(target.tool) ||
-      defer(() => openApp(captured, requireOpeningConsent))
+      defer(() => openApp(captured, how))
     )
       return;
     setPane("apps", { open: true });
-    if (current()) apps.open(captured, { requireOpeningConsent });
+    if (current()) apps.open(captured, how);
   }
   function openAgentDocument(epic: string) {
     if (!current() || defer(() => openAgentDocument(epic))) return;
     if (epic && !room()!.epics.some((entry) => entry.id === epic)) {
-      showNotice(t("Essa thread não existe mais nesta sala."));
+      // The server checked the thread before it sent this (Book.agentOpenDoc), so the room here is behind it, also when
+      // it is live: the room is read again, and that state says if the thread is gone.
+      services.actions.navigate(
+        { roomId: scope.roomId, thread: epic, document: true },
+        leaveSheet(),
+      );
       return;
     }
     if (epic && selected() !== epic) pickThread(epic);
@@ -615,7 +897,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       documentEmbedsApp(get(document.state).text, captured)
     )
       setPane("doc", { open: true });
-    else openApp(captured, true);
+    else openApp(captured, { requireOpeningConsent: true });
   }
   function openAppRoute(target: AppRouteTarget) {
     if (
@@ -625,7 +907,11 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     )
       return;
     if (target.tool !== undefined) {
-      openApp({ connection: target.connection, tool: target.tool });
+      openApp({
+        connection: target.connection,
+        tool: target.tool,
+        ...(target.args ? { args: target.args } : {}),
+      });
       return;
     }
     // A CID-only OAuth continuation returns to the refreshed catalog. It must
@@ -845,6 +1131,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       }),
     );
   }
+  /** Your agent row in this room that acked: its switch (shared/callable.ts), by its id, else its @name. */
+  function ownAgentRow(ack: Ack) {
+    const me = room()?.me,
+      data = agent ? get(agent.state).data : null;
+    if (!me || !data || ack.email !== me) return undefined;
+    return callableOf(data, me).find(
+      (row) =>
+        row.email === me &&
+        (ack.agent_id && row.source === "agent"
+          ? row.id === ack.agent_id
+          : row.name === (ack.name || ack.who)),
+    );
+  }
   function syncAgent() {
     const next = services.syncAgents();
     if (next === agent) return;
@@ -873,7 +1172,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (!current()) return;
     if (!appsStarted) {
       appsStarted = true;
-      apps.load();
+      apps.load("activate");
     }
     if (!room()?.filesAll) apps.loadFiles(request);
   }
@@ -882,10 +1181,17 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       dispose();
       return;
     }
+    const historyStart =
+      snapshot.historyPage &&
+      snapshot.historyPage !== lastSnapshot.historyPage &&
+      snapshot.thread === lastThread &&
+      snapshot.snapshotGeneration === lastGeneration
+        ? viewport.historyStart(snapshot.historyPage)
+        : undefined;
+    const fresh = lastGeneration !== snapshot.snapshotGeneration;
     synchronizing = true;
     try {
-      const value = snapshot.room,
-        fresh = lastGeneration !== snapshot.snapshotGeneration;
+      const value = snapshot.room;
       suggestionIntent = mutations.suggestionIntent();
       const changed = viewport.sync(
         value,
@@ -893,6 +1199,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         snapshot.generation,
         snapshot.phase === "live",
         fresh,
+        historyStart,
       );
       if (changed) chatPresentation.reset();
       if (chatSurface?.connected()) viewport.attach(chatSurface);
@@ -935,6 +1242,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           upload,
           snapshot.phase === "live",
         );
+      if (snapshot.phase === "live")
+        resources.composer.observeRoomEchoes(value, snapshot.thread);
       fillForward(snapshot.thread);
       lastThread = snapshot.thread;
       lastGeneration = snapshot.snapshotGeneration;
@@ -1019,7 +1328,14 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     } finally {
       synchronizing = false;
     }
-    project(viewport.pinned() ? undefined : "stay");
+    project(
+      viewport.pinned()
+        ? undefined
+        : // The room read again can have messages above the reader that this copy lacked.
+          historyStart !== undefined || fresh
+          ? "anchor"
+          : "stay",
+    );
   }
   function project(nextKeep?: KeepChat) {
     if (synchronizing) return;
@@ -1039,17 +1355,26 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             snapshot?.room &&
             rosterRoom(
               snapshot.room,
-              agent ? get(agent.state).data?.roster : undefined,
+              agent ? rosterAll(get(agent.state).data) : undefined,
               reportOffRoster,
             );
         if (!snapshot || !value) break;
         const thread = snapshot.thread,
           owned = () => forThread(thread),
+          writesTo = composerThread(),
           waits = me()?.waits ?? [],
           display = get(layout.state);
-        if (nextKeep !== "stay" && nextKeep !== true) viewport.followLatest();
+        if (nextKeep !== "stay" && nextKeep !== "anchor" && nextKeep !== true)
+          viewport.followLatest();
         chatPresentation.capture(nextKeep, true);
         const revision = ++chatRevision;
+        // Its draft exists before the composer reads it: to create one while the view draws is an error in Svelte.
+        if (writesTo !== thread)
+          resources.composer.entry({
+            account: scope.account,
+            roomId: scope.roomId,
+            thread: writesTo,
+          });
         const appProps: import("../apps/types").AppsProps = {
           ask: (prompt) => {
             if (owned()) composeIn(thread, (entry) => addPrompt(entry, prompt));
@@ -1076,9 +1401,24 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           t,
           lang,
           openLink: browser.openExternal,
-          metric: (kind, roomOnly, days) =>
+          share: createAppShare(value.id, {
+            fetcher: browser.fetcher,
+            private: !!value.book.private,
+            t,
+            say: (text, action) => {
+              if (current())
+                showNotice(
+                  text,
+                  action ? SHARE_NOTICE_MS : 2500,
+                  action ?? null,
+                );
+            },
+          }),
+          metric: (kind, roomOnly, days, filter) =>
             appRequests.run((signal) =>
-              guardApp(metrics(kind, scope.roomId, roomOnly, signal, days)),
+              guardApp(
+                metrics(kind, scope.roomId, roomOnly, signal, days, filter),
+              ),
             ),
           putInDocument: (target) => {
             if (!owned()) return;
@@ -1123,6 +1463,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   ? t("com calma")
                   : mode,
           typingNote: (id) => snapshot.typingNotes.get(id),
+          unreadIn: (target) => viewport.unreadIn(value, target),
         };
         const threadRequest = (command: RoomCommand) =>
           owned() ? request(command) : failed();
@@ -1153,6 +1494,20 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         };
         const actions: ChatActions = {
           ...rich,
+          // A broadcast's card: "Marcar como feito" is the room's optimistic thread edit, and the thread is done in
+          // every list at once (the state module's `done`).
+          threadDone: {
+            done: roomDone,
+            mark: (id) =>
+              owned()
+                ? mutations.edit({
+                    t: "epic.status",
+                    id,
+                    status: "done",
+                    via: "broadcast",
+                  })
+                : Promise.resolve(false),
+          },
           openSideFile: (file) => {
             if (owned()) openSideFile(file);
           },
@@ -1165,8 +1520,98 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           openThread: (id) => {
             if (owned()) pickThread(id);
           },
+          threadMenu: {
+            unread: (id) => {
+              const one = get(services.personal.facts).conversations.get(
+                `${value.id}/${id}`,
+              );
+              return !!one && threadBold(one);
+            },
+            markRead: (id, read) => {
+              if (owned()) void services.rooms.threadRead(value.id, id, !read);
+            },
+            copy: (id) => {
+              if (owned())
+                void copyThreadLink(
+                  value.id,
+                  id,
+                  (text, action) =>
+                    showNotice(text, action ? 8000 : 2500, action ?? null),
+                  t,
+                );
+            },
+            dismiss: (id, seenId) => {
+              if (!owned()) return;
+              const one = get(services.personal.facts).conversations.get(
+                `${value.id}/${id}`,
+              );
+              void dismissThread(
+                services.stateModule,
+                threadRequest,
+                {
+                  book_id: value.id,
+                  thread: id,
+                  ts: one?.head?.ts ?? one?.at ?? 0,
+                },
+                seenId,
+                (text, action) =>
+                  showNotice(text, action ? 8000 : 2500, action ?? null),
+                t,
+              );
+            },
+            kill: (id) => {
+              if (!owned()) return;
+              void killThread(
+                mutations,
+                { id },
+                "card",
+                (text, action) => {
+                  if (current())
+                    showNotice(
+                      text,
+                      action ? THREAD_KILL_UNDO_MS : 2500,
+                      action ?? null,
+                    );
+                },
+                t,
+                () => {
+                  if (selected() === id) pickThread("main");
+                },
+              );
+            },
+            rename: (id, title) => {
+              if (!owned()) return;
+              void renameThread(
+                mutations,
+                { id },
+                title,
+                (text, action) => {
+                  if (current())
+                    showNotice(text, action ? 8000 : 2500, action ?? null);
+                },
+                t,
+              );
+            },
+          },
           draftReply: (draft) => {
             if (owned()) reply(draft.messageId, draft);
+          },
+          // "Ligar <agent>" under your request that an agent of yours stopped on, when it is off here (chat/MessageFooter).
+          agentSwitch: {
+            off: (ack) => {
+              const row = ownAgentRow(ack);
+              return !!row && !row.on;
+            },
+            turnOn: (ack) => {
+              const row = ownAgentRow(ack);
+              if (!owned() || !row || !agent) return;
+              void agent.delivery(
+                row.source === "sandbox" && row.machine
+                  ? { machine: row.machine }
+                  : { agent: row.id },
+                true,
+              );
+            },
           },
           forward: thread.startsWith("pre:") ? undefined : forwardPort,
           navigate: (id, target) => {
@@ -1175,6 +1620,21 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           openApp: (target) => {
             if (owned()) openApp(target);
           },
+          apps: appProps,
+          appShare: createAppShare(value.id, {
+            fetcher: browser.fetcher,
+            private: !!value.book.private,
+            t,
+            say: (text, action) => {
+              if (current())
+                showNotice(
+                  text,
+                  action ? SHARE_NOTICE_MS : 2500,
+                  action ?? null,
+                );
+            },
+          }),
+          ...(briefPort ? { inboxBrief: briefPort } : {}),
           openFile: (file) => {
             if (owned()) openFile(file);
           },
@@ -1215,32 +1675,31 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         };
         const source = value.epics.find((epic) => epic.id === thread)?.from_msg;
         const origin = source
-          ? roomMessages(value).find(
+          ? appProps.room.messages.find(
               (message) =>
                 message.id === source && visibleMessage(value, message),
             )
           : null;
-        const selectedMessages = viewport.selection(),
-          visible = visibleChatMessages(value, thread);
+        const selectedMessages = viewport.selection();
+        let replyCount = 0;
+        if (origin) {
+          const visible = visibleChatMessages(value, thread);
+          replyCount = value.counts
+            ? (value.counts[thread] ?? 0) +
+              visible.filter((message) => message.id > (value.countsAt ?? 0))
+                .length
+            : visible.length;
+        }
         const metadata = agent ? get(agent.state) : null;
         const queue = agentQueue(value, Date.now()),
           data = metadata?.data;
-        // The roster's agents by id and by full form: the chat's chips and the composer's tint read the same maps.
-        const roster = rosterAgents(data?.roster, value.handles);
-        // Your agents here (the @ list's own rows), and the composer's tint by full form: your sandboxes have no seat
-        // in the roster, so theirs are added (with no id: no chip reads them).
-        const ownAgents = data ? callableAgents(data, scope.account) : [];
-        const composerFull = {
-          ...roster.agentsByFull,
-          ...Object.fromEntries(
-            ownAgents
-              .filter((a) => a.sandbox)
-              .map((a) => [
-                agentTagOf(a.name, a.email, value.handles ?? {}),
-                "",
-              ]),
-          ),
-        };
+        // The roster's agents by id and by full form (the chat's chips), and the composer's @ list and tint: one
+        // reading with Nova thread's composer (room-scope/model.ts composerAgents).
+        const {
+          roster,
+          agents: mentionAgents,
+          agentsByFull: composerFull,
+        } = composerAgents(data ?? null, scope.account, value.handles);
         const status = agentStatus(
           agentPresence(data ?? null, value.me, Date.now()),
           metadata ? metadata.hasAgent : null,
@@ -1272,10 +1731,11 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               workers,
             )[0];
             return worker
-              ? t("{via} de {who}", {
-                  via: worker.who,
-                  who: name(worker.email),
-                })
+              ? agentOfPerson(
+                  { t, name },
+                  (isBotOwner(worker.email) && worker.name) || worker.who,
+                  worker.email,
+                )
               : null;
           },
           waitsIn: (target: string) =>
@@ -1283,19 +1743,35 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               (wait) => wait.book_id === value.id && wait.thread === target,
             ),
           waitsInRoom: () => waits.filter((wait) => wait.book_id === value.id),
+          readPoint: () =>
+            readPoint(get(services.personal.facts), value.id, "main"),
           needsYouIn: (target: string) =>
-            threadNeedsYou(countsOf(me()), value.id, target),
-          notice: (text: string) => {
-            if (current()) showNotice(text, 2500);
+            badge(get(services.personal.facts), {
+              room: value.id,
+              thread: target,
+            }),
+          boldIn: (target: string) => {
+            const one = get(services.personal.facts).conversations.get(
+              `${value.id}/${target}`,
+            );
+            return !!one && threadBold(one);
+          },
+          markRead: (target: string, read: boolean) => {
+            if (current())
+              void services.rooms.threadRead(value.id, target, !read);
+          },
+          notificationLevel: () => me()?.notification_level ?? "mentions",
+          notice: (text: string, action?: NoticeAction) => {
+            // A notice with a button stays long enough to reach it (THREAD_KILL_UNDO_MS).
+            if (current())
+              showNotice(text, action ? THREAD_KILL_UNDO_MS : 2500, action);
           },
         };
         const book = me()?.books.find((book) => book.id === value.id),
-          icon = book?.icon
-            ? `/api/books/${value.id}/icon?v=${book.icon}`
-            : undefined;
+          icon = roomIconUrl(value.id, book?.icon);
         const pre = suggestionAt(value, thread);
         const openAgents = () => {
-          if (current()) setPane("agents", { open: true });
+          if (current()) setPane("people", { open: true });
         };
         const toolbar = {
           owner: document,
@@ -1321,38 +1797,49 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             navigationGeneration: services.router.generation(),
           },
           chatRevision: revision,
-          notice,
           sidebar: {
             room: value,
             thread,
-            collapsed: display.sidebarCollapsed && !display.mobile,
             roomIcon: icon,
+            roomTint: knownTint(book?.tint),
             locale,
             mutations,
             presence: data ?? undefined,
             vb: sidebarBridge,
+            drafts: resources.composer,
             pins,
             send,
             request,
             friends: (me()?.people ?? []).map((person) => person.email),
             appNavigation: { controller: services.navigation, lang },
-            ontogglerail: () => {
-              if (current()) layout.toggleSidebar();
-            },
+            // The bar closed (B) shows only as a peek: its pin keeps it open again (A).
+            onpin:
+              display.sidebarCollapsed && !display.mobile
+                ? () => {
+                    if (current()) layout.toggleSidebar();
+                  }
+                : undefined,
             onrenameroom: () => {
               if (current()) services.navigation.askRename(value.id);
             },
-            onopenside: () => {
-              if (current()) layout.openSheet("side");
-            },
             onopen: (target) => {
-              if (current()) pickThread(target);
+              if (!current()) return;
+              // A thread picked in the peek: it closes, the thread shows.
+              layout.unpeekSidebar("now");
+              pickThread(target);
             },
             onopenpinfile: (file) => {
               if (current()) openFile(file);
             },
             onopenpinapp: (app) =>
-              openApp({ connection: app.connectionId, tool: app.tool }),
+              openApp(
+                {
+                  connection: app.connectionId,
+                  tool: app.tool,
+                  ...(app.args ? { args: app.args } : {}),
+                },
+                { chosen: true },
+              ),
             activePinApp,
           },
           header: {
@@ -1361,8 +1848,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             owner: mutations,
             vb: sidebarBridge,
             roomIcon: icon,
-            onopenside: () => {
-              if (current()) layout.openSheet("side");
+            // In the main chat the threads list is a page of the room (`?threads=1`), so Back from a thread comes back
+            // to it; the phone's Threads and Chat swap it in place (Gui #1512). In a thread it opens over the thread,
+            // as before, with the thread marked.
+            onopenside: (open = true) => {
+              if (!current()) return;
+              if (selected() !== "main") layout.openSheet("side");
+              else
+                services.actions.navigate(
+                  open
+                    ? { roomId: scope.roomId, threads: true }
+                    : { roomId: scope.roomId, thread: "main" },
+                  true,
+                );
             },
             onrenameroom: () => {
               if (current()) services.navigation.askRename(value.id);
@@ -1374,23 +1872,27 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 room: value,
                 thread,
                 ...selectedMessages,
+                below,
+                onlatest: () => {
+                  if (owned()) viewport.latest();
+                },
+                onmention: () => {
+                  if (owned()) viewport.nextMention();
+                },
                 origin: origin ?? null,
-                replyCount: value.counts
-                  ? (value.counts[thread] ?? 0) +
-                    visible.filter(
-                      (message) => message.id > (value.countsAt ?? 0),
-                    ).length
-                  : visible.length,
+                replyCount,
                 vb: {
                   ...bridge,
                   // Once per roster, never per message (refs plan, item 10): by id, and by full form.
                   ...roster,
+                  mentionAgents,
                 },
                 actions,
                 onloadolder: () => {
                   if (owned()) viewport.loadOlder();
                 },
                 live: snapshot.phase === "live",
+                following: viewport.pinned(),
                 // Your unsent messages of this thread (optimistic send): drawn at its end, only here.
                 outbox: chatOutbox(
                   resources.composer.entry({
@@ -1404,10 +1906,23 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             ? null
             : {
                 room: value,
-                thread,
+                thread: writesTo,
+                // A phone, while you edit the doc: the keyboard leaves room for one field.
+                hidden:
+                  display.mobile &&
+                  docHidesChat() &&
+                  get(document.state).mode === "edit",
                 vb: bridge,
                 drafts: resources.composer,
-                request: composerRequestFor(thread),
+                typing: typingIn(snapshot.typers, writesTo, value.me).map(name),
+                // typing.start only for the thread on screen; typing.end also once you left it for another thread
+                // of this room (the composer closes after the switch). After a room switch the 5 s expiry ends it.
+                sendTyping: (command) =>
+                  void (
+                    (command.t === "typing.end" || owned()) &&
+                    send(command)
+                  ),
+                request: composerRequestFor(writesTo),
                 upload,
                 voice: {
                   current: owned,
@@ -1421,12 +1936,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     if (!owned()) throw new VoiceFailure(0);
                     const latest = room();
                     if (!latest) throw new VoiceFailure(0);
-                    const prompt =
-                      `Conversa no deco.chat, sala ${latest.book.title}. Pessoas: ${latest.members.map((email) => email.split("@")[0]).join(", ")}. Threads: ${latest.epics
-                        .filter((epic) => !epic.done)
-                        .slice(0, 15)
-                        .map((epic) => epic.title)
-                        .join("; ")}.`.slice(0, 600);
+                    const prompt = speechPrompt(latest);
                     try {
                       return await voiceApi.transcribe(
                         scope.roomId,
@@ -1449,17 +1959,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     }
                   },
                 },
-                // Your sandboxes, agents and Claudes here by @name (#290, Gimenes #6546): `@claude-2` calls that one.
-                // Only the ones switched on: the same rows and the same switch as the agents list.
-                // Then every other person's live agent in the room's roster, picked by its full form (refs plan).
-                agents: data
-                  ? [
-                      ...ownAgents,
-                      ...(data.roster ?? []).filter(
-                        (r) => r.email !== scope.account && !!r.agent_id,
-                      ),
-                    ]
-                  : [],
+                agents: mentionAgents,
                 agentsByFull: composerFull,
                 rooms: mentionRooms(me()?.books ?? []),
                 colleagues: mentionColleagues(me()),
@@ -1467,15 +1967,30 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 waits: waits.filter(
                   (wait) =>
                     wait.book_id === scope.roomId &&
-                    wait.thread === thread &&
+                    wait.thread === writesTo &&
                     /^[bmtr]/.test(wait.ref),
                 ),
-                resolveWait: (ref) =>
-                  owned()
-                    ? services.rooms.resolve(scope.roomId, ref)
-                    : undefined,
-                navigate: (id) => {
-                  if (owned()) navigateMessage(id, thread);
+                // Not only while this thread is on screen: "✓ Feito" goes to the server when you leave it.
+                resolveWait: (ref) => services.rooms.resolve(scope.roomId, ref),
+                hideWait: (ref) => services.rooms.hide(scope.roomId, ref),
+                stoppedAgent: (ack) => {
+                  const row = ownAgentRow(ack);
+                  const mine =
+                    agent &&
+                    get(agent.state).data?.mine?.find((p) => p.id === row?.id);
+                  return {
+                    machine: mine?.machine_name
+                      ? machineLabel(mine.machine_name, lang)
+                      : undefined,
+                    retry: mine?.managed
+                      ? () => {
+                          if (owned()) void agent?.restart(mine.id);
+                        }
+                      : undefined,
+                  };
+                },
+                navigate: (id, target = writesTo) => {
+                  if (owned()) navigateMessage(id, target);
                 },
               },
           suggestion: pre
@@ -1533,9 +2048,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           agents: agent
             ? {
                 owner: agent,
-                origin: browser.origin,
                 vb: { t, ago },
-                name,
                 onnavigate: navigateMessage,
                 lang,
               }
@@ -1604,7 +2117,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       return;
     document.chooseRoom(false);
     if (intent.unavailableThread) {
-      showNotice(t("Essa thread não existe mais nesta sala."));
+      showNotice(t("Esta thread não existe mais."));
       if (intent.target.document) return;
     }
     if (intent.pane) setPane(intent.pane);
@@ -1615,23 +2128,67 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         navigation: intent.scope.navigationGeneration,
       };
     else if (intent.target.fileId) openFile(intent.target.fileId);
-    else if (intent.target.document) setPane("doc", { open: true });
+    else if (intent.target.document) openLinkedDoc();
     else if (intent.target.app) openAppRoute(intent.target.app);
+    // The room's threads list (Gimenes, msg 4096): one rule for every screen. A phone draws it as its threads panel; a
+    // computer's threads are always in the room's sidebar, so it draws nothing more.
+    else if (intent.target.threads) layout.showThreads();
     project("stay");
+  }
+  // A private activity notice can reach the dataflow before its message batch.
+  const activityNotices = new Set<number>();
+  const awaitingActivity = new Map<number, string>();
+  function notifyRoomMessage(
+    message: Message,
+    canonical: Room,
+    activity?: { chime: boolean },
+  ) {
+    services.pwa.notify(
+      message,
+      canonical,
+      selected(),
+      (handle) => roomMention(canonical, me(), handle),
+      (message) =>
+        notificationTitle({
+          from: notificationFrom(message),
+          name: name(message.author),
+          room: canonical.book.dm ? null : canonical.book.title,
+          en: lang === "en",
+        }),
+      // Also after this room was left: the app goes back to its thread, which opens at what you last read, as every
+      // open does (Gimenes df22340d msg 3648); the @ button takes you to the mention.
+      (message) =>
+        services.actions.navigate({
+          roomId: scope.roomId,
+          thread: message.thread || "main",
+        }),
+      activity,
+    );
   }
   function transition(value: RootRoomTransition) {
     if (!current()) return;
     const event = value.event,
       canonical = room()!;
     docVersionEvent(event);
-    if (event.t === "older") viewport.older(event);
-    else if (event.t === "openSide") openSideFile(event.file);
+    if (event.t === "older") {
+      // A second projection would replace the scroll anchor that the viewport just captured.
+      const revision = chatRevision;
+      if (
+        viewport.older(event, value.historyBefore) === false ||
+        revision !== chatRevision
+      )
+        return;
+    } else if (event.t === "openSide") openSideFile(event.file);
     else if (event.t === "openDoc") openAgentDocument(event.epic);
     // auto = a room app the agent just uploaded: the doc that embeds it redraws by itself; never switch to Apps (#2720).
     else if (event.t === "openApp" && !event.auto) {
       const target = appRouteTarget("#app:" + event.ref);
       if (target?.tool !== undefined) {
-        openAgentApp({ connection: target.connection, tool: target.tool });
+        openAgentApp({
+          connection: target.connection,
+          tool: target.tool,
+          ...(target.args ? { args: target.args } : {}),
+        });
       }
     } else if (event.t === "doc" && event.stale)
       document.invalidate(event.epic);
@@ -1653,35 +2210,60 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         );
       }
     } else if (event.t === "conns") apps.load();
-    else if (event.t === "error") showNotice(event.error || t("falhou"));
-    else if (event.t === "blocked")
-      showNotice(
-        t(
-          "Não enviei: parece {reason}. Segredo não entra na sala, nem pra você nem pros agents. Manda por um canal seguro.",
-          { reason: event.reason },
-        ),
+    // The only `error` event is a refused pin (Book pin.add): its reason in the person's words, never the server's
+    // text (snackbar/errors.ts).
+    else if (event.t === "error")
+      showNotice(t(errorText(event.error, "Não deu para fixar.")));
+    else if (event.t === "blocked") {
+      console.info("blocked", event.reason);
+      showNotice(t(CODE_COPY.secret!));
+    }
+    if (event.t === "threadActivity") {
+      if (activityNotices.has(event.msg)) return;
+      activityNotices.add(event.msg);
+      if (activityNotices.size > 500)
+        activityNotices.delete(activityNotices.values().next().value!);
+      if (
+        canonical.dismissedThreads?.includes(event.thread) ||
+        (browser.visible() && event.thread === selected())
+      )
+        return;
+      services.personal.alerted(canonical.id, event.thread);
+      if (!current()) return;
+      const message = canonical.messages.find(
+        (line) => line.id === event.msg && line.thread === event.thread,
       );
+      if (message && visibleMessage(canonical, message)) {
+        notifyRoomMessage(message, canonical, { chime: true });
+      } else if (!message) {
+        awaitingActivity.set(event.msg, event.thread);
+        if (awaitingActivity.size > 32)
+          awaitingActivity.delete(awaitingActivity.keys().next().value!);
+        services.pwa.alert();
+      }
+      return;
+    }
     if (event.t === "msg") {
-      services.pwa.notify(
-        event.m,
-        canonical,
-        selected(),
-        (handle) => roomMention(canonical, me(), handle),
-        (message) =>
-          notificationTitle({
-            from: notificationFrom(message),
-            name: name(message.author),
-            room: canonical.book.dm ? null : canonical.book.title,
-            en: lang === "en",
-          }),
-      );
+      const activityThread = awaitingActivity.get(event.m.id);
+      if (activityThread) {
+        awaitingActivity.delete(event.m.id);
+        if (
+          activityThread === event.m.thread &&
+          !canonical.dismissedThreads?.includes(activityThread) &&
+          !(browser.visible() && activityThread === selected()) &&
+          visibleMessage(canonical, event.m)
+        )
+          notifyRoomMessage(event.m, canonical, { chime: false });
+      }
+      notifyRoomMessage(event.m, canonical);
       project(
         viewport.pinned() ||
           (event.m.author === canonical.me && event.m.kind !== "agent")
           ? undefined
           : "stay",
       );
-    } else project(event.t === "older" ? true : "stay");
+    } else if (event.t === "state" && !viewport.pinned()) project("anchor");
+    else project(event.t === "older" ? true : "stay");
   }
   let disposing = false;
   function dispose() {
@@ -1693,9 +2275,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     direct.dispose();
     richFiles.dispose();
     pendingMessage = null;
-    noticeRevision++;
-    clearNoticeTimer();
-    notice = "";
+    for (const id of noticeIds.splice(0)) snackbar.dismiss({ id });
     detachApplication();
     stopViewerGate();
     stopAgent();
@@ -1732,6 +2312,15 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       }
     }),
   );
+  // The red numbers (needsYouIn) read the state module's facts: a change of them draws again too.
+  let projectedFacts: unknown;
+  track(
+    services.personal.facts.subscribe((value) => {
+      if (!current() || value === projectedFacts) return;
+      projectedFacts = value;
+      project("stay");
+    }),
+  );
   let lastPane = layout.read().pane;
   let layoutProjection = "";
   track(
@@ -1758,6 +2347,18 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       project("stay");
     }),
   );
+  // What the composer reads of the doc: the room's or the thread's, its mode, and Expand.
+  let composerProjection = "";
+  track(
+    derived([document.state, paneFocus], ([view, expanded]) =>
+      [view.target?.epicId === null, view.mode, expanded].join("|"),
+    ).subscribe((next) => {
+      const first = !composerProjection;
+      if (next === composerProjection) return;
+      composerProjection = next;
+      if (!first && current()) project("stay");
+    }),
+  );
   track(
     services.state.subscribe((value) => {
       if (current() && value.pane !== layout.read().pane)
@@ -1767,6 +2368,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   track(
     browser.listenVisibility(() => {
       if (current()) {
+        viewport.visibility(browser.visible());
         syncAgent();
         project("stay");
       }
@@ -1791,6 +2393,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       ),
     deferNavigation: (callback) => defer(callback),
     onTarget: target,
+    opensAfter: (thread) => viewport.opensAfter(thread),
+    revealThreads: () => layout.showThreads(),
     onTransition: transition,
     onTerminal: dispose,
   });

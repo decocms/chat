@@ -51,6 +51,8 @@ globalThis.fetch = Object.assign(
   realFetch,
 );
 
+// agent, looped: the author is the person's own agent (its @name), and its message is in a loop of agents
+// (src/agentRun.ts agentLoop).
 // agents: the @names of the author's own agents in the room (src/agentNames.ts, roles, sandboxes), as src/router.ts
 // reads them for to_own_agent. A D1 case has none: its row does not keep them.
 // seats, reply_agent, thread_owner, to: an address case (the "to" part): the author's agents in the room, the agent
@@ -85,6 +87,12 @@ type Case = {
   /** The agents its stored refs address (refs plan, item 7), when they differ from what the text resolves to now: a
    *  rename or a removed agent since it was posted. Absent = resolved from the text (the author's seats only). */
   at_ids?: string[];
+  /** The author is an agent with this @name: the person's own (`own`), or another person's. */
+  agent?: string;
+  /** The agent posts right before it in the thread, back to the last message of a person (the loop limit). */
+  looped?: boolean;
+  /** Another person's message that calls their own agent by its @name (its refs address it). */
+  their_agent?: boolean;
 };
 const args = process.argv.slice(2),
   min = Number(args[args.indexOf("--min") + 1]) || 0;
@@ -210,6 +218,8 @@ const refsMod = (await import("../shared/refs").catch(() => ({}))) as Partial<
 const jevMod = (await import("../src/router-jev")) as Partial<
   typeof import("../src/router-jev")
 >;
+// A base from before the reply rule has no peopleTagged: its rule() does not read tags_people.
+const jevPeople = jevMod.peopleTagged;
 const toTally = { right: 0, n: 0 };
 let d1n = 0;
 for (const c of cases) {
@@ -224,17 +234,29 @@ for (const c of cases) {
   );
   const to_own_agent =
     c.own && addressHandles(c.text).some((h) => ownNames.has(h));
+  const mentions_you =
+    /@\S/.test(c.text) && new RegExp(`@${c.name}`, "i").test(c.text);
+  // As src/router.ts ruleInput: it answers one of your agents or sits in its thread.
+  const yours = !!(c.reply_agent || c.thread_owner);
   const fixed = rule(
     {
       author,
-      agent: false,
+      agent: !!c.agent,
+      looped: !!c.looped,
       tag: null,
       for_who: null,
-      mentions_you:
-        /@\S/.test(c.text) && new RegExp(`@${c.name}`, "i").test(c.text),
+      mentions_you,
+      their_agent: !c.own && !!c.their_agent,
+      yours,
+      text: c.text,
       reply_author: null,
       epic_owner: null,
       to_own_agent,
+      // As src/router.ts decideMessage: your reply to one of your agents (reply_agent) wakes by the rule, unless it
+      // also @mentions a person. Main's rule() ignores these fields.
+      reply_own_agent: c.own && !!c.reply_agent,
+      tags_people:
+        c.own && !!jevPeople && jevPeople(c.name, c.text).length > 0,
     },
     me,
   );
@@ -243,6 +265,8 @@ for (const c of cases) {
     recent: c.recent ?? "",
     from: c.sender,
     text: c.text,
+    // As src/router.ts route: another person's message that is not said to you or your agent.
+    unaddressed: !c.own && !addressHandles(c.text).length && !yours,
   };
   const memory =
     c.memory ??
@@ -308,7 +332,8 @@ for (const c of cases) {
       : undefined);
   const base = address(
     {
-      from: c.own ? "human" : "other",
+      from: c.own ? (c.agent ? "own_agent" : "human") : "other",
+      agent_name: c.agent ?? null,
       at: addressHandles(c.text),
       // The person's @handle: their agents are @-named as `owner-<agent>` (main's address ignores it).
       owner: "owner",

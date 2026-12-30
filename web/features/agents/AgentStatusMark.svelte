@@ -1,7 +1,6 @@
 <script lang="ts">
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
-  import { paneIcons } from "../documents/paneIcons";
   import type { AgentMarkState } from "./model";
   /**
    * The agent's ✻ with its one badge, bottom right: a dot when nothing waits on
@@ -42,7 +41,7 @@
   data-agent-mark={state}
   class="relative inline-grid place-items-center leading-none"
   ><Icon
-    icon={paneIcons.agents}
+    icon="app-agents"
     {size}
     stroke-width="2.6"
     class={cn(

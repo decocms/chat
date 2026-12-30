@@ -31,10 +31,3 @@ export const THREAD_OWNER_TRIGGERS_SQL = `
   CREATE TRIGGER IF NOT EXISTS epics_owner_update BEFORE UPDATE OF owner, from_msg ON epics WHEN coalesce(NEW.owner_set, 0) = 0 AND ${wrongOwner("NEW")}
     BEGIN SELECT RAISE(ABORT, '${REFUSED}'); END;
 `;
-
-/** The migration (once per room): each thread whose owner is a person other than its origin's person, and that no
- *  explicit change chose (`owner_set`), gets its origin's person. A thread with no owner keeps none. */
-export const FIX_THREAD_OWNERS_SQL = `UPDATE epics SET owner = ${originOwnerSql("epics.from_msg")}
-  WHERE owner IS NOT NULL AND coalesce(owner_set, 0) = 0 AND ${originOwnerSql("epics.from_msg")} IS NOT NULL
-    AND lower(owner) != ${originOwnerSql("epics.from_msg")}
-  RETURNING id`;

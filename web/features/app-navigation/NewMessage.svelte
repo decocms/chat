@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -10,26 +11,34 @@
   import Drawer from "../../lib/studio/Drawer.svelte";
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { navRow } from "../../lib/components/navRow";
   import { homeText, type HomeLanguage } from "../home/copy";
   import { isEmail } from "../people/model";
   import type { MeResult } from "../../../shared/schemas";
-  import { contacts, matchContacts } from "./contacts";
+  import Badge from "../../lib/studio/Badge.svelte";
+  import { contacts, matchContacts, type Contact } from "./contacts";
   import type { Snippet } from "svelte";
+  import { KBD_CLASS } from "./shortcut";
   /**
    * The `+` on "Mensagens diretas". Someone from your rooms opens the DM at
-   * once; an email outside them goes as a message request with a first
-   * message, opened when they accept. Your requests waiting for an answer sit
-   * under "Enviados", with Cancelar.
+   * once (a click, or Enter on the first match). The `+` on a person's row
+   * adds them to a group instead (a chip each, with an x): two or more open a
+   * private group conversation (src/rooms.ts openGroup, Thales e4f77560). An
+   * email outside them goes as a message request with a first message, opened
+   * when they accept. Your requests waiting for an answer sit under
+   * "Enviados", with Cancelar.
    */
   let {
     me,
     lang,
     onconnect,
     ondismiss,
+    ongroup,
     trigger,
     onroom,
+    onbroadcast,
+    onthread,
+    shortcut,
     side = "bottom",
     sheet = false,
   }: {
@@ -39,12 +48,20 @@
     trigger?: Snippet<[{ props: Record<string, unknown> }]>;
     /** A "Nova sala" row on top: the phone's `+` makes a DM or a room (Gui #4572). */
     onroom?: (trigger?: HTMLElement) => void;
+    /** A "Novo comunicado" row on top (shared/broadcast.ts): one message to many people, each in their DM with you. */
+    onbroadcast?: () => void;
+    /** A "Nova thread" row first (NewThreadLauncher, approved mock v2): a thread in a room you pick. */
+    onthread?: () => void;
+    /** The keys that open Nova thread too, shown on its row (not in the phone's sheet). */
+    shortcut?: string;
     side?: "bottom" | "top";
     /** Phone: a sheet from the bottom, the screen's width, in place of the popover (Gimenes #6146, #6161). */
     sheet?: boolean;
     /** Resolves with the DM's id when it opened, or nothing when it went as a request. */
     onconnect?: (email: string, text?: string) => Promise<string | undefined>;
     ondismiss?: (email: string) => Promise<void>;
+    /** Opens a private group conversation with these people (two or more): resolves with its room's id. */
+    ongroup?: (emails: string[]) => Promise<string>;
   } = $props();
   const text = (key: Parameters<typeof homeText>[1], vars = {}) =>
     homeText(lang, key, vars);
@@ -54,28 +71,67 @@
     target = $state<string | null>(null),
     busy = $state(false),
     sent = $state(false),
-    failed = $state(false);
+    failed = $state(false),
+    picked = $state<Contact[]>([]),
+    field = $state<HTMLInputElement | null>(null);
   const all = $derived(contacts(me));
-  const found = $derived(matchContacts(all, query));
+  const found = $derived(
+    matchContacts(
+      all.filter(
+        (person) => !picked.some((chip) => chip.email === person.email),
+      ),
+      query,
+    ),
+  );
   const typed = $derived(query.trim().toLowerCase());
+  // A message request goes to one email alone: not while you pick people for a conversation.
   const stranger = $derived(
-    isEmail(typed) &&
+    !picked.length &&
+      isEmail(typed) &&
       typed !== me.email &&
       !all.some((person) => person.email === typed),
   );
   const waiting = $derived(me.sent.filter((request) => !request.declined));
   // In the phone's sheet the rows are as tall as the Chats list's, for the thumb.
   const row = $derived(
-    navRow({ class: sheet ? "min-h-14 w-full text-left" : "w-full text-left" }),
+    navRow({
+      class: sheet
+        ? "min-h-14 w-full min-w-0 flex-1 text-left"
+        : "w-full min-w-0 flex-1 text-left",
+    }),
   );
   const avatar = $derived(sheet ? "base" : "sm");
   $effect(() => {
     if (!open) {
       query = draft = "";
       target = null;
+      picked = [];
       sent = failed = false;
     }
   });
+  function pick(person: Contact) {
+    picked = [...picked, person];
+    query = "";
+    failed = sent = false;
+    field?.focus();
+  }
+  function unpick(email: string) {
+    picked = picked.filter((person) => person.email !== email);
+    field?.focus();
+  }
+  async function group() {
+    if (busy || !ongroup || picked.length < 2) return;
+    busy = true;
+    failed = false;
+    try {
+      await ongroup(picked.map((person) => person.email));
+      open = false;
+    } catch {
+      failed = true;
+    } finally {
+      busy = false;
+    }
+  }
   async function go(email: string, first?: string) {
     if (busy || !onconnect) return;
     busy = true;
@@ -106,6 +162,22 @@
       data-new-message><Icon icon="plus" /></IconButton
     >{/if}{/snippet}
 {#snippet panel()}
+  {#if onthread}<button
+      type="button"
+      data-new-thread-row
+      class={row}
+      onclick={() => {
+        open = false;
+        onthread();
+      }}
+      >{#if sheet}<span
+          class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
+          ><Icon icon="layers-two-01" class="size-5" /></span
+        >{:else}<Icon icon="layers-two-01" class="size-5 shrink-0" />{/if}<span
+        class="min-w-0 flex-1 truncate">{text("newThread")}</span
+      >{#if shortcut && !sheet}<kbd class={KBD_CLASS}>{shortcut}</kbd
+        >{/if}</button
+    >{/if}
   {#if onroom}<button
       type="button"
       data-new-room
@@ -119,6 +191,21 @@
           ><Icon icon="plus" class="size-5" /></span
         >{:else}<Icon icon="plus" class="size-5 shrink-0" />{/if}<span
         class="min-w-0 flex-1 truncate">{text("new")}</span
+      ></button
+    >{/if}
+  {#if onbroadcast}<button
+      type="button"
+      data-new-broadcast
+      class={row}
+      onclick={() => {
+        open = false;
+        onbroadcast();
+      }}
+      >{#if sheet}<span
+          class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
+          ><Icon icon="bell-01" class="size-5" /></span
+        >{:else}<Icon icon="bell-01" class="size-5 shrink-0" />{/if}<span
+        class="min-w-0 flex-1 truncate">{text("newBroadcast")}</span
       ></button
     >{/if}
   <p class="m-0 px-1 text-sm font-medium">
@@ -162,20 +249,75 @@
       </div>
     </form>
   {:else}
+    {#if picked.length}<ul
+        data-new-message-picked
+        class="m-0 flex list-none flex-wrap gap-1 p-0"
+      >
+        {#each picked as person (person.email)}<li>
+            <Badge
+              variant="outline"
+              size="lg"
+              class="gap-1 pr-1"
+              data-picked={person.email}
+              ><Avatar
+                subject={{
+                  kind: "person",
+                  email: person.email,
+                  version: person.avatar,
+                }}
+                size="2xs"
+              /><span class="max-w-40 truncate"
+                >{person.name || person.email}</span
+              ><button
+                type="button"
+                disabled={busy}
+                aria-label={text("removePerson", {
+                  name: person.name || person.email,
+                })}
+                class="flex size-4 cursor-pointer items-center justify-center rounded-full hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid disabled:cursor-not-allowed"
+                onclick={() => unpick(person.email)}
+                ><Icon icon="x" class="size-3" /></button
+              ></Badge
+            >
+          </li>{/each}
+      </ul>{/if}
     <Input
+      bind:ref={field}
       bind:value={query}
       type="text"
       inputmode="search"
       autocomplete="off"
       aria-label={text("newMessageHint")}
-      placeholder={text("newMessageHint")}
+      placeholder={text(picked.length ? "addPeople" : "newMessageHint")}
       onkeydown={(event) => {
+        if (event.key === "Backspace" && !query && picked.length) {
+          unpick(picked[picked.length - 1]!.email);
+          return;
+        }
         if (event.key !== "Enter") return;
         event.preventDefault();
         if (found[0]) void go(found[0].email);
         else if (stranger) target = typed;
+        else if (!typed && picked.length > 1) void group();
       }}
     />
+    {#if picked.length && ongroup}<div class="flex flex-col gap-1">
+        {#if picked.length === 1}<p
+            class="m-0 px-1 text-xs text-muted-foreground"
+          >
+            {text("groupNote")}
+          </p>{/if}
+        <Button
+          size="sm"
+          data-new-message-confirm
+          disabled={busy || picked.length < 2}
+          aria-busy={busy || undefined}
+          onclick={group}
+          >{picked.length > 1
+            ? text("createGroup", { n: picked.length })
+            : text("startGroup")}</Button
+        >
+      </div>{/if}
     {#if sent}<p role="status" class="m-0 px-1 text-xs text-muted-foreground">
         ✓ {text("requestSent")}
       </p>{/if}
@@ -185,17 +327,20 @@
         !sheet && "max-h-72 overflow-y-auto",
       ]}
     >
-      {#each found as person (person.email)}<li>
+      {#each found as person (person.email)}<li class="flex items-center gap-1">
           <button
             type="button"
             data-contact={person.email}
             class={row}
             disabled={busy}
             onclick={() => go(person.email)}
-            ><PersonAvatar
+            ><Avatar
+              subject={{
+                kind: "person",
+                email: person.email,
+                version: person.avatar,
+              }}
               size={avatar}
-              email={person.email}
-              version={person.avatar}
             /><span class="min-w-0 flex-1">
               <span class="block truncate">{person.name || person.email}</span
               >{#if person.rooms.length}<span
@@ -210,7 +355,15 @@
                   })}</span
                 >{/if}</span
             ></button
-          >
+          >{#if ongroup}<IconButton
+              size="icon-xs"
+              data-add-to-group={person.email}
+              disabled={busy}
+              label={text("addToGroup", {
+                name: person.name || person.email,
+              })}
+              onclick={() => pick(person)}><Icon icon="plus" /></IconButton
+            >{/if}
         </li>{/each}
       {#if stranger}<li>
           <button
@@ -219,8 +372,10 @@
             class={row}
             disabled={busy}
             onclick={() => (target = typed)}
-            ><PersonAvatar size={avatar} email={typed} /><span
-              class="min-w-0 flex-1 truncate"
+            ><Avatar
+              subject={{ kind: "person", email: typed }}
+              size={avatar}
+            /><span class="min-w-0 flex-1 truncate"
               >{text("writeTo", { email: typed })}</span
             ></button
           >
@@ -239,8 +394,10 @@
               data-sent-request={request.email}
               class="flex items-center gap-2 px-2 py-1"
             >
-              <PersonAvatar size="sm" email={request.email} /><span
-                class="min-w-0 flex-1"
+              <Avatar
+                subject={{ kind: "person", email: request.email }}
+                size="sm"
+              /><span class="min-w-0 flex-1"
                 ><span class="block truncate text-sm">{request.email}</span
                 ><span class="block truncate text-xs text-muted-foreground"
                   >{text("waitingAnswer")}</span
@@ -256,8 +413,8 @@
         </ul>
       </div>{/if}
   {/if}
-  {#if failed}<p role="alert" class="m-0 px-1 text-xs text-destructive">
-      {text("requestFailed")}
+  {#if failed}<p role="alert" class="m-0 px-1 text-xs text-destructive-text">
+      {text(picked.length > 1 ? "groupFailed" : "connectFailed")}
     </p>{/if}
 {/snippet}
 {#if sheet}

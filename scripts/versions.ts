@@ -1,9 +1,8 @@
-import { LEGACY_PLUGIN_DIR } from "../shared/legacy";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-// One version for everything that ships: the CLI, the two Claude Code plugins,
-// the herdr plugin and the deco.chat app (release-tray.yml takes cli/package.json's). `bun run bump <x.y.z>` writes it in
+// One version for everything that ships from this repo: the CLI, the two Claude Code plugins and the herdr plugin.
+// The deco.chat app has its own version since Dec 2026 (decocms/chat-desktop's Cargo.toml; it releases itself). `bun run bump <x.y.z>` writes it in
 // every place below; `bun run check:versions` fails when two places differ.
 // Only source files: the built CLI (public/cli.mjs) takes VERSION from cli/deco-chat.ts when the deploy builds it.
 
@@ -41,7 +40,7 @@ export const PLACES: VersionPlace[] = [
     pattern: /^(\s*"version": ")([^"]*)(")/m,
   },
   {
-    file: `${LEGACY_PLUGIN_DIR}/.claude-plugin/plugin.json`,
+    file: "claude-plugin/.codex-plugin/plugin.json",
     label: "version",
     pattern: /^(\s*"version": ")([^"]*)(")/m,
   },

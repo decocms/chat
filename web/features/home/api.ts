@@ -1,20 +1,24 @@
-import { client } from "../../lib/client/api";
+import { client, coded } from "../../lib/client/api";
 import { createRoomApi, type FetchLike } from "../../app/transport";
 import { mediaType } from "../composer/model";
 import {
   AgentGrantsResult,
+  ClaudeToggleResult,
   InboxResult,
+  InboxThreadsResult,
   ArchivedResult,
   ErrorBody,
   MeResult,
   OkResult,
-  type PostMessageBody,
   RoomIconResult,
-  RouteResult,
   SearchResult,
+  SmartInboxResult,
+  BriefRefreshResult,
   RoomSearchResult,
   StartRoomResult,
   TINTS,
+  TriagePeekResult,
+  TriageThreadResult,
   type RailItem,
 } from "../../../shared/schemas";
 export type RoomTint = (typeof TINTS)[number] | null;
@@ -34,8 +38,12 @@ async function read<T>(
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const error = ErrorBody.safeParse(value);
-    throw new HomeFailure(
-      error.success ? error.data.error : `HTTP ${response.status}`,
+    throw coded(
+      new HomeFailure(
+        error.success ? error.data.error : `HTTP ${response.status}`,
+        response.status,
+      ),
+      value,
       response.status,
     );
   }
@@ -54,6 +62,27 @@ export function createHomeApi(fetcher?: FetchLike) {
       api.inbox
         .$get({}, { init: { signal, cache: "no-store" } })
         .then((response) => read(response, InboxResult)),
+    /** The Inbox's threads: every thread that is for you, across your rooms (src/forYou.ts). */
+    inboxThreads: (
+      signal?: AbortSignal,
+      page?: { limit: number; cursor?: string | null; room?: string },
+      /** "pins": the whole list, for a pinned room's hover list (counted as its use); "folder": the same, read ahead
+       *  when the star opens the pinned rooms' folder (counted as an open). */
+      via?: "pins" | "folder",
+    ) =>
+      api.inbox.threads
+        .$get(
+          {
+            query: {
+              limit: page ? String(page.limit) : undefined,
+              cursor: page?.cursor ?? undefined,
+              room: page?.room,
+              via,
+            },
+          },
+          { init: { signal, cache: "no-store" } },
+        )
+        .then((response) => read(response, InboxThreadsResult)),
     me: (signal?: AbortSignal) =>
       api.me
         .$get({ query: {} }, { init: { signal } })
@@ -85,47 +114,132 @@ export function createHomeApi(fetcher?: FetchLike) {
           { init: { signal } },
         )
         .then((response) => read(response, RoomSearchResult)),
-    route: (text: string, signal?: AbortSignal) =>
-      api.route
-        .$post({ json: { text } }, { init: { signal } })
-        .then((response) => read(response, RouteResult)),
-    startRoom: (text: string, signal?: AbortSignal) =>
-      api.books.start
-        .$post({ json: { text } }, { init: { signal } })
-        .then((response) => read(response, StartRoomResult)),
-    /** `extra`: sent from the ask box (routed), with files already uploaded to this room and a poll after it. */
-    post: (
-      id: string,
-      text: string,
+    /** Your smart Inbox's room, made the first time (src/smartInbox.ts). */
+    smartInbox: (signal?: AbortSignal) =>
+      api["smart-inbox"]
+        .$post({}, { init: { signal } })
+        .then((response) => read(response, SmartInboxResult)),
+    /** "Adiar" in your smart Inbox's summary (shared/inboxBrief.ts): the row is hidden there until `until`. */
+    smartSnooze: (
+      book_id: string,
       thread: string,
-      clientId?: string,
-      extra: Pick<PostMessageBody, "routed" | "files" | "poll"> = {},
+      until: number,
+      signal?: AbortSignal,
+      undo?: boolean,
     ) =>
-      createRoomApi(id, fetcher).postMessage({
-        text,
-        thread,
-        client_id: clientId,
-        ...(extra.routed ? { routed: true } : {}),
-        ...(extra.files?.length ? { files: extra.files } : {}),
-        ...(extra.poll ? { poll: extra.poll } : {}),
-      }),
+      api["smart-inbox"].snooze
+        .$post(
+          { json: { book_id, thread, until, ...(undo ? { undo } : {}) } },
+          { init: { signal } },
+        )
+        .then((response) => read(response, OkResult)),
+    /** "Não fechar" on a "parece concluída" row of your smart Inbox's summary: not offered as done again until a
+     *  newer line (POST /api/smart-inbox/keep). */
+    smartKeep: (
+      book_id: string,
+      thread: string,
+      signal?: AbortSignal,
+      undo?: boolean,
+    ) =>
+      api["smart-inbox"].keep
+        .$post(
+          { json: { book_id, thread, ...(undo ? { undo } : {}) } },
+          { init: { signal } },
+        )
+        .then((response) => read(response, OkResult)),
+    /** The continuous triage: the summary of the day built again now (POST /api/smart-inbox/brief); the card changes
+     *  in place, through the room. */
+    smartBrief: (signal?: AbortSignal) =>
+      api["smart-inbox"].brief
+        .$post({}, { init: { signal } })
+        .then((response) => read(response, BriefRefreshResult)),
+    /** The triage's focus mode: the summary, last lines, pull requests and files of each row, in one request (POST
+     *  /api/smart-inbox/triage). */
+    smartTriage: (
+      items: { book_id: string; thread: string }[],
+      signal?: AbortSignal,
+    ) =>
+      api["smart-inbox"].triage
+        .$post({ json: { items } }, { init: { signal } })
+        .then((response) => read(response, TriagePeekResult)),
+    /** The triage's preview of one row's thread: its newest messages, names and whether older ones exist (POST
+     *  /api/smart-inbox/triage/thread). */
+    smartTriageThread: (
+      book_id: string,
+      thread: string,
+      signal?: AbortSignal,
+    ) =>
+      api["smart-inbox"].triage.thread
+        .$post({ json: { book_id, thread } }, { init: { signal } })
+        .then((response) => read(response, TriageThreadResult)),
+    /** `org`: one of your deco organizations (DecoOrg.id); the room starts closed inside it. `priv`: a Sala privada
+     *  (shared/privateRoom.ts). */
+    startRoom: (
+      text: string,
+      signal?: AbortSignal,
+      org?: string,
+      priv?: boolean,
+    ) =>
+      api.books.start
+        .$post(
+          {
+            json: {
+              text,
+              ...(org ? { org_id: org } : {}),
+              ...(priv ? { private: true } : {}),
+            },
+          },
+          { init: { signal } },
+        )
+        .then((response) => read(response, StartRoomResult)),
     /** One file into a room, as the room's composer uploads it (POST /api/books/:id/files). */
     upload: (id: string, file: File, signal?: AbortSignal) =>
       createRoomApi(id, (url, init) =>
         (fetcher ?? fetch)(url, { ...init, signal }),
       ).uploadFile({ name: file.name, type: mediaType(file.type), body: file }),
-    archive: (id: string, archived: boolean, signal?: AbortSignal) =>
+    /** scope "room": for everyone (shared/roomArchive.ts); none: only for you (a DM, a group, an old archive). */
+    archive: (
+      id: string,
+      archived: boolean,
+      signal?: AbortSignal,
+      scope?: "room" | "me",
+    ) =>
       room.archive
-        .$post({ param: param(id), json: { archived } }, { init: { signal } })
+        .$post(
+          { param: param(id), json: { archived, ...(scope ? { scope } : {}) } },
+          { init: { signal } },
+        )
         .then((response) => read(response, OkResult)),
     /** "Sair da sala": you take yourself out of the room (POST /api/books/:id/leave). */
     leave: (id: string, signal?: AbortSignal) =>
       room.leave
         .$post({ param: param(id) }, { init: { signal } })
         .then((response) => read(response, OkResult)),
+    /** "Apagar sala": the owner deletes the room for everyone (DELETE /api/books/:id). */
+    deleteRoom: (id: string, signal?: AbortSignal) =>
+      room
+        .$delete({ param: param(id) }, { init: { signal } })
+        .then((response) => read(response, OkResult)),
     read: (id: string, signal?: AbortSignal) =>
       room.read
         .$post({ param: param(id) }, { init: { signal } })
+        .then((response) => read(response, OkResult)),
+    /** "Marcar como lida" / "Marcar como não lida" on one conversation, for you only (POST
+     *  /api/books/:id/threads/:thread/read). */
+    threadRead: (
+      id: string,
+      thread: string,
+      unread: boolean,
+      signal?: AbortSignal,
+    ) =>
+      room.threads[":thread"].read
+        .$post(
+          {
+            param: { ...param(id), thread: encodeURIComponent(thread) },
+            json: { read: !unread },
+          },
+          { init: { signal } },
+        )
         .then((response) => read(response, OkResult)),
     order: (ids: string[], signal?: AbortSignal) =>
       api.rooms.order
@@ -145,6 +259,16 @@ export function createHomeApi(fetcher?: FetchLike) {
       api.rail.folders[":id"]
         .$post({ param: param(id), json: patch }, { init: { signal } })
         .then((response) => read(response, OkResult)),
+    /** The star on a room: in or out of your Favoritos (per person). */
+    favorite: (id: string, favorite: boolean, signal?: AbortSignal) =>
+      room.favorite
+        .$post({ param: param(id), json: { favorite } }, { init: { signal } })
+        .then((response) => read(response, OkResult)),
+    /** "Ligar agent" from Cmd+K's "Outras salas" (the room header's switch, POST /claude): your agent on there. */
+    agentOn: (id: string, signal?: AbortSignal) =>
+      room.claude
+        .$post({ param: param(id), json: { on: true } }, { init: { signal } })
+        .then((response) => read(response, ClaudeToggleResult)),
     tint: (id: string, tint: RoomTint, signal?: AbortSignal) =>
       room.tint
         .$post({ param: param(id), json: { tint } }, { init: { signal } })
@@ -169,7 +293,11 @@ export function createHomeApi(fetcher?: FetchLike) {
       thread?: string,
     ) =>
       api.waits.resolve
-        .$post({ json: { book_id, ref, thread } }, { init: { signal } })
+        // keepalive: "✓ Feito" goes when the page goes away (composer/Composer.svelte).
+        .$post(
+          { json: { book_id, ref, thread } },
+          { init: { signal, keepalive: true } },
+        )
         .then((response) => read(response, OkResult)),
     /** "Marcar como feita" on an open thread of yours, from the Inbox. */
     threadDone: (book_id: string, epic: string, signal?: AbortSignal) =>

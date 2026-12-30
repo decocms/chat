@@ -2,6 +2,16 @@ import { mount, unmount } from "svelte";
 import Gallery from "./Gallery.svelte";
 import RoomLayoutFixture from "./RoomLayoutFixture.svelte";
 import CallFixture from "./CallFixture.svelte";
+import AgentFootFixture from "./AgentFootFixture.svelte";
+import SystemLinesFixture from "./SystemLinesFixture.svelte";
+import ComposerPropsFixture from "./ComposerPropsFixture.svelte";
+import ComposerSlotFixture from "./ComposerSlotFixture.svelte";
+import TaskDoingFixture from "./TaskDoingFixture.svelte";
+import ResumeFixture from "./ResumeFixture.svelte";
+import RowEndFixture from "./RowEndFixture.svelte";
+import InboxPagesFixture from "./InboxPagesFixture.svelte";
+import TriageFixture from "./TriageFixture.svelte";
+import ChoicesRunFixture from "./ChoicesRunFixture.svelte";
 
 export function mountGallery(target: Element) {
   const probe = new URLSearchParams(location.search).get("probe");
@@ -10,7 +20,27 @@ export function mountGallery(target: Element) {
       ? RoomLayoutFixture
       : probe === "call"
         ? CallFixture
-        : Gallery,
+        : probe === "agent-foot"
+          ? AgentFootFixture
+          : probe === "system-lines"
+            ? SystemLinesFixture
+            : probe === "composer-slot"
+              ? ComposerSlotFixture
+              : probe === "composer-props"
+                ? ComposerPropsFixture
+                : probe === "task-doing"
+                  ? TaskDoingFixture
+                  : probe === "resume"
+                    ? ResumeFixture
+                    : probe === "row-end"
+                      ? RowEndFixture
+                      : probe === "inbox-pages"
+                        ? InboxPagesFixture
+                        : probe === "triage"
+                          ? TriageFixture
+                          : probe === "choices-run"
+                            ? ChoicesRunFixture
+                            : Gallery,
     { target },
   );
   return () => unmount(instance);

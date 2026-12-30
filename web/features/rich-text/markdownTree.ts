@@ -14,6 +14,8 @@ export type MarkdownMetadata = {
   language?: string;
   sourceStart?: number;
   sourceEnd?: number;
+  /** A GFM table (a header, its `|---|` line and body rows), not a raw HTML `<table>`. */
+  markdownTable?: true;
 };
 type KnownToken =
   | Tokens.Space
@@ -44,7 +46,11 @@ type KnownToken =
  * exact-version adapter; upgrades must pass split-tag, namespace, table-repair and text-flush regressions.
  * No protected/underscore parser methods or HTML serialization/rendering APIs are called.
  */
-export function markdownTree(source: string, documentImages = false) {
+export function markdownTree(
+  source: string,
+  documentImages: boolean,
+  nodeLimit: number,
+) {
   const parsedSource = documentImages
     ? markdownSource(source)
     : {
@@ -67,7 +73,7 @@ export function markdownTree(source: string, documentImages = false) {
     createElement(
       ...args: Parameters<typeof defaultTreeAdapter.createElement>
     ) {
-      if (++emitted > 4096) throw new Error("Rich parser node limit");
+      if (++emitted > nodeLimit) throw new Error("Rich parser node limit");
       const element = defaultTreeAdapter.createElement(...args);
       if (pending?.tag === args[0]) metadata.set(element, pending.metadata);
       return element;
@@ -234,7 +240,7 @@ export function markdownTree(source: string, documentImages = false) {
           tokens(token.tokens, token.loose);
           break;
         case "table":
-          tag("table", true);
+          tag("table", true, [], { markdownTable: true });
           tag("thead", true);
           tag("tr", true);
           token.header.forEach((cell, i) =>

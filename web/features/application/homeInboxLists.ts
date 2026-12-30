@@ -1,23 +1,20 @@
+import { broadcastWaitLabel } from "../broadcasts/model";
 import type { InboxResult, MeResult } from "../../../shared/schemas";
 import { threadWait, type ThreadWait } from "../../../shared/threadWait";
 import type { InboxTask, Wait } from "../../app/types";
 import { choicesOf, type Choices } from "../chat-interactive/eligibility";
 import { mentionTags } from "../../../shared/refs";
 import { flatText } from "../../../shared/inline/flatten";
-import {
-  fold,
-  roomLabel,
-  type RoomSummary,
-  type RoomTarget,
-} from "../home/model";
+import { fold, roomLabel, type RoomSummary } from "../home/model";
 import type { CopyVars } from "./copy";
-import type { ApplicationInbox, InboxBinding } from "./inbox";
 import { roomInboxModel, type RoomInboxMessage } from "./roomInboxModel";
 
 /**
- * The Home's Inbox tabs, as lists: the desktop Home draws them as tabs over its
- * split (HomeDesk), a phone's home as chips over its list of conversations
- * (HomePanel). One model, so both count and show the same items.
+ * The old Inbox's tabs (For you, Mentions, Tasks) read from GET /api/inbox. The
+ * web no longer draws them (its Inbox is the threads that are for you,
+ * threadInbox.ts). Kept, pure, as the reference reading of /api/inbox for the
+ * native apps (chat-desktop's bench/inbox-ref.ts imports it) until they move to
+ * /api/inbox/threads; then this file and /api/inbox go.
  * "Pra você": everything that needs you, newest first (asks and @mentions,
  * your tasks in review, your Claude's questions, answers to what you sent
  * from the ask box, your threads ready to close). "Menções": every @ of you.
@@ -104,7 +101,10 @@ export function homeInboxLists({
     where: message.topic || "",
     author: message.author,
     authorName: message.authorName,
-    text: message.text,
+    // A broadcast's wait text is machine-readable (mode|due): who sent it and when it is due, in words.
+    text:
+      (message.wait && broadcastWaitLabel(message.wait, t, lang)) ||
+      message.text,
     about: message.kind === "reply" ? (message.wait?.about ?? "") : "",
     ts: message.ts,
     wait: message.wait,
@@ -118,7 +118,7 @@ export function homeInboxLists({
   });
   const newest = (left: HomeInboxCard, right: HomeInboxCard) =>
     right.ts - left.ts;
-  // Your open threads (e<epic>): all of them in Tarefas; in Pra você only the ones ready to close or that @vibe
+  // Your open threads (e<epic>): all of them in Tarefas; in Pra você only the ones ready to close or that chat
   // called you about, so many open threads don't bury the asks.
   const threads = model.threads
     .filter(visible)
@@ -218,7 +218,7 @@ const LEAD: Partial<Record<HomeInboxKind, number>> = {
   thread: 2,
 };
 /**
- * Pra você, one row per thread (Valls, 2/12: "muitos itens da mesma thread"). The messages of a thread were already one
+ * Pra você, one row per thread (Valls, 2/12: too many items from the same thread). The messages of a thread were already one
  * row (roomInboxModel), but each task in review and the thread ready to close were rows of their own, so a thread an
  * agent finished showed its report, one row per task and the thread. Now they are one row: the lead item (LEAD), the
  * count of everything, the rest in `folded`. Your Claude's questions (a/b) stay apart: each one is answered by its own
@@ -291,7 +291,7 @@ export const homeInboxWho = (
     : card.kind === "review"
       ? t("Sua tarefa")
       : card.author === "ai"
-        ? "@vibe"
+        ? "chat"
         : card.authorName ||
           (me?.email === card.author
             ? me.name
@@ -304,40 +304,8 @@ export const homeInboxSaid = (card: HomeInboxCard) =>
   card.kind === "claude"
     ? card.text
         .replace(
-          /^(⏸|❓) (Seu Claude|Seu agent|Your agent)( (pede permissão|quer seguir com este plano|espera você no terminal|is waiting for you in the terminal):| pergunta( · \*\*[^*\n]*\*\*)?:?)\s*/,
+          /^(⏸|❓) (Seu Claude|Seu agent|Your agent)( (pede permissão|quer seguir com este plano|precisa de você na tela dele|needs you on its screen|espera você no terminal|is waiting for you in the terminal):| pergunta( · \*\*[^*\n]*\*\*)?:?)\s*/,
           "",
         )
         .trim() || card.text
     : card.text;
-/** "Abrir na sala": the item's room, at its message or thread (the Inbox closes as you leave). */
-export function homeInboxLeave(
-  owner: ApplicationInbox,
-  binding: InboxBinding,
-  card: HomeInboxCard,
-  navigate: (target: RoomTarget) => void,
-) {
-  switch (card.kind) {
-    case "task":
-      if (card.task) owner.openTask(binding, card.task);
-      return;
-    case "thread":
-      navigate({ roomId: card.book, thread: card.thread });
-      return;
-    case "room":
-      owner.openRoom(binding, card.book);
-      return;
-    case "ask":
-    case "claude":
-    case "review":
-    case "reply":
-    case "mention":
-      if (card.wait) owner.openWait(binding, card.wait);
-      else if (card.message?.mention)
-        owner.openMention(binding, card.message.mention);
-      return;
-    default: {
-      const never: never = card.kind;
-      return never;
-    }
-  }
-}

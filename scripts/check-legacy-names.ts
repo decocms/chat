@@ -1,43 +1,14 @@
-// The old product name (shared/legacy.ts, OLD_NAME) only where it must be: the legacy module of each side, their
-// tests, and the few files in scripts/data/legacy-names-allowlist.json, each with its reason. The check fails on the
-// name (in any case) in another tracked or new file, or in its path, and on an allowlist entry that matches no file
-// with the name, so the list stays small (docs/workflow.md, "Old names").
+// The old product name (before deco.chat, Nov 2026) is purged: no tracked or new file may contain it (in any case),
+// in its text or in its path, with no exception. Stored data that must keep the old bytes builds them from
+// shared/legacyProduct.ts without spelling the name (docs/workflow.md, "The old name").
 //   bun scripts/check-legacy-names.ts
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { OLD_NAME } from "../shared/legacy";
 
-export type Entry = { path: string; reason: string };
+/** The old product name, built from char codes so the literal never appears in the repo. */
+export const OLD_NAME = String.fromCharCode(118, 105, 98, 101, 98, 111, 111, 107);
+
 export type Hit = { file: string; line: number; text: string };
-
-/** A path pattern of the allowlist: `dir/` is that folder, `*` is a part of one name, `**` any folders. */
-export function pattern(path: string): RegExp {
-  const glob = path.endsWith("/") ? `${path}**` : path;
-  const re = glob
-    .split("**")
-    .map((part) =>
-      part
-        .split("*")
-        .map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-        .join("[^/]*"),
-    )
-    .join(".*");
-  return new RegExp(`^${re}$`);
-}
-
-/** The hits outside the allowlist, and the entries that allow no hit. */
-export function audit(hits: Hit[], allow: Entry[]) {
-  const patterns = allow.map((e) => ({ e, re: pattern(e.path) }));
-  const used = new Set<Entry>();
-  const bad: Hit[] = [];
-  for (const hit of hits) {
-    const by = patterns.filter((p) => p.re.test(hit.file));
-    for (const p of by) used.add(p.e);
-    if (!by.length) bad.push(hit);
-  }
-  return { bad, unused: allow.filter((e) => !used.has(e)) };
-}
 
 /** The tracked and new (not ignored) files whose path or text has the name. */
 export function findHits(root: string, word = OLD_NAME): Hit[] {
@@ -63,16 +34,11 @@ export function findHits(root: string, word = OLD_NAME): Hit[] {
 }
 
 if (import.meta.main) {
-  const root = join(import.meta.dir, "..");
-  const list = "scripts/data/legacy-names-allowlist.json";
-  const allow = (JSON.parse(readFileSync(join(root, list), "utf8")) as { allow: Entry[] }).allow;
-  const { bad, unused } = audit(findHits(root), allow);
-  for (const h of bad) console.error(`${h.file}${h.line ? `:${h.line}` : ""}: ${h.text}`);
-  for (const e of unused) console.error(`${list}: "${e.path}" matches no file with the old name: remove it`);
-  if (bad.length)
-    console.error(
-      `\n${bad.length} old name(s) outside the legacy modules. Use the names and helpers of the legacy module of that side (docs/workflow.md, "Old names").`,
-    );
-  if (bad.length || unused.length) process.exit(1);
-  console.log(`legacy names: only in the ${allow.length} allowed places`);
+  const hits = findHits(join(import.meta.dir, ".."));
+  for (const h of hits) console.error(`${h.file}${h.line ? `:${h.line}` : ""}: ${h.text}`);
+  if (hits.length) {
+    console.error(`\n${hits.length} old name(s). Use the deco.chat name (docs/workflow.md, "The old name").`);
+    process.exit(1);
+  }
+  console.log("old name: none");
 }

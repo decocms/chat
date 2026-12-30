@@ -1,16 +1,18 @@
-// MCP connections without third-party tokens in deco.chat (Nov 2026, "Conexões MCP sem token no deco.chat").
+// MCP connections without third-party tokens in deco.chat (Nov 2026).
 // deco.chat only says who is looking and from which room; the MCP server (or the gateway in front of it, like deco
 // Studio's /mcp/gateway/<id>) decides and holds the real credentials.
-// - Identity seal: every call to a connection carries X-Deco-Chat-Identity (and its old name, src/legacy.ts), a 5-minute EdDSA JWT (iss = this origin,
+// - Identity seal: every call to a connection carries X-Deco-Chat-Identity, a 5-minute EdDSA JWT (iss = this origin,
 //   sub = the person's email, room, aud = the connection URL). The key is derived from SESSION_SECRET (HKDF), so there
 //   is no new secret; the public half is at /.well-known/jwks.json.
 // - OAuth per person: a server that answers 401 is signed into by each person once (RFC 9728 discovery, RFC 8414
 //   metadata, dynamic client registration, PKCE S256). deco.chat keeps the resulting grant (it identifies the person and
 //   their org on that server, nothing else), sealed, never sent to a browser, an iframe or an agent.
+// - A server that takes the tokens of our own login provider (takesTokensOf) needs no such sign-in: the person's calls
+//   carry the token of their deco.chat session (src/auth.ts studioSession).
 import type { Env } from "./index";
 import { checkUrl } from "./reader";
 import { seal, unseal } from "./sandbox";
-import { LEGACY_IDENTITY_SALT } from "./legacy";
+import { IDENTITY_SALT } from "../shared/legacyProduct";
 import { protectedResourceMetadata, authorizationServerMetadata, clientRegistration, providerGrant, providerOAuthError, type AuthorizationServerMetadata, type ProviderGrant } from "./mcpOAuthResponses";
 
 const te = new TextEncoder();
@@ -18,11 +20,13 @@ const b64u = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Ui
 const rand = (n = 32) => b64u(crypto.getRandomValues(new Uint8Array(n)));
 
 // ---- identity seal ----
+// The signing key is derived from SESSION_SECRET (HKDF, salt IDENTITY_SALT). A new salt is a new key; it rotated in two
+// deploys (chore/migrate-legacy-values published the new key next to the old one, then this follow-up dropped the old).
 let keyP: Promise<{ priv: CryptoKey; jwk: Record<string, string> }> | null = null;
 function identityKey(env: Pick<Env, "SESSION_SECRET">) {
   return (keyP ??= (async () => {
     const base = await crypto.subtle.importKey("raw", te.encode(env.SESSION_SECRET), "HKDF", false, ["deriveBits"]);
-    const seed = new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: te.encode(LEGACY_IDENTITY_SALT), info: te.encode("identity-seal v1") }, base, 256));
+    const seed = new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: te.encode(IDENTITY_SALT), info: te.encode("identity-seal v1") }, base, 256));
     // PKCS#8 wrapper for a raw Ed25519 seed (RFC 8410).
     const pkcs8 = new Uint8Array([0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20, ...seed]);
     const priv = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, true, ["sign"]);
@@ -53,8 +57,8 @@ const okUrl = (env: Env, raw: string) => {
   if ("error" in r) throw new Error(`OAuth: ${r.error}`);
   return r.url;
 };
-async function getJson(env: Env, url: string): Promise<unknown> {
-  const r = await fetch(okUrl(env, url), { headers: { accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(10_000) });
+async function getJson(env: Env, url: string, ms = 10_000): Promise<unknown> {
+  const r = await fetch(okUrl(env, url), { headers: { accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(ms) });
   if (!r.ok) { await r.body?.cancel(); return null; }
   return r.json().catch(() => null);
 }
@@ -76,6 +80,18 @@ async function discover(env: Env, resource: string, wwwAuth?: string | null) {
   if (!as?.authorization_endpoint || !as?.token_endpoint) throw new Error(`${u.host} pede login, mas não publica como (OAuth sem metadata)`);
   return { issuer, as, scope: prm?.scopes_supported?.join(" ") ?? "" };
 }
+const takers = new Set<string>();
+/** Does the server at this address take the tokens of `issuer`? Only its own origin's metadata for this exact address can
+ *  say so (RFC 9728): a page or a REST route of the same origin has none, and must not get a token. */
+export async function takesTokensOf(env: Env, issuer: string, resource: string) {
+  if (takers.has(resource)) return true;
+  const u = new URL(resource), path = u.pathname.replace(/\/$/, "");
+  // 4 seconds: a renewal after it can take 15 (src/studioOrgs.ts renewTokens), and the page gives the whole call 20.
+  const prm = protectedResourceMetadata(await getJson(env, `${u.origin}/.well-known/oauth-protected-resource${path}`, 4_000));
+  const takes = prm?.resource === u.origin + path && !!prm.authorization_servers?.some((s) => s.replace(/\/$/, "") === issuer);
+  if (takes) takers.add(resource);
+  return takes;
+}
 async function clientFor(env: Env, issuer: string, as: AuthorizationServerMetadata, redirect: string) {
   const row = await env.DB.prepare(`SELECT client_id, secret_enc, secret_iv FROM mcp_oauth_clients WHERE issuer = ? AND redirect = ?`).bind(issuer, redirect).first<{ client_id: string; secret_enc: string | null; secret_iv: string | null }>();
   if (row) return { id: row.client_id, secret: row.secret_enc && row.secret_iv ? await unseal(env, row.secret_enc, row.secret_iv) : null };
@@ -92,9 +108,8 @@ async function clientFor(env: Env, issuer: string, as: AuthorizationServerMetada
   return { id: String(j.client_id), secret: j.client_secret ? String(j.client_secret) : null };
 }
 /** The authorize URL that signs this person into the connection's server; the browser goes there and comes back to callback. */
-export async function startAuth(env: Env, origin: string, o: { email: string; book: string; cid: string; resource: string; back: string; wwwAuth?: string | null; scope?: string }) {
-  const { issuer, as, scope: found } = await discover(env, o.resource, o.wwwAuth);
-  const scope = o.scope ?? found; // a caller that needs a refresh token names its scope (Studio agents: offline_access)
+export async function startAuth(env: Env, origin: string, o: { email: string; book: string; cid: string; resource: string; back: string; wwwAuth?: string | null }) {
+  const { issuer, as, scope } = await discover(env, o.resource, o.wwwAuth);
   const redirect = `${origin}/api/mcp-oauth/callback`;
   const client = await clientFor(env, issuer, as, redirect);
   const state = rand(), verifier = rand(48);

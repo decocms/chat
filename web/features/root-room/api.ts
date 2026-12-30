@@ -8,6 +8,20 @@ import { RoomEventSchemas, type RoomStateEvent } from "../../../shared/events";
  *  null = no answer (offline, signed out, not a member, a bad answer): the caller falls back to the socket. */
 export function createMessagesApi(fetcher?: FetchLike) {
   const api = client("/", fetcher).api.books[":id"];
+  // Never /api/books/undefined/…: a missing id is a bug of the caller, logged once, and no request is made.
+  let warned = false;
+  const usable = (roomId: unknown): roomId is string => {
+    const ok =
+      typeof roomId === "string" &&
+      roomId !== "" &&
+      roomId !== "undefined" &&
+      roomId !== "null";
+    if (!ok && !warned) {
+      warned = true;
+      console.warn("messages api: no room id, request skipped", roomId);
+    }
+    return ok;
+  };
   return {
     async page(
       roomId: string,
@@ -17,7 +31,9 @@ export function createMessagesApi(fetcher?: FetchLike) {
         after?: number;
         limit?: number;
       },
+      signal?: AbortSignal,
     ): Promise<MessagesPage | null> {
+      if (!usable(roomId)) return null;
       try {
         const response = await api.messages.$get(
           {
@@ -29,7 +45,7 @@ export function createMessagesApi(fetcher?: FetchLike) {
               ...(query.after !== undefined ? { after: query.after } : {}),
             },
           },
-          { init: { cache: "no-store" } },
+          { init: { cache: "no-store", signal } },
         );
         if (!response.ok) return null;
         const page = MessagesPage.safeParse(await response.json());
@@ -45,6 +61,7 @@ export function createMessagesApi(fetcher?: FetchLike) {
         resume?: { since: number; at: number; eh?: string; rev: number };
       },
     ): Promise<RoomStateEvent | null> {
+      if (!usable(roomId)) return null;
       try {
         const resume = query.resume;
         const response = await api.room.$get(

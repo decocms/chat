@@ -2,7 +2,8 @@ import { availableParallelism } from "node:os";
 import project from "../package.json";
 
 // CI reports every independent gate in one run. Local `bun run check` keeps its
-// fast failure behavior; the package script remains the single list of gates.
+// fast failure behavior; both run `check:ci` (types, lint, builds, format and the
+// policy checks).
 // The first gate (build:api-types) writes what the others read, so it runs
 // alone; the rest run side by side, a few at a time, and their output is
 // printed grouped, in the package script's order, once each has finished.
@@ -10,12 +11,14 @@ import project from "../package.json";
 // contention test:build intermittently failed with "Could not resolve
 // ./style.css" for a file it had just written (1 in 8 parallel runs, 0 in 40
 // alone).
-const commands = project.scripts.check.split(/\s*&&\s*/).map((command) => {
-  const match = /^bun run ([\w:.-]+)$/.exec(command);
-  const name = match?.[1];
-  if (!name) throw new Error(`Unsupported check command: ${command}`);
-  return name;
-});
+const commands = project.scripts["check:ci"]
+  .split(/\s*&&\s*/)
+  .map((command) => {
+    const match = /^bun run ([\w:.-]+)$/.exec(command);
+    const name = match?.[1];
+    if (!name) throw new Error(`Unsupported check command: ${command}`);
+    return name;
+  });
 
 type Result = { name: string; code: number; output: string; ms: number };
 async function run(name: string): Promise<Result> {
@@ -45,7 +48,7 @@ function report({ name, code, output, ms }: Result) {
   console.info("::endgroup::");
 }
 
-const alone = new Set(["test:build", "check:bundle"]);
+const alone = new Set(["check:bundle"]);
 const [first, ...others] = commands;
 const rest = others.filter((name) => !alone.has(name));
 const solo = others.filter((name) => alone.has(name));

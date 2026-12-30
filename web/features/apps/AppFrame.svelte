@@ -2,14 +2,22 @@
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { onMount, onDestroy, untrack } from "svelte";
   import { get } from "svelte/store";
+  import { appInput } from "../../../shared/appArgs";
   import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps/app-bridge";
   import type { AppsProps, AppBridgeModule } from "./types";
-  import { AppsFailure, createLegacyReport } from "./api";
+  import { APP_FILE_TIMEOUT, AppsFailure } from "./api";
+  import { failureText, isRateLimited } from "../snackbar/model";
+  import { snackbar } from "../snackbar/store";
   import { appIdentity, roomApps, signinUrl } from "./model";
   import type { RoomAppBridge } from "./bridge";
-  import { createAppConsent, type AppQuestion } from "./consent";
+  import {
+    createAppConsent,
+    questionBeforeOpening,
+    type AppQuestion,
+  } from "./consent";
   import { createAppRequests } from "./requests";
   import { appDocumentAction } from "./documentAction";
+  import { uploadMessage } from "./uploadMessage";
   import {
     createRoomAppTools,
     roomRead,
@@ -21,6 +29,11 @@
   import EmptyState from "../../lib/studio/EmptyState.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Snapshot from "../../lib/components/Snapshot.svelte";
+  import {
+    SANDBOX_PROXY_ATTRS,
+    sandboxBase,
+    sandboxOrigin,
+  } from "./sandboxProxy";
   import { appDocumentFrameName } from "../../../shared/appDocumentProtocol";
   const frameName = appDocumentFrameName();
   let {
@@ -52,7 +65,17 @@
           )
         : null,
     ),
-    revision = untrack(() => get(props.owner.state).frameRevision);
+    revision = untrack(() => get(props.owner.state).frameRevision),
+    chosen = untrack(() => get(props.owner.state).chosen),
+    connection = untrack(() =>
+      get(props.owner.state).connections?.find(
+        (item) => item.id === selected?.connection,
+      ),
+    ),
+    // As the question had it, so that no call carries a session that the person was not asked about.
+    studio = !!connection?.studio_session,
+    // Connection apps load through the sandbox proxy on *.apps.decocms.com; room apps (files) keep the opaque document host.
+    proxied = !!selected && selected.connection !== "room";
   const room = () => get(props.owner.state).room;
   const current = () =>
     active &&
@@ -124,12 +147,13 @@
     cid: string,
     name: string,
     args: unknown,
+    studio: boolean,
     documentRequest = true,
   ) => {
     if (!current()) throw Error("App is no longer active");
     const operation = () =>
       requests
-        .run((signal) => props.api.call(cid, name, args, signal))
+        .run((signal) => props.api.call(cid, name, args, signal, studio))
         .catch((error: unknown) => {
           if (error instanceof AppsFailure && error.accessDenied)
             props.owner.revoke();
@@ -137,6 +161,8 @@
             signinNeeded = true;
             props.owner.load();
           }
+          // Too many calls (HTTP 429): the room's snackbar says so, not the app's "429 Too Many Requests".
+          if (current() && isRateLimited(error)) snackbar.show("rate");
           throw error;
         });
     const result = documentRequest
@@ -152,7 +178,6 @@
       props.owner.revoke();
     throw error;
   };
-  const legacy = createLegacyReport();
   const tools = createRoomAppTools({
     room: () => (documentCurrent() ? room() : null),
     current: documentCurrent,
@@ -172,31 +197,29 @@
         .catch(membershipError);
       return current() ? result.connections : [];
     },
+    file: (fileId) =>
+      requests
+        .run((signal) => props.api.file(fileId, signal), APP_FILE_TIMEOUT)
+        .catch(membershipError),
     call: callRemote,
-    metric: (kind, roomOnly, days) =>
-      props.metric(kind, roomOnly, days).catch((error: unknown) => {
+    metric: (kind, roomOnly, days, filter) =>
+      props.metric(kind, roomOnly, days, filter).catch((error: unknown) => {
         if (error instanceof AppsFailure && error.sessionDenied)
           props.owner.revoke();
         throw error;
       }),
     t: (text, vars) => props.t(text, vars),
-    legacy,
   });
   async function start() {
     if (!frame || !selected || !initialKey) return;
     const isRoom = selected.connection === "room";
     try {
-      if ((inline || requireOpeningConsent) && !isRoom) {
-        const connection = get(props.owner.state).connections?.find(
-          (item) => item.id === selected.connection,
-        );
-        const allowed = await openingConsent.ask(
-          props.t("usar {tool} em {conn}", {
-            tool: selected.tool,
-            conn: connection?.title || selected.connection,
-          }),
-          props.t("Abrir este app pode executar ferramentas na sua conta."),
-        );
+      const before = questionBeforeOpening(props.t, selected, connection, {
+        always: inline || requireOpeningConsent,
+        chosen,
+      });
+      if (before) {
+        const allowed = await openingConsent.ask(before.what, before.detail);
         if (!current()) return;
         if (!allowed) {
           declined = true;
@@ -212,44 +235,64 @@
       const app = isRoom
         ? roomApps(props.room).find((app) => app.tool === selected.tool)
         : null;
+      // An agent's upload: its message first, so the app's first read of the room has it (uploadMessage).
+      if (app) {
+        await uploadMessage(props.owner.state, app.file, (msg) =>
+          props.request({ t: "older", thread: msg.thread, before: msg.id + 1 }),
+        );
+        if (!current()) return;
+      }
       const ui = isRoom
         ? null
         : await requests.run((signal) =>
-            props.api.ui(selected.connection, selected.tool, signal),
+            props.api.ui(selected.connection, selected.tool, signal, studio),
           );
       if (!current()) return;
+      const origin = ui
+        ? sandboxOrigin(
+            selected.connection,
+            selected.tool,
+            ui.domain,
+            sandboxBase(),
+          )
+        : undefined;
       const tool = protocol.appToolInfo(ui?.tool, {
         name: selected.tool,
         title: app?.title || selected.tool,
         inputSchema: { type: "object" },
       });
+      // Default args: only the keys the tool's inputSchema declares (all when it declares none).
+      const input = appInput(selected.args, tool.inputSchema);
       const first = isRoom
         ? Promise.resolve(
             toolOutput(roomRead(room() || props.room, {}, props.name)),
           )
-        : callRemote(selected.connection, selected.tool, {}, false).catch(
-            (error) =>
-              toolError(error instanceof Error ? error.message : "Tool failed"),
+        : callRemote(
+            selected.connection,
+            selected.tool,
+            input,
+            studio,
+            false,
+          ).catch((error) =>
+            toolError(error instanceof Error ? error.message : "Tool failed"),
           );
       bridge = protocol.createRoomAppBridge({
         frame,
         current,
+        sandboxOrigin: origin,
         revoked: () => {
           if (!current()) return;
           requests.dispose();
           openingConsent.cancel();
           consent.cancel();
           loading = false;
-          error =
-            props.lang === "en"
-              ? "This app was closed. Reopen it to continue."
-              : "O app foi fechado. Abra de novo para continuar.";
+          error = props.t("O app foi fechado.");
         },
         context: () => ({ ...context(), toolInfo: { tool } }),
         tools: isRoom ? roomTools : [],
         call: isRoom
           ? tools
-          : (name, args) => callRemote(selected.connection, name, args),
+          : (name, args) => callRemote(selected.connection, name, args, studio),
         message: (text) =>
           tools("deco_chat_post", { text, thread: props.thread }),
         compose: props.compose
@@ -262,6 +305,7 @@
           if (current()) props.openLink(url);
         },
         first,
+        input,
         contextText: isRoom
           ? undefined
           : async (text) => {
@@ -282,7 +326,6 @@
               );
             },
         t: (text, vars) => props.t(text, vars),
-        legacy,
       });
       await bridge.ready;
       if (!current()) return;
@@ -290,7 +333,7 @@
         bridge.loadFile(
           `/api/books/${encodeURIComponent(props.room.id)}/files/${encodeURIComponent(app.file.id)}`,
         );
-      else if (ui) bridge.loadHtml(ui.html);
+      else if (ui) bridge.loadHtml(ui.html, ui.csp);
       loading = false;
     } catch (failure) {
       if (failure instanceof AppsFailure && failure.accessDenied)
@@ -299,8 +342,9 @@
         if (failure instanceof AppsFailure && failure.signIn)
           signinNeeded = true;
         loading = false;
-        error =
-          failure instanceof Error ? failure.message : "App failed to load";
+        // Never the server's text (the warnings standard): it goes to the console.
+        console.warn("app failed to load", failure);
+        error = props.t(failureText(failure, "Não deu para abrir o app."));
       }
     }
   }
@@ -349,7 +393,7 @@
     </div>
   {:else if error}<div
       role="alert"
-      class="space-y-2 p-3 text-sm text-destructive"
+      class="space-y-2 p-3 text-sm text-destructive-text"
     >
       <p>{error}</p>
       <Button
@@ -387,6 +431,9 @@
             >
               {intent.detail}
             </blockquote>
+            {#if intent.cut}<p class="text-xs text-muted-foreground">
+                {props.t("O texto foi cortado. Só o começo aparece aqui.")}
+              </p>{/if}
             <div class="flex gap-2">
               <Button
                 variant="outline"
@@ -404,7 +451,8 @@
   <iframe
     bind:this={frame}
     name={frameName}
-    sandbox="allow-scripts allow-forms"
+    allow="autoplay; fullscreen"
+    sandbox={proxied ? SANDBOX_PROXY_ATTRS : "allow-scripts allow-forms"}
     title={selected?.tool || "App"}
     class={inline
       ? "min-h-0 w-full flex-1 border-0 bg-background"

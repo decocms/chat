@@ -9,9 +9,9 @@ import {
   type AppsAuthority,
 } from "./authority";
 import {
+  APP_FILE_TIMEOUT,
   createAppsApi,
   createAppMetrics,
-  createLegacyReport,
   type AppsApi,
 } from "./api";
 import { createAppRequests } from "./requests";
@@ -42,8 +42,7 @@ export function mountChatApp(options: {
     frame = options.frame,
     requests = createAppRequests(),
     api = options.api ?? createAppsApi(roomId),
-    metrics = options.metrics ?? createAppMetrics(),
-    legacy = createLegacyReport();
+    metrics = options.metrics ?? createAppMetrics();
   let active = true,
     bridge: RoomAppBridge | null = null;
   const current = () => {
@@ -102,25 +101,30 @@ export function mountChatApp(options: {
           .catch(membershipError);
         return current() ? result.connections : [];
       },
-      call: async (cid, tool, args) => {
+      file: (fileId) =>
+        requests
+          .run((signal) => api.file(fileId, signal), APP_FILE_TIMEOUT)
+          .catch(membershipError),
+      call: async (cid, tool, args, studio) => {
         const result = await appDocumentAction(
           current,
           () => bridge,
           () =>
             requests
-              .run((signal) => api.call(cid, tool, args, signal))
+              .run((signal) => api.call(cid, tool, args, signal, studio))
               .catch(membershipError),
         );
         if (!result.ok || !documentCurrent())
           throw Error("App is no longer active");
         return protocol.remoteToolResult(result.value.result);
       },
-      metric: (kind, roomOnly, days) =>
+      metric: (kind, roomOnly, days, filter) =>
         requests
-          .run((signal) => metrics(kind, roomId, roomOnly, signal, days))
+          .run((signal) =>
+            metrics(kind, roomId, roomOnly, signal, days, filter),
+          )
           .catch((error) => appSessionFailure(authority, error)),
       t: options.t,
-      legacy,
     });
     bridge = protocol.createRoomAppBridge({
       frame,
@@ -141,7 +145,6 @@ export function mountChatApp(options: {
       embed: true,
       open: options.open,
       t: options.t,
-      legacy,
       context: () => {
         const room = options.room() || initial,
           rect = frame.getBoundingClientRect(),
