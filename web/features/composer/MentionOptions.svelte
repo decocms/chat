@@ -27,9 +27,13 @@
     room?: string;
     onchoose: (index: number) => void;
   } = $props();
+  // A person can have several agents, and an agent of yours can come without an id: an agent is its tag, unique in
+  // the list (mentionPicks), and a person their email (@room has none).
+  const rowKey = (item: (typeof items)[number]) =>
+    item.agent ? `agent/${item.handle}` : `person/${item.email}`;
 </script>
 
-{#each items as item, index}<button
+{#each items as item, index (rowKey(item))}<button
     id={`${idPrefix}-${index}`}
     type="button"
     role="option"

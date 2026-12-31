@@ -3,7 +3,7 @@
   import { prefersReducedMotion } from "svelte/motion";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { holdLevel, holdStyle } from "./holdStyle";
   import { drawLive } from "./liveWave";
   import type { VoiceRecorder, VoiceView } from "./recorder";

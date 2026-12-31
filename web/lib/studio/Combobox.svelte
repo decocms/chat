@@ -12,7 +12,7 @@
   import Popover from "./Popover.svelte";
   import PopoverContent from "./PopoverContent.svelte";
   import PopoverTrigger from "./PopoverTrigger.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `Combobox`. Controlled: `value` changes only through `onChange`. The render props are snippets, and `width` is a complete class literal. */
   let {

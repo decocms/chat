@@ -2,7 +2,7 @@
   import Avatar from "../../lib/components/Avatar.svelte";
   import PresenceDot from "../../lib/components/PresenceDot.svelte";
   import type { AvatarSize } from "../../lib/studio/avatar";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import StateBadge from "../waits/StateBadge.svelte";
   import CallBadge from "./CallBadge.svelte";
   import { RAIL_COUNT_AT } from "./railBadges";

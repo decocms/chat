@@ -112,3 +112,11 @@ export type AvatarSize = keyof typeof ICON_SIZES;
 
 /** How long the fallback waits for the image before it shows. */
 export const FALLBACK_DELAY_MS = 600;
+
+/** Pictures this page already showed. A tile drawn again (a sidebar remounted by a route change, a list rebuilt)
+ *  shows its picture in the first frame: the primitive hides every new image until its own load event, so each
+ *  remount blinked to empty (Gimenes: going from the Inbox to a DM "refreshes" the avatars). Not reactive: a tile
+ *  reads it when its picture changes, and a load does not draw the other tiles again. */
+const shown = new Set<string>();
+export const avatarShown = (url: string) => shown.has(url);
+export const markAvatarShown = (url: string) => void shown.add(url);

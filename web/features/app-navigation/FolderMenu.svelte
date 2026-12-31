@@ -12,7 +12,7 @@
   import DropdownMenuSubTrigger from "../../lib/studio/DropdownMenuSubTrigger.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { TINTS } from "../../../shared/schemas";
   import { createApplicationCopy } from "../application/copy";
   import type { HomeLanguage } from "../home/copy";

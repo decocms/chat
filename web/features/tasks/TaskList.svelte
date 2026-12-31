@@ -21,7 +21,7 @@
   import Field from "../../lib/components/Field.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import { registerDialog } from "../../lib/studio/dialogController";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import {
     AGENT_NAMES,
     AGENT_WASHES,
@@ -284,7 +284,7 @@
                   <span data-task-doing-line class="px-1.5 leading-6"
                     ><span class={cn("font-medium", AGENT_NAMES[provider])}
                       >{doingWho(task)}</span
-                    >{#if since}{" · "}{since}{/if}</span
+                    >{#if since}{` · ${since}`}{/if}</span
                   >
                 {:else}<Select
                     items={owners}

@@ -118,27 +118,22 @@
       cloud: "#cloud h2",
     } as const;
     type Section = keyof typeof headings;
-    const sections = new Map<Element, Section>();
-    const timers = new Map<Element, number>();
-    const acted = new Set<Section>();
+    // The headings not counted yet, each with the timer that counts it.
+    let waiting: { heading: Element; section: Section; timer?: number }[] = [];
+    let acted: readonly Section[] = [];
     let locked = false;
     const canMeasure = () =>
       !locked && !document.hidden && active && owner.owns(binding);
     const observing = (element: Element, visible: boolean) => {
-      window.clearTimeout(timers.get(element));
-      timers.delete(element);
-      const section = sections.get(element);
-      if (!section || !visible || !canMeasure()) return;
-      timers.set(
-        element,
-        window.setTimeout(() => {
-          timers.delete(element);
-          if (!canMeasure()) return;
-          observer.unobserve(element);
-          sections.delete(element);
-          recordSettingsUsage({ section, kind: "view" });
-        }, 1000),
-      );
+      const entry = waiting.find(({ heading }) => heading === element);
+      window.clearTimeout(entry?.timer);
+      if (!entry || !visible || !canMeasure()) return;
+      entry.timer = window.setTimeout(() => {
+        if (!canMeasure()) return;
+        observer.unobserve(element);
+        waiting = waiting.filter((other) => other !== entry);
+        recordSettingsUsage({ section: entry.section, kind: "view" });
+      }, 1000);
     };
     const observer = new IntersectionObserver(
       (entries) => {
@@ -150,20 +145,19 @@
     for (const section of ["sign_in", "agents", "cloud"] as const) {
       const heading = node.querySelector(headings[section]);
       if (!heading) continue;
-      sections.set(heading, section);
+      waiting.push({ heading, section });
     }
     let countedPage = false;
     const visibility = () => {
       observer.disconnect();
       observer.takeRecords();
-      for (const timer of timers.values()) window.clearTimeout(timer);
-      timers.clear();
+      for (const { timer } of waiting) window.clearTimeout(timer);
       if (!canMeasure()) return;
       if (!countedPage) {
         countedPage = true;
         recordSettingsUsage({ section: "settings", kind: "view" });
       }
-      sections.forEach((_, heading) => observer.observe(heading));
+      for (const { heading } of waiting) observer.observe(heading);
     };
     // Delegation stays within these sections and records only the category of the control.
     function action(event: Event) {
@@ -191,8 +185,8 @@
       );
       const area = section?.id || (section ? "sign_in" : undefined);
       if (area !== "sign_in" && area !== "agents" && area !== "cloud") return;
-      if (acted.has(area)) return;
-      acted.add(area);
+      if (acted.includes(area)) return;
+      acted = [...acted, area];
       recordSettingsUsage({ section: area, kind: "action" });
     }
     document.addEventListener("visibilitychange", visibility);
@@ -209,7 +203,7 @@
       destroy() {
         stopLock();
         observer.disconnect();
-        for (const timer of timers.values()) window.clearTimeout(timer);
+        for (const { timer } of waiting) window.clearTimeout(timer);
         document.removeEventListener("visibilitychange", visibility);
         node.removeEventListener("click", action, true);
         node.removeEventListener("change", action, true);
@@ -434,7 +428,7 @@
                   </div>{:else if view.current.logins}<ul
                     class="m-0 list-none divide-y divide-border p-0"
                   >
-                    {#each loginRows as row}{@const used =
+                    {#each loginRows as row (row.method)}{@const used =
                         view.current.logins.logins.find(
                           (item) => item.method === row.method,
                         )}

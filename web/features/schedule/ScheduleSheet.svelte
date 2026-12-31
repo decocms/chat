@@ -11,7 +11,7 @@
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { registerDialog } from "../../lib/studio/dialogController";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { failureText } from "../snackbar/model";
   import type { ScheduleDesk, ScheduleSheet } from "./desk";
   import ScheduledList from "./ScheduledList.svelte";

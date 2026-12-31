@@ -17,7 +17,7 @@
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import Button from "../../lib/studio/Button.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { PILL, pill, pillTone, pillVariant, quietPill } from "./pill";
   import { fieldDeltaTone } from "./chartProjection";
   import CardBox from "../../lib/studio/Card.svelte";
@@ -273,9 +273,9 @@
                 element.props.title || element.props.subtitle ? "pt-2" : "pt-4",
               ]}
             >
-              {#each body as id}{@render draw(id, item)}{/each}
+              {#each body as id (id)}{@render draw(id, item)}{/each}
             </div>{/if}
-          {#each footer as id}<div
+          {#each footer as id (id)}<div
               data-card-actions
               class="border-t border-border bg-muted/40 px-4 py-2.5"
             >
@@ -288,7 +288,10 @@
           class="m-0 whitespace-pre-wrap font-sans text-sm font-semibold tracking-normal [font-variation-settings:normal]"
         >
           {element.props.title}
-        </h5>{/if}{#each element.children as id}{@render draw(id, item)}{/each}
+        </h5>{/if}{#each element.children as id (id)}{@render draw(
+          id,
+          item,
+        )}{/each}
     </section>
   {:else if element.type === "Text"}<p
       class={[
@@ -312,7 +315,7 @@
             element.children.length > 1 && "md:grid-cols-2",
           ]}
     >
-      {#each element.children as id}{@render draw(id, item)}{/each}
+      {#each element.children as id (id)}{@render draw(id, item)}{/each}
     </dl>
   {:else if element.type === "Field"}<div class="flex min-w-0 flex-col gap-0.5">
       <dt
@@ -370,7 +373,7 @@
       class="block max-w-full rounded-control object-contain"
     />
   {:else if element.type === "Actions"}<div class="flex flex-wrap gap-2">
-      {#each element.children as id}{@render draw(id, item)}{/each}
+      {#each element.children as id (id)}{@render draw(id, item)}{/each}
     </div>
   {:else if element.type === "Button" && element.props.action && !("reply" in element.props.action)}{@const action =
       element.props.action}<Button
@@ -448,7 +451,7 @@
           <SelectValue />
         </SelectTrigger>
         <SelectContent class="font-sans">
-          {#each props.options as o, i}<SelectItem
+          {#each props.options as o, i (i)}<SelectItem
               value={String(i)}
               label={o.label}>{o.label}</SelectItem
             >{/each}
@@ -482,7 +485,7 @@
     </div>
   {:else if element.type === "List"}{@const as =
       element.props
-        .as}{#each element.props.items as entry}{#each element.children as child}{@render draw(
+        .as}{#each element.props.items as entry, index (index)}{#each element.children as child (child)}{@render draw(
           child,
           [as, entry],
         )}{/each}{/each}

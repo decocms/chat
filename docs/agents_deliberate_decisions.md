@@ -10821,9 +10821,38 @@ an image somewhere else.
   - The room's presentation and the read of the company's rooms use `watch`: they need only the latest value.
   - A `watch` can run after a render is in the page and before its callback. The chat's `capture` then puts the chat in its place first (`chat-viewport/presentation.ts`). Without this, the unread line moved by 28 px when the faces of the readers came over it. The room also records which `me` and facts it drew, so one room event draws one time.
   - `createOverlay` has a `changed` callback, only for `root-room/session.ts`, which still copies its overlay into a store.
-  - `bun test` compiles `web/**/*.svelte.ts` with the browser build of Svelte (`bunfig.toml`). With the server build a `$derived` has no memory and an effect does not run.
-  - The two `media-has-caption` findings (`CameraDialog`, `VoicePlayer`) stay. The camera preview has no sound. A voice message has its transcript as text next to the player, and the transcript has no times. A canvas or an `Audio` object made in code only hides the same media from the tool. A caption track that nobody can see helps nobody.
+  - `bun test` compiles our own `.svelte.ts` files with the browser build of Svelte. With the server build a `$derived` has no memory and an effect does not run. The libraries keep the server build.
+  - The `media-has-caption` finding of `CameraDialog` stays, known and visible in the gate's record. The preview shows your own camera with no sound: it is muted and the page asks only for video, so nothing exists to caption. An empty track is false. A canvas or an element made in code hides the same video from the tool.
+  - The finding of `VoicePlayer` stays also. The sound could move to an `Audio` object of the voice session, but that is not a better design with today's behaviour: each player stops when its message goes, the pause of the other players must also see the `<audio controls>` of attached files, and the element would only leave the template. The transcript is text under the player, with no times.
 - Other options: Copy the code of a store into the repository, or use a cell with a `subscribe` (a store with a new name). Use effects for all subscribers (an account change would be late by one flush). Keep a store next to each cell until all readers move (two sources of the same value).
-- Risk: medium. The tests in `scripts/personal-overlay.test.ts` and `scripts/account-order.test.ts` ran on the old code first.
+- Risk: medium. The tests in `scripts/personal-overlay.test.ts`, `scripts/account-order.test.ts` and `scripts/archived-page.test.ts` ran on the old code first.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · refactor/svelte-doctor-lot0 · A logger, and runes in the unit tests
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`, in lots by folder. The lots need a shared base first. The request does not choose its shape.
+- Decision:
+  - `cn` comes only from `web/lib/studio/cn.ts`. The old `utils.ts` is gone.
+  - `web/lib/logger.ts` is the console itself, with only `info`, `warn` and `error`. The console thus still shows the line that called it. Five calls stay on `console` until the open pull requests on their files land.
+  - `bunfig.toml` loads `scripts/svelte-modules.ts` before `bun test`, so a test can import a session that uses `createCell`. A script that Bun runs without `test` does not get it.
+- Other options: A logger with its own functions (the console then shows the logger's line for each message). The Svelte plugin in each test file (each test that imports a session, also through other files, needs it).
+- Risk: low. A test that compiles `.svelte.ts` files another way must do it in its own process.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · ci/svelte-lint · How the Svelte linter's findings were fixed
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked to add the Svelte team's linter and to fix all its findings. The request does not choose the packages, the keys or the shape of each fix.
+- Decision:
+  - The new dev dependencies are `eslint`, `eslint-plugin-svelte` and `@typescript-eslint/parser`, with exact versions. The check is one more gate of `check:ci` (`check:svelte-lint`). It uses the recommended rules and has no baseline.
+  - A list gets its key from its data when the data is unique (a card's element id, an email, a method, a URL). A list whose entries can repeat gets its position as the key: table cells, chart marks, pieces of a text, choices, document notes. A repeated key breaks the list in Svelte 5.
+  - The rows of the @ list have the agent's tag or the person's email as the key.
+  - No collection became a `SvelteMap` or a `SvelteSet`. None of the 29 is a value that must draw the screen again when it changes in place. A state that is drawn is now replaced by a new collection. A note that only code reads is a plain object or list, or is in a plain TypeScript module (`web/features/chat/clippedControls.ts`, `web/lib/studio/avatar.ts`).
+  - Eight `svelte-ignore` comments changed. The parts that the Svelte compiler does not need are gone. The reasons are now in parentheses.
+- Other options: `SvelteMap` and `SvelteSet` at each finding (an effect that reads and writes one runs again, and can loop). The position as the key in every list (it hides the identity of a row). The `typescript-eslint` package (only its parser is necessary). A cache of ESLint in CI (it needs a change of the workflow).
+- Risk: low. A keyed row moves with its data, where before its element stayed and its content changed.
 - Undo: Revert the pull request.
 - Status: open

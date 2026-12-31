@@ -2,6 +2,7 @@ import { client } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
 import { MessagesPage } from "../../../shared/schemas";
 import { RoomEventSchemas, type RoomStateEvent } from "../../../shared/events";
+import { logger } from "../../lib/logger";
 
 /** GET /api/books/:id/messages (cache plan, PR 1): a page of a thread over HTTP, the same page the socket's
  *  "older" sends. GET /api/books/:id/room: the room's snapshot, the `state` that a socket without lite sends.
@@ -18,7 +19,7 @@ export function createMessagesApi(fetcher?: FetchLike) {
       roomId !== "null";
     if (!ok && !warned) {
       warned = true;
-      console.warn("messages api: no room id, request skipped", roomId);
+      logger.warn("messages api: no room id, request skipped", roomId);
     }
     return ok;
   };

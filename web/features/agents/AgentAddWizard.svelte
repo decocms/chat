@@ -12,7 +12,7 @@
   import DialogDescription from "../../lib/studio/DialogDescription.svelte";
   import Drawer from "../../lib/studio/Drawer.svelte";
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { freeName } from "../../../shared/agentNames";
   import type { AgentKind } from "../../../shared/agentKinds";
   import type { AgentsResult } from "../../../shared/schemas";

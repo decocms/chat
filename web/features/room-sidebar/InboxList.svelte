@@ -17,7 +17,7 @@
   // The room's threads as an inbox: chips, then one row per thread (inbox.ts).
   import type { Room } from "../../../shared/room";
   import { agentVia } from "../../lib/components/agent";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { SidebarBridge } from "../../app/sidebar";
   import { isBot } from "../chat/model";
   import ThreadRow from "./ThreadRow.svelte";
@@ -331,7 +331,8 @@
   const reduced = () =>
     typeof matchMedia === "function" &&
     matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let leaving = $state(new Map<string, { row: InboxRowData; index: number }>());
+  type Leaving = { row: InboxRowData; index: number };
+  let leaving = $state(new Map<string, Leaving>());
   let fresh = $state(new Set<string>());
   let drawn: {
     room: string;
@@ -357,19 +358,17 @@
       );
       if (entered.length) fresh = new Set(entered);
       if (!left.length || reduced()) return;
-      const next = new Map(leaving);
+      const gone: [string, Leaving][] = [];
       for (const id of left) {
         // Its place in the chip's list as it was drawn.
         const index = before.rows.findIndex((row) => row.epic.id === id);
         if (index < 0) continue;
-        next.set(id, { row: before.rows[index]!, index });
+        gone.push([id, { row: before.rows[index]!, index }]);
         setTimeout(() => {
-          const after = new Map(leaving);
-          after.delete(id);
-          leaving = after;
+          leaving = new Map([...leaving].filter(([other]) => other !== id));
         }, LEAVE_MS);
       }
-      leaving = next;
+      leaving = new Map([...leaving, ...gone]);
     });
   });
   const shown = $derived(withLeaving(view.rows, leaving));

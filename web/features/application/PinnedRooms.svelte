@@ -10,7 +10,7 @@
   // "vb:pins-open:<email>"; open when never set). Closed: only the star.
   import { untrack } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import RailButton from "../app-navigation/RailButton.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import Button from "../../lib/studio/Button.svelte";

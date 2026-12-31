@@ -2,7 +2,7 @@
   import type { ComponentProps } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { createApplicationCopy } from "../application/copy";
   import type { HomeLanguage } from "../home/copy";
   import { isFavorite } from "../home/model";

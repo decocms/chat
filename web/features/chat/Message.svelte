@@ -6,7 +6,7 @@
   import DeferredInteractiveBody from "../chat-interactive/DeferredInteractiveBody.svelte";
   import RichContent from "../rich-text/RichContent.svelte";
   import { jumboEmojiCount } from "./jumboEmoji";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { RichAuthor, RichMode } from "../rich-text/types";
   import type { Room } from "../../../shared/room";
   import type {

@@ -14,7 +14,7 @@
   import { agentProvider } from "../../lib/components/agent";
   import Progress from "../../lib/studio/Progress.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   let {
     presence,
     email,

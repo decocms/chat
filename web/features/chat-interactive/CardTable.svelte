@@ -31,15 +31,15 @@
     <table class="w-full border-collapse font-sans text-sm text-foreground">
       {#if headers.length}<thead
           ><tr
-            >{#each headers as header}<th
+            >{#each headers as header, column (column)}<th
                 class="whitespace-pre-wrap border border-border bg-muted px-3 py-2 text-left font-semibold"
                 >{header}</th
               >{/each}</tr
           ></thead
         >{/if}
       <tbody
-        >{#each rows as row}<tr
-            >{#each row as value}<td
+        >{#each rows as row, index (index)}<tr
+            >{#each row as value, column (column)}<td
                 class="whitespace-pre-wrap border border-border px-3 py-2 align-top"
                 >{value}</td
               >{/each}</tr

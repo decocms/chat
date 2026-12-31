@@ -9,7 +9,7 @@
   import AlertDialogTitle from "../studio/AlertDialogTitle.svelte";
   import Spinner from "../studio/Spinner.svelte";
   import { registerDialog } from "../studio/dialogController";
-  import { cn } from "../studio/utils";
+  import { cn } from "../studio/cn";
   import { studioType } from "./type";
 
   /** A destructive confirmation on the Studio alert dialog: Cancel takes focus, the action stays open until the caller closes it. */

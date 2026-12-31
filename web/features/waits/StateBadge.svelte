@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import {
     createApplicationCopy,
     type ApplicationLanguage,

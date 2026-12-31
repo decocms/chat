@@ -108,8 +108,8 @@
   const unsent = $derived.by(() => {
     void $unsentChanges;
     const me = personal.current.me?.email;
-    const out = new Map<string, string>();
-    if (!drafts || !me) return out;
+    if (!drafts || !me) return new Map<string, string>();
+    const out: [string, string][] = [];
     const byRoom = new Map<string, Map<string, string>>();
     for (const row of rows) {
       if (row.key === selected) continue;
@@ -117,9 +117,9 @@
       let found = byRoom.get(room);
       if (!found) byRoom.set(room, (found = drafts.unsent(me, room)));
       const text = found.get(row.item.thread);
-      if (text) out.set(row.key, text);
+      if (text) out.push([row.key, text]);
     }
-    return out;
+    return new Map(out);
   });
   const owns = () => {
     const binding = $inbox.binding;

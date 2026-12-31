@@ -11,7 +11,7 @@
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import {
     browserSpeech,
     browserSpeechClock,
@@ -203,10 +203,11 @@
   const viewOf = (text: string) => fieldView(text, links ? links(text) : []);
   const view = $derived(viewOf(value));
   // Every chip the field has shown, by its text: undo puts a deleted chip's text back, and it is that link again.
-  const known = new Map<string, string>();
+  let known: ReadonlyMap<string, string> = new Map();
   $effect(() => {
     for (const token of view.tokens)
-      if (!known.has(token.text)) known.set(token.text, token.url);
+      if (!known.has(token.text))
+        known = new Map([...known, [token.text, token.url]]);
   });
   // A link's answer can come while you type elsewhere in the field: the text under the caret changes (the link turns
   // into its chip), so the caret goes back where it was in the stored text instead of jumping to the end.
@@ -890,7 +891,7 @@
                         class="text-brand-purple-text/70"
                       />{/if}</span
                   >{part.text}</span
-                >{:else}{part.text}{/if}{/each}{/if}{"​"}
+                >{:else}{part.text}{/if}{/each}{/if}&#8203;
         </div>{/if}
       <Textarea
         bind:ref={textarea}

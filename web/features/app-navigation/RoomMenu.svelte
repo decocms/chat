@@ -12,7 +12,7 @@
   import DropdownMenuSubContent from "../../lib/studio/DropdownMenuSubContent.svelte";
   import DropdownMenuSubTrigger from "../../lib/studio/DropdownMenuSubTrigger.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { createApplicationCopy } from "../application/copy";
   import {
     copyThreadLink,

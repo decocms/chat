@@ -12,7 +12,7 @@
   import type { IconName } from "../../lib/studio/icons";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import TooltipProvider from "../../lib/studio/TooltipProvider.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { copyChatText } from "./clipboard";
   import { copiedText } from "./model";
   import EmojiPicker from "../composer/EmojiPicker.svelte";

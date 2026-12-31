@@ -9,7 +9,7 @@
   import Spinner from "../../lib/studio/Spinner.svelte";
   import { commandItemVariants } from "../../lib/studio/command";
   import { registerDialog } from "../../lib/studio/dialogController";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { studioType } from "../../lib/components/type";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { homeText, homeIssue, type HomeLanguage } from "../home/copy";
@@ -290,7 +290,7 @@
                           ? "line-clamp-2 break-words"
                           : "truncate",
                       )}
-                      >{#each parts(row.title, $view.query) as piece}{#if piece.hit}<mark
+                      >{#each parts(row.title, $view.query) as piece, at (at)}{#if piece.hit}<mark
                             class="rounded-sm bg-brand/30 px-px text-inherit"
                             >{piece.text}</mark
                           >{:else}{piece.text}{/if}{/each}</span

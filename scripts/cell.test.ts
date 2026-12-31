@@ -9,6 +9,17 @@ const flush = async () => {
 };
 
 describe("cell", () => {
+  test("gives the value that its session wrote last", () => {
+    const first = { open: false, count: 1 };
+    const cell = createCell(first);
+    expect(cell.current).toBe(first);
+    cell.update((value) => ({ ...value, count: value.count + 1 }));
+    expect(cell.current).toEqual({ open: false, count: 2 });
+    expect(cell.peek()).toBe(cell.current);
+    const last = { open: true, count: 9 };
+    cell.set(last);
+    expect(cell.peek()).toBe(last);
+  });
   test("a write from inside a computed value is refused, and the value stays", () => {
     const cell = createCell(1);
     const bad = computed(() => (cell.set(2), cell.current));

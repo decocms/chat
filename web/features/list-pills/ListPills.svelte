@@ -1,6 +1,6 @@
 <script lang="ts" generics="Id extends string">
   import FilterChip from "../../lib/components/FilterChip.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   /**
    * The row of pills under a list's top bar (version B; Gimenes, deco.chat df22340d msgs 4726, 4745): the Inbox's
    * Pra você, DMs, Não lidas, Esperando você and Abertas, a room's Pra você, Todas and Não lidas. Each pill is

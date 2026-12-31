@@ -129,8 +129,8 @@
       >
     </div>
   {:else}<div class="flex flex-wrap gap-2">
-      {#each choices.options as option}<span class={quietPill(false)}
-          >{option}</span
+      {#each choices.options as option, index (index)}<span
+          class={quietPill(false)}>{option}</span
         >{/each}
     </div>
     <small class="text-muted-foreground"

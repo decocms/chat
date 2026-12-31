@@ -305,11 +305,11 @@
           ? `${writer.who || "Claude"} is writing the answer…`
           : `${writer.who || "Claude"} está escrevendo a resposta…`}</b
       >
-      {#each ["w-full", "w-full", "w-full", "w-1/2"] as width}<i
+      {#each ["w-full", "w-full", "w-full", "w-1/2"] as width, line (line)}<i
           class="block h-3 animate-pulse rounded-md bg-muted {width}"
         ></i>{/each}
     </div>{/if}{/snippet}
-<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   bind:this={root}
   bind:clientWidth={width}
@@ -339,7 +339,9 @@
         : "Revisão do documento"}
       class="mb-3 space-y-1 rounded-control border border-border bg-muted p-3 text-sm text-muted-foreground"
     >
-      {#each props.room.docNotes as note}<p class="m-0">{note}</p>{/each}
+      {#each props.room.docNotes as note, index (index)}<p class="m-0">
+          {note}
+        </p>{/each}
     </aside>{/if}
   {#if !text.trim()}{@const en =
       props.lang ===

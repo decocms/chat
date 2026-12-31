@@ -2,7 +2,7 @@
   import type { HTMLAttributes } from "svelte/elements";
   import { SIDEBAR_SKELETON_WIDTHS } from "./sidebar";
   import Skeleton from "./Skeleton.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** A placeholder row; its text bar takes a random width between 50% and 89%, picked once. */
   let {

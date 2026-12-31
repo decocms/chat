@@ -48,7 +48,9 @@
               {vb.t("Tarefas propostas")}
             </h4>
             <ul class="m-0 list-disc space-y-1 pl-5">
-              {#each suggestion.tasks as task}<li>{task}</li>{/each}
+              {#each suggestion.tasks as task, index (index)}<li>
+                  {task}
+                </li>{/each}
             </ul>{/if}
           <div class="flex flex-wrap gap-2">
             <Button

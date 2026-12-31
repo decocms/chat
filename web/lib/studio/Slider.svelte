@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Slider as SliderPrimitive } from "bits-ui";
   import { untrack } from "svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   type RootProps = Extract<SliderPrimitive.RootProps, { type: "multiple" }>;
 

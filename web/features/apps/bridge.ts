@@ -13,6 +13,7 @@ import { OpaqueAppTransport } from "./transport";
 import { SandboxProxyTransport, type SandboxCsp } from "./sandboxProxy";
 import { APP_COMPOSE, appDraft, safeOpenLink, type AppDraft } from "./model";
 import { toolError, type AppAsk } from "./tools";
+import { logger } from "../../lib/logger";
 export type RoomAppBridgeOptions = {
   frame: HTMLIFrameElement;
   current(): boolean;
@@ -89,7 +90,7 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
         }
         if (typeof globalThis.reportError === "function")
           globalThis.reportError(error);
-        else console.error(error);
+        else logger.error(error);
       });
       return sent;
     }

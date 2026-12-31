@@ -51,7 +51,7 @@
   import Popover from "./Popover.svelte";
   import PopoverContent from "./PopoverContent.svelte";
   import PopoverTrigger from "./PopoverTrigger.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** A date and time typed as "now-2d" or "2022-05-01 02:00:00", or picked from a calendar. `value` binds; `onChange` reports the same change. */
   let {
@@ -140,11 +140,14 @@
     event: Event & { currentTarget: HTMLInputElement },
   ) {
     const [hours, minutes] = event.currentTarget.value.split(":").map(Number);
-    const date = expressionToDate(value).date ?? new Date();
-    date.setHours(hours || 0);
-    date.setMinutes(minutes || 0);
-    date.setSeconds(0);
-    date.setMilliseconds(0);
+    const day = expressionToDate(value).date ?? new Date();
+    const date = new Date(
+      day.getFullYear(),
+      day.getMonth(),
+      day.getDate(),
+      hours || 0,
+      minutes || 0,
+    );
     inputValue = formatDisplayDate(date);
     commit(date.toISOString());
   }

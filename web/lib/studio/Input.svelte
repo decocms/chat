@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { HTMLInputAttributes } from "svelte/elements";
   import { inputVariants, type InputVariants } from "./input";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `Input`. `defaultValue` is an initial `value`; both `value` and `files` bind. */
   let {

@@ -19,7 +19,7 @@
   import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
   import { studioType } from "../../lib/components/type";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import {
     FEEDBACK_FILES_MAX,
     FEEDBACK_TEXT_MAX,
