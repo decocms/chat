@@ -10679,7 +10679,8 @@ an image somewhere else.
 - Decision:
   - One pass over the events of a São Paulo day gives its facts, for every window, segment and `since`. A finished day is stored in `report_state` (`src/growthDays.ts`) and is not read again. The open day is read again after 10 minutes. The numbers do not change.
   - A day is finished 1 hour after its end (`ROLLUP_GRACE`), as in the AI spend rollup.
-  - The stored days have no e-mail: a person is a part of a hash and the domain. The hash is not a secret; it only prevents a second copy of the e-mails. The cron deletes the days that the report does not need.
+  - The stored days have no e-mail: a person is a part of a hash and the domain. The hash is not a secret; it only prevents a second copy of the e-mails. The cron deletes the days that the report does not need, and each row of another version.
+  - A day whose JSON is larger than 1.9 MB (D1 refuses a value of more than 2 MB) is not stored. It is read again for each computation, so the report still answers.
   - The first fill reads one day at a time, with a wait of 200 ms, and stores each day at once. A fill that stops goes on from there.
   - `sharedReport`: the holder of a lease renews it while it works. With nothing stored, the other isolates wait for 60 seconds and then fail. Before, each one computed alone after 20 seconds. This is also for the costs, AI spend and external people reports.
 - Other options: Only a longer cache (each miss is as heavy as before). A lookup by the user index for the external segment (it still reads the events again for each `since`, and does not help "all"). A new table or index (a migration).

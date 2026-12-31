@@ -6,7 +6,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, expect, mock, test } from "bun:test";
 import { Hono } from "hono";
-import { AI_SPEND_SCHEMA } from "../src/aiSpendStore";
+import { AI_SPEND_SCHEMA, D1_VALUE } from "../src/aiSpendStore";
 import type { ApiCtx, ApiServices } from "../src/api";
 import { ORG_DOMAINS_SCHEMA } from "../src/orgDomains";
 import type { Env } from "../src/index";
@@ -250,10 +250,38 @@ test("the stored days have no e-mail, and the cron removes the ones that no repo
   const stored = () => raw.query<{ k: string; v: string }, []>(`SELECT k, v FROM report_state WHERE k GLOB 'growth_*'`).all();
   expect(stored().length).toBe(61);
   expect(stored().some((r) => /"p\d+@/.test(r.v))).toBe(false);
+  // Rows of another version of the facts, as after a change of the version number: no code reads them again.
+  const today = Math.floor((NOW - BRT) / DAY);
+  for (const k of [`growth_day_0_${today - 1}`, `growth_open_0_${today}_${today}`, `growth_day_9_${today - 1}`]) raw.run(`INSERT INTO report_state (k, v) VALUES (?, '{}')`, [k]);
+  raw.run(`INSERT INTO report_state (k, v) VALUES ('growth_30_all_', '{}')`);
   await expireGrowthDays(env, NOW);
-  expect(stored().length).toBe(61);
+  expect(stored().filter((r) => /^growth_(day|open)_[^1]/.test(r.k))).toEqual([]);
+  // The days of this version, and the stored report.
+  expect(stored().length).toBe(62);
+  raw.run(`DELETE FROM report_state WHERE k = 'growth_30_all_'`);
   await expireGrowthDays(env, NOW + 10 * DAY);
   expect(stored().length).toBe(50);
+});
+
+test("a day too large for one D1 value is not stored, and the report still answers", async () => {
+  const { raw, state, env } = setup();
+  seed(raw);
+  const want = await growthMetrics(env, 30, NOW);
+  const max = D1_VALUE.max;
+  try {
+    // One large finished day, then every day and the open one.
+    const sizes = raw.query<{ n: number }, []>(`SELECT length(CAST(v AS BLOB)) AS n FROM report_state WHERE k GLOB 'growth_day_*' ORDER BY n DESC`).all();
+    for (const limit of [sizes[0]!.n - 1, 10]) {
+      raw.run(`DELETE FROM report_state`);
+      D1_VALUE.max = limit;
+      for (let i = 0; i < 2; i++) expect(await growthMetrics(env, 30, NOW)).toEqual(want);
+    }
+    expect(raw.query(`SELECT v FROM report_state WHERE v IS NOT NULL`).all()).toEqual([]);
+    expect(raw.query(`SELECT k FROM report_state WHERE lease IS NOT NULL`).all()).toEqual([]);
+    expect(state.queries.length).toBeGreaterThan(0);
+  } finally {
+    D1_VALUE.max = max;
+  }
 });
 
 /** The numbers of the report with one SQL read of events for each, as before the stored days. */

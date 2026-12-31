@@ -136,6 +136,11 @@ export async function spendRows(
   ).results;
 }
 
+/** The most bytes that a report puts in one value: D1 refuses a value of more than 2,000,000. A test sets it. */
+export const D1_VALUE = { max: 1_900_000 };
+export const fitsD1 = (text: string) =>
+  new TextEncoder().encode(text).length <= D1_VALUE.max;
+
 /** How long an isolate holds a recompute before another may take it over. The holder renews it while it works, so only
  *  an isolate that is gone loses it. */
 export const LEASE_MS = 60_000;
@@ -201,12 +206,16 @@ export async function sharedReport<T>(
     }, LEASE_MS / 4);
     try {
       const value = await compute();
+      const text = JSON.stringify(value);
+      // Too large to store: the lease is free again, and this caller still gets its report.
+      const fits = fitsD1(text);
+      if (!fits) console.error("Report too large to store", { key });
       await readD1(() =>
         db
           .prepare(
             `UPDATE report_state SET v = ?2, until = ?3, lease = NULL WHERE k = ?1`,
           )
-          .bind(key, JSON.stringify(value), Date.now() + ttl(value))
+          .bind(key, fits ? text : null, fits ? Date.now() + ttl(value) : null)
           .run(),
       );
       return value;

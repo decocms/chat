@@ -248,8 +248,8 @@ export async function growthMetrics(env: Env, window: InfraWindow, now = Date.no
 // segment and since, computed by one isolate at a time (sharedReport). A stale result is served at once while it is
 // computed again. Before the stored days, each computation read every event of 10 weeks, and D1 answered "overloaded"
 // (2026-12-21, 22, 28 and 30).
-// The first call's waitUntil keeps the read alive if that request ends; a joiner waits at most JOIN_MS, then reads alone
-// (as costsReport, src/costs.ts).
+// The first call's waitUntil keeps the read alive if that request ends; a joiner waits at most JOIN_MS, then asks
+// sharedReport, which waits for the isolate that computes and fails after WAIT_MS (as costsReport, src/costs.ts).
 const growthInflight = new Map<string, Promise<GrowthMetrics>>();
 const JOIN_MS = 25_000;
 export function sharedGrowth(env: Env, window: InfraWindow, filter: GrowthFilter = {}, waitUntil?: (p: Promise<unknown>) => void): Promise<GrowthMetrics> {

@@ -3,7 +3,7 @@
 // since. Only the open day is read again, at most each 10 minutes.
 // A day has no e-mail: a person is the start of a hash and the domain, which the external segment needs. The rows go
 // when the report no longer needs them (expireGrowthDays), before the events themselves do (src/eventRetention.ts).
-import { ROLLUP_GRACE, sharedReport } from "./aiSpendStore";
+import { fitsD1, ROLLUP_GRACE, sharedReport } from "./aiSpendStore";
 import { readD1 } from "./d1Read";
 
 const DAY = 86_400_000;
@@ -94,16 +94,24 @@ async function readDay(env: { DB: Db }, d: number): Promise<DayFacts> {
 }
 
 /** Stores the finished days in [from, end) that are missing, newest first. Each one is stored when it is read, so a fill
- *  that stops (D1 busy, the request ends) goes on from there the next time. */
-async function fill(env: { DB: Db }, from: number, end: number) {
+ *  that stops (D1 busy, the request ends) goes on from there the next time. Returns the days that are too large for one
+ *  D1 value: they are read again each time, so that a busy day does not make every report fail. */
+async function fill(env: { DB: Db }, from: number, end: number): Promise<DayFacts[]> {
   const { results } = await readD1(() => env.DB.prepare(`SELECT k FROM report_state WHERE k >= ? AND k < ?`).bind(DONE + from, DONE + end).all<{ k: string }>());
   const have = new Set(results.map((r) => r.k));
+  const large: DayFacts[] = [];
   for (let d = end - 1; d >= from; d--) {
     if (have.has(DONE + d)) continue;
-    const facts = JSON.stringify(await readDay(env, d));
-    await readD1(() => env.DB.prepare(`INSERT OR REPLACE INTO report_state (k, v) VALUES (?, ?)`).bind(DONE + d, facts).run());
+    const facts = await readDay(env, d);
+    const text = JSON.stringify(facts);
+    if (fitsD1(text)) await readD1(() => env.DB.prepare(`INSERT OR REPLACE INTO report_state (k, v) VALUES (?, ?)`).bind(DONE + d, text).run());
+    else {
+      console.error("Growth day too large to store", { d });
+      large.push(facts);
+    }
     if (FILL_WAIT.ms) await new Promise<void>((r) => setTimeout(r, FILL_WAIT.ms));
   }
+  return large;
 }
 
 /** The facts of each day from `from` up to today. One isolate at a time reads events, whichever report asks. */
@@ -126,15 +134,19 @@ export async function growthDays(env: { DB: Db }, from: number, now = Date.now()
   const start = Math.max(from, oldest);
   const stored = () => readD1(() => env.DB.prepare(`SELECT v FROM report_state WHERE k >= ? AND k < ? ORDER BY k`).bind(DONE + start, DONE + open).all<{ v: string }>());
   let done = await stored();
+  let large: DayFacts[] = [];
   if (done.results.length < open - start) {
-    await fill(env, start, open);
+    large = await fill(env, start, open);
     done = await stored();
   }
-  return [...done.results.map((r) => JSON.parse(r.v) as DayFacts), ...live];
+  return [...done.results.map((r) => JSON.parse(r.v) as DayFacts), ...large, ...live];
 }
 
-/** The cron: the days that no report needs. */
+/** The cron: the days that no report needs, and every row of another version. */
 export const expireGrowthDays = (env: { DB: Db }, now = Date.now()) =>
-  env.DB.prepare(`DELETE FROM report_state WHERE (k >= '${DONE}' AND k < ?1) OR (k >= '${OPEN}' AND k < ?2)`)
+  env.DB.prepare(
+    `DELETE FROM report_state WHERE (k GLOB 'growth_day_*' AND (k NOT GLOB '${DONE}*' OR k < ?1))
+       OR (k GLOB 'growth_open_*' AND (k NOT GLOB '${OPEN}*' OR k < ?2))`,
+  )
     .bind(DONE + (dayOf(now) - DAYS), OPEN + dayOf(now))
     .run();
