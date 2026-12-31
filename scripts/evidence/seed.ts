@@ -139,7 +139,7 @@ export async function seed(build: string, state: string) {
 
     // Yesterday: threads, a doc, files.
     await at(DAY + 2 * HOUR);
-    const agent = await ana.agent();
+    let agent = await ana.agent();
     // The first call makes the agent known; it is off in each room until its person turns it on.
     await agent("read_room", { room_id: site }).catch(() => {});
     await agent.switchOn(site);
@@ -244,6 +244,8 @@ export async function seed(build: string, state: string) {
 
     // Today.
     await at(3 * HOUR);
+    // The token of yesterday is too old by now.
+    agent = await ana.agent();
     await agent("post", {
       room_id: site,
       thread: prices,
@@ -334,6 +336,7 @@ export async function seed(build: string, state: string) {
     // The others have read it too. Else their first action in a scenario moves their "seen" mark, sooner or later.
     for (const one of [ana, bruno, clara])
       await one.http(`/api/books/${site}/read`, {});
+    agent = await ana.agent();
     await agent("read_room", { room_id: site, full: true });
 
     const world: World = {

@@ -1,4 +1,5 @@
 import type { Driver } from "../driver";
+import { ORIGIN } from "../server";
 import { arrives, field, message, openPane, scenario, see } from "./tools";
 
 const pills = async (t: Driver) => {
@@ -329,6 +330,38 @@ export default [
     },
   }),
   scenario({
+    name: "agent on and off",
+    only: "desktop",
+    covers: ["features/agents"],
+    async run(t) {
+      const agent = await t.as("ana").agent();
+      await agent("read_room", { room_id: t.world.site });
+      await t.open(`/b/${t.world.site}`);
+      const power = () => see(t, "[data-agent-foot] [role=switch]");
+      await t.step("turn it off", () => power().click());
+      await t.step("turn it on", () => power().click());
+    },
+  }),
+  scenario({
+    name: "triage",
+    covers: ["features/smart-inbox"],
+    async run(t) {
+      await t.open("/");
+      if (t.phone)
+        await t.step("the chat of the Inbox", () =>
+          t.press(t.page.getByRole("button", { name: /^chat / }).first()),
+        );
+      await t.step("start", () =>
+        t.press(
+          t.page
+            .getByRole("button", { name: /Triar agora|Triage now/ })
+            .first(),
+        ),
+      );
+      await t.step("Escape leaves it", () => t.page.keyboard.press("Escape"));
+    },
+  }),
+  scenario({
     name: "settings",
     covers: [
       "features/account",
@@ -358,6 +391,15 @@ export default [
         await t.page.keyboard.press("Enter");
         await seen();
       });
+      await t.step("mark an agent", () =>
+        t.press(see(t, "#agents [role=checkbox]")),
+      );
+      if (!t.phone)
+        for (const section of ["agents", "cloud"])
+          await t.step(`the sidebar's "${section}"`, async () => {
+            await see(t, `[data-settings-nav] a[href="#${section}"]`).click();
+            await seen();
+          });
       await t.step("turn a switch", async () => {
         await t.press(see(t, "[data-auto-approve-setting] [role=switch]"));
         await seen();
@@ -396,7 +438,13 @@ export default [
     name: "other pages",
     covers: ["features/auth", "features/rooms", "features/profile"],
     async run(t) {
-      await t.open("/archived", "archived rooms");
+      await t.step("archived rooms", async () => {
+        await t.page.goto(`${ORIGIN}/archived`);
+        await t.page
+          .getByText(/^(Nada arquivado|Nothing archived)/)
+          .first()
+          .waitFor();
+      });
       await t.open("/login?out=1&next=/", "sign in");
       await t.open("/b/000000000000", "a room that does not exist");
       await t.open("/u/bruno-reis", "a public profile");

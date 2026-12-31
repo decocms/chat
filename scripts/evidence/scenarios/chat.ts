@@ -92,6 +92,13 @@ export default [
       await t.step("Escape closes the menu", () =>
         t.page.keyboard.press("Escape"),
       );
+      await t.step("copy the text", async () => {
+        await last.hover();
+        const direct = last.locator("[data-message-toolbar] [data-copy]");
+        if (await direct.count()) return direct.first().click();
+        await last.locator("[data-more-actions]").click();
+        await see(t, "[data-message-menu] [data-copy]").click();
+      });
       await t.step("reply", async () => {
         await last.hover();
         await last.locator("[data-reply]").first().click();
@@ -155,6 +162,13 @@ export default [
       const body = () =>
         message(t, "Votei. Quem falta?").locator("[data-message-body]").first();
       await t.step("hold a message", async () => {
+        await hold(t, body());
+        await see(t, "[data-message-sheet]").waitFor();
+      });
+      await t.step("copy the text", async () => {
+        await t.press(see(t, "[data-sheet-copy]"));
+      });
+      await t.step("hold it again", async () => {
         await hold(t, body());
         await see(t, "[data-message-sheet]").waitFor();
       });
@@ -247,6 +261,17 @@ export default [
           .first()
           .waitFor();
       });
+      // It leaves the list of what is open.
+      const done = t.page
+        .locator("[data-inbox-row]:visible")
+        .filter({ hasText: /Busca vazia/ })
+        .first();
+      await t.step("the menu of another thread", () =>
+        t.phone ? hold(t, done) : done.click({ button: "right" }),
+      );
+      await t.step("its status", () =>
+        t.press(see(t, "[data-thread-menu-status]")),
+      );
     },
   }),
   scenario({
@@ -267,9 +292,10 @@ export default [
         },
         elements: { c: { type: "Card", props, children }, ...more },
       });
-      const series = (type: string, title: string) => ({
+      const series = (type: string, title: string, more: object = {}) => ({
         type,
         props: {
+          ...more,
           title,
           x: "mes",
           data: { $state: "/rows" },
@@ -324,8 +350,9 @@ export default [
         room_id: t.world.site,
         thread: t.world.threads.footer,
         text: "Escolha o que fazer.",
-        card: card({ title: "Estado" }, ["s", "x", "t", "d", "a"], {
-          s: { type: "Section", props: { title: "Resumo" } },
+        card: card({ title: "Estado" }, ["s", "t", "h", "d", "a"], {
+          s: { type: "Section", props: { title: "Resumo" }, children: ["x"] },
+          h: series("BarChart", "Deitado", { horizontal: true }),
           x: {
             type: "Text",
             props: { content: "Tudo pronto para publicar.", style: "bold" },

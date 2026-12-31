@@ -131,7 +131,12 @@ export function person(port: number, who: Who) {
           ok?: boolean;
           error?: string;
         };
-        if (answer?.ok === false || answer?.error)
+        // An expired token answers with nothing at all.
+        if (
+          !Object.keys(answer ?? {}).length ||
+          answer.ok === false ||
+          answer.error
+        )
           throw new Error(
             `${who}'s agent, ${name}: ${JSON.stringify(answer).slice(0, 400)}`,
           );
