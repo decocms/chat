@@ -10821,7 +10821,6 @@ an image somewhere else.
   - The room's presentation and the read of the company's rooms use `watch`: they need only the latest value.
   - A `watch` can run after a render is in the page and before its callback. The chat's `capture` then puts the chat in its place first (`chat-viewport/presentation.ts`). Without this, the unread line moved by 28 px when the faces of the readers came over it. The room also records which `me` and facts it drew, so one room event draws one time.
   - `createOverlay` has a `changed` callback, only for `root-room/session.ts`, which still copies its overlay into a store.
-  - The archived rooms page reads its list again when `/api/me` answers. Before, it also did that when an intent or the overlay changed `me` on this device.
   - `bun test` compiles `web/**/*.svelte.ts` with the browser build of Svelte (`bunfig.toml`). With the server build a `$derived` has no memory and an effect does not run.
   - The two `media-has-caption` findings (`CameraDialog`, `VoicePlayer`) stay. The camera preview has no sound. A voice message has its transcript as text next to the player, and the transcript has no times. A canvas or an `Audio` object made in code only hides the same media from the tool. A caption track that nobody can see helps nobody.
 - Other options: Copy the code of a store into the repository, or use a cell with a `subscribe` (a store with a new name). Use effects for all subscribers (an account change would be late by one flush). Keep a store next to each cell until all readers move (two sources of the same value).

@@ -9,6 +9,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import type { ArchivedForAll } from "../../../shared/schemas";
   import { roomIconUrl } from "../../../shared/avatar";
+  import { watch } from "../../lib/cell.svelte";
   import type { HomeBridge } from "./types";
   import { createArchivedSession } from "./session";
   import { homeText, homeIssue } from "./copy";
@@ -48,12 +49,16 @@
   );
   onDestroy(() => session.dispose());
   onMount(() => {
-    // Your rooms changed: one can be in this list now, or out of it. The first answer is no change.
-    let known = !!personal.peek();
-    const stop = personal.answered.on((me) => {
-      if (known && me) void session.load();
-      known = !!me;
-    });
+    // Your account changed as drawn, also only on this device (a star, an answer): a room can be in this list now, or out
+    // of it. The first account is no change.
+    let previous = personal.peek();
+    const stop = watch(
+      () => personal.state.current.me,
+      (me) => {
+        if (previous && me && me !== previous) void session.load();
+        previous = me;
+      },
+    );
     void session.load();
     return () => {
       stop();
