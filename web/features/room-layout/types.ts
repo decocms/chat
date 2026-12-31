@@ -144,6 +144,8 @@ export type RoomLayoutOptions = {
   sidebarCollapsed?: boolean;
   /** The side pane starts closed (a DM: no doc to show). */
   documentHidden?: boolean;
+  /** This page is on its way out (application/services.ts `leavingPage`): a phone opens nothing over it. */
+  leaving?(): boolean;
   browser?: RoomLayoutBrowser;
 };
 export type RoomLayoutBrowser = {

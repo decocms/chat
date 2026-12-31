@@ -10797,3 +10797,15 @@ an image somewhere else.
 - Risk: low to medium. The list's search was visible without a tap; now it is one tap away.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-31 · fix/phone-back-pending-tap · A page on its way out opens no pane
+
+- Agent: claude-opus-5-6
+- Context: On a phone, Back changes the address at once, and the page changes when its slide is ready (up to about 200 ms later). A tap on the Doc in that time wrote its history entry at the next page's address. The Back was then taken as the Doc's own, so the page never changed: the room's Doc showed at a thread's address.
+- Decision:
+  - While the slide is pending, a tap opens no pane or sheet. The tap is not kept for later, because its page is gone by then.
+  - This stops after 1 second, so a slide that never comes does not hold the page.
+- Other options: Change the route before the slide (the browser would take its picture of the wrong page). Keep the tap and run it on the next page (it is another conversation).
+- Risk: low. A tap in that time does nothing; before, it stopped the Back.
+- Undo: Revert the pull request.
+- Status: open

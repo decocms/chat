@@ -131,6 +131,7 @@ export function createRoomLayout(
     widths = new Map<HTMLElement, { stop: (() => void) | null }>();
   const current = () =>
     active && options.scopeKey === scopeKey && options.current();
+  const leaving = () => !!options.leaving?.();
   const publish = (patch: Partial<RoomLayoutState>) => {
     value = { ...value, ...patch };
     state.set(value);
@@ -212,6 +213,7 @@ export function createRoomLayout(
         }
         return;
       }
+      if (flags.open && value.mobile && leaving()) return;
       intent(() => {
         const toggle =
           flags.toggle &&
@@ -233,6 +235,7 @@ export function createRoomLayout(
       });
     },
     toggleDocument() {
+      if (value.mobile && leaving()) return;
       intent(() => {
         if (value.mobile) {
           if (value.sheet === "doc") history.close();
@@ -307,6 +310,7 @@ export function createRoomLayout(
       }, PEEK_GRACE_MS);
     },
     openSheet(which) {
+      if (value.mobile && leaving()) return;
       intent(() => {
         if (value.mobile && value.sheet !== which) {
           if (which === "doc") publish({ documentVisible: true });

@@ -111,6 +111,9 @@ export type ApplicationPwa = Pick<
   PwaService,
   "account" | "beforeLogout" | "dispose" | "alert"
 >;
+/** How long a page that is on its way out opens nothing. A slide starts in under 200 ms. */
+const LEAVING_MS = 1_000;
+
 export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   browser: ApplicationBrowser;
   pwa(): Pwa;
@@ -732,6 +735,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         browser.listPlace?.leave();
       if (motion) {
         leaving = shown;
+        leavingAt = now();
         const home = to.kind === "home",
           // Back at a list as you left it. The page's own top on `up`: no list was left there.
           atList =
@@ -942,7 +946,13 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     lastRoomId: ReturnType<typeof roomIdFromPath> = roomIdFromPath("/");
   /** The page on screen until its slide starts. On Back, the address is already the next page's: without this, an
    *  event of the room in that moment draws the room as gone, and that is the picture that slides out. */
-  let leaving: string | null = null;
+  let leaving: string | null = null,
+    leavingAt = 0;
+  const now = () => browser.clock?.now() ?? Date.now();
+  /** The page on screen is on its way out, and on Back the address is already the next page's. What opens now would
+   *  write its history entry there, and take the Back as its own. A slide that never comes stops nothing for longer
+   *  than LEAVING_MS. */
+  const leavingPage = () => leaving !== null && now() - leavingAt < LEAVING_MS;
   function currentRoomId() {
     const href = leaving ?? browser.href();
     if (href !== lastHref) {
@@ -1366,6 +1376,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       pop,
       generation: router.generation,
     },
+    leavingPage,
     roomScope,
     ownsRoom: owns,
     syncAgents,

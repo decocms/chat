@@ -170,6 +170,7 @@
           opened(get(services.state).route),
       ),
       onDocumentClosed: () => scoped?.actions.closeDocument(),
+      leaving: () => services.leavingPage(),
       onPane: (pane) => {
         if (current() && get(services.state).pane !== pane)
           services.actions.selectPane(pane);
