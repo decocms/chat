@@ -51,6 +51,7 @@ import {
   type DataflowApi,
   type DataflowHub,
 } from "../ws-me-dataflow/dataflow";
+import { rememberedPhoneBar, rememberPhoneBar } from "../phone-bar/flag";
 import { keptThread, type KeptThread } from "../room-shell/keptThread";
 import { ringNotice } from "../call/ring";
 import {
@@ -305,6 +306,16 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       ? me.flags?.dataflow === "wsme"
       : rememberedDataflow(browser.storage);
   };
+  /** The phone's bottom bar (web/features/phone-bar): the server's flag, and the last answer until /api/me comes. */
+  const phoneBar = writable(rememberedPhoneBar(browser.storage));
+  let phoneBarKnown: boolean | null = null;
+  const stopPhoneBar = personal.state.subscribe(({ me }) => {
+    const on = me ? me.flags?.phone_bar === true : phoneBarKnown;
+    if (on === null || on === phoneBarKnown) return;
+    phoneBarKnown = on;
+    phoneBar.set(on);
+    rememberPhoneBar(browser.storage, on);
+  });
   options.dropThreadWindows?.();
   const dataflowApi: DataflowApi | null = options.contentRpc
     ? createDataflowApi(options.contentRpc)
@@ -1352,6 +1363,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     pwa,
     agents,
     personalChannel: channel,
+    phoneBar: readonly(phoneBar),
     rootRoom: {
       state: readonly(root.state),
       read: root.read,
@@ -1545,6 +1557,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       stopRoomFacts();
       stateModule.dispose();
       stopDataflowFlag();
+      stopPhoneBar();
       if (callChannel) releaseCallChannel(callChannel);
       router.dispose();
       root.dispose();

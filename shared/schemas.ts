@@ -2181,6 +2181,11 @@ export const SettingsUsageBody = z.union([
     kind: z.enum(["show", "hide"]),
     via: z.enum(["button", "keys"]),
   }),
+  /** The phone's bottom bar (web/features/phone-bar): what it opened. */
+  z.object({
+    section: z.literal("phone_bar"),
+    kind: z.enum(["map", "actions", "search", "compose"]),
+  }),
 ]);
 export type SettingsUsage = z.infer<typeof SettingsUsageBody>;
 export const ReadReceiptsResult = z.object({ on: z.boolean() });

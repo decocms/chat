@@ -943,7 +943,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     });
     fill(entry);
     if (layout.read().sheet) layout.closeSheet();
-    entry.focus();
+    // The phone's bottom bar: the pane was over the threads list, which comes back. The prompt waits in the chat, a draft.
+    if (get(services.phoneBar) && layout.read().sheet === "side")
+      services.actions.navigate({ roomId: scope.roomId, thread }, true);
+    else entry.focus();
   }
   /** A suggested prompt (an app, an empty pane) goes after the typed text, never in place of it (Viktor #7074). */
   function addPrompt(entry: ComposerEntry, prompt: string) {

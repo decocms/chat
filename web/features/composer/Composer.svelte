@@ -538,7 +538,7 @@
     }}
     onfold={() => {
       fold();
-      entry.focus();
+      if (!props.rest?.on) entry.focus();
     }}
     onleft={left}
     onchanged={changed}
@@ -563,5 +563,7 @@
       {locale}
       show={showText}
       onschedule={(at) => sendAt?.(at) ?? Promise.resolve("")}
-      onclosed={() => entry.focus()}
+      onclosed={() => {
+        if (!props.rest?.on) entry.focus();
+      }}
     />{/key}{/if}

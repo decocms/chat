@@ -41,6 +41,16 @@ export type ComposerRoom = Readonly<{
   title: string;
   icon: number;
 }>;
+export type ComposerRest = {
+  /** At rest: the field and its controls are not on screen. */
+  on: boolean;
+  /** Something asks for the field (a reply, a prompt, a file): the composer opens. */
+  wake(): void;
+  /** The button beside the field: back to the bar. The draft stays. */
+  close(): void;
+  /** A recording waits in the composer. */
+  onvoice?(waiting: boolean): void;
+};
 export type ComposerProps = {
   room: Room;
   thread: string;
@@ -108,6 +118,9 @@ export type ComposerProps = {
   answering?: boolean;
   /** A phone's sheet is over the composer: its results show at the foot of the screen. */
   covered?: boolean;
+  /** The phone's bottom bar (web/features/phone-bar): the composer opens from it and stays mounted while it rests, with
+   *  only its slot and the typing line on screen. None: the composer is always open. */
+  rest?: ComposerRest;
 };
 /** A passage that an app put next to the draft (the content-os reader, for example). It shows as a chip above
  *  the field, and its `text` goes before the typed text when the message is sent. */
