@@ -7370,7 +7370,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Decision: A reaction with a custom emoji is the key `:<company domain>/<name>:` (`shared/customEmoji.ts`). Its picture is at a fixed URL, `/api/emoji/<domain>/<name>`, that each signed-in person can read. Thus each client draws each key without a list, and a person of another company sees it. The room adds a reaction with a key only when the emoji exists (one D1 read before it reads the message; the review of #1336: a key of any shape would let words be reactions again). A removed emoji shows its `:name:`.
 - Other options: The key `:name:` and a list of the company in each room (two companies collide, and a guest must load the list of another company). A check of the shape only (no D1 read, but any `:a.b/word:` becomes a reaction).
 - Risk: low
-- Undo: Revert the pull request. Reactions with a custom key then show the key as text.
+- Undo: Revert the pull request, but keep the take-back of a custom key in `Book.react` (or first delete the `:<org>/<name>:` keys from `messages.reactions`): without it, the old check (1-16 characters, no letters) refuses a click on a custom chip, so nobody can remove those reactions and each keeps one of the message's 20 slots. The `custom_emoji` table and the R2 pictures under `emoji/` stay (unused). Reactions with a custom key show the key as text.
 - Status: open
 
 ### 2026-12-16 · feat/custom-emoji · Anyone of the company removes a custom emoji
