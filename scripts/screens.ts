@@ -11035,6 +11035,10 @@ async function appShareMenuScreens(
           });
           await page.emulateMedia({ reducedMotion: "reduce" });
           await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+          // The new room's two cards leave the short window no room for the app card: close them, as a person does.
+          const cards = page.locator("[data-room-attention]");
+          await cards.locator("[data-room-icon-hint-close]").click();
+          await cards.getByText("×", { exact: true }).click();
           if (place === "bar")
             await page.locator("[data-room-app-open]").first().click();
           const button = page
