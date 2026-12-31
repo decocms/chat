@@ -86,6 +86,7 @@ export const DATAFLOW_FLUSH_MS = 150;
 import "server-only";
 import { mentionTargets, STALE_ALERTS_SQL } from "./notificationSettings";
 import { caughtMessage } from "./providerMetadata";
+import { isAppUpload, LAST_LINE_FILES_SQL } from "./appUpload";
 import { askThread } from "./askThread";
 import { cleanThreadTitle, cutTitle, threadTitlePrompt } from "./threadTitle";
 import { messageThreadTitle } from "../shared/messageThreadTitle";
@@ -14558,6 +14559,22 @@ export class Book extends DurableObject<Env> {
           opened_in_tabs: 0,
           note: "your human doesn't have this room open right now; the doc is there when they come back",
         };
+  }
+  /** This person's newest line in the thread (theirs or an agent's of theirs) is the upload of this room app, so its
+   *  card is there already: app_open then opens the app with no second card (src/appUpload.ts). */
+  async agentAppCardIsLast(
+    bookId: string,
+    email: string,
+    app: string,
+    thread: string,
+  ) {
+    this.bind(bookId);
+    return isAppUpload(
+      this.sql
+        .exec<{ files: string | null }>(LAST_LINE_FILES_SQL, thread, email)
+        .toArray()[0]?.files,
+      app,
+    );
   }
   /** app_open: opens it in the Apps pane of its human's open tabs (Gui #2496). auto = a room app the agent just uploaded:
    *  the tabs only redraw a doc that embeds it, they never switch to Apps (Gui #2720). */

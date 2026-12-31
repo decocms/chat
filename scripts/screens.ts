@@ -4508,6 +4508,7 @@ try {
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
   if (flag("message-app")) await messageAppScreens(browser, shots);
+  if (flag("app-card")) await appCardScreens(browser, shots);
   if (flag("doc-click")) await docClickScreens(browser, shots);
   if (flag("doc-table") || flag("doc-table-before"))
     await docTableScreens(browser, shots);
@@ -10892,6 +10893,106 @@ async function docTableScreens(
     `100 rows scroll (frame p95 ${frames.p95.toFixed(1)} ms)`,
   );
   await phone.close();
+}
+
+/** --app-card: one card for an app in the chat (deco.chat thread 67ed84b9). An agent uploads apps/painel.html, then
+ *  calls app_open on it (nothing is posted) and again after another line: both messages show the same app card (grid icon, name, "App · who", Abrir ao lado, Expandir),
+ *  not the upload's card and a second, generic "Abrir painel" card. At 1440 px and 390 px, light and dark. The run
+ *  fails if the app_open message draws a generic card, or if its card does not open the app beside the chat.
+ *  A room app passes the embed check: run the dev server with `DECISION_API=http://127.0.0.1:8898/api/alpha/decisions`
+ *  in `.dev.vars`; this run answers it there ("no" to each question). */
+async function appCardScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectAgent(base, email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala do painel",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const decisions = Bun.serve({
+    port: Number(process.env.SCREENS_DECISIONS_PORT ?? 8898),
+    hostname: "127.0.0.1",
+    fetch: async (request) => {
+      const body = (await request.json()) as {
+        questions?: Record<string, unknown>;
+      };
+      return Response.json({
+        answers: Object.fromEntries(
+          Object.keys(body.questions ?? {}).map((key) => [key, { noul: 0 }]),
+        ),
+        usage: { cost: 0 },
+      });
+    },
+  });
+  try {
+    await tool("upload_file", {
+      room_id,
+      filename: "apps/painel.html",
+      content_type: "text/html",
+      text: "<!doctype html><html><body style='margin:0;font:14px system-ui;padding:16px;color:#888'><b>Painel</b><p>Três entregas, um bloqueio.</p></body></html>",
+      message:
+        "Painel virou um dash só: números, lista com filtros e Modo relatório.",
+    });
+  } finally {
+    decisions.stop(true);
+  }
+  const check = (ok: boolean, text: string) => {
+    if (!ok) throw new Error(`app-card: ${text}`);
+    console.log(`app-card: ok: ${text}`);
+  };
+  const openApp = (text?: string) =>
+    tool("app_open", {
+      room_id,
+      connection_id: "room",
+      tool: "painel",
+      ...(text ? { text } : {}),
+    }) as Promise<{ id?: number; opened?: boolean }>;
+  // Right after the upload: its card is there, so app_open posts nothing.
+  if (process.env.SCREENS_APP_CARD_BEFORE !== "1") {
+    const direct = await openApp();
+    check(
+      direct.opened === true && direct.id === undefined,
+      "app_open right after the upload opens the app and posts no second card",
+    );
+  }
+  await tool("post", { room_id, text: "Atualizei os números de hoje." });
+  await openApp("Abrir o painel");
+  for (const scheme of ["light", "dark"] as const) {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width > 400 ? 900 : 844 },
+        ...(width < 400 ? { isMobile: true, hasTouch: true } : {}),
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+      const chat = page.locator("[data-chat-message]");
+      await chat.locator("[data-room-app-card]").first().waitFor();
+      await page.waitForTimeout(1200);
+      if (process.env.SCREENS_APP_CARD_BEFORE !== "1")
+        check(
+          await chat
+            .locator("[data-app-open-card] [data-attachment-card]")
+            .waitFor({ timeout: 10_000 })
+            .then(
+              () => true,
+              () => false,
+            ),
+          `${scheme} ${width}: app_open draws the app card`,
+        );
+      else await page.waitForTimeout(2500);
+      // The chat column alone at 1440 px: the app opens beside it by itself after the upload.
+      const file = `app-card-${width}-${scheme}.png`;
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+      await page.close();
+    }
+  }
 }
 
 /** --message-app: an MCP app in a message (deco.chat thread c8755d21, option A). A room app (apps/vendas.html) posted
