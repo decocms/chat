@@ -53,13 +53,6 @@ export function person(port: number, who: Who) {
   }
   return {
     http,
-    /** Loads a room's page, as a visit does (it makes a DM that nobody opened yet). */
-    open: async (room: string) => {
-      const response = await fetch(`${base}/b/${room}`, { headers });
-      if (!response.ok)
-        throw new Error(`${who} /b/${room}: ${response.status}`);
-      await response.text();
-    },
     /** Posts in a thread ("main" by default) and gives the message's id. */
     say: async (
       room: string,
@@ -95,7 +88,10 @@ export function person(port: number, who: Who) {
       return (await response.json()) as { id: string };
     },
     /** Room commands (shared/commands.ts) over the room's socket, one after the other. */
-    commands: async (room: string, list: ({ t: string } & object)[]) => {
+    commands: async (
+      room: string,
+      list: ({ t: string } & Record<string, unknown>)[],
+    ) => {
       const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/${room}`, {
         headers,
       } as unknown as string[]);

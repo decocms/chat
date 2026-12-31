@@ -5,7 +5,47 @@
 import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { $ } from "bun";
+import { gzipSync } from "node:zlib";
 import { applySeed } from "./regressions";
+
+export type BuildInfo = {
+  revision: string;
+  seeded: { name: string; what: string } | null;
+  /** Bytes after gzip. */
+  sizes: { scripts: number; first: number; styles: number };
+};
+
+/** `first`: the entry and what it imports at once. A lazy part that moved into the first load shows here. */
+async function measure(dist: string): Promise<BuildInfo["sizes"]> {
+  const folder = join(dist, "assets"),
+    files = await readdir(folder),
+    packed = async (names: string[]) => {
+      let bytes = 0;
+      for (const name of names)
+        bytes += gzipSync(await readFile(join(folder, name))).length;
+      return bytes;
+    },
+    first = new Set<string>();
+  const visit = async (name: string) => {
+    if (first.has(name)) return;
+    first.add(name);
+    const code = await readFile(join(folder, name), "utf8");
+    for (const [, next] of code.matchAll(
+      /(?:from|import)\s*["'`]\.\/([\w.-]+\.js)["'`]/g,
+    ))
+      await visit(next!);
+  };
+  const entry = (await readFile(join(dist, "index.html"), "utf8")).match(
+    /<script[^>]+src="\/assets\/([^"]+\.js)"/,
+  )?.[1];
+  if (!entry) throw new Error("The built page has no entry script");
+  await visit(entry);
+  return {
+    scripts: await packed(files.filter((name) => name.endsWith(".js"))),
+    first: await packed([...first]),
+    styles: await packed(files.filter((name) => name.endsWith(".css"))),
+  };
+}
 
 const [from, to, option, seedName] = process.argv.slice(2);
 if (!from || !to || (option && (option !== "--seed" || !seedName)))
@@ -119,7 +159,15 @@ export default { ...app, fetch: (request, env, ctx) => clockRoute(request) ?? ap
   await writeFile(join(out, "stories.json"), JSON.stringify(stories));
   await writeFile(
     join(out, "build.json"),
-    JSON.stringify({ revision, seeded }, null, 2),
+    JSON.stringify(
+      {
+        revision,
+        seeded,
+        sizes: await measure(join(out, "dist")),
+      } satisfies BuildInfo,
+      null,
+      2,
+    ),
   );
 } finally {
   await rm(work, { recursive: true, force: true });

@@ -6,8 +6,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { encodePng } from "./image";
 import { PEOPLE, person, type Who } from "./people";
-import { SECRET, startServer } from "./server";
-import { dmId } from "../../src/dm";
+import { startServer } from "./server";
 
 const MINUTE = 60_000,
   HOUR = 60 * MINUTE,
@@ -304,14 +303,10 @@ export async function seed(build: string, state: string) {
       await bruno.say(shop, `Pedido ${100 + line} saiu para a entrega.`);
     await bruno.say(shop, "@ana consegue ver o frete grátis?");
 
-    // Opening the page makes the DM (src/rooms.ts).
-    const direct = await dmId(
-      { SESSION_SECRET: SECRET },
-      PEOPLE.ana,
-      PEOPLE.bruno,
-    );
-    await bruno.open(direct);
-    await ana.open(direct);
+    const { id: direct } = await ana.http<{ id?: string }>("/api/friends", {
+      email: PEOPLE.bruno,
+    });
+    if (!direct) throw new Error("seed: no DM with Bruno");
     await bruno.say(direct, "Oi, Ana! Você olha o rodapé hoje?");
     await ana.say(direct, "Olho sim, depois do almoço.");
     await bruno.say(direct, "Combinado.");

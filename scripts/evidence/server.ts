@@ -11,7 +11,7 @@ export const ORIGIN = "http://127.0.0.1:8797";
 export const VIEWER = "ana@example.test";
 
 /** Signs only fixture sessions of a Worker that listens on the loopback. */
-export const SECRET = "evidence-run-fixture-data-only-not-a-secret";
+const SECRET = "evidence-run-fixture-data-only-not-a-secret";
 
 export type EvidenceServer = {
   port: number;

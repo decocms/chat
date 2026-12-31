@@ -12,6 +12,7 @@
     "allowImportingTsExtensions": true
   },
   "include": [
+    "scripts/evidence/**/*.ts",
     "shared/**/*.ts",
     "web/build/**/*.ts",
     "web/vite.config.ts",
