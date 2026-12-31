@@ -11034,10 +11034,9 @@ async function appShareMenuScreens(
             colorScheme: scheme,
           });
           await page.emulateMedia({ reducedMotion: "reduce" });
-          await page.goto(
-            `${base}/b/${room_id}${place === "bar" ? "#app:room/painel" : ""}`,
-            { waitUntil: "networkidle" },
-          );
+          await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+          if (place === "bar")
+            await page.locator("[data-room-app-open]").first().click();
           const button = page
             .locator(
               place === "bar"
@@ -11045,7 +11044,7 @@ async function appShareMenuScreens(
                 : "[data-chat-message] [data-app-share]",
             )
             .first();
-          await button.click();
+          await button.click({ timeout: 10_000 });
           const menu = page.locator('[data-slot="popover-content"]');
           const option = menu.locator(`[data-app-share-option="${state}"]`);
           await option.and(page.locator(":enabled")).waitFor();
