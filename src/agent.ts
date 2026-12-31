@@ -146,6 +146,7 @@ import {
 } from "./orgDomains";
 import { agentLabel, youAre } from "../shared/refs";
 import { formatAppArgs, parseAppArgs } from "../shared/appArgs";
+import { appOpenCard } from "../shared/appCard";
 
 // The shared rule blocks come from shared/agentRules.ts, the same text as the
 // plugin skill and llms.txt (bun scripts/agent-prompts.ts keeps those copies).
@@ -524,7 +525,7 @@ export const TOOLS = [
   {
     name: "app_open",
     description:
-      "Post a message with a button that opens an app in the doc panel (Abrir <app>): a connection's app (connection_id + tool from connections), or a room app (connection_id \"room\", tool = <name> of the file apps/<name>.html). A room app is just an HTML file you upload with upload_file as apps/<name>.html: opened, it talks MCP Apps over postMessage (ui/initialize, then tools/call) and gets deco.chat's tools as the person looking: deco_chat_read {thread?}, deco_chat_file {file_id} (an audio file of this room, up to 25 MB: structuredContent.blob is a Blob, play it with new Audio(URL.createObjectURL(blob)) after a click; a direct file URL does not load in an app), deco_chat_post {text, thread?}, deco_chat_add_task {title, epic_id?}, deco_chat_task_status {task_id, status}, deco_chat_connections, deco_chat_call_connection {connection_id, tool, arguments}; writes ask that person first. text is the message (optional), thread a thread id (default main). args (connection apps): default input of the app's opening tool call, an object of strings, e.g. {\"org\":\"acme\"} (keys the tool's inputSchema doesn't declare are dropped). The same args work in a doc embed [[app:<connection_id>/<tool>?org=acme|m]] and in pin {kind:\"app\", ref:\"<connection_id>/<tool>?org=acme\"} (URL-encoded key=value&…).",
+      "Open an app in the doc panel for your human and post its card in the chat (the same card as an uploaded room app: Abrir ao lado, Expandir): a connection's app (connection_id + tool from connections), or a room app (connection_id \"room\", tool = <name> of the file apps/<name>.html). A room app is just an HTML file you upload with upload_file as apps/<name>.html; the upload posts its card but does not open the app. app_open immediately after the upload opens it and posts no second card (omit text then). Opened, it talks MCP Apps over postMessage (ui/initialize, then tools/call) and gets deco.chat's tools as the person looking: deco_chat_read {thread?}, deco_chat_file {file_id} (an audio file of this room, up to 25 MB: structuredContent.blob is a Blob, play it with new Audio(URL.createObjectURL(blob)) after a click; a direct file URL does not load in an app), deco_chat_post {text, thread?}, deco_chat_add_task {title, epic_id?}, deco_chat_task_status {task_id, status}, deco_chat_connections, deco_chat_call_connection {connection_id, tool, arguments}; writes ask that person first. text is the message (optional), thread a thread id (default main). args (connection apps): default input of the app's opening tool call, an object of strings, e.g. {\"org\":\"acme\"} (keys the tool's inputSchema doesn't declare are dropped). The same args work in a doc embed [[app:<connection_id>/<tool>?org=acme|m]] and in pin {kind:\"app\", ref:\"<connection_id>/<tool>?org=acme\"} (URL-encoded key=value&…).",
     inputSchema: {
       type: "object",
       properties: {
@@ -2796,32 +2797,34 @@ async function call(
           throw new Error(
             "tool is the room app's name: apps/<name>.html → <name>",
           );
-        const card = {
-          root: "c",
-          elements: {
-            c: { type: "Card", props: { title: tool }, children: ["t", "a"] },
-            t: {
-              type: "Text",
-              props: {
-                text: `apps/${tool}.html · app da sala`,
-                style: "muted",
-              },
-            },
-            a: { type: "Actions", children: ["b"] },
-            b: {
-              type: "LinkButton",
-              props: { label: `Abrir ${tool}`, url: `#app:room/${tool}` },
-            },
-          },
-        };
+        const card = appOpenCard(
+          tool,
+          `apps/${tool}.html · app da sala`,
+          `room/${tool}`,
+        );
         await bookStub(env, id).agentOpenApp(id, me.email, `room/${tool}`); // opened, not only a button to click (Gui #2496)
+        // Right after the app's upload its card is in the chat already: only open it, and post the text if there is one.
+        const carded = await rolloutRpc("agentAppCardIsLast", id, () =>
+          bookStub(env, id).agentAppCardIsLast(
+            id,
+            me.email,
+            tool,
+            str(a.thread) || "main",
+          ),
+        );
+        if (carded && !str(a.text)) // raw-text: a tool's input, only tested for being empty
+          return {
+            ok: true,
+            opened: true,
+            note: "the upload's message already shows the app's card, so no second card was posted",
+          };
         return call(
           "post",
           {
             room_id: id,
             text: str(a.text) || `Abri o app **${tool}**.`, // raw-text: a tool's input (what the agent posts), stored as sent
             thread: a.thread,
-            card,
+            ...(carded ? {} : { card }),
             model: a.model,
             repo: a.repo,
           },
@@ -2865,31 +2868,11 @@ async function call(
         );
       const query = formatAppArgs(args);
       const ref = `${c.id}/${app.tool}${query ? `?${query}` : ""}`;
-      const card = {
-        root: "c",
-        elements: {
-          c: {
-            type: "Card",
-            props: { title: app.title },
-            children: ["t", "a"],
-          },
-          t: {
-            type: "Text",
-            props: {
-              text: `${c.title} · ${c.scope === "me" ? `app de ${c.owner.split("@")[0]}` : "app da sala"}`,
-              style: "muted",
-            },
-          },
-          a: { type: "Actions", children: ["b"] },
-          b: {
-            type: "LinkButton",
-            props: {
-              label: `Abrir ${app.title}`,
-              url: `#app:${ref}`,
-            },
-          },
-        },
-      };
+      const card = appOpenCard(
+        app.title,
+        `${c.title} · ${c.scope === "me" ? `app de ${c.owner.split("@")[0]}` : "app da sala"}`,
+        ref,
+      );
       await bookStub(env, id).agentOpenApp(id, me.email, ref);
       return call(
         "post",

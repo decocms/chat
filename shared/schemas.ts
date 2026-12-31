@@ -236,6 +236,8 @@ export const ArchivedRoom = z.object({
   dm: z.optional(z.boolean()),
   /** A group conversation (books.grp): listed with the DMs, under its own title. */
   group: z.optional(z.boolean()),
+  /** The room's icon version (books.icon, null = none): absent from older servers. */
+  icon: z.optional(z.nullable(z.number())),
 });
 /** A room archived for everyone (books.archived_at, shared/roomArchive.ts): who did it (email and name), and whether
  *  you are a member (a company room is listed to its whole domain, like "Da sua empresa"). */

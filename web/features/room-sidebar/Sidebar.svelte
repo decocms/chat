@@ -185,7 +185,7 @@
     // A phone's title menu keeps its shortcuts and the room's row in place:
     // only the epics scroll (Gimenes #3775).
     "gap-6 overflow-y-auto overscroll-contain max-md:min-h-0 max-md:overflow-y-hidden",
-    // A room on a computer: only its thread list scrolls (InboxList); the chip bar and Fixados stay put.
+    // A room on a computer: only its thread list scrolls (InboxList, Fixados on its top); the chip bar stays put.
     !dm && "md:overflow-y-hidden",
   )}
 >
@@ -316,7 +316,7 @@
         onclick={onrenameroom}><Icon icon="pencil-01" /></IconButton
       >
     </div>{/snippet}
-  <!-- Pinned under the threads, on a phone too (Gimenes #6117). People & agents is a pane beside the chat. A DM has neither. -->
+  <!-- Pinned on top of the threads, on a phone too: InboxList's "Fixados" block (thread 88ee3af0, m12181). People & agents is a pane beside the chat. -->
   {#snippet pinned()}<PinnedItems
       {room}
       session={pins}

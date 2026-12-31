@@ -10706,3 +10706,49 @@ an image somewhere else.
 - Risk: low. A person who is removed from `users` can stay in the answer until the list is computed again or cleared.
 - Undo: Revert the commit, and clear the `report_state` row `external_people`.
 - Status: open
+
+### 2026-12-29 · feat/one-app-card · app_open's card drawn as the app card
+
+- Agent: claude-opus-5-5
+- Context: Pam (deco.chat b1e9be13fb69, thread 67ed84b9, msg 10661) asked for one pattern for an app in the chat. An uploaded room app showed the attachment card, and `app_open` posted a generic card with an "Abrir <app>" button. She did not say how the two become one.
+- Decision:
+  - `app_open` still stores the same card spec (now made by `shared/appCard.ts` `appOpenCard`). The web reads it with `appOpenCardOf` and draws `web/features/chat/AppCard.svelte`, the card of an uploaded room app, as it does for the smart Inbox brief and the broadcast tracker. Old `app_open` messages get the new card too. The other clients keep the generic card until they read it with the same test.
+  - A connection's app gets the same card with "App · <connection>" and no Compartilhar (only a room app's file has a public link). Expandir now works for any app (`appFocusRequest` holds `<connection>/<tool>`).
+  - An upload of `apps/<name>.html` posts the card and does not open Apps (#2720 stays). `app_open` immediately after it (the person's newest line in the thread is that upload) opens the app and posts no second card; its `text`, if any, is posted without a card. The agent rule and the tool description say so.
+  - A room app's card names who uploaded the file, not who called `app_open`.
+- Other options: A new message field or card element for an app (all four clients and the replica change at once, and old clients draw nothing). Attach the app's file to the `app_open` message (it does not work for a connection's app).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-30 · fix/growth-cheap · The growth report stores each finished day
+
+- Agent: claude-opus-5-6
+- Context: `growthMetrics` read the events of 10 weeks for each window, segment and `since`, in several passes. D1 answered 500 in the same minutes.
+- Decision:
+  - One pass over the events of a São Paulo day gives its facts, for every window, segment and `since`. A finished day is stored in `report_state` (`src/growthDays.ts`) and is not read again. The open day is read again after 10 minutes. The numbers do not change.
+  - A day is finished 1 hour after its end (`ROLLUP_GRACE`), as in the AI spend rollup.
+  - The stored days have no e-mail: a person is a part of a hash and the domain. The hash is not a secret; it only prevents a second copy of the e-mails. The cron deletes the days that the report does not need, and each row of another version.
+  - A day whose JSON is larger than 1.9 MB (D1 refuses a value of more than 2 MB) is not stored. It is read again for each computation, so the report still answers.
+  - The first fill reads one day at a time, with a wait of 200 ms, and stores each day at once. A fill that stops goes on from there.
+  - `sharedReport`: the holder of a lease renews it while it works. With nothing stored, the other isolates wait for 60 seconds and then fail. Before, each one computed alone after 20 seconds. This is also for the costs, AI spend and external people reports.
+- Other options: Only a longer cache (each miss is as heavy as before). A lookup by the user index for the external segment (it still reads the events again for each `since`, and does not help "all"). A new table or index (a migration).
+- Risk: medium. If the events of a finished day are changed by hand, the stored day must be deleted. A report that takes more than 60 seconds and has no stored result answers 500 to the isolates that wait.
+- Undo: Revert the commit, and delete the `report_state` rows `growth_day_*` and `growth_open_*`.
+- Status: open
+
+### 2026-12-31 · feat/pinned-top · The Fixados block on top of the list
+
+- Agent: claude-opus-5-5
+- Context: Gui chose B with Pamela's softer look (deco.chat b1e9be13fb69, thread 88ee3af0, m12181, m12117): a "Fixados" block on top of a room's thread list, under every pill, on the list's background, with a thin line before the threads while it is open. It opens and closes, and starts open. The Fixados pill goes.
+- Decision:
+  - The block is in `InboxList`, so a computer and a phone draw the same block. `PhoneRoomSection` loses its unused `pins` part.
+  - The block shows also in a room with no pins ("Fixados" with no number, then "Fixar um link"), so "Fixar um link" stays one click away in every room.
+  - "Fixar um link" moves from the top of `PinnedItems` to its end, as in Pamela's mock.
+  - This browser keeps the rooms where you closed the block (localStorage `vb:room-pins-closed`, the newest 300), as the mock says ("lembra aberto/fechado por sala").
+  - A closed block shows only its header with the number. The mock's small icons of the pins in a closed header are not done.
+  - A Fixados pill saved before this change opens Pra você.
+- Other options: Hide the block in a room with no pins and put "Fixar um link" in the + (the + is Nova thread, not a menu). Keep the open state only for the page. Draw the closed header's icons.
+- Risk: low. A room with no pins has one more line on top of its list.
+- Undo: Revert the pull request.
+- Status: open

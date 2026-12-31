@@ -65,6 +65,7 @@ import { handleMcp, isAdminMcp } from "./mcp";
 import { startRoom } from "./start-room";
 import { growthReport, productReport } from "./reports";
 import { expireExternalPeople } from "./externalPeople";
+import { expireGrowthDays } from "./growthDays";
 import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
@@ -1867,6 +1868,12 @@ export default {
       ensureSchema(env.DB)
         .then(() => expireExternalPeople(env))
         .catch((e) => console.error("external people", String(e))),
+    );
+    // The growth report's stored days that it no longer needs (src/growthDays.ts).
+    ctx.waitUntil(
+      ensureSchema(env.DB)
+        .then(() => expireGrowthDays(env))
+        .catch((e) => console.error("growth days", String(e))),
     );
   },
 } satisfies ExportedHandler<Env>;
