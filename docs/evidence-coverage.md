@@ -7,7 +7,7 @@ This list has each feature that a person can see in `web/`. It says what covers 
 - A file name is a script that CI runs on each pull request. It checks its own cases, not the whole feature.
 - **none** means that no automatic check covers it. Check it by hand and say so in the pull request.
 
-Of 324 features, 182 have a check on a desktop, 174 on a phone, and 113 have none.
+Of 324 features, 188 have a check on a desktop, 179 on a phone, and 108 have none.
 
 ## `features/account`
 
@@ -26,20 +26,20 @@ Of 324 features, 182 have a check on a desktop, 174 on a phone, and 113 have non
 
 ## `features/agents`
 
-| Feature                                           | Desktop                                   | Phone                                               |
-| ------------------------------------------------- | ----------------------------------------- | --------------------------------------------------- |
-| Your agents list at the foot of the room sidebar  | `agents` (seen), presence-line-browser.ts | `agents` (seen), presence-line-browser.ts           |
-| List loading skeleton keeps every row in place    | **none**                                  | room-layout-browser.ts                              |
-| Agent status word and week-usage gauge in the row | `agents at the foot` (seen)               | `agents at the foot` (seen), room-layout-browser.ts |
-| Turn an agent on or off in this room              | **none**                                  | **none**                                            |
-| Remove an agent                                   | **none**                                  | room-layout-browser.ts                              |
-| Edit an agent: name, picture, folder              | **none**                                  | **none**                                            |
-| Add an agent from one of your computers           | `agents`                                  | `agents`, room-layout-browser.ts                    |
-| Add an agent by prompt, with the tutorial film    | `agents` (seen)                           | `agents` (seen), room-layout-browser.ts             |
-| Agent start stages and what to do when it fails   | `resume an agent` (seen)                  | `resume an agent` (seen)                            |
-| Agent queue and 'always approve' rules            | **none**                                  | **none**                                            |
-| Setup instructions card in a room with no agent   | room-layout-browser.ts                    | room-layout-browser.ts                              |
-| Agent notices over the chat                       | **none**                                  | **none**                                            |
+| Feature                                           | Desktop                                                | Phone                                               |
+| ------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------- |
+| Your agents list at the foot of the room sidebar  | `agents` (seen), presence-line-browser.ts              | `agents` (seen), presence-line-browser.ts           |
+| List loading skeleton keeps every row in place    | **none**                                               | room-layout-browser.ts                              |
+| Agent status word and week-usage gauge in the row | `agents at the foot` (seen), `agent on and off` (seen) | `agents at the foot` (seen), room-layout-browser.ts |
+| Turn an agent on or off in this room              | `agent on and off`                                     | **none**                                            |
+| Remove an agent                                   | `settings` (seen)                                      | `settings` (seen), room-layout-browser.ts           |
+| Edit an agent: name, picture, folder              | **none**                                               | **none**                                            |
+| Add an agent from one of your computers           | `agents`                                               | `agents`, room-layout-browser.ts                    |
+| Add an agent by prompt, with the tutorial film    | `agents` (seen)                                        | `agents` (seen), room-layout-browser.ts             |
+| Agent start stages and what to do when it fails   | `resume an agent` (seen)                               | `resume an agent` (seen)                            |
+| Agent queue and 'always approve' rules            | **none**                                               | **none**                                            |
+| Setup instructions card in a room with no agent   | room-layout-browser.ts                                 | room-layout-browser.ts                              |
+| Agent notices over the chat                       | **none**                                               | **none**                                            |
 
 ## `features/application`
 
@@ -134,35 +134,35 @@ Of 324 features, 182 have a check on a desktop, 174 on a phone, and 113 have non
 
 ## `features/chat`
 
-| Feature                                                      | Desktop                                              | Phone                                                |
-| ------------------------------------------------------------ | ---------------------------------------------------- | ---------------------------------------------------- |
-| Message list: text, author, time                             | `room`, application-browser.ts                       | `room`, application-profiles.ts                      |
-| A message you send shows at once, then as sent               | `composer draft`, composer-paste-browser.ts          | `composer draft`, composer-paste-browser.ts          |
-| Message not sent: 'Tentar de novo' or 'Apagar'               | `offline`, voice-message-browser.ts                  | `offline`                                            |
-| Unread line over the first new message                       | `room` (seen), thread-first-frame-browser.ts         | `room` (seen), thread-first-frame-browser.ts         |
-| Button to the newest message, with its count                 | `room` (seen), `room`, thread-first-frame-browser.ts | `room` (seen), `room`, thread-first-frame-browser.ts |
-| Button to the next mention of you                            | **none**                                             | **none**                                             |
-| Older messages load above without moving the page            | phone-slide-browser.ts                               | phone-slide-browser.ts                               |
-| Reply to a message (quote)                                   | `message actions`                                    | `message sheet`                                      |
-| React with an emoji                                          | `message actions`, presence-line-browser.ts          | `message sheet`                                      |
-| Hover bar and ⋯ menu of a message                            | `message actions`                                    | **none**                                             |
-| Long-press sheet of a message on a phone                     | **none**                                             | `message sheet`                                      |
-| Copy a message's text or link                                | **none**                                             | **none**                                             |
-| Edit your message in place                                   | `message actions`, refs-chips-browser.ts             | **none**                                             |
-| Delete your message, message history                         | `message actions`                                    | `message sheet`                                      |
-| Start a thread from a message                                | `message actions`                                    | **none**                                             |
-| Long message folds and opens                                 | `cards`                                              | `cards`, studio-session-browser.ts                   |
-| Who has seen it: faces under the last message, list on hover | presence-line-browser.ts                             | presence-line-browser.ts                             |
-| Agent is working on it / stopped notice under a message      | `cards` (seen), presence-line-browser.ts             | `cards` (seen), presence-line-browser.ts             |
-| File, image, video and audio cards in a message              | `composer attachments`, voice-message-browser.ts     | `composer attachments`, composer-slot-browser.ts     |
-| App card in a message                                        | **none**                                             | **none**                                             |
-| System lines grouped in one line                             | `system lines` (seen)                                | `system lines` (seen)                                |
-| Trace of a question your Claude asked                        | `agent question`                                     | `agent question`                                     |
-| Call line in the chat, with join or answer                   | **none**                                             | **none**                                             |
-| Floating day label while you scroll                          | `room`                                               | `room`                                               |
-| Search in the room: words, a person, results                 | **none**                                             | `search in the room`, phone-room-bar-browser.ts      |
-| Row tinted when someone mentions you                         | **none**                                             | **none**                                             |
-| Source of a message ('via Decochat Web')                     | composer-paste-browser.ts                            | composer-paste-browser.ts                            |
+| Feature                                                      | Desktop                                                             | Phone                                                |
+| ------------------------------------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------- |
+| Message list: text, author, time                             | `room`, application-browser.ts                                      | `room`, application-profiles.ts                      |
+| A message you send shows at once, then as sent               | `composer draft`, composer-paste-browser.ts                         | `composer draft`, composer-paste-browser.ts          |
+| Message not sent: 'Tentar de novo' or 'Apagar'               | `offline`, voice-message-browser.ts                                 | `offline`                                            |
+| Unread line over the first new message                       | `room` (seen), thread-first-frame-browser.ts                        | `room` (seen), thread-first-frame-browser.ts         |
+| Button to the newest message, with its count                 | `room` (seen), `room`, thread-first-frame-browser.ts                | `room` (seen), `room`, thread-first-frame-browser.ts |
+| Button to the next mention of you                            | **none**                                                            | **none**                                             |
+| Older messages load above without moving the page            | phone-slide-browser.ts                                              | phone-slide-browser.ts                               |
+| Reply to a message (quote)                                   | `message actions`                                                   | `message sheet`                                      |
+| React with an emoji                                          | `message actions`, presence-line-browser.ts                         | `message sheet`                                      |
+| Hover bar and ⋯ menu of a message                            | `message actions`                                                   | **none**                                             |
+| Long-press sheet of a message on a phone                     | **none**                                                            | `message sheet`                                      |
+| Copy a message's text or link                                | `message actions`                                                   | `message sheet`                                      |
+| Edit your message in place                                   | `message actions`, refs-chips-browser.ts                            | **none**                                             |
+| Delete your message, message history                         | `message actions`                                                   | `message sheet`                                      |
+| Start a thread from a message                                | `message actions`                                                   | **none**                                             |
+| Long message folds and opens                                 | `cards`                                                             | `cards`, studio-session-browser.ts                   |
+| Who has seen it: faces under the last message, list on hover | presence-line-browser.ts                                            | presence-line-browser.ts                             |
+| Agent is working on it / stopped notice under a message      | `cards` (seen), `agent on and off` (seen), presence-line-browser.ts | `cards` (seen), presence-line-browser.ts             |
+| File, image, video and audio cards in a message              | `composer attachments`, voice-message-browser.ts                    | `composer attachments`, composer-slot-browser.ts     |
+| App card in a message                                        | **none**                                                            | **none**                                             |
+| System lines grouped in one line                             | `system lines` (seen)                                               | `system lines` (seen)                                |
+| Trace of a question your Claude asked                        | `agent question`                                                    | `agent question`                                     |
+| Call line in the chat, with join or answer                   | **none**                                                            | **none**                                             |
+| Floating day label while you scroll                          | `room`                                                              | `room`                                               |
+| Search in the room: words, a person, results                 | **none**                                                            | `search in the room`, phone-room-bar-browser.ts      |
+| Row tinted when someone mentions you                         | **none**                                                            | **none**                                             |
+| Source of a message ('via Decochat Web')                     | composer-paste-browser.ts                                           | composer-paste-browser.ts                            |
 
 ## `features/chat-interactive`
 
@@ -450,20 +450,20 @@ Of 324 features, 182 have a check on a desktop, 174 on a phone, and 113 have non
 
 ## `features/room-sidebar`
 
-| Feature                                           | Desktop                                               | Phone                                                 |
-| ------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------- |
-| Room's thread list, click opens a thread          | `thread`, application-browser.ts                      | `thread`, phone-room-bar-browser.ts                   |
-| One mark at a row's end: @, number, tasks or ✓    | `ends of rows` (seen), design-system-inbox-browser.ts | `ends of rows` (seen), design-system-inbox-browser.ts |
-| Row says why it waits on you                      | design-system-inbox-browser.ts                        | room-layout-browser.ts                                |
-| Thread row menu: link, rename, read, done, delete | `thread menu`, design-system-inbox-browser.ts         | `thread menu`, design-system-inbox-browser.ts         |
-| Rename a thread in a dialog                       | `thread menu`                                         | `thread menu`                                         |
-| Change a thread's status                          | **none**                                              | **none**                                              |
-| Search in the sidebar                             | `search in the list`                                  | **none**                                              |
-| Thread cards under a message                      | `room` (seen)                                         | `room` (seen)                                         |
-| New thread button of a room                       | `new things`, voice-message-browser.ts                | **none**                                              |
-| Copy the room's or thread's link, open webhooks   | composer-slot-browser.ts                              | **none**                                              |
-| Team: a person's agents in one chip               | **none**                                              | **none**                                              |
-| Thread suggested by the chat                      | **none**                                              | **none**                                              |
+| Feature                                           | Desktop                                                              | Phone                                                                |
+| ------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Room's thread list, click opens a thread          | `thread`, application-browser.ts                                     | `thread`, phone-room-bar-browser.ts                                  |
+| One mark at a row's end: @, number, tasks or ✓    | `ends of rows` (seen), `thread menu`, design-system-inbox-browser.ts | `ends of rows` (seen), `thread menu`, design-system-inbox-browser.ts |
+| Row says why it waits on you                      | design-system-inbox-browser.ts                                       | room-layout-browser.ts                                               |
+| Thread row menu: link, rename, read, done, delete | `thread menu`, design-system-inbox-browser.ts                        | `thread menu`, design-system-inbox-browser.ts                        |
+| Rename a thread in a dialog                       | `thread menu`                                                        | `thread menu`                                                        |
+| Change a thread's status                          | `thread menu`                                                        | `thread menu`                                                        |
+| Search in the sidebar                             | `search in the list`                                                 | **none**                                                             |
+| Thread cards under a message                      | `room` (seen)                                                        | `room` (seen)                                                        |
+| New thread button of a room                       | `new things`, voice-message-browser.ts                               | **none**                                                             |
+| Copy the room's or thread's link, open webhooks   | composer-slot-browser.ts                                             | **none**                                                             |
+| Team: a person's agents in one chip               | **none**                                                             | **none**                                                             |
+| Thread suggested by the chat                      | **none**                                                             | **none**                                                             |
 
 ## `features/sandboxes`
 
@@ -486,15 +486,15 @@ Of 324 features, 182 have a check on a desktop, 174 on a phone, and 113 have non
 
 | Feature                                               | Desktop                                               | Phone                    |
 | ----------------------------------------------------- | ----------------------------------------------------- | ------------------------ |
-| Day summary from chat: needs you, looks done, stopped | `inbox` (seen)                                        | **none**                 |
-| Conclude, snooze or dismiss from the summary          | **none**                                              | **none**                 |
+| Day summary from chat: needs you, looks done, stopped | `inbox` (seen), `triage` (seen)                       | `triage` (seen)          |
+| Conclude, snooze or dismiss from the summary          | `triage` (seen)                                       | `triage` (seen)          |
 | Triage, one item at a time, with keys                 | `triage` (seen)                                       | `triage` (seen)          |
 | Reply inside the triage                               | **none**                                              | **none**                 |
 | Undo for 5 seconds                                    | **none**                                              | **none**                 |
 | Sidebar of the Inbox: pills, search, DMs              | `search in the list`, `inbox`, application-browser.ts | **none**                 |
 | 'Turn on your agent' in the composer's place          | `inbox` (seen), composer-slot-browser.ts              | composer-slot-browser.ts |
 | Your agents and the week's usage                      | **none**                                              | **none**                 |
-| chat pinned on top of the list                        | **none**                                              | **none**                 |
+| chat pinned on top of the list                        | `triage` (seen)                                       | `triage` (seen)          |
 
 ## `features/snackbar`
 
