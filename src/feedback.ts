@@ -61,7 +61,8 @@ export function feedbackMessage(room: string, b: FeedbackBody, email: string) {
   });
 }
 
-/** The person's own copy in their Inbox's chat. */
+/** The person's own copy in their Inbox's chat: a thank you. It promises no answer, since nothing in the app sends one
+ *  (Pamela, thread b4b2017f). */
 export function noticeText(
   b: Pick<FeedbackBody, "kind" | "text" | "files">,
   en: boolean,
@@ -77,8 +78,8 @@ export function noticeText(
       : `\n\n📎 ${n} ${n === 1 ? "anexo" : "anexos"}`
     : "";
   return en
-    ? `Got your feedback (${kind}). The team reads every one, and I'll tell you here when there is news.\n\n${said}${attached}`
-    : `Recebemos seu feedback (${kind}). A equipe lê todos, e eu te aviso aqui quando tiver novidade.\n\n${said}${attached}`;
+    ? `We got your feedback (${kind}). Thank you! It's with the deco.chat team.\n\n${said}${attached}`
+    : `Recebemos seu feedback (${kind}). Valeu! Já está com a equipe do deco.chat.\n\n${said}${attached}`;
 }
 
 export async function sendFeedback(
