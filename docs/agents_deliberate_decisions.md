@@ -10514,6 +10514,22 @@ an image somewhere else.
 - Undo: revert the pull request.
 - Status: replaced by feat/sidebar-box-web (2026-12-30)
 
+### 2026-12-22 · 91d2d2bb/read-receipts · "Lido" is what a person looked at
+
+- Agent: claude-opus-5-5
+- Context: A person's face and "leu" under a message came from the room's unread point (Book `markRead`). That point moves for every message posted while the person has the room open on any thread (`readOnPost`), and an open of the room moves it to the newest message of every thread. In production, a person on one thread showed "leu" on a message posted the same second in another thread. On the web, ✓✓ also turned on when only agents read (their Claude's `read_room`, seconds after the post). The brief asked that "Lido" mean that a person saw it.
+- Decision:
+  - The unread point (`human_reads`, the red number and the dot) does not change. It no longer writes the person's receipt.
+  - A person's "seen" is per thread (`seen`, `SeenSchema`): it moves only in `readThread` from a tab that shows the thread with focus (room.here `visible`), a message that arrives in the thread on screen, or the person's own post there. A dismiss, a restore of following and the Inbox's ✓ read the thread without a "seen".
+  - The seen rows are in the `receipts` table (key `s:<thread>:<email>`, column `thread`), the newest 50 of each thread (`SEEN_PER_THREAD`) of 14 days, in the room state and in the `receipts` event. The cap is per thread: one cap of 200 for the room dropped all the rows of the older threads of a busy room (review of #1627). Each look refreshes the row's `ts`, also when `read` does not move, so a quiet thread that people still open stays in the 14 days. `p:<email>` stays for apps that do not read `seen`: it is now the newest message the person saw in any thread, and a look refreshes its `ts` too.
+  - TEMPORARY: the first `s:` rows of a room come from `thread_reads` (`Book.seedSeen`, once per room, meta `seen_seed_v1`), with the `ts` of the message read. Without them, the web drops the `p:` person rows as soon as `seen` is in the snapshot, and every message loses its faces until someone looks at its thread again. A follow-up pull request removes the seed after every room ran it (docs/housekeeping.md).
+  - `lookRead` keeps its own copy of the unread point (`r:<email>`, never sent), because `p:` is no longer that point.
+  - On the web, ✓✓ is a person who read it, as the phone apps draw it. Agents stay in the popover's group with "recebeu" or "leu".
+- Other options: send per-thread rows inside `receipts` (older phone apps would list a person once per thread); only stop `readOnPost` (one read point for the whole room still marks older messages of other threads as read).
+- Risk: medium. Apps that read only `p:` still see one point for the whole room (now moved only by real looks). The receipts push is larger: up to 50 small rows for each thread with a look in 14 days. A seeded row is a read point (`thread_reads`), which can be a read that was not a look (a dismiss, a hidden native socket).
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-30 · fix/signup-once · One place makes the `users` row and counts the signup
 
 - Agent: claude-opus-5-6
