@@ -1,3 +1,4 @@
+import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
 /** Ported 1:1 from @decocms/ui `input.tsx`. Red with `aria-invalid`, green with `data-valid`. */
@@ -25,3 +26,6 @@ export const inputVariants = tv(
 );
 
 export type InputVariants = VariantProps<typeof inputVariants>;
+
+export const inputClass = (size: InputVariants["size"], className?: string) =>
+  cn(inputVariants({ size }), className);

@@ -1,3 +1,4 @@
+import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
 export const alertVariants = tv(
@@ -21,3 +22,8 @@ export const alertVariants = tv(
 );
 
 export type AlertVariants = VariantProps<typeof alertVariants>;
+
+export const alertClass = (
+  variant: AlertVariants["variant"],
+  className?: string,
+) => cn(alertVariants({ variant }), className);

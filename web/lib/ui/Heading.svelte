@@ -15,11 +15,10 @@
     children: Snippet;
     class?: string;
   } = $props();
-  const tag = $derived(`h${level}`);
 </script>
 
 <svelte:element
-  this={tag}
+  this={`h${level}`}
   {...rest}
   class={cn(
     "m-0 font-sans text-base font-semibold leading-6 tracking-normal [font-variation-settings:normal]",

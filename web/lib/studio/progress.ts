@@ -21,3 +21,7 @@ export const progressIndicatorVariants = tv(
 export type ProgressIndicatorVariants = VariantProps<
   typeof progressIndicatorVariants
 >;
+
+export const progressIndicatorClass = (
+  tone: ProgressIndicatorVariants["tone"],
+) => progressIndicatorVariants({ tone });

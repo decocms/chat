@@ -1,3 +1,4 @@
+import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
 /** Ported 1:1 from @decocms/ui `chip.tsx`: `sm` leads with a 12px icon and reads as meta; `lg` is the app launcher pill, leading with a 26px tile. */
@@ -16,3 +17,6 @@ export const chipVariants = tv(
 );
 
 export type ChipVariants = VariantProps<typeof chipVariants>;
+
+export const chipClass = (size: ChipVariants["size"], className?: string) =>
+  cn(chipVariants({ size }), className);

@@ -39,3 +39,6 @@ export const listRowLeadVariants = tv(
 );
 
 export type ListRowVariants = VariantProps<typeof listRowVariants>;
+
+export const listRowLeadClass = (variant: ListRowVariants["variant"]) =>
+  listRowLeadVariants({ variant });

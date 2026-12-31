@@ -1,3 +1,4 @@
+import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
 /** Ported from @decocms/ui `spinner.tsx`. Studio slows a spinner under reduced motion instead of stopping it, since it carries information. */
@@ -20,3 +21,8 @@ export const spinnerVariants = tv(
 );
 
 export type SpinnerVariants = VariantProps<typeof spinnerVariants>;
+
+export const spinnerClass = (
+  size: SpinnerVariants["size"],
+  className?: string,
+) => cn(spinnerVariants({ size }), className);

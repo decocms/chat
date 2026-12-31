@@ -1,3 +1,4 @@
+import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
 export const emptyStateVariants = tv(
@@ -32,3 +33,11 @@ export const emptyStateIconVariants = tv(
 
 export type EmptyStateVariants = VariantProps<typeof emptyStateVariants> &
   VariantProps<typeof emptyStateIconVariants>;
+
+export const emptyStateClass = (
+  size: EmptyStateVariants["size"],
+  className?: string,
+) => cn(emptyStateVariants({ size }), className);
+
+export const emptyStateIconClass = (tone: EmptyStateVariants["tone"]) =>
+  emptyStateIconVariants({ tone });

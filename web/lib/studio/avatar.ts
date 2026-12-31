@@ -79,7 +79,6 @@ export const avatarVariants = tv(
   { twMerge: false },
 );
 
-
 export const avatarImageVariants = tv(
   {
     variants: {
@@ -119,3 +118,22 @@ export const FALLBACK_DELAY_MS = 600;
 const shown = new Set<string>();
 export const avatarShown = (url: string) => shown.has(url);
 export const markAvatarShown = (url: string) => void shown.add(url);
+
+/** The tile's box: its shape, its size and its corners. */
+export const avatarBox = (
+  shape: "circle" | "square" | undefined,
+  size: AvatarSize | undefined,
+) => avatarVariants({ shape, size });
+
+export const avatarImageClass = (objectFit: "contain" | "cover") =>
+  avatarImageVariants({ objectFit });
+
+/** The fallback's color: grey for `muted`, else the name's own. */
+export const avatarColor = (
+  fallback: unknown,
+  muted: boolean,
+  tone: AvatarTone,
+) =>
+  muted
+    ? MUTED_COLOR
+    : getColorFromString(typeof fallback === "string" ? fallback : "", tone);
