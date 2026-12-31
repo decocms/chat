@@ -1,0 +1,347 @@
+import { arrives, field, hold, message, scenario, see } from "./tools";
+
+export default [
+  scenario({
+    name: "room",
+    covers: [
+      "features/chat",
+      "features/room-shell",
+      "features/room-layout",
+      "features/room-scope",
+      "features/chat-viewport",
+      "features/room-sidebar",
+    ],
+    async run(t) {
+      await t.open(`/b/${t.world.site}`);
+      const list = see(t, "[data-chat-timeline]");
+      await t.step("scroll up", async () => {
+        await list.hover();
+        await t.page.mouse.wheel(0, -2500);
+      });
+      await t.step("the newest message", () =>
+        t.press(see(t, "[data-chat-latest]")),
+      );
+      await t.step("a message comes in", async () => {
+        await t.as("bruno").say(t.world.site, "Mensagem nova do Bruno.");
+        await arrives(t, "Mensagem nova do Bruno.");
+      });
+      await t.step("a reaction comes in", async () => {
+        await t
+          .as("bruno")
+          .commands(t.world.site, [
+            { t: "react", id: t.world.messages.plan, emoji: "🎉" },
+          ]);
+        await t.page.getByText("🎉").first().waitFor();
+      });
+      await t.open(`/b/${t.world.shop}`, "a room with news");
+      await t.open(`/b/${t.world.empty}`, "an empty room");
+      await t.step("back", () => t.page.goBack());
+    },
+  }),
+  scenario({
+    name: "conversations",
+    covers: ["features/chat", "features/room-shell", "features/people"],
+    async run(t) {
+      await t.open(`/b/${t.world.dm}`, "a DM");
+      await t.step("answer the DM", async () => {
+        await field(t).fill("Já olhei, está ótimo.");
+        await t.press(see(t, "[data-composer-send]"));
+        await arrives(t, "Já olhei");
+      });
+      await t.open(`/b/${t.world.group}`, "a group");
+      await t.open(`/b/${t.world.privateRoom}`, "a private room");
+      await t.open(`/b/${t.world.invited}`, "a room with an invite");
+    },
+  }),
+  scenario({
+    name: "message actions",
+    only: "desktop",
+    covers: ["features/chat", "features/composer", "features/forward"],
+    async run(t) {
+      await t.open(`/b/${t.world.site}`);
+      const last = message(t, "Votei. Quem falta?");
+      await t.step("point at a message", () => last.hover());
+      await t.step("quick reaction", () =>
+        last.locator("[data-quick-react]").first().click(),
+      );
+      await t.step("all reactions", async () => {
+        await last.hover();
+        await last.locator("[data-more-reactions]").first().click();
+      });
+      await t.step("Escape closes the reactions", () =>
+        t.page.keyboard.press("Escape"),
+      );
+      await t.step("more actions", async () => {
+        await last.hover();
+        await last.locator("[data-more-actions]").click();
+      });
+      await t.step("Escape closes the menu", () =>
+        t.page.keyboard.press("Escape"),
+      );
+      await t.step("reply", async () => {
+        await last.hover();
+        await last.locator("[data-reply]").first().click();
+      });
+      await t.step("send the reply", async () => {
+        await t.page.keyboard.type("Falta o Davi.");
+        await t.page.keyboard.press("Enter");
+        await arrives(t, "Falta o Davi.");
+      });
+      const mine = message(t, "Falta o Davi.");
+      const act = async (hook: string) => {
+        await mine.hover();
+        const direct = mine.locator(`[data-message-toolbar] [${hook}]`);
+        if (await direct.count()) return direct.first().click();
+        await mine.locator("[data-more-actions]").click();
+        await see(t, `[data-message-menu] [${hook}]`).click();
+      };
+      await t.step("edit my message", () => act("data-edit-message"));
+      await t.step("save the edit", async () => {
+        await see(t, "[data-message-editor] textarea").fill("Falta a Clara.");
+        await t.page.keyboard.press("Enter");
+        await arrives(t, "Falta a Clara.");
+      });
+      const edited = message(t, "Falta a Clara.");
+      await t.step("forward", async () => {
+        await edited.hover();
+        const direct = edited.locator("[data-message-toolbar] [data-forward]");
+        if (await direct.count()) return direct.first().click();
+        await edited.locator("[data-more-actions]").click();
+        await see(t, "[data-message-menu] [data-forward]").click();
+      });
+      await t.step("Escape closes forward", () =>
+        t.page.keyboard.press("Escape"),
+      );
+      await t.step("delete my message", async () => {
+        await edited.hover();
+        await edited.locator("[data-more-actions]").click();
+        await see(t, "[data-message-menu] [data-delete-message]").click();
+      });
+      await t.step("make a thread", async () => {
+        await last.hover();
+        const direct = last.locator(
+          "[data-message-toolbar] [data-start-thread]",
+        );
+        if (await direct.count()) await direct.first().click();
+        else {
+          await last.locator("[data-more-actions]").click();
+          await see(t, "[data-message-menu] [data-start-thread]").click();
+        }
+        await t.page.waitForURL(/[?&]t=/);
+      });
+    },
+  }),
+  scenario({
+    name: "message sheet",
+    only: "phone",
+    covers: ["features/chat", "features/composer"],
+    async run(t) {
+      await t.open(`/b/${t.world.site}`);
+      const body = () =>
+        message(t, "Votei. Quem falta?").locator("[data-message-body]").first();
+      await t.step("hold a message", async () => {
+        await hold(t, body());
+        await see(t, "[data-message-sheet]").waitFor();
+      });
+      await t.step("react", () =>
+        t.press(see(t, "[data-message-sheet] [data-quick-react]")),
+      );
+      await t.step("reply from the sheet", async () => {
+        await hold(t, body());
+        await t.press(see(t, "[data-sheet-reply]"));
+      });
+      await t.step("send the reply", async () => {
+        await field(t).fill("Falta o Davi.");
+        await t.press(see(t, "[data-composer-send]"));
+        await arrives(t, "Falta o Davi.");
+      });
+      await t.step("delete my message", async () => {
+        await hold(
+          t,
+          message(t, "Falta o Davi.").locator("[data-message-body]").first(),
+        );
+        await t.press(see(t, "[data-sheet-delete]"));
+      });
+    },
+  }),
+  scenario({
+    name: "thread",
+    covers: [
+      "features/chat",
+      "features/room-sidebar",
+      "features/room-shell",
+      "features/chat-interactive",
+      "features/tasks",
+    ],
+    async run(t) {
+      const { site, threads } = t.world;
+      await t.open(`/b/${site}?t=${threads.prices}`, "open the thread");
+      if (t.phone)
+        await t.step("the room's threads", () =>
+          t.press(see(t, '[data-phone-thread-item="threads"]')),
+        );
+      await t.step("another thread", async () => {
+        await t.press(
+          t.page
+            .locator("[data-inbox-row]:visible")
+            .filter({ hasText: /Rodapé/ })
+            .first(),
+        );
+        await arrives(t, "Três colunas prontas");
+      });
+      await t.step("write in the thread", async () => {
+        await field(t).fill("Olhei: pode publicar.");
+        await t.press(see(t, "[data-composer-send]"));
+        await arrives(t, "Olhei: pode publicar.");
+      });
+      await t.step("back", () => t.page.goBack());
+      await t.open(`/b/${site}?t=${threads.old}`, "a thread that is done");
+    },
+  }),
+  scenario({
+    name: "thread menu",
+    covers: ["features/room-sidebar"],
+    async run(t) {
+      await t.open(`/b/${t.world.site}?t=${t.world.threads.prices}`);
+      if (t.phone)
+        await t.step("the room's threads", () =>
+          t.press(see(t, '[data-phone-thread-item="threads"]')),
+        );
+      const row = t.page
+        .locator("[data-inbox-row]:visible")
+        .filter({ hasText: /Rodapé/ })
+        .first();
+      const menu = () =>
+        t.phone ? hold(t, row) : row.click({ button: "right" });
+      await t.step("open the menu", async () => {
+        await menu();
+        await see(t, "[data-thread-menu-rename]").waitFor();
+      });
+      await t.step("rename", () =>
+        t.press(see(t, "[data-thread-menu-rename]")),
+      );
+      await t.step("save the name", async () => {
+        await see(t, "[data-thread-rename-input]").fill("Rodapé do site");
+        await t.page.keyboard.press("Enter");
+        await t.page
+          .locator("[data-inbox-row]:visible")
+          .filter({ hasText: "Rodapé do site" })
+          .first()
+          .waitFor();
+      });
+    },
+  }),
+  scenario({
+    name: "cards",
+    covers: ["features/chat-interactive", "features/rich-text"],
+    async run(t) {
+      const agent = await t.as("ana").agent();
+      await agent("read_room", { room_id: t.world.site });
+      const labels = ["Set", "Out", "Nov", "Dez"];
+      const card = (props: object, children: string[], more: object) => ({
+        root: "c",
+        elements: { c: { type: "Card", props, children }, ...more },
+      });
+      await agent("post", {
+        room_id: t.world.site,
+        thread: t.world.threads.footer,
+        text: "Números do mês.",
+        card: card(
+          { title: "Vendas", subtitle: "Quatro meses" },
+          ["bar", "line", "many"],
+          {
+            bar: {
+              type: "Chart",
+              props: {
+                title: "Barras",
+                kind: "bar",
+                data: labels.map((label, i) => ({ label, value: 40 + i * 25 })),
+              },
+            },
+            line: {
+              type: "Chart",
+              props: {
+                title: "Linha",
+                kind: "line",
+                data: labels.map((label, i) => ({ label, value: 90 - i * 15 })),
+              },
+            },
+            many: {
+              type: "Chart",
+              props: {
+                title: "Duas séries",
+                kind: "bar",
+                labels,
+                series: [
+                  { name: "Loja", values: [10, 20, 30, 40] },
+                  { name: "Site", values: [15, 15, 35, 25] },
+                ],
+              },
+            },
+          },
+        ),
+      });
+      await agent("post", {
+        room_id: t.world.site,
+        thread: t.world.threads.footer,
+        text: "Escolha o que fazer.",
+        card: card({ title: "Estado" }, ["s", "x", "t", "d", "a"], {
+          s: { type: "Section", props: { title: "Resumo" } },
+          x: {
+            type: "Text",
+            props: { content: "Tudo pronto para publicar.", style: "bold" },
+          },
+          t: {
+            type: "Table",
+            props: {
+              headers: ["Página", "Página", "Estado"],
+              rows: [
+                ["Preços", "Preços", "pronta"],
+                ["Rodapé", "Preços", "pronta"],
+              ],
+            },
+          },
+          d: { type: "Divider", props: {} },
+          a: { type: "Actions", children: ["b1", "b2"] },
+          b1: {
+            type: "Button",
+            props: { label: "Publicar", style: "primary" },
+          },
+          b2: { type: "Button", props: { label: "Esperar" } },
+        }),
+      });
+      await t.open(
+        `/b/${t.world.site}?t=${t.world.threads.footer}`,
+        "a thread with cards",
+      );
+      await t.step("the charts", () =>
+        message(t, "Números do mês.")
+          .locator("[data-card-series-chart], [data-card-chart]")
+          .first()
+          .scrollIntoViewIfNeeded(),
+      );
+      await t.step("a value in the chart", async () => {
+        const chart = message(t, "Números do mês.")
+          .locator("[data-card-series-chart]")
+          .first();
+        const box = await chart.boundingBox();
+        if (!box) throw new Error("No chart");
+        const x = box.x + box.width / 2,
+          y = box.y + box.height / 2;
+        if (t.phone) await t.page.touchscreen.tap(x, y);
+        else await t.page.mouse.move(x, y, { steps: 3 });
+      });
+      await t.step("the card's button", () =>
+        t.press(
+          message(t, "Escolha o que fazer.")
+            .locator("[data-card-action]")
+            .first(),
+        ),
+      );
+      await t.open(
+        `/b/${t.world.site}?t=${t.world.threads.prices}`,
+        "a card with fields and a table",
+      );
+    },
+  }),
+];

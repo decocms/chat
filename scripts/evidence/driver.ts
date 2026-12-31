@@ -1,0 +1,620 @@
+// One scenario on one build: a browser of its own, a Worker of its own over a fresh copy of the seeded state, the same
+// clock, language and random numbers. After each step it records what a person sees, hears and can do.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type CDPSession,
+  type Locator,
+  type Page,
+  type Request,
+} from "@playwright/test";
+import { person, type Who, PEOPLE } from "./people";
+import type { World } from "./seed";
+import { ORIGIN, type EvidenceServer } from "./server";
+import type { ScriptCoverage } from "./coverage";
+
+export type Profile = {
+  name: string;
+  phone: boolean;
+  dark: boolean;
+  /** Light runs in Portuguese and dark in English, so both languages have evidence. */
+  language: "pt" | "en";
+};
+export const PROFILES: readonly Profile[] = [
+  { name: "desktop-light", phone: false, dark: false, language: "pt" },
+  { name: "desktop-dark", phone: false, dark: true, language: "en" },
+  { name: "phone-light", phone: true, dark: false, language: "pt" },
+  { name: "phone-dark", phone: true, dark: true, language: "en" },
+];
+
+/** What one step left on the screen. */
+export type StepRecord = {
+  name: string;
+  picture: Uint8Array | null;
+  /** The accessible tree: a line for each role, name and state. */
+  tree: string[];
+  focus: string;
+  /** Changes sent to the server: method, path, body. */
+  writes: string[];
+  /** Errors, warnings and failed requests. */
+  console: string[];
+  /** Sum of the layout-shift values during the step. */
+  shift: number;
+  /** The page did not come to rest in time. */
+  restless: boolean;
+  /** The step could not be done: why. */
+  error?: string;
+};
+export type Recording = {
+  steps: StepRecord[];
+  /** Each different read of the server during the scenario. */
+  reads: string[];
+  coverage: ScriptCoverage[];
+};
+
+export type Scenario = {
+  name: string;
+  /** The folders of web/features (or lib/…) that this scenario proves, for the coverage map. */
+  covers: string[];
+  who?: Who;
+  /** Only on this kind of device: the other one does not have the screen. */
+  only?: "desktop" | "phone";
+  /** Only in these profiles. Without it: in all. */
+  profiles?: string[];
+  /** Runs on the build's gallery files, with no Worker. */
+  gallery?: boolean;
+  run(t: Driver): Promise<void>;
+};
+
+export type Driver = {
+  page: Page;
+  phone: boolean;
+  dark: boolean;
+  world: World;
+  /** What another person does at the same time. */
+  as: (who: Who) => ReturnType<typeof person>;
+  /** Opens an address of the app. It is a step. */
+  open(path: string, name?: string): Promise<void>;
+  /** Does something, waits until the page rests, and records it. */
+  step(
+    name: string,
+    action: () => Promise<unknown>,
+    options?: { mask?: Locator[] },
+  ): Promise<void>;
+  /** A tap on a phone, a click on a computer. */
+  press(target: Locator): Promise<void>;
+};
+
+const REST_MS = 250;
+const REST_LIMIT_MS = 9000;
+const ACTION_MS = 12_000;
+/** Heartbeats and measurements: their number depends on the time, not on what the person does. */
+const NOT_COMPARED = /^\/api\/metrics\/|^\/assets\/|^\/sw\.js/;
+/** `POST /api/rpc` methods that only read. */
+const RPC_READS = new Set([
+  "messages.get",
+  "messages.getMany",
+  "messages.list",
+  "events.since",
+  "room.get",
+  "room.agents",
+  "room.here",
+  "scheduled.unsent",
+  "call.get",
+]);
+
+/** Ids of the seeded world keep a name, so a wrong room shows; any other id is new and different in each run. */
+export function normalizer(world: World) {
+  const names: [string, string][] = [];
+  for (const [key, value] of Object.entries(world))
+    if (typeof value === "string") names.push([value, `{${key}}`]);
+    else
+      for (const [name, id] of Object.entries(value))
+        if (typeof id === "string") names.push([id, `{${key}.${name}}`]);
+  return (text: string) => {
+    let out = text;
+    for (const [id, name] of names) out = out.replaceAll(id, name);
+    return out
+      .replace(
+        /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g,
+        "{id}",
+      )
+      .replace(/\b(?:dm|si|g_)?(?=[0-9a-f]*\d)[0-9a-f]{8,40}\b/g, "{id}")
+      .replace(/\b1[89]\d{11}\b/g, "{time}")
+      .replace(/\/assets\/[\w.-]+/g, "/assets/{file}")
+      .replace(/:\d+:\d+(?=\D|$)/g, "");
+  };
+}
+
+type AXValue = { type: string; value?: unknown };
+type AXNode = {
+  nodeId: string;
+  ignored: boolean;
+  role?: AXValue;
+  name?: AXValue;
+  description?: AXValue;
+  value?: AXValue;
+  properties?: { name: string; value: AXValue }[];
+  childIds?: string[];
+  parentId?: string;
+};
+const STATES = new Set([
+  "autocomplete",
+  "busy",
+  "checked",
+  "disabled",
+  "expanded",
+  "focusable",
+  "hasPopup",
+  "invalid",
+  "level",
+  "live",
+  "modal",
+  "multiselectable",
+  "orientation",
+  "pressed",
+  "readonly",
+  "required",
+  "selected",
+  "url",
+  "valuemax",
+  "valuemin",
+  "valuetext",
+]);
+/** Wrappers with no meaning: a person with a screen reader does not meet them. */
+const SILENT = new Set([
+  "generic",
+  "none",
+  "InlineTextBox",
+  "LineBreak",
+  "LayoutTable",
+  "LayoutTableRow",
+  "LayoutTableCell",
+]);
+
+async function accessibleTree(
+  cdp: CDPSession,
+  clean: (text: string) => string,
+): Promise<string[]> {
+  const { nodes } = (await cdp.send("Accessibility.getFullAXTree")) as {
+    nodes: AXNode[];
+  };
+  const byId = new Map(nodes.map((node) => [node.nodeId, node])),
+    out: string[] = [];
+  let text = "",
+    textDepth = 0;
+  const flush = (parentName: string) => {
+    const said = text.replace(/\s+/g, " ").trim();
+    text = "";
+    if (said && said !== parentName)
+      out.push(`${"  ".repeat(textDepth)}text ${JSON.stringify(clean(said))}`);
+  };
+  const visit = (node: AXNode, depth: number, parentName: string) => {
+    const role = String(node.role?.value ?? "");
+    const children = (node.childIds ?? []).flatMap((id) => byId.get(id) ?? []);
+    if (role === "StaticText") {
+      if (!text) textDepth = depth;
+      text += ` ${String(node.name?.value ?? "")}`;
+      return;
+    }
+    const states = (node.properties ?? [])
+      .filter(
+        ({ name, value }) =>
+          STATES.has(name) &&
+          value.value !== undefined &&
+          value.value !== false &&
+          value.value !== "false" &&
+          value.value !== "off" &&
+          value.value !== "",
+      )
+      .map(({ name, value }) => `${name}=${String(value.value)}`)
+      .sort();
+    const name = String(node.name?.value ?? "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (
+      node.ignored ||
+      (SILENT.has(role) && !name && !states.some((s) => s !== "focusable=true"))
+    ) {
+      for (const child of children) visit(child, depth, parentName);
+      return;
+    }
+    flush(parentName);
+    const value = String(node.value?.value ?? ""),
+      description = String(node.description?.value ?? "");
+    out.push(
+      clean(
+        `${"  ".repeat(depth)}${role} ${JSON.stringify(name)}` +
+          (value ? ` value=${JSON.stringify(value)}` : "") +
+          (description ? ` description=${JSON.stringify(description)}` : "") +
+          (states.length ? ` [${states.join(", ")}]` : ""),
+      ).replaceAll(ORIGIN, ""),
+    );
+    for (const child of children) visit(child, depth + 1, name);
+    flush(name);
+  };
+  const root = nodes.find((node) => !node.parentId);
+  if (root) visit(root, 0, "");
+  flush("");
+  return out;
+}
+
+/** Runs in the page before any of its code. */
+export function preparePage({ at, seed }: { at: number; seed: number }) {
+  const RealDate = Date,
+    offset = at - RealDate.now();
+  class EvidenceDate extends RealDate {
+    constructor(...args: [] | [number]) {
+      if (args.length === 0) super(RealDate.now() + offset);
+      else super(...args);
+    }
+    static override now() {
+      return RealDate.now() + offset;
+    }
+  }
+  window.Date = EvidenceDate as DateConstructor;
+  let state = seed;
+  Math.random = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+  const evidence = { shift: 0, changed: performance.now() };
+  Object.assign(window, { __evidence: evidence });
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries())
+      evidence.shift += (entry as unknown as { value: number }).value;
+  }).observe({ type: "layout-shift", buffered: true });
+  new MutationObserver(() => {
+    evidence.changed = performance.now();
+  }).observe(document, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    characterData: true,
+  });
+}
+
+/** True when nothing moves, loads or changes. */
+function pageRests(quiet: number) {
+  const { changed } = (window as unknown as { __evidence: { changed: number } })
+    .__evidence;
+  return (
+    document.readyState === "complete" &&
+    performance.now() - changed > quiet &&
+    document.fonts.status === "loaded" &&
+    [...document.images].every(
+      (image) => image.complete || image.loading === "lazy",
+    ) &&
+    !document.getAnimations().some((animation) => {
+      const end = animation.effect?.getComputedTiming().endTime;
+      return (
+        animation.playState === "running" &&
+        typeof end === "number" &&
+        end < 1e6
+      );
+    })
+  );
+}
+
+/** Which element has the focus, by what a person knows of it. */
+function describeFocus() {
+  const node = document.activeElement;
+  if (!node || node === document.body) return "none";
+  const name =
+    node.getAttribute("aria-label") ??
+    (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement
+      ? node.placeholder
+      : (node.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 80));
+  const hooks = [...node.attributes]
+    .filter(
+      ({ name: key }) =>
+        key.startsWith("data-") && !/^data-(state|bits|melt|value)/.test(key),
+    )
+    .map(({ name: key, value }) => (value ? `${key}=${value}` : key))
+    .sort();
+  const range =
+    node instanceof HTMLTextAreaElement ||
+    (node instanceof HTMLInputElement && node.type === "text")
+      ? ` caret=${node.selectionStart}-${node.selectionEnd}`
+      : "";
+  return `${node.tagName.toLowerCase()} ${JSON.stringify(name)} ${hooks.join(" ")}${range}${node.matches(":focus-visible") ? " visible" : ""}`;
+}
+
+function describeRequest(request: Request, clean: (text: string) => string) {
+  const url = new URL(request.url());
+  if (url.origin !== ORIGIN)
+    return { write: false, text: `outside ${url.host}${url.pathname}` };
+  if (NOT_COMPARED.test(url.pathname)) return null;
+  const path = clean(url.pathname + url.search),
+    body = request.postData() ?? "";
+  if (request.method() === "GET") return { write: false, text: `GET ${path}` };
+  if (url.pathname === "/api/rpc") {
+    try {
+      const call = JSON.parse(body) as { method?: string };
+      if (call.method && RPC_READS.has(call.method))
+        return { write: false, text: `rpc ${call.method}` };
+    } catch {
+      // A body that is not JSON is compared as it is.
+    }
+  }
+  const type = request.headers()["content-type"] ?? "";
+  return {
+    write: true,
+    text: `${request.method()} ${path} ${
+      /json|text|urlencoded/.test(type)
+        ? clean(body)
+            // JSON-RPC ids count the calls of the tab, reads too.
+            .replace(/"id":(?:\d+|"r-\d+")/, '"id":0')
+        : `(${body.length ? type : "empty"})`
+    }`,
+  };
+}
+
+/** A browser for one build. Both builds have the same address in it. */
+export function launchBrowser(port?: number) {
+  // The runner has no display, and no part of the browser's own update or metrics service is wanted.
+  return chromium.launch({
+    args: [
+      ...(port
+        ? [`--host-resolver-rules=MAP 127.0.0.1:8797 127.0.0.1:${port}`]
+        : []),
+      "--disable-gpu",
+      "--disable-lcd-text",
+      "--font-render-hinting=none",
+      "--force-color-profile=srgb",
+      "--use-fake-device-for-media-stream",
+      "--use-fake-ui-for-media-stream",
+    ],
+  });
+}
+
+export async function openContext(
+  browser: Browser,
+  profile: Profile,
+  who: Who,
+): Promise<BrowserContext> {
+  const context = await browser.newContext({
+    viewport: profile.phone
+      ? { width: 390, height: 844 }
+      : { width: 1280, height: 800 },
+    isMobile: profile.phone,
+    hasTouch: profile.phone,
+    ...(profile.phone
+      ? {
+          userAgent:
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+        }
+      : {}),
+    locale: profile.language === "pt" ? "pt-BR" : "en-US",
+    timezoneId: "America/Sao_Paulo",
+    colorScheme: profile.dark ? "dark" : "light",
+    reducedMotion: "reduce",
+    serviceWorkers: "block",
+    permissions: ["clipboard-read", "clipboard-write", "microphone", "camera"],
+  });
+  context.setDefaultTimeout(ACTION_MS);
+  await context.addCookies([
+    { name: "vb_lang", value: profile.language, url: ORIGIN },
+    {
+      name: "dev_as",
+      value: encodeURIComponent(PEOPLE[who]),
+      url: ORIGIN,
+    },
+  ]);
+  // Nothing leaves the machine; the look for a local agent runner is one of these requests.
+  await context.route(
+    (url) => url.origin !== ORIGIN,
+    (route) => route.abort("blockedbyclient"),
+  );
+  return context;
+}
+
+export async function record(options: {
+  scenario: Scenario;
+  profile: Profile;
+  /** Null for a gallery scenario. */
+  server: EvidenceServer | null;
+  build: string;
+  world: World;
+  at: number;
+  withCoverage: boolean;
+}): Promise<Recording> {
+  const { scenario, profile, server, world, at } = options,
+    clean = normalizer(world),
+    steps: StepRecord[] = [],
+    reads = new Set<string>();
+  const browser = await launchBrowser(server?.port);
+  let context: BrowserContext | undefined;
+  let scripts: ScriptCoverage[] = [];
+  try {
+    context = await openContext(browser, profile, scenario.who ?? "ana");
+    if (server) await server.clock(at);
+    else
+      await context.route(`${ORIGIN}/**`, async (route) => {
+        const file = Bun.file(
+          join(
+            options.build,
+            "gallery",
+            decodeURIComponent(new URL(route.request().url()).pathname),
+          ),
+        );
+        if (await file.exists())
+          await route.fulfill({
+            contentType: file.type,
+            body: Buffer.from(await file.arrayBuffer()),
+          });
+        else await route.fulfill({ status: 404, body: "" });
+      });
+    await context.addInitScript(preparePage, { at, seed: 7 });
+    const page = await context.newPage();
+    let waiting = 0,
+      lastRequest = 0,
+      writes: string[] = [],
+      messages: string[] = [];
+    page.on("request", (request) => {
+      if (
+        request.url().startsWith("data:") ||
+        request.url().startsWith("blob:")
+      )
+        return;
+      waiting++;
+      lastRequest = performance.now();
+      const described = describeRequest(request, clean);
+      if (!described) return;
+      if (described.write) writes.push(described.text);
+      else reads.add(described.text);
+    });
+    const finished = () => {
+      waiting = Math.max(0, waiting - 1);
+      lastRequest = performance.now();
+    };
+    page.on("requestfinished", finished);
+    page.on("requestfailed", finished);
+    page.on("response", (response) => {
+      const url = new URL(response.url());
+      if (response.status() >= 400 && url.origin === ORIGIN)
+        messages.push(
+          `HTTP ${response.status()} ${response.request().method()} ${clean(url.pathname)}`,
+        );
+    });
+    page.on("console", (message) => {
+      if (
+        (message.type() === "error" || message.type() === "warning") &&
+        // The responses above say this, with the method.
+        !message.text().startsWith("Failed to load resource")
+      )
+        messages.push(
+          `${message.type()}: ${clean(message.text()).slice(0, 400)}`,
+        );
+    });
+    page.on("pageerror", (error) =>
+      messages.push(`uncaught: ${clean(`${error.name}: ${error.message}`)}`),
+    );
+    const cdp = await context.newCDPSession(page);
+    if (options.withCoverage)
+      await page.coverage.startJSCoverage({ resetOnNavigation: false });
+
+    const rest = async () => {
+      const until = performance.now() + REST_LIMIT_MS;
+      while (performance.now() < until) {
+        if (
+          waiting === 0 &&
+          performance.now() - lastRequest > REST_MS &&
+          (await page.evaluate(pageRests, REST_MS).catch(() => false))
+        )
+          return false;
+        await Bun.sleep(40);
+      }
+      return true;
+    };
+    const step: Driver["step"] = async (name, action, extra) => {
+      const entry: StepRecord = {
+        name,
+        picture: null,
+        tree: [],
+        focus: "",
+        writes: [],
+        console: [],
+        shift: 0,
+        restless: false,
+      };
+      steps.push(entry);
+      writes = entry.writes;
+      messages = entry.console;
+      try {
+        await action();
+      } catch (error) {
+        entry.error = clean(
+          (error instanceof Error ? error.message : String(error))
+            // Playwright's colors and its log of attempts, whose number depends on the time.
+            .replace(/\u001b\[\d+m/g, "")
+            .split("\nCall log:")[0]!,
+        ).slice(0, 600);
+      }
+      entry.restless = await rest();
+      entry.picture = await page.screenshot({
+        animations: "disabled",
+        caret: "hide",
+        scale: "css",
+        ...(extra?.mask ? { mask: extra.mask } : {}),
+      });
+      entry.tree = await accessibleTree(cdp, clean);
+      entry.focus = clean(await page.evaluate(describeFocus));
+      entry.shift = await page.evaluate(() => {
+        const evidence = (
+          window as unknown as { __evidence: { shift: number } }
+        ).__evidence;
+        const { shift } = evidence;
+        evidence.shift = 0;
+        return Math.round(shift * 1000) / 1000;
+      });
+      entry.writes.sort();
+      entry.console.sort();
+      if (entry.error) throw new StepFailed(name);
+    };
+    const driver: Driver = {
+      page,
+      phone: profile.phone,
+      dark: profile.dark,
+      world,
+      as: (who) => {
+        if (!server) throw new Error("A gallery scenario has no people");
+        return person(server.port, who);
+      },
+      step,
+      open: (path, name = `open ${clean(path)}`) =>
+        step(name, () => page.goto(ORIGIN + path)),
+      press: async (target) => {
+        await (profile.phone ? target.tap() : target.click());
+      },
+    };
+    try {
+      await scenario.run(driver);
+    } catch (error) {
+      // The failed step says why. Anything else is a mistake of the scenario itself.
+      if (!(error instanceof StepFailed)) {
+        steps.push({
+          name: "(the scenario's script)",
+          picture: null,
+          tree: [],
+          focus: "",
+          writes: [],
+          console: [],
+          shift: 0,
+          restless: false,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    if (options.withCoverage)
+      scripts = (await page.coverage.stopJSCoverage())
+        .filter(({ url }) => url.startsWith(`${ORIGIN}/assets/`))
+        .map(({ url, functions }) => ({
+          file: url.slice(ORIGIN.length + 1),
+          ranges: functions.flatMap((fn) => fn.ranges),
+        }));
+  } finally {
+    await context?.close().catch(() => {});
+    await browser.close();
+  }
+  return { steps, reads: [...reads].sort(), coverage: scripts };
+}
+
+class StepFailed extends Error {}
+
+/** Where a build has its files, checked early so a wrong folder does not look like a broken app. */
+export function requireBuild(folder: string) {
+  for (const file of [
+    "build.json",
+    "worker/worker.js",
+    "dist/index.html",
+    "stories.json",
+  ])
+    if (!existsSync(join(folder, file)))
+      throw new Error(`${folder} is not a build of prepare.ts: no ${file}`);
+}

@@ -1,0 +1,369 @@
+import type { Driver } from "../driver";
+import { arrives, field, openPane, scenario, see } from "./tools";
+
+const pills = async (t: Driver) => {
+  const all = t.page.locator("[data-list-pill]:visible");
+  const names = await all.evaluateAll((nodes) =>
+    nodes.map((node) => node.getAttribute("data-list-pill")!),
+  );
+  for (const name of [...new Set(names)])
+    await t.step(`the list "${name}"`, () =>
+      t.press(see(t, `[data-list-pill="${name}"]`)),
+    );
+};
+
+export default [
+  scenario({
+    name: "inbox",
+    covers: [
+      "features/application",
+      "features/home",
+      "features/smart-inbox",
+      "features/list-pills",
+      "features/waits",
+      "features/state",
+      "features/navigation",
+    ],
+    async run(t) {
+      await t.open("/");
+      await pills(t);
+      await t.step("open a thread", async () => {
+        const all = see(t, "[data-list-pill]");
+        if (await all.count()) await t.press(all);
+        await t.press(
+          t.page
+            .locator(
+              ":is([data-thread-inbox-row], [data-inbox-row], [data-inbox-open]):visible",
+            )
+            .filter({ hasText: /Página de preços/ })
+            .first(),
+        );
+        await arrives(t, "O preço anual está certo?");
+      });
+      await t.step("back", () => t.page.goBack());
+      await t.step("forward", () => t.page.goForward());
+    },
+  }),
+  scenario({
+    name: "phone tabs",
+    only: "phone",
+    covers: [
+      "features/home",
+      "features/app-navigation",
+      "features/user-center",
+      "features/account",
+    ],
+    async run(t) {
+      await t.open("/");
+      const tabs = await t.page
+        .locator("[data-phone-tab]:visible")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => node.getAttribute("data-phone-tab")!),
+        );
+      for (const tab of tabs)
+        await t.step(`the tab "${tab}"`, () =>
+          t.press(see(t, `[data-phone-tab="${tab}"]`)),
+        );
+      await t.step("close it", () => t.page.keyboard.press("Escape"));
+      await t.open("/", "home again");
+      await t.step("the + button", () =>
+        t.press(see(t, "[data-home-fab] button, button[data-home-fab]")),
+      );
+      await t.step("Escape closes it", () => t.page.keyboard.press("Escape"));
+      await t.step("search", () =>
+        t.press(see(t, "[data-home-search] input, input[data-home-search]")),
+      );
+      await t.step("search a room", async () => {
+        await t.page.keyboard.type("Loja");
+        await t.page.waitForTimeout(600);
+      });
+    },
+  }),
+  scenario({
+    name: "phone room bar",
+    only: "phone",
+    covers: ["features/room-shell", "features/room-layout", "features/chat"],
+    async run(t) {
+      await t.open(`/b/${t.world.site}?t=${t.world.threads.prices}`);
+      const items = await t.page
+        .locator("[data-phone-thread-item]:visible")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => node.getAttribute("data-phone-thread-item")!),
+        );
+      for (const item of items.filter((name) => name !== "inbox"))
+        await t.step(`the bar's "${item}"`, () =>
+          t.press(see(t, `[data-phone-thread-item="${item}"]`)),
+        );
+      await t.open(`/b/${t.world.site}`, "the room");
+      await t.step("the ⋮ menu", () =>
+        t.press(see(t, "[data-room-bar] [data-phone-more]")),
+      );
+      await t.step("close the menu", () => t.page.keyboard.press("Escape"));
+      await t.step("back to the list", () =>
+        t.press(see(t, "[data-phone-back]")),
+      );
+    },
+  }),
+  scenario({
+    name: "rail",
+    only: "desktop",
+    covers: ["features/app-navigation", "features/rooms"],
+    async run(t) {
+      await t.open(`/b/${t.world.site}`);
+      const room = see(
+        t,
+        `[data-view="room-navigation"] [data-room-id="${t.world.shop}"]`,
+      );
+      await t.step("point at a room", () => room.hover());
+      await t.step("the room's menu", () => room.click({ button: "right" }));
+      await t.step("Escape closes the menu", () =>
+        t.page.keyboard.press("Escape"),
+      );
+      await t.step("open the room", () => room.click());
+      await t.step("hide the threads", () =>
+        see(t, "[data-threads-toggle]").click(),
+      );
+      await t.step("walk with Tab", async () => {
+        for (let i = 0; i < 6; i++) await t.page.keyboard.press("Tab");
+      });
+    },
+  }),
+  scenario({
+    name: "side panel",
+    only: "desktop",
+    covers: [
+      "features/room-shell",
+      "features/room-layout",
+      "features/documents",
+      "features/people",
+      "features/apps",
+    ],
+    async run(t) {
+      await t.open(`/b/${t.world.site}`);
+      for (const pane of ["people", "files", "doc", "apps", "reminders"])
+        await t.step(`open ${pane}`, () => openPane(t, pane));
+      await t.step("close the panel", () =>
+        see(t, "[data-side-panel-close]").click(),
+      );
+    },
+  }),
+  scenario({
+    name: "search",
+    covers: ["features/app-navigation"],
+    async run(t) {
+      await t.open(`/b/${t.world.site}`);
+      await t.step("open with the keyboard", async () => {
+        await see(t, "[data-composer] textarea").focus();
+        await t.page.keyboard.press("ControlOrMeta+KeyK");
+        await see(t, "[data-search]").waitFor();
+      });
+      await t.step("type a word", async () => {
+        await t.page.keyboard.type("preço");
+        await t.page
+          .locator("[data-search-row]")
+          .filter({ hasText: /preços/i })
+          .first()
+          .waitFor();
+        await t.page.waitForTimeout(700);
+      });
+      await t.step("arrow down", () => t.page.keyboard.press("ArrowDown"));
+      await t.step("nothing found", async () => {
+        await see(t, "[data-search] input").fill("zzzzzz");
+        await t.page.waitForTimeout(700);
+      });
+      await t.step("Escape gives the focus back", async () => {
+        await t.page.keyboard.press("Escape");
+        await t.page.keyboard.press("Escape").catch(() => {});
+        await t.page.locator("[data-search]").waitFor({ state: "hidden" });
+      });
+      await t.step("open a result", async () => {
+        await t.page.keyboard.press("ControlOrMeta+KeyK");
+        await see(t, "[data-search]").waitFor();
+        await t.page.keyboard.type("Loja");
+        const row = t.page
+          .locator("[data-search-row]")
+          .filter({ hasText: /Loja virtual/ })
+          .first();
+        await row.waitFor();
+        await t.page.waitForTimeout(700);
+        await t.press(row);
+        await t.page.waitForURL(new RegExp(t.world.shop));
+      });
+    },
+  }),
+  scenario({
+    name: "search in the room",
+    covers: ["features/chat", "features/room-shell"],
+    async run(t) {
+      await t.open(`/b/${t.world.site}`);
+      await t.step("open the search", async () => {
+        if (t.phone) await t.press(see(t, "[data-phone-search]"));
+        else await openPane(t, "search");
+        await see(
+          t,
+          "[data-room-search-field] input, input[data-room-search-field]",
+        ).waitFor();
+      });
+      await t.step("search a word", async () => {
+        await see(
+          t,
+          "[data-room-search-field] input, input[data-room-search-field]",
+        ).fill("reunião");
+        await see(t, "[data-search-hit]").waitFor();
+      });
+      await t.step("open a result", () => t.press(see(t, "[data-search-hit]")));
+    },
+  }),
+  scenario({
+    name: "files",
+    covers: ["features/files", "features/file-viewer"],
+    async run(t) {
+      await t.open(`/b/${t.world.site}`);
+      const { files } = t.world;
+      await t.step("the files", async () => {
+        await openPane(t, "files");
+        await see(t, '[data-view="files"] [data-file-id]').waitFor();
+      });
+      for (const [name, id] of Object.entries(files)) {
+        await t.step(`open the ${name}`, async () => {
+          await t.press(see(t, `[data-view="files"] [data-file-id="${id}"]`));
+          await t.page
+            .locator("[data-file-viewer]:visible, [data-side-file]:visible")
+            .first()
+            .waitFor();
+          await t.page.waitForTimeout(500);
+        });
+        await t.step(`go back from the ${name}`, async () => {
+          await t.page.goBack();
+          await t.page.waitForTimeout(300);
+          if (!(await t.page.locator('[data-view="files"]:visible').count()))
+            await openPane(t, "files");
+        });
+      }
+    },
+  }),
+  scenario({
+    name: "people",
+    covers: ["features/people", "features/profile"],
+    async run(t) {
+      await t.open(`/b/${t.world.site}`);
+      await t.step("the people", async () => {
+        await openPane(t, "people");
+        await see(t, "[data-pane-people]").waitFor();
+      });
+      await t.step("a person's card", () =>
+        t.press(
+          see(t, '[data-pane-people] [data-person="bruno@example.test"]'),
+        ),
+      );
+      await t.step("Escape closes the card", () =>
+        t.page.keyboard.press("Escape"),
+      );
+      await t.step("invite", async () => {
+        await t.press(see(t, "[data-room-invite-button]"));
+        await see(t, "[data-invite-dialog]").waitFor();
+      });
+      await t.step("a wrong email", async () => {
+        await see(t, "[data-invite-input]").fill("não é um email");
+        await t.page.keyboard.press("Enter");
+      });
+    },
+  }),
+  scenario({
+    name: "agents",
+    covers: ["features/agents", "features/profile"],
+    async run(t) {
+      await t.open(`/b/${t.world.site}`);
+      if (t.phone)
+        await t.step("the people and agents", () => openPane(t, "people"));
+      const foot = see(t, "[data-agent-foot]");
+      await t.step("my agents", () => foot.scrollIntoViewIfNeeded());
+      await t.step("add an agent", () => t.press(see(t, "[data-agent-new]")));
+      await t.step("Escape closes it", () => t.page.keyboard.press("Escape"));
+    },
+  }),
+  scenario({
+    name: "settings",
+    covers: [
+      "features/account",
+      "features/profile",
+      "features/agents",
+      "features/notifications",
+      "features/pwa",
+    ],
+    async run(t) {
+      await t.open("/settings");
+      // A section counts as seen after one second: wait for it, so its request is always in the step.
+      const seen = () => t.page.waitForTimeout(1500);
+      const headings = await t.page
+        .locator("[data-account] section[id]")
+        .count();
+      for (let index = 0; index < headings; index++)
+        await t.step(`scroll to section ${index + 1}`, async () => {
+          await t.page
+            .locator("[data-account] section[id]")
+            .nth(index)
+            .evaluate((node) => node.scrollIntoView({ block: "start" }));
+          await seen();
+        });
+      await t.step("change the name", async () => {
+        const name = t.page.locator("[data-account] input:visible").first();
+        await name.fill("Ana L.");
+        await t.page.keyboard.press("Enter");
+        await seen();
+      });
+      await t.step("turn a switch", async () => {
+        await t.press(see(t, "[data-auto-approve-setting] [role=switch]"));
+        await seen();
+      });
+    },
+  }),
+  scenario({
+    name: "new things",
+    covers: ["features/app-navigation", "features/rooms"],
+    async run(t) {
+      await t.open("/");
+      const create = async () => {
+        if (t.phone)
+          await t.press(
+            see(t, "[data-home-fab] button, button[data-home-fab]"),
+          );
+      };
+      if (!t.phone) {
+        await t.step("a new room", () => see(t, "[data-new-room]").click());
+        await t.step("its name", () => t.page.keyboard.type("Sala do teste"));
+        await t.step("Escape closes it", () => t.page.keyboard.press("Escape"));
+      } else await t.step("the sheet", create);
+      await t.open(`/b/${t.world.site}`, "a room");
+      if (!t.phone)
+        await t.step("a new thread", () =>
+          see(t, "[data-room-new-thread-open]").click(),
+        );
+    },
+  }),
+  scenario({
+    name: "other pages",
+    covers: ["features/auth", "features/rooms", "features/profile"],
+    async run(t) {
+      await t.open("/archived", "archived rooms");
+      await t.open("/login?out=1&next=/", "sign in");
+      await t.open("/b/000000000000", "a room that does not exist");
+      await t.open("/u/bruno-reis", "a public profile");
+    },
+  }),
+  scenario({
+    name: "requests",
+    who: "davi",
+    covers: ["features/app-navigation", "features/welcome"],
+    async run(t) {
+      await t.open("/", "home of a person with one room");
+      await t.open(`/b/${t.world.site}`, "a room that asked for access");
+      await t.open(`/b/${t.world.invited}`, "my room");
+      await t.step("write", async () => {
+        await field(t).fill("Olá!");
+        await t.press(see(t, "[data-composer-send]"));
+        await arrives(t, "Olá!");
+      });
+    },
+  }),
+];
