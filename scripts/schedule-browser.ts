@@ -501,8 +501,27 @@ try {
           await expect(sheet(page)).toBeVisible();
           await look("4-custom");
           await check("[data-schedule-dialog]");
-          await press("[aria-current=date]");
+          const picker = sheet(page).locator("[data-schedule-picker]");
+          const today = picker.locator("[aria-current=date]");
+          await expect(
+            picker.locator("[data-schedule-day][aria-pressed=true]"),
+          ).toBeVisible();
+          // At the end of the month, tomorrow is in the next month.
+          if ((await today.count()) === 0) {
+            const previous = picker.getByRole("button", {
+              name: "Mês anterior",
+              exact: true,
+            });
+            await (device === "phone" ? previous.tap() : previous.click());
+          }
+          await (device === "phone" ? today.tap() : today.click());
           await sheet(page).locator("input[type=time]").fill("00:00");
+          await expect(picker.locator("[data-schedule-note]")).toHaveText(
+            "Esse horário já passou",
+          );
+          await expect(
+            picker.locator("[data-schedule-confirm]"),
+          ).toBeDisabled();
           await look("4b-past");
           await check("[data-schedule-dialog]");
           await page.keyboard.press("Escape");
