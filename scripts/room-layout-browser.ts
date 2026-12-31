@@ -813,7 +813,7 @@ try {
       );
     const press = (x: number, y: number) =>
       phone ? at.touchscreen.tap(x, y) : at.mouse.click(x, y);
-    /** The icon, the title, the empty middle, "Atualizar" and the row's corners. */
+    /** The icon, the title, the empty space beside the title, "Atualizar" and the row's corners. */
     const everywhere = async () => {
       const box = (await row.boundingBox())!;
       assert(box.height >= 44, `the update row is ${box.height}px tall`);
@@ -821,7 +821,7 @@ try {
         spots = [
           [box.x + 24, middle],
           [box.x + 70, middle - 12],
-          [box.x + box.width - 100, middle],
+          [box.x + box.width - 100, box.y + 10],
           [box.x + box.width - 40, middle],
           [box.x + 6, box.y + 6],
           [box.x + box.width - 6, box.y + box.height - 6],
