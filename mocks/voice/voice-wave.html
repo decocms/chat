@@ -105,6 +105,7 @@ section>p{max-width:68ch;margin-top:4px}
 .vp .ib.pri{width:40px;height:40px}
 .ph .vp{grid-template-columns:44px minmax(0,1fr)}
 .ph .vp .ib.pri{width:44px;height:44px}
+.scrub:focus-visible{outline-offset:-2px}
 .scrub{position:relative;height:40px;min-width:0;cursor:pointer;touch-action:pan-y;border-radius:10px}
 .ph .scrub{height:44px}
 .meta{grid-column:2;display:flex;align-items:center;gap:6px;height:20px;font-size:12px;line-height:16px;color:color-mix(in oklab,var(--foreground) 75%,transparent)}
@@ -136,8 +137,8 @@ section>p{max-width:68ch;margin-top:4px}
 .vo svg.w .off{fill:color-mix(in oklab,var(--muted-foreground) 75%,transparent)}
 .mcmp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;margin-top:16px}
 .mcmp .vm{margin:0}
-.mcmp .lab{grid-column:1/-1;font-size:12px;line-height:16px;color:var(--muted-foreground);margin-top:8px}
-.mcmp .hd{font-weight:600}
+.mcmp .lab{grid-column:1/-1;margin-top:8px}
+.mcmp .cap{margin-bottom:6px}
 
 .notes{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 28px;margin-top:16px}
 .notes p{margin-top:2px;color:var(--muted-foreground)}
@@ -155,7 +156,6 @@ section>p{max-width:68ch;margin-top:4px}
  .phase input{flex:1;min-width:0}
  .btn{height:40px}
  .mcmp{grid-template-columns:minmax(0,1fr)}
- .mcmp .hd.b{display:none}
 }
 @media(prefers-reduced-motion:reduce){.time i{animation:none}.msg,.ib{transition:none}.spin{animation-duration:1.5s}}
 </style>
@@ -167,12 +167,12 @@ section>p{max-width:68ch;margin-top:4px}
  <button class="btn" id="theme" type="button"></button></div>
 
  <section aria-labelledby="s1"><h2 id="s1">A onda enquanto você fala</h2>
-  <p class="mut">Os dois lados recebem o mesmo sinal. À esquerda, o cálculo que está no app hoje.</p>
+  <p class="mut">Hoje e Proposta recebem o mesmo sinal. Hoje usa o cálculo que está no app.</p>
   <div class="tools">
    <button class="btn" id="run" type="button"></button>
    <button class="btn" id="slow" type="button" aria-pressed="false">Câmera lenta</button>
    <button class="btn" id="mic" type="button" aria-pressed="false"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#microphone-01"/></svg><span>Usar meu microfone</span></button>
-   <label class="phase"><span>Defasagem de hoje <span class="tn" id="phv">40 ms</span></span><input id="ph" type="range" min="0" max="95" step="5" value="40"></label>
+   <label class="phase"><span>Defasagem de hoje <span class="tn" id="phv">15 ms</span></span><input id="ph" type="range" min="0" max="95" step="5" value="15"></label>
   </div>
   <p class="note mut" id="msg" role="status"></p>
   <div class="cmp" id="cmp">
@@ -193,7 +193,7 @@ section>p{max-width:68ch;margin-top:4px}
 
  <section aria-labelledby="s3"><h2 id="s3">A mensagem: hoje e proposta</h2>
   <p class="mut">As mesmas gravações, com os mesmos 64 níveis que o app já salva. Dar play em um lado toca os dois.</p>
-  <div class="mcmp" id="mc"><div class="hd">Hoje</div><div class="hd b">Proposta</div></div>
+  <div class="mcmp" id="mc"></div>
  </section>
 
  <section aria-labelledby="s4"><h2 id="s4">O que muda</h2>
@@ -472,13 +472,13 @@ function chat(host,opts){
 const barHtml=`<div class="box"><div class="row"><div class="bar"><span class="time tn" role="timer"><i></i><span class="tc">0:00</span></span><div class="live" aria-hidden="true"></div></div></div></div>`;
 $("#old").innerHTML=$("#new").innerHTML=barHtml;
 const old=new Today($("#old .live")),take=new Take(0),ns=new Surface($("#new .live")),mo=new Meter($("#mo")),mn=new Meter($("#mn"));
-let running=true,rate=1,phase=40;
+let running=true,rate=1,phase=15;
 function restart(){old.reset();take.reset();mo.reset();mn.reset()}
 const runUp=()=>{$("#run").innerHTML=icon(running?"app-pause":"play",16,true)+`<span>${running?"Pausar":"Continuar"}</span>`};runUp();
 $("#run").onclick=()=>{running=!running;runUp()};
 $("#slow").onclick=e=>{rate=rate===1?.15:1;e.currentTarget.setAttribute("aria-pressed",String(rate!==1))};
 $("#ph").oninput=e=>{phase=+e.target.value;put($("#phv"),`${phase} ms`);restart()};
-const BASE="Voz de exemplo. A defasagem é o atraso entre o relógio e o leitor do microfone: no app ela muda a cada gravação.";
+const BASE="Voz de exemplo. A defasagem é a distância entre o relógio e a leitura do microfone. Com o gravador do app no Chrome, medimos 2 a 16 ms no começo e até 91 ms depois de pausar e continuar.";
 const say=t=>put($("#msg"),t);say(BASE);
 function micOff(t=BASE){if(mic){mic.stream.getTracks().forEach(x=>x.stop());mic.ctx.close();mic=null}$("#mic").setAttribute("aria-pressed","false");put($("#mic span"),"Usar meu microfone");$("#slow").disabled=false;say(t);restart()}
 $("#mic").onclick=async()=>{
@@ -492,7 +492,7 @@ $("#mic").onclick=async()=>{
 
 /* ---------- theme ---------- */
 const root=document.documentElement,isDark=()=>root.dataset.theme?root.dataset.theme==="dark":darkQ.matches;
-function themeUp(){const d=isDark();$("#theme").innerHTML=icon(d?"sun":"moon-01")+`<span>${d?"Tema claro":"Tema escuro"}</span>`;readInk()}
+function themeUp(){const d=isDark();$("#theme").innerHTML=icon(d?"sun":"moon-01")+`<span>${d?"Claro":"Escuro"}</span>`;$("#theme").setAttribute("aria-label",d?"Claro: mudar para o tema claro":"Escuro: mudar para o tema escuro");readInk()}
 $("#theme").onclick=()=>{root.dataset.theme=isDark()?"light":"dark"};
 new MutationObserver(themeUp).observe(root,{attributes:true,attributeFilter:["data-theme","class"]});darkQ.addEventListener("change",themeUp);
 
@@ -502,7 +502,8 @@ await readClip().catch(()=>{});
 chat($("#fd"),{phone:false,offset:0,start:7200});
 chat($("#fp"),{phone:true,offset:0,start:4300});
 {const pad=make(`<div class="foot" style="padding-top:128px"></div>`);$("#fh").append(pad);new Composer(pad,{phone:true,offset:0,start:3000,forever:true})}
-for(const[t,m]of[["Curta",{ms:2600,wave:pack(SPEECH.slice(0,2600)),from:0}],["Normal",{ms:LOOP,wave:pack(SPEECH),from:0}],["Longa",{ms:277000,wave:wav(277,5)}]]){m.who="Marina";const n=card(m);$("#mc").append(make(`<div class="lab">${t}</div>`),oldCard(m.play),n)}
+const side=(t,c)=>{const d=make(`<div><p class="cap">${t}</p></div>`);d.append(c);return d};
+for(const[t,m]of[["Curta",{ms:2600,wave:pack(SPEECH.slice(0,2600)),from:0}],["Normal",{ms:LOOP,wave:pack(SPEECH),from:0}],["Longa",{ms:277000,wave:wav(277,5)}]]){m.who="Marina";const n=card(m);$("#mc").append(make(`<h3 class="lab">${t}</h3>`),side("Hoje",oldCard(m.play)),side("Proposta",n))}
 themeUp();restart()}
 build();
 
