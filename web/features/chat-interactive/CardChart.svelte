@@ -48,7 +48,7 @@
         data-card-chart-legend
         class="flex flex-wrap gap-x-3 gap-y-1 text-xs"
       >
-        {#each view.series as series}<span
+        {#each view.series as series, index (index)}<span
             class="inline-flex items-center gap-1"
             ><svg
               viewBox="0 0 10 10"
@@ -64,7 +64,7 @@
           data-card-chart-axis
           class="flex h-28 flex-col justify-between text-xs tabular-nums text-muted-foreground"
         >
-          {#each view.axis as label}<span>{label}</span>{/each}
+          {#each view.axis as label, index (index)}<span>{label}</span>{/each}
         </div>
         <svg
           aria-label={chart.title || vb.t("Gráfico")}
@@ -73,7 +73,7 @@
           preserveAspectRatio="none"
           class="h-28 w-full overflow-visible"
         >
-          {#each [0, 50, 100] as y}<line
+          {#each [0, 50, 100] as y (y)}<line
               x1="0"
               x2="300"
               y1={y}
@@ -82,7 +82,7 @@
               stroke-width="1"
               class="text-border"
             />{/each}
-          {#each view.series as series}<polyline
+          {#each view.series as series, index (index)}<polyline
               points={series.points}
               fill="none"
               stroke="currentColor"
@@ -91,7 +91,7 @@
               stroke-linejoin="round"
               class={series.color}
             />{/each}
-          {#each view.hits as hit}<rect
+          {#each view.hits as hit, index (index)}<rect
               x={hit.x}
               y="0"
               width={hit.width}
@@ -107,7 +107,7 @@
           >{/if}<span>{view.labels.at(-1)}</span>
       </div>
     {:else}
-      {#each view.labels as label, index}<div
+      {#each view.labels as label, index (index)}<div
           class="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] items-center gap-2 text-xs"
         >
           <span class="whitespace-pre-wrap break-words">{label}</span>
@@ -118,7 +118,7 @@
             aria-label={view.hits[index].title}
             class={view.series.length > 2 ? "h-8 w-full" : "h-4 w-full"}
           >
-            {#each view.series as series, seriesIndex}<rect
+            {#each view.series as series, seriesIndex (seriesIndex)}<rect
                 x="0"
                 y={seriesIndex * 8}
                 width={series.bars[index]}

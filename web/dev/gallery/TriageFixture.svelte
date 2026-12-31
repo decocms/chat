@@ -399,9 +399,15 @@
       files: [{ id: "f2", name: "precos.pdf", type: "application/pdf" }],
     },
   };
+  const today = new Date();
   const message = {
     id: 1,
-    ts: new Date().setHours(8, 0, 0, 0),
+    ts: new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate(),
+      8,
+    ).getTime(),
     author: "ai",
     text: "",
   } as unknown as Message;

@@ -244,12 +244,13 @@
   const roomInboxView = roomInbox.state;
   /** The threads of this room dismissed as drawn: a dismissal a moment ago, from any list, too. */
   const roomFacts = untrack(() => services.personal.facts);
-  const roomDismissed = $derived.by(() => {
-    const out = new Set<string>();
-    for (const one of $roomFacts.conversations.values())
-      if (one.room === captured.roomId && one.dismissed) out.add(one.thread);
-    return out;
-  });
+  const roomDismissed = $derived(
+    new Set(
+      [...$roomFacts.conversations.values()]
+        .filter((one) => one.room === captured.roomId && one.dismissed)
+        .map((one) => one.thread),
+    ),
+  );
   // Read with the room, on a phone too, so its threads panel opens with rows.
   const canShowRoomInbox = $derived(
     !conversation &&

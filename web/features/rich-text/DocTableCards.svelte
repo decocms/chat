@@ -51,7 +51,7 @@
   </div>
   {#if view === "cards"}
     <ul class="m-0 grid list-none gap-2 p-0">
-      {#each shape.rows as row, index}
+      {#each shape.rows as row, index (index)}
         <li
           data-doc-table-card
           class={cardVariants({ size: "flush", class: "min-w-0" })}
@@ -68,7 +68,7 @@
             <dl
               class="m-0 grid grid-cols-[minmax(0,6rem)_minmax(0,1fr)] gap-x-3 gap-y-1"
             >
-              {#each shape.labels.slice(1) as label, column}
+              {#each shape.labels.slice(1) as label, column (column)}
                 <dt
                   class="min-w-0 text-xs leading-5 break-words text-muted-foreground select-none"
                 >

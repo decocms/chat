@@ -10797,3 +10797,18 @@ an image somewhere else.
 - Risk: low to medium. The list's search was visible without a tap; now it is one tap away.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-31 · ci/svelte-lint · How the Svelte linter's findings were fixed
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked to add the Svelte team's linter and to fix all its findings. The request does not choose the packages, the keys or the shape of each fix.
+- Decision:
+  - The new dev dependencies are `eslint`, `eslint-plugin-svelte` and `@typescript-eslint/parser`, with exact versions. The check is one more gate of `check:ci` (`check:svelte-lint`). It uses the recommended rules and has no baseline.
+  - A list gets its key from its data when the data is unique (a card's element id, an email, a method, a URL). A list whose entries can repeat gets its position as the key: table cells, chart marks, pieces of a text, choices, document notes. A repeated key breaks the list in Svelte 5.
+  - The rows of the @ list have the agent's tag or the person's email as the key.
+  - No collection became a `SvelteMap` or a `SvelteSet`. None of the 29 is a value that must draw the screen again when it changes in place. A state that is drawn is now replaced by a new collection. A note that only code reads is a plain object or list, or is in a plain TypeScript module (`web/features/chat/clippedControls.ts`, `web/lib/studio/avatar.ts`).
+  - Eight `svelte-ignore` comments changed. The parts that the Svelte compiler does not need are gone. The reasons are now in parentheses.
+- Other options: `SvelteMap` and `SvelteSet` at each finding (an effect that reads and writes one runs again, and can loop). The position as the key in every list (it hides the identity of a row). The `typescript-eslint` package (only its parser is necessary). A cache of ESLint in CI (it needs a change of the workflow).
+- Risk: low. A keyed row moves with its data, where before its element stayed and its content changed.
+- Undo: Revert the pull request.
+- Status: open
