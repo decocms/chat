@@ -1,11 +1,11 @@
 import { VOICE_WAVE } from "../../../shared/composition";
 
-/** One level of the voice each this many ms (fireAudio.ts samples the microphone at this rate). */
+/** A recording has one level of the voice for each part of this many ms. */
 export const LEVEL_MS = 100;
 /** The step between two bars of a waveform, in px: a 3 px bar and a 2 px gap. */
 export const BAR_STEP = 5;
 /** The lowest bar: silence is a dot, not a hole. */
-const FLOOR = 0.05;
+export const FLOOR = 0.05;
 
 /** The microphone's RMS (0 to 1) as a bar's height (0 to 1). In decibels, as people hear it: -50 dB is silence and
  *  -10 dB fills the bar. */
@@ -31,6 +31,31 @@ export function resample(levels: readonly number[], count: number): number[] {
       2
     );
   });
+}
+
+/** The message's waveform, as `count` heights from 0 (a dot) to 1. With fewer levels than bars, a bar is on the line
+ *  between two levels, so a short message has no steps. The quietest and the loudest part of the message fill the
+ *  height, so a long message is not a block and a quiet one is not a line. Silence stays dots. */
+export function fitWave(levels: readonly number[], count: number): number[] {
+  const last = levels.length - 1;
+  if (last < 0) return Array.from({ length: count }, () => 0);
+  const bars =
+    levels.length > count
+      ? resample(levels, count)
+      : Array.from({ length: count }, (_, index) => {
+          const at = (index * last) / Math.max(1, count - 1),
+            from = levels[Math.floor(at)]!;
+          return from + (levels[Math.ceil(at)]! - from) * (at % 1);
+        });
+  const sorted = [...bars].sort((a, b) => a - b),
+    part = (share: number) => sorted[Math.round(share * (count - 1))]!,
+    high = part(0.97);
+  if (high < 0.12) return bars.map(() => 0);
+  // The noise of a room under one even voice does not become a voice.
+  const low = Math.min(part(0.06), high - 0.16);
+  return bars.map(
+    (level) => Math.min(1, Math.max(0, (level - low) / (high - low))) ** 1.25,
+  );
 }
 
 /** The levels that go with the message (shared/commands.ts msg `voice`): whole numbers from 0 to 100. */
