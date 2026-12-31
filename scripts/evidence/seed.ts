@@ -331,7 +331,9 @@ export async function seed(build: string, state: string) {
     await davi.http(`/api/books/${site}/request`, {});
     // Ana has read the project room, not the shop: one of each in every list.
     await at(20 * MINUTE);
-    await ana.http(`/api/books/${site}/read`, {});
+    // The others have read it too. Else their first action in a scenario moves their "seen" mark, sooner or later.
+    for (const one of [ana, bruno, clara])
+      await one.http(`/api/books/${site}/read`, {});
     await agent("read_room", { room_id: site, full: true });
 
     const world: World = {
