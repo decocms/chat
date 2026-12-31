@@ -149,24 +149,26 @@
   const drafts = createComposerDrafts();
 </script>
 
-<main class="mx-auto flex h-dvh max-w-3xl flex-col bg-background">
-  <Chat
-    {room}
-    thread="main"
-    list={messages}
-    {vb}
-    {actions}
-    onloadolder={() => {}}
-    rum={false}
-  />
-  <Composer
-    {room}
-    thread="main"
-    {vb}
-    {drafts}
-    navigate={() => {}}
-    upload={() => new Promise(() => {})}
-    speechFactory={null}
-    request={async () => ({ ok: false, error: "failed" })}
-  />
-</main>
+<div class="bg-background">
+  <main class="mx-auto flex min-h-dvh max-w-3xl flex-col">
+    <Chat
+      {room}
+      thread="main"
+      list={messages}
+      {vb}
+      {actions}
+      onloadolder={() => {}}
+      rum={false}
+    />
+    <Composer
+      {room}
+      thread="main"
+      {vb}
+      {drafts}
+      navigate={() => {}}
+      upload={() => new Promise(() => {})}
+      speechFactory={null}
+      request={async () => ({ ok: false, error: "failed" })}
+    />
+  </main>
+</div>

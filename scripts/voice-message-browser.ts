@@ -274,11 +274,22 @@ try {
     await expect(ana.locator("[data-voice-clock]")).toHaveText("0:03");
     // The bars come from the sound: they are not all as low as silence.
     const tall = await ana
-      .locator("[data-voice-live] rect")
-      .evaluateAll(
-        (bars) =>
-          bars.filter((b) => Number(b.getAttribute("height")) > 6).length,
-      );
+      .locator("[data-voice-live] canvas")
+      .evaluate((node) => {
+        const canvas = node as HTMLCanvasElement,
+          { width, height } = canvas,
+          { data } = canvas.getContext("2d")!.getImageData(0, 0, width, height),
+          // A bar taller than 6 px paints 4 px above the middle, on one column or more.
+          row = Math.round(height / 2 - 4 * (height / canvas.clientHeight));
+        let bars = 0,
+          on = false;
+        for (let x = 0; x < width; x++) {
+          const paint = data[(row * width + x) * 4 + 3]! > 100;
+          if (paint && !on) bars++;
+          on = paint;
+        }
+        return bars;
+      });
     assert(tall > 5, `a flat live waveform (${tall})`);
     await ana.keyboard.press("Escape");
     await phase(ana, "paused");
@@ -305,12 +316,19 @@ try {
     const got = messages(bia);
     await expect(got).toContainText("second plan is better");
     await expect(got.locator("[data-voice-unheard]")).toBeVisible();
+    // The transcript is in the card, and the dot on the wave waits for the first play.
+    await expect(
+      got.locator("[data-voice-message] [data-voice-transcript]"),
+    ).toBeVisible();
+    await expect(got.locator("[data-voice-head]")).toHaveCount(0);
     await got.locator("[data-voice-more]").click();
     await expect(got.locator("[data-voice-more]")).toHaveText("Show less");
     await got.locator("[data-voice-more]").click();
     await got.locator("[data-voice-play]").click();
     await expect(got.locator("[data-voice-unheard]")).toHaveCount(0);
     await expect(got.locator("[data-voice-time]")).toHaveText("0:02");
+    await expect(got.locator("[data-voice-total]")).toHaveText(/\/ 0:0[5-9]/);
+    await expect(got.locator("[data-voice-head]")).toBeVisible();
     const player = got.locator("audio");
     const length = await player.evaluate(
       (audio) => (audio as HTMLAudioElement).duration,

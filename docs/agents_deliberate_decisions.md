@@ -10753,3 +10753,18 @@ an image somewhere else.
 - Risk: low. A room with no pins has one more line on top of its list.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-31 · fix/voice-wave · The live waveform is a canvas with one clock
+
+- Agent: claude-opus-5-6
+- Context: Gimenes said that the waveform stutters while you speak, and approved a mock of the recording and of the message. The bars moved with the recorded time, but a new level came from a timer of 100 ms that starts later. The strip went back almost one bar, up to 10 times a second. The mock did not choose how the app draws it.
+- Decision:
+  - The recorded time gives the level and the position of each bar (`voice/liveWave.ts`). The frame that draws also reads the microphone. The timer of 100 ms stays for when nothing draws, and it stops while the recording is paused.
+  - The live waveform is a canvas, drawn 60 times a second at most. The waveform of a message is two SVG lines, so the page's colors and zoom need no code.
+  - The levels that a message saves have the same format. Each one is now the voice of its whole 100 ms, not of 21 ms of them.
+  - A message that is not sent and has no transcript shows only the player: "Não enviada" is under the card, as before.
+  - The gallery has the voice messages in the real chat, over the real composer (`?probe=voice`), with a microphone of the page.
+- Other options: Move the strip with CSS and keep one element for each bar (each new level still changes all the bars). Start the clock when the timer starts (a pause puts them out of step again).
+- Risk: low. In forced colors, a canvas keeps the text color but no system style. A recording made before this change and one made after can have slightly different heights for the same voice.
+- Undo: Revert the pull request.
+- Status: open

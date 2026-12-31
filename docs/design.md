@@ -390,8 +390,9 @@ The composer's microphone records a voice message (`web/features/voice`). Dictat
 4. The app never drops a recording by itself. A hidden app pauses it. If you leave the thread, the microphone goes off and the recording waits, paused, in that thread's composer.
 5. The message shows at once with "enviando…" and "Transcrevendo…". The sound goes up while the server writes the transcript, and then the message goes. If the transcript fails or is late, the sound goes without it ("Sem transcrição.").
 6. A send that failed is "Não enviada", as with a text. Its sound stays on the device (`voice/store.ts`) until the room has it, you discard it, or you sign out.
-7. In the chat, `VoiceMessage` shows the player and two lines of the transcript, with "Ver tudo". The dot after the time shows that you did not play it on this device.
-8. Only one sound plays at a time, an attached audio file too. An audio file that a person attaches keeps the browser's player.
+7. In the chat, `VoiceMessage` is one card: the player and, under a line, two lines of the transcript, with "Ver tudo". "Transcrevendo…" and "Sem transcrição." use the same place. The waveform of each message fills its own height (`fitWave`), so a quiet or long message still shows its words. The time is the position and the length ("0:05 / 0:10") after the first play, and the speed is in the same row. The dot after the time shows that you did not play it on this device.
+8. The recorded time is the only clock of the live waveform (`voice/liveWave.ts`): it gives the levels and the position of the bars. Do not move the bars with a second timer. The waveform is a canvas, and nothing runs while the recording is paused.
+9. Only one sound plays at a time, an attached audio file too. An audio file that a person attaches keeps the browser's player.
 
 ## Scheduled messages
 
