@@ -10,8 +10,9 @@
   } from "./releaseNotes";
   /**
    * A new version of the app, first in the user center (over your agent and your account): one row instead of a pill over
-   * the chat box (a new version ships every few minutes). Pam, thread 1497d9bb: a neutral card in the design system's
-   * look, the green on the icon's tile, "Nova versão" and "Atualizar" on the right. With notes (releaseNotes.ts, the
+   * the chat box (a new version ships every few minutes). Pam, thread 1497d9bb: neutral, in the design system's look, the
+   * green on the icon's tile, "Nova versão" and "Atualizar" on the right. It has no card: it shows the color of the user
+   * center's box, on the columns of the agents under it (Gimenes, 2026-12-31). With notes (releaseNotes.ts, the
    * desktop app's notes) the line under the title is "O que há de novo", which opens WhatsNewDialog for who wants it;
    * without notes it is the version, as the row was before the notes (no caption).
    */
@@ -51,12 +52,12 @@
 
 <Notice {show}
   ><div
-    class="flex min-w-0 items-center gap-2 rounded-lg bg-card py-1.5 pr-1.5 pl-2 font-sans text-foreground shadow-edge"
+    class="flex min-w-0 items-center gap-2 py-1.5 pr-1.5 pl-3 font-sans text-foreground"
     data-view="update"
   >
     <span
       aria-hidden="true"
-      class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand text-brand-foreground"
+      class="mr-1 flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand text-brand-foreground pointer-coarse:mr-0"
       ><Icon icon="refresh-cw-01" class="size-4" /></span
     ><span class="grid min-w-0 flex-1"
       ><span class="truncate text-sm font-semibold"

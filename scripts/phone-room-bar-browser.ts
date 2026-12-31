@@ -202,15 +202,37 @@ export async function auditPhoneRoomBar(
       await expect(list).toHaveCount(0);
       await expectThread();
       await shot(page, "thread");
-      // Threads over a thread keeps the thread: Chat and Back come back to it.
-      for (const close of [() => item("chat").click(), () => page.goBack()]) {
+      // Chat in the conversation is where you are: nothing moves.
+      await item("chat").click();
+      await expectThread();
+      // Threads goes to the room, also with a pane open, and Back comes to the thread (Gimenes, deco.chat msg 12268).
+      const toRoom = async () => {
         await item("threads").click();
-        await expect(row).toHaveAttribute("aria-current", "page");
+        await at(`/b/${room}?threads=1`);
+        await expect(row).toBeVisible();
+        await expect(row).not.toHaveAttribute("aria-current", "page");
         await expectBar("threads");
-        await close();
+      };
+      for (const leave of [() => page.goBack(), () => back.click()]) {
+        await toRoom();
+        await leave();
         await expect(list).toHaveCount(0);
         await expectThread();
       }
+      await item("doc").click();
+      await expectBar("doc");
+      await toRoom();
+      await page.goBack();
+      await expect(layout).not.toHaveAttribute("data-sheet", "doc");
+      await expectThread();
+      // Chat is then the room's main chat, in the list's place, not the thread you came from.
+      await toRoom();
+      await item("chat").click();
+      await at(`/b/${room}`);
+      await expect(page.getByText(MAIN).first()).toBeVisible();
+      await expectBar("chat");
+      await page.goBack();
+      await expectThread();
       await mais("apps", "mais");
       await item("chat").click();
       await expectThread();

@@ -10409,7 +10409,7 @@ an image somewhere else.
   - A DM and a group do not change: a tap opens the conversation, with no foot bar. They have no threads list and no Doc.
   - A room with no threads opens on Threads too, with its empty state, and Chat is one tap away. In the prototype, Chat is off until a thread is open. Here Chat then opens the room's main chat, as before.
   - A room that you just joined, a new room and a room link in a message keep their target, the main chat. A tap on a room in a list was on Threads already (`roomHome`).
-  - Threads over a thread is the panel that Mais › Threads opened. Chat, ← and Back come back to the thread.
+  - Threads over a thread is the panel that Mais › Threads opened. Chat, ← and Back come back to the thread. (Replaced on 2026-12-31 by Gimenes, deco.chat msg 12268: Threads goes to the room, `?threads=1`, and Chat is then the room's main chat. Back and ← still come to the thread.)
   - A thread of the smart Inbox has no Threads item: the smart Inbox has no threads panel.
   - Inbox adds a history entry. It has no number, as in the prototype. The cube keeps its colour, as in the prototype, although the home's bar draws it grey when it is not open: grey and faded, it was hard to see in the light theme.
   - Mais drew two drag handles. It now has only the drawer's own.
@@ -10513,6 +10513,22 @@ an image somewhere else.
 - Risk: low
 - Undo: revert the pull request.
 - Status: replaced by feat/sidebar-box-web (2026-12-30)
+
+### 2026-12-22 · 91d2d2bb/read-receipts · "Lido" is what a person looked at
+
+- Agent: claude-opus-5-5
+- Context: A person's face and "leu" under a message came from the room's unread point (Book `markRead`). That point moves for every message posted while the person has the room open on any thread (`readOnPost`), and an open of the room moves it to the newest message of every thread. In production, a person on one thread showed "leu" on a message posted the same second in another thread. On the web, ✓✓ also turned on when only agents read (their Claude's `read_room`, seconds after the post). The brief asked that "Lido" mean that a person saw it.
+- Decision:
+  - The unread point (`human_reads`, the red number and the dot) does not change. It no longer writes the person's receipt.
+  - A person's "seen" is per thread (`seen`, `SeenSchema`): it moves only in `readThread` from a tab that shows the thread with focus (room.here `visible`), a message that arrives in the thread on screen, or the person's own post there. A dismiss, a restore of following and the Inbox's ✓ read the thread without a "seen".
+  - The seen rows are in the `receipts` table (key `s:<thread>:<email>`, column `thread`), the newest 50 of each thread (`SEEN_PER_THREAD`) of 14 days, in the room state and in the `receipts` event. The cap is per thread: one cap of 200 for the room dropped all the rows of the older threads of a busy room (review of #1627). Each look refreshes the row's `ts`, also when `read` does not move, so a quiet thread that people still open stays in the 14 days. `p:<email>` stays for apps that do not read `seen`: it is now the newest message the person saw in any thread, and a look refreshes its `ts` too.
+  - TEMPORARY: the first `s:` rows of a room come from `thread_reads` (`Book.seedSeen`, once per room, meta `seen_seed_v1`), with the `ts` of the message read. Without them, the web drops the `p:` person rows as soon as `seen` is in the snapshot, and every message loses its faces until someone looks at its thread again. A follow-up pull request removes the seed after every room ran it (docs/housekeeping.md).
+  - `lookRead` keeps its own copy of the unread point (`r:<email>`, never sent), because `p:` is no longer that point.
+  - On the web, ✓✓ is a person who read it, as the phone apps draw it. Agents stay in the popover's group with "recebeu" or "leu".
+- Other options: send per-thread rows inside `receipts` (older phone apps would list a person once per thread); only stop `readOnPost` (one read point for the whole room still marks older messages of other threads as read).
+- Risk: medium. Apps that read only `p:` still see one point for the whole room (now moved only by real looks). The receipts push is larger: up to 50 small rows for each thread with a look in 14 days. A seeded row is a read point (`thread_reads`), which can be a read that was not a look (a dismiss, a hidden native socket).
+- Undo: Revert the pull request.
+- Status: open
 
 ### 2026-12-30 · fix/signup-once · One place makes the `users` row and counts the signup
 
@@ -10719,4 +10735,36 @@ an image somewhere else.
 - Other options: Only a longer cache (each miss is as heavy as before). A lookup by the user index for the external segment (it still reads the events again for each `since`, and does not help "all"). A new table or index (a migration).
 - Risk: medium. If the events of a finished day are changed by hand, the stored day must be deleted. A report that takes more than 60 seconds and has no stored result answers 500 to the isolates that wait.
 - Undo: Revert the commit, and delete the `report_state` rows `growth_day_*` and `growth_open_*`.
+- Status: open
+
+### 2026-12-31 · feat/pinned-top · The Fixados block on top of the list
+
+- Agent: claude-opus-5-5
+- Context: Gui chose B with Pamela's softer look (deco.chat b1e9be13fb69, thread 88ee3af0, m12181, m12117): a "Fixados" block on top of a room's thread list, under every pill, on the list's background, with a thin line before the threads while it is open. It opens and closes, and starts open. The Fixados pill goes.
+- Decision:
+  - The block is in `InboxList`, so a computer and a phone draw the same block. `PhoneRoomSection` loses its unused `pins` part.
+  - The block shows also in a room with no pins ("Fixados" with no number, then "Fixar um link"), so "Fixar um link" stays one click away in every room.
+  - "Fixar um link" moves from the top of `PinnedItems` to its end, as in Pamela's mock.
+  - This browser keeps the choice made in each room (localStorage `vb:room-pins-open`, room → open, the newest 300), as the mock says ("lembra aberto/fechado por sala"); with no choice the block is open when the room has pins and closed when it has none (Gui: "se o pinned esta vazio ele pode vir fechado default"). The earlier `vb:room-pins-closed` (live for about an hour) is not read: a room closed then opens again once.
+  - Closed, the header has a + (`data-inbox-pinned-add`): links are pinned only from the block's add row, so an empty room, closed by default, would otherwise need two clicks to pin. The + opens the block and presses that row, which owns the dialog.
+  - A closed block shows only its header with the number. The mock's small icons of the pins in a closed header are not done.
+  - A Fixados pill saved before this change opens Pra você.
+- Other options: Hide the block in a room with no pins and put "Fixar um link" in the + (the + is Nova thread, not a menu). Keep the open state only for the page. Draw the closed header's icons.
+- Risk: low. A room with no pins has one more line on top of its list.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · fix/voice-wave · The live waveform is a canvas with one clock
+
+- Agent: claude-opus-5-6
+- Context: Gimenes said that the waveform stutters while you speak, and approved a mock of the recording and of the message. The bars moved with the recorded time, but a new level came from a timer of 100 ms that starts later. The strip went back almost one bar, up to 10 times a second. The mock did not choose how the app draws it.
+- Decision:
+  - The recorded time gives the level and the position of each bar (`voice/liveWave.ts`). The frame that draws also reads the microphone. The timer of 100 ms stays for when nothing draws, and it stops while the recording is paused.
+  - The live waveform is a canvas, drawn 60 times a second at most. The waveform of a message is two SVG lines, so the page's colors and zoom need no code.
+  - The levels that a message saves have the same format. Each one is now the voice of its whole 100 ms, not of 21 ms of them.
+  - A message that is not sent and has no transcript shows only the player: "Não enviada" is under the card, as before.
+  - The gallery has the voice messages in the real chat, over the real composer (`?probe=voice`), with a microphone of the page.
+- Other options: Move the strip with CSS and keep one element for each bar (each new level still changes all the bars). Start the clock when the timer starts (a pause puts them out of step again).
+- Risk: low. In forced colors, a canvas keeps the text color but no system style. A recording made before this change and one made after can have slightly different heights for the same voice.
+- Undo: Revert the pull request.
 - Status: open

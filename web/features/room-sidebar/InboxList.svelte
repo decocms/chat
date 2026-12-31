@@ -7,7 +7,7 @@
     arrangeList,
     listCounts,
     roomFilter,
-    roomPills,
+    ROOM_PILL_IDS,
     type ListRowFacts,
     type RoomPill,
   } from "../list-pills/model";
@@ -32,6 +32,7 @@
   import { windowStyle } from "./windowStyle";
   import { createFlipList } from "../../lib/components/flipList";
   import Button from "../../lib/studio/Button.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
   import { FOOT_AT_REST, nearEnd } from "./nearEnd";
   import type { RoomSearchResult } from "../../../shared/schemas";
   import {
@@ -40,7 +41,7 @@
     type SearchFilter,
   } from "../chat/roomSearch";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
-  import { MediaQuery } from "svelte/reactivity";
+  import { MediaQuery, SvelteMap } from "svelte/reactivity";
   import {
     DIGIT_ROWS,
     INBOX_ROW_HEIGHT,
@@ -106,7 +107,7 @@
     ) => Promise<RoomSearchResult>;
     /** Open a message hit in its thread. */
     onjump?: (id: number, thread: string) => void;
-    /** The room's pinned items (PinnedItems), in the list's place under the Fixados pill. */
+    /** The room's pinned items (PinnedItems): the "Fixados" block at the top of the list, under every pill. */
     pinned?: Snippet;
     /** A live call, between the sidebar header and thread rows. */
     beforeRows?: Snippet;
@@ -193,10 +194,8 @@
     missingPreview = missing;
   });
   const scopeLoading = $derived(!!scopedForYou?.loading && !whole.counts.you);
-  // The pills (version B; Gimenes, deco.chat df22340d msgs 4726, 4745): Pra você and Todas (the room's chips, inboxChips),
-  // Não lidas (the room's threads with something new for you, list-pills/model.ts) and, on a computer, Fixados (the
-  // room's pinned items in the list's place: the pin button is gone, msg 4726, and pins have no other way in on a
-  // computer). A room opens on "Pra você" (Pamela, deco.chat b1e9be13fb69 thread c0078524, m6025), also when it has
+  // The pills (version B; Gimenes, deco.chat df22340d msgs 4726, 4745): Pra você and Todas (the room's chips, inboxChips)
+  // and Não lidas (the room's threads with something new for you, list-pills/model.ts). A room opens on "Pra você" (Pamela, deco.chat b1e9be13fb69 thread c0078524, m6025), also when it has
   // nothing for you: its empty state points to Todas. Once you click a pill in a room, that room opens on it, after a
   // reload too (Gimenes, 2026-12-22; list-pills/memory.ts).
   let picks = $state(0);
@@ -204,13 +203,54 @@
     pillMemory.saveRoom(room.id, key);
     picks++;
   }
-  // A phone's threads panel has no Fixados (msg 3381): the room's pinned items are its own section there.
   const phone = new MediaQuery(MOBILE_QUERY, false);
-  const pills = $derived(roomPills(!!pinned && !phone.current));
   const active = $derived.by<RoomPill>(() => {
     void picks;
-    return pillMemory.room(room.id, pills);
+    return pillMemory.room(room.id, ROOM_PILL_IDS);
   });
+  // The room's pinned items on top of the list, under every pill, on a computer and a phone (Gui, deco.chat b1e9be13fb69
+  // thread 88ee3af0, m12181: B as Pamela made it, m12117): a "Fixados N" block on the list's own background, that its
+  // header opens and closes, with a thin line before the threads while it is open. It starts open, or closed in a room
+  // with no pins (Gui, same thread: "se o pinned esta vazio ele pode vir fechado default"); this browser keeps the
+  // choice you made per room (localStorage, like the rail's folders), and that wins.
+  const PINS_OPEN = "vb:room-pins-open";
+  const pinsChoice = new SvelteMap<string, boolean>(
+    (() => {
+      try {
+        const saved: unknown = JSON.parse(
+          localStorage.getItem(PINS_OPEN) ?? "{}",
+        );
+        return saved && typeof saved === "object"
+          ? Object.entries(saved).map(([id, v]) => [id, v === true] as const)
+          : [];
+      } catch {
+        return [];
+      }
+    })(),
+  );
+  const pinsOpen = $derived(
+    pinsChoice.get(room.id) ?? Boolean(room.pins?.length),
+  );
+  function setPins(open: boolean) {
+    pinsChoice.delete(room.id);
+    pinsChoice.set(room.id, open);
+    try {
+      // ponytail: the newest 300 rooms with a choice; a dropped room goes back to the default (open with pins).
+      localStorage.setItem(
+        PINS_OPEN,
+        JSON.stringify(Object.fromEntries([...pinsChoice].slice(-300))),
+      );
+    } catch {
+      /* Disabled storage: the block stays as it is for this page. */
+    }
+  }
+  // Closed, the header keeps a + so "Fixar um link" is one click away (in an empty room it starts closed): it opens the
+  // block and presses its add row, which owns the dialog.
+  async function addPin() {
+    setPins(true);
+    await tick();
+    scroller?.querySelector<HTMLButtonElement>("[data-pin-add]")?.click();
+  }
   // "Pra você" with nothing in it: the room's open threads, and who posted in them last (openThreads).
   const open = $derived(
     active === "you" && !whole.counts.you
@@ -231,22 +271,19 @@
   // (the effect below).
   let held: HeldRow = null;
   const view = $derived.by(() => {
-    const rows =
-      active === "pins"
-        ? []
-        : arrangeList(
-            whole.rows.filter((row) => active !== "you" || row.forYou),
-            roomFilter(active),
-            facts,
-            (row) => row.epic.id === thread,
-          );
+    const rows = arrangeList(
+      whole.rows.filter((row) => active !== "you" || row.forYou),
+      roomFilter(active),
+      facts,
+      (row) => row.epic.id === thread,
+    );
     held = heldPlace(
       held,
       thread,
       drawn?.room === room.id && drawn.filter === active ? drawn.rows : [],
     );
     return {
-      rows: active === "pins" ? rows : heldRow(rows, whole.rows, held),
+      rows: heldRow(rows, whole.rows, held),
     };
   });
 
@@ -471,8 +508,8 @@
       }),
     );
   });
-  // Pra você and Todas, then Não lidas and Fixados, each with its tooltip (listHead.ts, shared with RoomSkeleton).
-  const pillRow = $derived(roomPillRow(pills, vb.t, counts.unread));
+  // Pra você and Todas, then Não lidas, each with its tooltip (listHead.ts, shared with RoomSkeleton).
+  const pillRow = $derived(roomPillRow(ROOM_PILL_IDS, vb.t, counts.unread));
 </script>
 
 <svelte:window onkeydown={onwindowkey} />
@@ -528,13 +565,43 @@
       class={ROOM_PILLS}
     />{/if}
   {@render beforeRows?.()}
-  <!-- The one part that scrolls (desktop and phone): the bar and the pills above stay in place. Its own scroller (#869):
-       under Fixados the pinned items' sticky parts hold at its top, 0px. -->
+  <!-- The one part that scrolls (desktop and phone): the bar and the pills above stay in place. Its own scroller (#869). -->
   <div
     data-inbox-scroll
     bind:this={scroller}
     class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-2 max-md:pb-24 [overflow-anchor:none] [--sidebar-sticky-top:0px]"
   >
+    {#if pinned && !searching}<div
+        data-inbox-pinned
+        data-open={pinsOpen || undefined}
+        class="flex shrink-0 flex-col"
+      >
+        <div class="flex shrink-0 items-center pr-1.5">
+          <button
+            type="button"
+            data-inbox-pinned-toggle
+            aria-expanded={pinsOpen}
+            class="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-3 text-left font-sans text-[13px] leading-5 text-muted-foreground outline-none transition-colors hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+            onclick={() => setPins(!pinsOpen)}
+            ><Icon
+              icon={pinsOpen ? "chevron-down" : "chevron-right"}
+              size={14}
+            /><span>{vb.t("Fixados")}</span>{#if room.pins?.length}<span
+                class="tabular-nums">{room.pins.length}</span
+              >{/if}</button
+          >
+          {#if !pinsOpen}<button
+              type="button"
+              data-inbox-pinned-add
+              aria-label={vb.t("Fixar um link")}
+              title={vb.t("Fixar um link")}
+              class="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-muted-foreground outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+              onclick={addPin}><Icon icon="plus" size={14} /></button
+            >{/if}
+        </div>
+        {#if pinsOpen}{@render pinned()}
+          <div class="mx-3 my-1 h-px shrink-0 bg-border"></div>{/if}
+      </div>{/if}
     <!-- Results ↔ list: one short fade (CSS), not a cut. -->
     {#key searching}<div
         class={cn(
@@ -553,12 +620,7 @@
             {search}
             onjump={(id, thread) =>
               onjump ? onjump(id, thread) : onopen(thread)}
-          />{:else if active === "pins" && pinned}<div
-            data-inbox-pinned
-            class="[--sidebar-sticky-top:0px]"
-          >
-            {@render pinned()}
-          </div>{:else if loading || (active === "you" && scopeLoading)}<InboxSkeleton
+          />{:else if loading || (active === "you" && scopeLoading)}<InboxSkeleton
           />{:else if active === "you" && scopedForYou?.retry && !shown.length}
           <p class="px-3 py-6 text-center text-[13px] text-muted-foreground">
             {vb.t("Não deu para carregar as threads.")}

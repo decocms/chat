@@ -575,7 +575,6 @@ try {
   let roomA = "",
     roomB = "",
     epic = "",
-    roomTitle = "",
     fileId = "",
     codeMessageId = 0;
   const docSeed = `# Integrated document\n\nCanonical Unicode café 日本語 ${token}\n`,
@@ -584,7 +583,8 @@ try {
   await step(
     "real HTTP/MCP Book/D1/R2 setup and variant/build identity",
     async () => {
-      roomTitle = `Integrated room ${token}`;
+      // Without a chosen tint, this title gives the room icon hint purple initials in every profile.
+      const roomTitle = "Integrated room 000000000000";
       for (const title of [roomTitle, `Second room ${token}`]) {
         const response = await owner.context.request.post(`${base}/api/books`, {
           headers: { origin: base },

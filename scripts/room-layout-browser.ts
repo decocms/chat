@@ -739,6 +739,51 @@ try {
   await expect(retry).toBeVisible();
   await settled();
   assert.equal(await reads(), 2);
+  // A room's pinned items are on top of its thread list, under every pill (Gui, deco.chat b1e9be13fb69 thread 88ee3af0,
+  // m12181): a "Fixados N" block that its header closes and opens. There is no Fixados pill.
+  checkpoint("desktop/pinned-on-top");
+  await openPages("list=room&pins=3&unread=all");
+  const block = pages.locator("[data-inbox-pinned]");
+  const firstPin = block.locator("[data-pin-id]").first();
+  const firstThread = pages.locator("[data-inbox-row]").first();
+  await expect(firstPin).toBeVisible();
+  await expect(firstThread).toBeVisible();
+  await expect(pages.getByRole("tab", { name: /^Fixados/ })).toHaveCount(0);
+  const toggle = block.locator("[data-inbox-pinned-toggle]");
+  await expect(toggle).toHaveText(/Fixados\s*3/);
+  for (const pill of ["Pra você", "Todas", "Não lidas"]) {
+    await pages.getByRole("tab", { name: new RegExp(`^${pill}`) }).click();
+    await expect(firstPin).toBeVisible();
+    const pin = (await firstPin.boundingBox())!;
+    const threads = pages.locator("[data-inbox-row]");
+    if (await threads.count())
+      assert(
+        pin.y < (await threads.first().boundingBox())!.y,
+        `${pill}: the pinned items are above the threads`,
+      );
+  }
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(block.locator("[data-pin-id]")).toHaveCount(0);
+  await toggle.click();
+  await expect(firstPin).toBeVisible();
+  // A room with no pins starts closed ("se o pinned esta vazio ele pode vir fechado default", same thread), its header
+  // still there with a + that opens it and presses "Fixar um link"; a choice made in the room wins over the default.
+  checkpoint("desktop/pinned-empty-closed");
+  await tab.evaluate(() => localStorage.removeItem("vb:room-pins-open"));
+  await openPages("list=room&pins=0&unread=all");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(block.locator("[data-pins]")).toHaveCount(0);
+  await block.locator("[data-inbox-pinned-add]").click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(pages.locator("[data-pin-added]")).toHaveCount(1);
+  await openPages("list=room&pins=0&unread=all");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await toggle.click();
+  await openPages("list=room&pins=3&unread=all");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(firstPin).toBeVisible();
   assert.deepEqual(errors, []);
 
   report.status = "passed";
