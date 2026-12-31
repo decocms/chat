@@ -10810,3 +10810,19 @@ an image somewhere else.
 - Risk: low. A read of `current` in an effect makes the effect run again, and `get(store)` did not. Use `peek()` there.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-31 · refactor/svelte-doctor-stores · The personal session without stores: values are read, occurrences are told
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to remove all the Svelte stores of the web app (`svelte-doctor` `prefer-runes`), with no change for a person. Some stores had subscribers outside components that must run at once and in order. A rune effect runs later, in a batch. The request does not choose the design. This change does the hardest case: the personal session, the waits overlay, the state module and the code that reads them.
+- Decision:
+  - `personal.state.me` is a computed value. Before, three subscriptions copied the overlay, the intents and the rooms into it, one after the other. Now a read makes it from its sources, so no order is necessary.
+  - `identified`, `answered` and `followed` are events with no value. The state module gets the server's copy by a call (`onServer`) before the events.
+  - The room's presentation and the read of the company's rooms use `watch`: they need only the latest value.
+  - `createOverlay` has a `changed` callback, only for `root-room/session.ts`, which still copies its overlay into a store.
+  - The archived rooms page reads its list again when `/api/me` answers. Before, it also did that when an intent or the overlay changed `me` on this device.
+  - `bun test` compiles `web/**/*.svelte.ts` with the browser build of Svelte (`bunfig.toml`). With the server build a `$derived` has no memory and an effect does not run.
+- Other options: Copy the code of a store into the repository, or use a cell with a `subscribe` (a store with a new name). Use effects for all subscribers (an account change would be late by one flush). Keep a store next to each cell until all readers move (two sources of the same value).
+- Risk: medium. The tests in `scripts/personal-overlay.test.ts` and `scripts/account-order.test.ts` ran on the old code first.
+- Undo: Revert the pull request.
+- Status: open

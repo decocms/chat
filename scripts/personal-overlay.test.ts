@@ -1,8 +1,8 @@
 // What the personal session draws over /api/me (web/features/state/account.ts) with the state module and the waits
 // overlay: at once, in order, and only for the account that is signed in. Written against the Svelte stores that this
-// code had, and kept as it was when it moved to cells (web/lib/cell.svelte.ts): only `now` below changed.
+// code had, and kept as it was when it moved to cells (web/lib/cell.svelte.ts): only how a value is read (`now`) and how
+// the module gets the server's copy (`onServer`) changed.
 import { describe, expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { MeResult } from "../shared/schemas";
 import { CONFIRM_MS } from "../shared/sendMetrics";
 import type { Facts } from "../shared/state/types";
@@ -21,7 +21,7 @@ import {
 import type { ClientClock } from "../web/lib/client/clock";
 
 /** The value now, as code outside components reads it. */
-const now = <T>(source: Parameters<typeof get<T>>[0]) => get(source);
+const now = <T>(source: { peek(): T }) => source.peek();
 
 const ROOM = "aaaaaaaaaaaa",
   OTHER = "bbbbbbbbbbbb";
@@ -113,6 +113,7 @@ function app(options: { onAnswer?: () => void } = {}) {
     waits,
     changes: state.changes,
     facts: state.drawn,
+    onServer: state.setMe,
     activity(kind, room, thread) {
       log.push(`${kind} ${thread} red ${red(room, thread)}`);
       const { at, since } = state.activity(room, thread);
@@ -143,9 +144,6 @@ function app(options: { onAnswer?: () => void } = {}) {
       personal.revoke();
     },
   });
-  const link = personal.server.subscribe((me) =>
-    state.setMe(me, personal.fromCopy()),
-  );
   const facts = (): Facts => now(state.drawn);
   /** The red number of a conversation: on the views that read `me`, and on those that read the facts. */
   const red = (room: string, thread: string) => {
@@ -172,7 +170,6 @@ function app(options: { onAnswer?: () => void } = {}) {
       await settle();
     },
     stop() {
-      link();
       personal.dispose();
       state.dispose();
     },

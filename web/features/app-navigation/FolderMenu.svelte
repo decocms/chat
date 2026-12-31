@@ -45,13 +45,13 @@
   const anchor = $derived($nav.folderMenu);
   const folder = $derived(
     anchor
-      ? $personal.me?.folders?.find((folder) => folder.id === anchor.id)
+      ? personal.current.me?.folders?.find((folder) => folder.id === anchor.id)
       : null,
   );
   const rooms = $derived(
     folder
       ? orderedRooms(
-          ($personal.me?.books ?? []).filter(
+          (personal.current.me?.books ?? []).filter(
             (room) => room.rail_folder === folder.id,
           ),
         )
@@ -78,7 +78,9 @@
       return () => snackbar.dismiss({ id });
     });
   });
-  const news = $derived(rooms.some((room) => roomUnread($facts, room.id)));
+  const news = $derived(
+    rooms.some((room) => roomUnread(facts.current, room.id)),
+  );
   const point = $derived(
     anchor
       ? {
@@ -187,7 +189,7 @@
         </DropdownMenuSub>
         <DropdownMenuItem
           class={itemClass}
-          disabled={$openFolders.size === 0}
+          disabled={openFolders.current.size === 0}
           data-folder-menu-close-all
           onSelect={() => controller.closeFolders()}
           ><Icon icon="minimize-01" />{t(

@@ -138,7 +138,6 @@
         room.me,
       ),
       room.me,
-      $optimisticReactions.pending,
     ),
   );
   $effect(() => {
@@ -153,7 +152,6 @@
         room.id,
         withOutbox(list, $unsent, room.me),
         room.me,
-        $optimisticReactions.pending,
       ),
       room.me,
     ),

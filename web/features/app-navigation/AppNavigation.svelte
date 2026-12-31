@@ -121,19 +121,19 @@
     vars?: Record<string, string | number>,
   ) => homeText(lang, key, vars);
   const menuRoom = $derived(
-    $personal.me?.books.find((room) => room.id === $nav.menu?.id),
+    personal.current.me?.books.find((room) => room.id === $nav.menu?.id),
   );
   const archiveRoom = $derived(
-    $personal.me?.books.find((room) => room.id === $nav.archiveId),
+    personal.current.me?.books.find((room) => room.id === $nav.archiveId),
   );
   const leaveRoom = $derived(
-    $personal.me?.books.find((room) => room.id === $nav.leaveId),
+    personal.current.me?.books.find((room) => room.id === $nav.leaveId),
   );
   const deleteRoom = $derived(
-    $personal.me?.books.find((room) => room.id === $nav.deleteId),
+    personal.current.me?.books.find((room) => room.id === $nav.deleteId),
   );
   const renameRoom = $derived(
-    $personal.me?.books.find((room) => room.id === $nav.renameId),
+    personal.current.me?.books.find((room) => room.id === $nav.renameId),
   );
   let homeButton = $state<HTMLButtonElement | null>(null),
     phoneButton = $state<HTMLElement | null>(null);
@@ -177,7 +177,7 @@
       if (
         (event.metaKey || event.ctrlKey) &&
         event.key.toLowerCase() === "k" &&
-        $personal.me
+        personal.current.me
       ) {
         event.preventDefault();
         if ($search.open) controller.search.close();
@@ -206,8 +206,8 @@
   // it). While a tile is dragged, the rail shows where it would go in its own
   // list (dragShape); a drop on a room, into a folder or out of one shows when
   // it lands.
-  const books = $derived($personal.me?.books ?? []);
-  const folders = $derived($personal.me?.folders ?? []);
+  const books = $derived(personal.current.me?.books ?? []);
+  const folders = $derived(personal.current.me?.folders ?? []);
   const serverShape = $derived(shapeOf(railEntries(books, folders)));
   let dragShape = $state<RailShape | null>(null),
     intent = $state<RailIntent | null>(null),
@@ -338,7 +338,7 @@
       if (id === source) continue;
       const kind = element.dataset.railKind === "folder" ? "folder" : "room";
       const head =
-        kind === "folder" && $openFolders.has(id)
+        kind === "folder" && openFolders.current.has(id)
           ? element
               .querySelector("[data-rail-folder-head]")
               ?.getBoundingClientRect()
@@ -467,21 +467,21 @@
     inInbox ||
       !$nav.roomId ||
       (smart && isSmartInboxId($nav.roomId)) ||
-      dmIds($personal.me).has($nav.roomId) ||
+      dmIds(personal.current.me).has($nav.roomId) ||
       isDmId($nav.roomId) ||
-      isGroupRoom($personal.me, $nav.roomId),
+      isGroupRoom(personal.current.me, $nav.roomId),
   );
-  const talkedDms = $derived(switcherDms($personal.me));
+  const talkedDms = $derived(switcherDms(personal.current.me));
   // The rail's rooms: their red number and news (the state module's `roomRows`, the rows of Salas); the rail keeps your
   // order (railFolders.ts).
   const roomRowById = $derived(
-    new Map(roomRows($facts, "rooms").map((row) => [row.room.id, row])),
+    new Map(roomRows(facts.current, "rooms").map((row) => [row.room.id, row])),
   );
   // Desktop: DMs with something new sit under Home, a picture with its red number each (like Discord): the unread rows
   // of the DM list, in its order, but the open one.
   const freshDms = $derived.by(() => {
-    const entries = conversationEntries($personal.me);
-    return roomRows($facts, "dms").flatMap((row) => {
+    const entries = conversationEntries(personal.current.me);
+    return roomRows(facts.current, "dms").flatMap((row) => {
       const entry = entries.get(row.room.id);
       return row.unread && row.room.id !== $nav.roomId && entry && "dm" in entry
         ? [{ row, entry: entry.dm }]
@@ -491,8 +491,8 @@
   // The home cube turns while an agent works in any of your rooms: the rooms' busy_until, the same
   // signal as each room tile's turning ✻ (personal's clock ticks `now` when the earliest one ends).
   const working = $derived(
-    ($personal.me?.books ?? []).some(
-      (room) => (room.busy_until ?? 0) > $personal.now,
+    (personal.current.me?.books ?? []).some(
+      (room) => (room.busy_until ?? 0) > personal.current.now,
     ),
   );
   // Phones: the bar is avatar · "Home ▾" · search · +; the ▾ opens every room.
@@ -500,7 +500,7 @@
 </script>
 
 {#snippet cubeCount()}<StateBadge
-    input={{ count: badge($facts, "threads") }}
+    input={{ count: badge(facts.current, "threads") }}
     {lang}
     size="tray"
     class={cn("pointer-events-none", RAIL_COUNT_AT)}
@@ -646,7 +646,7 @@
                 <RailRoom
                   room={tile.entry.room}
                   {lang}
-                  now={$personal.now}
+                  now={personal.current.now}
                   selected={!inInbox && $nav.roomId === tile.entry.room.id}
                   news={roomRowById.get(tile.entry.room.id)?.news ?? null}
                   waiting={roomRowById.get(tile.entry.room.id)?.red ?? 0}
@@ -656,13 +656,13 @@
                   onmenu={controller.openMenu}
                 />
               </div>{:else}{@const folder = tile.entry.folder}{@const open =
-                $openFolders.has(folder.id)}<RailFolder
+                openFolders.current.has(folder.id)}<RailFolder
                 {folder}
                 rooms={tile.entry.rooms}
                 {open}
                 {lang}
                 {named}
-                facts={$facts}
+                facts={facts.current}
                 selected={!inInbox &&
                   tile.entry.rooms.some((room) => room.id === $nav.roomId)}
                 target={into === folder.id}
@@ -689,7 +689,7 @@
                     <RailRoom
                       {room}
                       {lang}
-                      now={$personal.now}
+                      now={personal.current.now}
                       selected={!inInbox && $nav.roomId === room.id}
                       news={roomRowById.get(room.id)?.news ?? null}
                       waiting={roomRowById.get(room.id)?.red ?? 0}
@@ -757,12 +757,12 @@
   <!-- The rail with names (Pamela's mock "rail-open", thread 1cc52090; the deco.chat app's option B, chat-desktop
     #464): you are a row (face, name, "Online", ›) over the foot, and the foot is one row of buttons with ◧ at its end,
     their tooltips above them. Only the icons: the column, ◧ last, then you. -->
-  {#if named && $personal.me}<span
+  {#if named && personal.current.me}<span
       aria-hidden="true"
       class="h-px w-full shrink-0 bg-sidebar-border max-md:hidden"
     ></span>
     <div data-rail-account class="flex shrink-0 max-md:hidden">
-      <AccountRow me={$personal.me} rail current={accountCurrent} />
+      <AccountRow me={personal.current.me} rail current={accountCurrent} />
     </div>{/if}
   <div
     data-rail-foot
@@ -774,7 +774,7 @@
   >
     <!-- Rooms open to your company that you did not join (2×2 grid): they stay out of the list, join one from here.
       Your deco organizations are on top of it, only with ?preview=orgs (web/features/orgs/flag.ts). -->
-    {#if $personal.me && (corporateDomain($personal.me.email) || (ORGS_PREVIEW && $orgs.list.length))}<CompanyRooms
+    {#if personal.current.me && (corporateDomain(personal.current.me.email) || (ORGS_PREVIEW && $orgs.list.length))}<CompanyRooms
         rooms={$company}
         orgs={$orgs.list}
         orgsState={$orgs.state}
@@ -881,7 +881,7 @@
         /></span
       >{/if}
   </div>
-  {#if $personal.me}<!-- You, at the foot of the rail on a computer (in a room too: the sidebar's user center no longer
+  {#if personal.current.me}<!-- You, at the foot of the rail on a computer (in a room too: the sidebar's user center no longer
        has you), with the online dot; a click opens Settings. A phone's bar has you after search and +. -->
     {#if showDesktopRail && !named}<span
         aria-hidden="true"
@@ -895,14 +895,19 @@
         named && "md:hidden",
       )}
     >
-      <AccountRow me={$personal.me} row={false} rail current={accountCurrent} />
+      <AccountRow
+        me={personal.current.me}
+        row={false}
+        rail
+        current={accountCurrent}
+      />
     </div>
     <RoomSwitcher
       bind:open={switcher}
-      rooms={roomsOnly($personal.me.books)}
+      rooms={roomsOnly(personal.current.me.books)}
       dms={talkedDms}
-      facts={$facts}
-      now={$personal.now}
+      facts={facts.current}
+      now={personal.current.now}
       current={$nav.roomId ?? null}
       {lang}
       onhome={controller.callbacks.home}
@@ -951,13 +956,13 @@
         >{/snippet}</Snapshot
     >{/key}{/if}
 
-{#if $draft.unknown && $draft.unknown.roomId === $nav.roomId}<aside
+{#if draft.current.unknown && draft.current.unknown.roomId === $nav.roomId}<aside
     data-view="home-notice"
     role="status"
     class="fixed bottom-4 right-4 z-30 flex max-w-[calc(100vw-2rem)] items-start gap-2 rounded-2xl bg-popover p-4 font-sans text-sm text-popover-foreground shadow-lg outline-1 outline-hairline"
   >
     <p class="m-0 break-words">
-      {text("unknown", { who: $draft.unknown.names.join(", ") })}
+      {text("unknown", { who: draft.current.unknown.names.join(", ") })}
     </p>
     <IconButton
       label={text("dismiss")}

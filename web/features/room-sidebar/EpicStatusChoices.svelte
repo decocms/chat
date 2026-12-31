@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import type { Epic, EpicStatus } from "../../../shared/room";
   import { epicStatus, epicStatusChoices } from "./model";
   import type { RoomMutations } from "./session";
@@ -33,11 +32,7 @@
     /** Menu items (in a DropdownMenuContent) or a sheet's rows (in a DrawerContent). */
     look?: "menu" | "sheet";
   } = $props();
-  const edits = untrack(() => owner.edits);
-  const current = $derived.by(() => {
-    void $edits;
-    return epicStatus(owner.drawn(epic));
-  });
+  const current = $derived(epicStatus(owner.drawn(epic)));
   function choose(status: EpicStatus) {
     onpicked?.();
     if (status === current) return;

@@ -47,10 +47,10 @@
   // The Inbox's rows, in the sidebar's order (one list, newest first): Done opens the next one.
   const rows = $derived(
     inboxThreadRows(
-      $facts,
+      facts.current,
       "threads",
       new Set($inbox.threads.map((thread) => threadKey(thread))),
-      $personal.me?.notification_level,
+      personal.current.me?.notification_level,
     ),
   );
   const current = () => owner.owns(opening);

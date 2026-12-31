@@ -112,7 +112,6 @@ export function createRoomMutations(
     account,
     roomId,
     state,
-    edits,
     sync(next: Room, send: RequestRoomCommand) {
       if (!active) return;
       if (
@@ -130,7 +129,8 @@ export function createRoomMutations(
       request = send;
       edits.sync();
     },
-    /** The thread as drawn: the room's copy with the changes still in flight over it. */
+    /** The thread as drawn: the room's copy with the changes still in flight over it. A `$derived` that calls this
+     *  (or `arranged`, `killed`, `suggestionIntent`) draws again when they change. */
     drawn(epic: Epic): Epic {
       let next = epic;
       for (const draw of edits.values())
@@ -183,7 +183,7 @@ export function createRoomMutations(
     /** "Desfazer": the thread comes back with the room's copy (its data left the room when it was killed). */
     async restore(id: string) {
       if (!active || !room || !request) return false;
-      for (const draw of edits.values())
+      for (const draw of edits.peek())
         if (draw.kind === "kill" && draw.id === id) draw.undone = true;
       edits.touch();
       const { outcome } = await attempt(() =>

@@ -16,7 +16,8 @@ import type { RoomCache } from "../web/features/room-cache/store";
 import { optimisticWaits } from "../web/features/waits/optimistic";
 
 /** The value now, as code outside components reads it. */
-const now = <T>(source: Parameters<typeof get<T>>[0]) => get(source);
+const now = <T>(source: Parameters<typeof get<T>>[0] | { peek(): T }) =>
+  "peek" in source ? source.peek() : get(source);
 
 const ANA = "ana@x.test",
   BIA = "bia@x.test",

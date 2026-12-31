@@ -48,10 +48,11 @@
   );
   onDestroy(() => session.dispose());
   onMount(() => {
-    let previous = personal.peek();
-    const stop = personal.state.subscribe(({ me }) => {
-      if (previous && me && me !== previous) void session.load();
-      previous = me;
+    // Your rooms changed: one can be in this list now, or out of it. The first answer is no change.
+    let known = !!personal.peek();
+    const stop = personal.answered.on((me) => {
+      if (known && me) void session.load();
+      known = !!me;
     });
     void session.load();
     return () => {

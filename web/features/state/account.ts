@@ -1,5 +1,6 @@
 import { issueOf } from "../snackbar/errors";
-import { get, readable, writable, type Readable } from "svelte/store";
+import { computed, createCell, type Reading } from "../../lib/cell.svelte";
+import { createEvent, type Event } from "../../lib/event";
 import type { AgentGrantsResult, MeResult } from "../../../shared/schemas";
 import type { HomeApi } from "../home/api";
 import { HomeFailure } from "../home/api";
@@ -33,14 +34,31 @@ function readCounts(
         (out[room] ??= {})[thread] = n;
   return out;
 }
-const NO_FACTS: Readable<Facts> = readable({
+const fixed = <T>(value: T): Reading<T> => ({
+  current: value,
+  peek: () => value,
+});
+const NO_FACTS = fixed<Facts>({
   rooms: new Map(),
   folders: [],
   conversations: new Map(),
 });
+const NO_CHANGES: ReadonlyMap<string, Conversation> = new Map();
+const NO_WAITS: MeResult["waits"] = [];
+const NO_COUNTS: NeedsYouCounts = {};
+/** /api/me's own counts (shared/state/facts.ts); an answer from before them: counted from its waits. */
+const countsOf = (me: MeResult | null): NeedsYouCounts =>
+  me ? (me.counts ?? needsYouCounts(me.waits)) : NO_COUNTS;
+/** Who is signed in on this page. `revision` moves when another account takes the page, and at sign-out. */
+export type PersonalIdentity = { account: string | null; revision: number };
 export type PersonalInvalidation =
   { kind: "account" } | { kind: "agents"; book?: string };
-/** Account cache survives page changes. Page activation owns drafts' async effects, never the canonical cache. */
+/** Account cache survives page changes. Page activation owns drafts' async effects, never the canonical cache.
+ *
+ * What it knows is in cells: the server's copy (`server`) and its own state (`base`). What it shows (`state`, `me`) is
+ * made from them, the waits overlay and the state module where it is read, so a change of any of them is in the next
+ * read. Who must act when something happened hears it: `identified`, `answered`, `followed`. They, and every callback in
+ * `options`, run when all of the above has the news. */
 export function createPersonalSession(
   api: HomeApi,
   options: {
@@ -52,68 +70,31 @@ export function createPersonalSession(
     waits?: OptimisticWaits;
     /** The conversations that the state module's intents changed (state/index.ts `changes`): what you read a moment
      *  ago. `me`'s waits and counts draw them. */
-    changes?: Readable<ReadonlyMap<string, Conversation>>;
+    changes?: Reading<ReadonlyMap<string, Conversation>>;
     /** The state module's facts as drawn (state/index.ts `drawn`): the views read every red number from them
      *  (shared/state/select.ts `badge`), through the session that they already hold. */
-    facts?: Readable<Facts>;
+    facts?: Reading<Facts>;
     /** New activity in (room, thread) a moment ago: you sent a message there, or an alert said so. The state module
      *  draws it (intents.ts `sent`, `arrived`): the row goes to the top of every list at once. */
     activity?: (kind: "sent" | "arrived", room: string, thread: string) => void;
+    /** The server's copy changed: an answer, the account's saved copy (`saved`), or none. The state module takes it
+     *  here, before anyone else hears of it. */
+    onServer?: (me: MeResult | null, saved: boolean) => void;
+    /** Who of your DM contacts has the app open changed. */
+    onPresence?: (online: Readonly<Record<string, boolean>>) => void;
     /** Each /api/me answer as it came (the account's saved copy, state/accountCache.ts). */
     onMe?: (me: MeResult) => void;
   } = {},
 ) {
   const clock = options.clock ?? authClock;
   const overlay = options.waits ?? optimisticWaits;
-  /** /api/me's own waits; `state.me.waits` is them without the ones you resolved a moment ago. */
-  let serverWaits: MeResult["waits"] = [];
-  /** /api/me's own counts (shared/state/facts.ts); a cache from before them: counted from its waits. */
-  let serverCounts: NeedsYouCounts = {};
   let completeCounts = false;
-  const changes: Readable<ReadonlyMap<string, Conversation>> =
-    options.changes ?? readable(new Map());
   const facts = options.facts ?? NO_FACTS;
-  /** The rooms and the rail's folders as drawn (the state module's facts: a star, a rename, a drop on the rail a moment
-   *  ago, the open room's newer title). The same arrays when nothing is drawn over them. */
-  const drawnRooms = (me: MeResult) => {
-    if (!options.facts) return { books: me.books, folders: me.folders };
-    const value = get(facts);
-    let changed = false;
-    const books = me.books.map((book) => {
-      const now = value.rooms.get(book.id);
-      if (!now || now === book) return book;
-      changed = true;
-      return now;
-    });
-    const folders =
-      value.rooms.size && value.folders !== (me.folders ?? [])
-        ? value.folders
-        : me.folders;
-    return { books: changed ? books : me.books, folders };
-  };
-  /** The waits and the counts as drawn: without what you resolved or read a moment ago. */
-  const drawn = () => {
-    const changed = get(changes);
-    const waits = overlay
-      .apply(serverWaits)
-      .filter(
-        (wait) =>
-          changed
-            .get(conversationKey(wait.book_id, wait.thread))
-            ?.asks.includes(wait) ?? true,
-      );
-    const counts = withoutHidden(serverCounts, serverWaits, waits);
-    return {
-      waits,
-      counts: overlay.applyCounts(
-        changed.size ? readCounts(counts, changed) : counts,
-      ),
-    };
-  };
   /** /api/me as it came, before anything is drawn over it: the state module's copy (services.ts). */
-  const server = writable<MeResult | null>(null);
-  const state = writable({
-    me: null as MeResult | null,
+  const server = createCell<MeResult | null>(null);
+  /** A preference that you saved after that answer: drawn until the next one. */
+  const saved = createCell<Pick<MeResult, "notification_level"> | null>(null);
+  const base = createCell({
     agents: null as AgentGrantsResult | null,
     loading: false,
     error: "",
@@ -125,11 +106,71 @@ export function createPersonalSession(
     /** Your DM contacts who have the app open, by email (the person socket's {t:"presence"}). */
     online: {} as Record<string, boolean>,
   });
-  const followingProjected = writable<{ book: string } | null>(null);
-  const draft = writable({
+  const draft = createCell({
     create: "",
     unknown: null as null | { roomId: string; names: string[] },
   });
+  /** What the intents changed; the same empty map while no intent draws. The module makes a new one at each event of the
+   *  open room, and `me` must not be a new object for each: the room draws again with it. */
+  const changed = computed(() => {
+    const now = options.changes?.current;
+    return now?.size ? now : NO_CHANGES;
+  });
+  /** The waits and the counts as drawn: without what you resolved or read a moment ago. */
+  const attention = computed(() => {
+    const all = server.current?.waits ?? NO_WAITS,
+      now = changed.current;
+    const waits = overlay
+      .apply(all)
+      .filter(
+        (wait) =>
+          now
+            .get(conversationKey(wait.book_id, wait.thread))
+            ?.asks.includes(wait) ?? true,
+      );
+    const counts = withoutHidden(countsOf(server.current), all, waits);
+    return {
+      waits,
+      counts: overlay.applyCounts(now.size ? readCounts(counts, now) : counts),
+    };
+  });
+  /** The rooms as drawn (the state module's facts: a star, a rename, a drop on the rail a moment ago, the open room's
+   *  newer title). The same array while no room in it changed, for the same reason as `changed`. */
+  let lastBooks: MeResult["books"] = [];
+  const books = computed(() => {
+    const own = server.current?.books ?? [];
+    if (!options.facts) return own;
+    const { rooms } = facts.current;
+    const drawn = own.map((book) => rooms.get(book.id) ?? book);
+    const same = (list: MeResult["books"]) =>
+      list.length === drawn.length &&
+      list.every((book, index) => book === drawn[index]);
+    return (lastBooks = same(own) ? own : same(lastBooks) ? lastBooks : drawn);
+  });
+  const folders = computed(() => {
+    const own = server.current?.folders;
+    if (!options.facts) return own;
+    const { rooms, folders } = facts.current;
+    return rooms.size && folders !== (own ?? []) ? folders : own;
+  });
+  const me = computed<MeResult | null>(() =>
+    server.current
+      ? {
+          ...server.current,
+          ...saved.current,
+          ...attention.current,
+          books: books.current,
+          folders: folders.current,
+        }
+      : null,
+  );
+  const state = computed(() => ({ ...base.current, me: me.current }));
+  /** Another person, or nobody, is signed in on this page. */
+  const identified = createEvent<PersonalIdentity>();
+  /** The server's copy changed: an answer, the saved copy, or none. `state` draws it already. */
+  const answered = createEvent<MeResult | null>();
+  /** You follow a thread of this room now, or do not any more: the server's lists of it changed. */
+  const followed = createEvent<string>();
   let identity: string | null = null;
   /** `server` is the account's saved copy (seed), not an /api/me answer yet. */
   let copy = false;
@@ -149,32 +190,26 @@ export function createPersonalSession(
     // When the last /api/me answer came. A socket can look open after sleep or a network change and deliver
     // nothing until it closes, so ensure() still fetches when the answer is older than ENSURE_MAX_AGE.
     loadedAt = 0;
-  overlay.source(() => serverWaits);
-  const redraw = () => {
-    if (!active) return;
-    state.update((s) => ({
-      ...s,
-      me: s.me ? { ...s.me, ...drawn() } : s.me,
-    }));
-  };
-  const stopOverlay = overlay.subscribe(redraw);
-  // The rooms as drawn (a star, a rename, a drop on the rail): redrawn when the facts' rooms change.
-  const stopRooms = facts.subscribe(() => {
-    const me = get(state).me;
-    if (!active || !me) return;
-    const { books, folders } = drawnRooms(me);
-    if (books !== me.books || folders !== me.folders)
-      state.update((s) =>
-        s.me ? { ...s, me: { ...s.me, books, folders } } : s,
-      );
+  overlay.source(() => server.peek()?.waits ?? NO_WAITS);
+  const identityNow = (): PersonalIdentity => ({
+    account: server.peek()?.email ?? null,
+    revision: base.peek().identityRevision,
   });
-  // Nothing to draw before or after (a /api/me read with no intent): the read itself draws.
-  let drewChanges = false;
-  const stopChanges = changes.subscribe((changed) => {
-    if (!changed.size && !drewChanges) return;
-    drewChanges = changed.size > 0;
-    redraw();
-  });
+  let told = identityNow();
+  /** The session has it all: the state module takes the server's copy, then the others hear, in this order. */
+  function tellServer() {
+    options.onServer?.(server.peek(), copy);
+    const now = identityNow();
+    if (now.account !== told.account || now.revision !== told.revision) {
+      told = now;
+      identified.tell(now);
+    }
+    answered.tell(server.peek());
+  }
+  function setOnline(online: Record<string, boolean>) {
+    base.update((s) => ({ ...s, online }));
+    options.onPresence?.(online);
+  }
   const agentsOwner = createAuthOwner(clock);
   let agentsPromise: Promise<boolean> | undefined;
   let agentsInflight = false,
@@ -194,6 +229,20 @@ export function createPersonalSession(
   const clear = (handle: unknown | null) => {
     if (handle !== null) clock.cancel(handle);
   };
+  /** Nothing of the account that was here is left; then the others hear. */
+  function forget(error: string) {
+    server.set(null);
+    saved.set(null);
+    base.update((s) => ({
+      ...s,
+      identityRevision: s.identityRevision + 1,
+      agents: null,
+      loading: false,
+      error,
+    }));
+    setOnline({});
+    tellServer();
+  }
   function acceptIdentity(email: string, fromRoom = true) {
     if (!active || identity === email) return false;
     const changed = identity !== null;
@@ -222,34 +271,22 @@ export function createPersonalSession(
     if (changed) {
       singleAlert = null;
       draft.set({ create: "", unknown: null });
-      followingProjected.set(null);
-      serverWaits = [];
-      serverCounts = {};
       completeCounts = false;
       overlay.clear();
-      server.set(null);
-      state.update((s) => ({
-        ...s,
-        me: null,
-        identityRevision: s.identityRevision + 1,
-        online: {},
-        agents: null,
-        loading: false,
-        error: "",
-      }));
+      forget("");
       options.onIdentityChange?.();
-    } else state.update((s) => ({ ...s, agents: null }));
+    } else base.update((s) => ({ ...s, agents: null }));
     if (fromRoom) void refresh();
     return changed;
   }
   function tick() {
     clear(clockTimer);
     if (!active) return;
-    state.update((s) => ({ ...s, now: Date.now() }));
+    base.update((s) => ({ ...s, now: Date.now() }));
     const now = Date.now(),
       next = Math.min(
         60_000,
-        ...(get(state).me?.books ?? [])
+        ...(me.peek()?.books ?? [])
           .map((room) => (room.busy_until ?? 0) - now)
           .filter((ms) => ms > 0),
       );
@@ -285,7 +322,7 @@ export function createPersonalSession(
       mark = overlay.mark();
     controller = new AbortController();
     const signal = controller.signal;
-    state.update((s) => ({
+    base.update((s) => ({
       ...s,
       loading: true,
       error: recovering ? "unconfirmed" : "",
@@ -298,48 +335,47 @@ export function createPersonalSession(
       controller = null;
       deadline = null;
       // Give the aborted transport time to close before reading again. A manual retry can cancel this timer.
-      if (dirty && get(state).me) {
+      if (dirty && server.peek()) {
         clear(refreshTimer);
         scheduleRefresh(true);
       }
-      state.update((s) => ({ ...s, loading: false, error: "unconfirmed" }));
+      base.update((s) => ({ ...s, loading: false, error: "unconfirmed" }));
     }, 20_000);
     try {
-      const me = await api.me(signal);
+      const next = await api.me(signal);
       if (!active || ticket !== request) return;
       if (started === epoch) {
         loadedAt = Date.now();
-        acceptIdentity(me.email, false);
+        acceptIdentity(next.email, false);
         // An unrelated poke can also remove the guess. Require a fresh positive count.
         if (
           singleAlert &&
           overlay.hasArmedArrival(singleAlert.room, singleAlert.thread) &&
-          !me.cached &&
-          me.counts?.[singleAlert.room]?.[singleAlert.thread] === 1
+          !next.cached &&
+          next.counts?.[singleAlert.room]?.[singleAlert.thread] === 1
         )
           singleAlert.confirmed = true;
         else singleAlert = null;
-        serverWaits = me.waits;
-        completeCounts = !!me.counts && !me.cached;
-        serverCounts = me.counts ?? needsYouCounts(me.waits);
-        overlay.settleArrived(serverCounts);
+        completeCounts = !!next.counts && !next.cached;
+        overlay.settleArrived(countsOf(next));
         overlay.sync(mark);
         copy = false;
-        server.set(me);
-        state.update((s) => ({
+        server.set(next);
+        saved.set(null);
+        base.update((s) => ({
           ...s,
-          me: { ...me, ...drawn(), ...drawnRooms(me) },
           fromCopy: false,
           loading: false,
           error: "",
         }));
-        options.onVersion?.(me.v);
-        options.onMe?.(me);
+        tellServer();
+        options.onVersion?.(next.v);
+        options.onMe?.(next);
         tick();
       }
     } catch (error) {
       if (active && ticket === request) {
-        state.update((s) => ({
+        base.update((s) => ({
           ...s,
           loading: false,
           error: issueOf(error, "network"),
@@ -386,11 +422,10 @@ export function createPersonalSession(
     const job = agentsOwner.run(
       read,
       (agents) => {
-        if (active && ticket === agentsRequest && started === agentsEpoch)
-          state.update((s) => ({ ...s, agents }));
-        // A store subscriber can invalidate the read during the update.
-        if (active && ticket === agentsRequest && started === agentsEpoch)
+        if (active && ticket === agentsRequest && started === agentsEpoch) {
+          base.update((s) => ({ ...s, agents }));
           onFresh?.(agents);
+        }
         finish();
       },
       finish,
@@ -414,10 +449,6 @@ export function createPersonalSession(
   }
   function dispose() {
     active = false;
-    followingProjected.set(null);
-    stopOverlay();
-    stopRooms();
-    stopChanges();
     epoch++;
     request++;
     controller?.abort();
@@ -433,17 +464,20 @@ export function createPersonalSession(
   }
   return {
     state,
-    server: { subscribe: server.subscribe } as Readable<MeResult | null>,
+    server: server as Reading<MeResult | null>,
     facts,
-    draft,
-    followingProjected,
+    draft: draft as Reading<ReturnType<typeof draft.peek>>,
+    identity: identityNow,
+    identified: identified as Event<PersonalIdentity>,
+    answered: answered as Event<MeResult | null>,
+    followed: followed as Event<string>,
     api,
     refresh,
     /** Fetch /api/me unless the person socket will say that it changed and the data is recent. */
     ensure() {
       if (
         active &&
-        !(pushed && get(state).me && Date.now() - loadedAt < ENSURE_MAX_AGE)
+        !(pushed && server.peek() && Date.now() - loadedAt < ENSURE_MAX_AGE)
       )
         void refresh();
     },
@@ -457,25 +491,20 @@ export function createPersonalSession(
      *  account replaces the identity and clears it (acceptIdentity). */
     /** `server` is the account's saved copy, not an /api/me answer yet. */
     fromCopy: () => copy,
-    seed(me: MeResult) {
+    seed(value: MeResult) {
       if (
         !active ||
         loadedAt ||
-        get(state).me ||
-        (identity && identity !== me.email)
+        server.peek() ||
+        (identity && identity !== value.email)
       )
         return false;
-      identity = me.email;
+      identity = value.email;
       copy = true;
-      serverWaits = me.waits;
       completeCounts = false;
-      serverCounts = me.counts ?? needsYouCounts(me.waits);
-      server.set(me);
-      state.update((s) => ({
-        ...s,
-        me: { ...me, ...drawn(), ...drawnRooms(me) },
-        fromCopy: true,
-      }));
+      server.set(value);
+      base.update((s) => ({ ...s, fromCopy: true }));
+      tellServer();
       tick();
       return true;
     },
@@ -483,37 +512,35 @@ export function createPersonalSession(
     /** The next /api/me answer. After `ms` with none, the last one that came (null: none, or only the saved copy). */
     nextAnswer(ms: number) {
       return new Promise<MeResult | null>((found) => {
-        let first = true;
         const done = (me: MeResult | null) => {
           clear(late);
           stop();
           found(me);
         };
-        const late = clock.schedule(() => done(copy ? null : get(server)), ms);
-        const stop = server.subscribe((me) => {
-          // The store gives its value now, before any answer; the saved copy (seed) is none.
-          if (!first && me && !copy) done(me);
-          first = false;
+        const late = clock.schedule(
+          () => done(copy ? null : server.peek()),
+          ms,
+        );
+        // The saved copy (seed) is no answer.
+        const stop = answered.on((me) => {
+          if (me && !copy) done(me);
         });
       });
     },
     savedNotificationLevel(level: NonNullable<MeResult["notification_level"]>) {
-      if (!active || !get(state).me) return;
+      if (!active || !server.peek()) return;
       // Fence a /api/me request that started before this account preference was saved.
       invalidated();
-      state.update((s) => ({
-        ...s,
-        me: s.me
-          ? {
-              ...s.me,
-              notification_level: level,
-            }
-          : null,
-      }));
+      saved.set({ notification_level: level });
     },
-    peek: () => get(state).me,
+    /** `me` as drawn, for code that only looks. */
+    peek: me.peek,
+    /** The room's follow changed (the data flow or the person socket says so). */
+    follows(room: string) {
+      if (active) followed.tell(room);
+    },
     updateAvailable(value: boolean) {
-      if (active) state.update((s) => ({ ...s, updateAvailable: value }));
+      if (active) base.update((s) => ({ ...s, updateAvailable: value }));
     },
     /** You sent a message in (room, thread) (composer/drafts.ts `onsent`, when it shows in the thread, before the room
      *  answers): it goes to the top of the DM list and the Inbox at once, as an alert's does. No red number: it is
@@ -530,7 +557,7 @@ export function createPersonalSession(
       // ts) sort it as the newest now, not when /api/me and the Inbox's threads read it seconds later.
       options.activity?.("arrived", room, thread);
       singleAlert = null;
-      if (threadNeedsYou(serverCounts, room, thread)) return;
+      if (threadNeedsYou(countsOf(server.peek()), room, thread)) return;
       const readRevision = overlay.readRevision();
       overlay.arrive(room, thread);
       if (arrivedTimer === null) {
@@ -569,13 +596,11 @@ export function createPersonalSession(
     /** The person socket's presence: a full list replaces what was known, a change patches it. */
     presence(update: PresenceUpdate) {
       if (!active) return;
-      state.update((s) => {
-        const online = update.all ? {} : { ...s.online };
-        for (const person of update.people)
-          if (person.online) online[person.email] = true;
-          else delete online[person.email];
-        return { ...s, online };
-      });
+      const online = update.all ? {} : { ...base.peek().online };
+      for (const person of update.people)
+        if (person.online) online[person.email] = true;
+        else delete online[person.email];
+      setOnline(online);
     },
     editCreate(create: string) {
       if (active) draft.update((s) => ({ ...s, create }));
@@ -599,16 +624,7 @@ export function createPersonalSession(
       dispose();
       identity = null;
       draft.set({ create: "", unknown: null });
-      server.set(null);
-      state.update((value) => ({
-        ...value,
-        me: null,
-        agents: null,
-        online: {},
-        loading: false,
-        error: "unauthorized",
-        identityRevision: value.identityRevision + 1,
-      }));
+      forget("unauthorized");
       options.onIdentityChange?.();
     },
     dispose,

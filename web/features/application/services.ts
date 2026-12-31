@@ -212,6 +212,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     clock: browser.clock,
     changes: stateModule.changes,
     facts: stateModule.drawn,
+    // It keeps /api/me as it came: an intent is confirmed by the server's copy, never by what is drawn.
+    onServer: stateModule.setMe,
+    onPresence: stateModule.setOnline,
     activity(kind, room, thread) {
       const { at, since } = stateModule.activity(room, thread);
       void stateModule.act(
@@ -246,13 +249,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     onUnauthorized: denySession,
     onIdentityChange: resetIdentity,
   });
-  // It keeps /api/me as it came: an intent is confirmed by the server's copy, never by what is drawn.
-  const stopFacts = [
-    personal.server.subscribe((me) =>
-      stateModule.setMe(me, personal.fromCopy()),
-    ),
-    personal.state.subscribe((value) => stateModule.setOnline(value.online)),
-  ];
   // The saved copy draws now when it was read in time (the first frame has it), else when it comes, if /api/me has
   // not answered yet. The global Inbox takes its threads as its first page (inbox.ts `open`).
   const drawCopy = (copy: AccountCopy | null) => {
@@ -281,16 +277,13 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   });
   // Saved rooms that are not yours any more (you left, were removed, or another account) go when /api/me says so.
   let keptRooms = "";
-  const stopRoomPrune = options.roomCache
-    ? personal.state.subscribe((value) => {
-        if (!value.me) return;
-        const ids = value.me.books.map((book) => book.id);
-        const key = `${value.me.email}\n${ids.join(",")}`;
-        if (key === keptRooms) return;
-        keptRooms = key;
-        options.roomCache!.keep(value.me.email, ids);
-      })
-    : () => {};
+  function pruneRooms(me: MeResult) {
+    const ids = me.books.map((book) => book.id);
+    const key = `${me.email}\n${ids.join(",")}`;
+    if (key === keptRooms) return;
+    keptRooms = key;
+    options.roomCache?.keep(me.email, ids);
+  }
   // The ws-me data flow: on per person from the server (/api/me flags); a development override (?dataflow=).
   const dataflowDev = dataflowOverride(
     browser.href(),
@@ -300,7 +293,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   const dataflowOn = () => {
     if (!options.contentRpc) return false;
     if (dataflowDev) return dataflowDev === "on";
-    const me = get(personal.state).me;
+    const me = personal.state.peek().me;
     return me
       ? me.flags?.dataflow === "wsme"
       : rememberedDataflow(browser.storage);
@@ -313,8 +306,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     ? createDataflowHub({
         api: dataflowApi,
         cache: options.roomCache,
-        account: () => get(personal.state).me?.email ?? null,
-        followingProjected: (book) => personal.followingProjected.set({ book }),
+        account: () => personal.state.peek().me?.email ?? null,
+        followingProjected: (book) => personal.follows(book),
         storage: browser.storage,
         // The answer in memory can be from before the gap. Each connect reads /api/me again, a reconnect after a
         // random 0-10 s (personal-channel.ts).
@@ -350,9 +343,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   let dataflowKnown: boolean | null = null;
   // The open room's connection: it moves to the other path when the server's answer differs from what it started on.
   let roomLink: ReturnType<typeof createSwitchingRoomConnection> | null = null;
-  const stopDataflowFlag = personal.state.subscribe((value) => {
-    if (!value.me) return;
-    const on = value.me.flags?.dataflow === "wsme";
+  function followDataflowFlag(me: MeResult) {
+    const on = me.flags?.dataflow === "wsme";
     if (on === dataflowKnown) return;
     const first = dataflowKnown === null;
     dataflowKnown = on;
@@ -364,7 +356,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     const link = roomLink;
     browser.enqueue(() => link?.follow(dataflowOn()));
     if (!first) browser.enqueue(() => channel.restart());
-  });
+  }
   // The room socket /ws/:id is deprecated (docs/content-rpc.md, "The old routes"): only when the data flow is off. Its
   // url also tells the HTTP connection which room, thread and resume it is for.
   const legacyRoom = options.roomConnection ?? createRoomConnection;
@@ -402,7 +394,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
                 seen: browser.seen,
                 listenSeen: browser.listenSeen,
                 listed(roomId) {
-                  const { me, fromCopy } = get(personal.state);
+                  const { me, fromCopy } = personal.state.peek();
                   if (!me || fromCopy) return null;
                   const listed = me.books.some((book) => book.id === roomId);
                   // You left it a moment ago, or you just came in: the next answer decides.
@@ -419,12 +411,16 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     ...(options.roomCache
       ? {
           persist: options.roomCache,
-          whenAccount: (found: (email: string) => void) =>
+          whenAccount(found: (email: string) => void) {
             // Only an /api/me answer: a saved room draws for the account that the server named, as before the
             // account's saved copy (a saved /api/me also has an older read point).
-            personal.state.subscribe((value) => {
-              if (value.me && !value.fromCopy) found(value.me.email);
-            }),
+            const look = () => {
+              const account = answeredAccount();
+              if (account) found(account);
+            };
+            look();
+            return personal.answered.on(look);
+          },
         }
       : {}),
     ...(options.messagesApi
@@ -459,7 +455,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     present: (room) =>
       markGroup(
         titleOwnDm(room, browser.language ?? "pt"),
-        get(personal.state).me,
+        personal.state.peek().me,
       ),
     acceptIdentity: (value) => personal.acceptIdentity(value),
     // This executes before RootRoomSession cache insertion AND state publication.
@@ -514,7 +510,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       inbox: () => navigate("/?inbox"),
       smartInbox: openSmartInbox,
       cube: async () => {
-        const me = get(personal.state).me ?? null,
+        const me = personal.state.peek().me ?? null,
           route = get(state).route,
           here = route.kind === "room" ? route.target : null;
         const back = me
@@ -537,7 +533,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         await openSmartInbox();
       },
       askAgentIcon: async (id, lang) => {
-        const me = get(personal.state).me;
+        const me = personal.state.peek().me;
         if (!me || !options.agentsApi || !options.contentRpc) return "failed";
         const data = await options.agentsApi
           .room(id, AbortSignal.timeout(15_000))
@@ -606,7 +602,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           .then(() => {}),
       meApp: (signal) => accountApi.meApp(signal),
       recentPlaces: () => {
-        const me = get(personal.state).me?.email,
+        const me = personal.state.peek().me?.email,
           shown = root.read();
         return me
           ? visits
@@ -685,7 +681,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     if (list)
       return room &&
         open.roomId !== roomId &&
-        !isConversationRoom(get(personal.state).me ?? null, roomId) &&
+        !isConversationRoom(personal.state.peek().me ?? null, roomId) &&
         !isSmartInboxId(roomId) &&
         !room.call?.length
         ? { roomId, thread, list: room }
@@ -798,7 +794,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   const onPhone = () => browser.phone?.() !== false;
   /** Whose account it is, once /api/me answered (the saved copy of it does not say so: `whenAccount`). */
   const answeredAccount = () => {
-    const { me, fromCopy } = get(personal.state);
+    const { me, fromCopy } = personal.state.peek();
     return me && !fromCopy ? me.email : null;
   };
   /** The history place of the page on screen, to tell Back from Forward. */
@@ -849,13 +845,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     agents,
     clock: browser.clock,
     connection: options.personalConnection,
-    listenIdentity: (callback) =>
-      personal.state.subscribe((value) =>
-        callback({
-          account: value.me?.email ?? null,
-          revision: value.identityRevision,
-        }),
-      ),
+    listenIdentity(callback) {
+      callback(personal.identity());
+      return personal.identified.on(callback);
+    },
     currentRoom: currentRoomId,
     room: () => {
       const scope = roomScope();
@@ -885,7 +878,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         notice.change === "state" &&
         notice.what === "threadFollowProjected"
       )
-        personal.followingProjected.set({ book: notice.book });
+        personal.follows(notice.book);
     },
     resync: (seq) => {
       if (dataflow && dataflowOn()) dataflow.resync(seq);
@@ -919,7 +912,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       browserDrafts().clear();
       browserOutbox().clear();
       browserVoices().clear();
-      visits.forgetPlaces(get(personal.state).me?.email);
+      visits.forgetPlaces(personal.state.peek().me?.email);
       dataflow?.close();
       options.roomCache?.clear();
       options.dropThreadWindows?.();
@@ -927,13 +920,17 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       browser.navigateDocument("/login?out=1");
     },
   });
-  const stopPersonal = personal.state.subscribe((value) => {
-    if (!active) return;
-    if (value.identityRevision !== identityRevision) resetIdentity();
-    if (value.me) pwa.account(value.me.email);
+  /** What this page does with /api/me, in this order: for the saved copy too, and for one that came already. */
+  function follow(me: MeResult | null) {
+    if (!active || !me) return;
+    pruneRooms(me);
+    followDataflowFlag(me);
+    pwa.account(me.email);
     // A group made or opened before /api/me listed it: the open room takes book.group now, not at its next event.
     root.represent();
-  });
+  }
+  follow(personal.server.peek());
+  const stopPersonal = personal.answered.on(follow);
   let stopReconnect = () => {};
   let stopPop = () => {},
     stopVisibility = () => {};
@@ -974,7 +971,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       ? {
           roomId: room.id,
           account: room.me,
-          identityRevision: get(personal.state).identityRevision,
+          identityRevision: personal.state.peek().identityRevision,
           roomGeneration: value.generation,
           navigationGeneration: router.generation(),
           connection: value.connection,
@@ -1055,7 +1052,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         room.epics.some((epic) => epic.id === requested && epic.done))
     ) {
       navigate(
-        isConversationRoom(get(personal.state).me ?? null, scope.roomId)
+        isConversationRoom(personal.state.peek().me ?? null, scope.roomId)
           ? { roomId: scope.roomId, thread: "main" }
           : { roomId: scope.roomId, threads: true },
         true,
@@ -1082,7 +1079,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     if (
       !rootLook &&
       (isSmartInboxId(scope.roomId) ||
-        isConversationRoom(get(personal.state).me ?? null, scope.roomId))
+        isConversationRoom(personal.state.peek().me ?? null, scope.roomId))
     )
       visits.enterConversation(scope.account, scope.roomId, thread);
     if (
@@ -1100,7 +1097,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   }
   async function openSmartInbox(replace = false) {
     const from = browser.href();
-    const account = get(personal.state).me?.email;
+    const account = personal.state.peek().me?.email;
     // One request per account, shared with the sidebar's search (inboxId.ts).
     const id = account
       ? await smartInboxId(account, personal.api.smartInbox)
@@ -1197,10 +1194,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       value.app ||
       value.threads ||
       isSmartInboxId(value.roomId) ||
-      isConversationRoom(get(personal.state).me ?? null, value.roomId)
+      isConversationRoom(personal.state.peek().me ?? null, value.roomId)
     )
       return value;
-    const me = get(personal.state).me?.email;
+    const me = personal.state.peek().me?.email;
     const reopen = me
       ? resumeRoomThread(value, {
           phone: browser.phone?.() !== false,
@@ -1225,7 +1222,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     return kept === route.target ? value : kept;
   }
   function resetIdentity() {
-    const revision = get(personal.state).identityRevision;
+    const revision = personal.state.peek().identityRevision;
     if (!active || revision === identityRevision) return;
     identityRevision = revision;
     resettingIdentity = true;
@@ -1339,7 +1336,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       inbox(account: string, threads: InboxThread[]) {
         if (
           copySaved.me?.email !== account &&
-          get(personal.server)?.email !== account
+          personal.server.peek()?.email !== account
         )
           return;
         copySaved.inbox = threads;
@@ -1540,11 +1537,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       stopReconnect();
       channel.dispose();
       logout.dispose();
-      stopRoomPrune();
-      for (const stop of stopFacts) stop();
       stopRoomFacts();
       stateModule.dispose();
-      stopDataflowFlag();
       if (callChannel) releaseCallChannel(callChannel);
       router.dispose();
       root.dispose();

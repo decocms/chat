@@ -53,7 +53,7 @@
   const roomsLabel = $derived(
     $view.busy
       ? t("Criando…")
-      : field && $draft.create.trim()
+      : field && draft.current.create.trim()
         ? t("Criar e continuar")
         : t("Continuar"),
   );
@@ -300,7 +300,7 @@
             id="onboarding-room"
             bind:ref={roomInput}
             rows={2}
-            value={$draft.create}
+            value={draft.current.create}
             oninput={(event) => owner.editRoom(event.currentTarget.value)}
             aria-label={t("Sua primeira sala")}
             placeholder={t(

@@ -55,26 +55,32 @@
   const phone = new MediaQuery(MOBILE_QUERY);
   const anchor = $derived($nav.menu);
   const room = $derived(
-    anchor ? $personal.me?.books.find((room) => room.id === anchor.id) : null,
+    anchor
+      ? personal.current.me?.books.find((room) => room.id === anchor.id)
+      : null,
   );
   // "Mover para pasta ›": your folders in rail order, each with the one name the rail shows and its rooms.
   const folders = $derived(
-    railEntries($personal.me?.books ?? [], $personal.me?.folders ?? []).flatMap(
-      (entry) =>
-        entry.kind === "folder"
-          ? [
-              {
-                id: entry.folder.id,
-                tint: knownTint(entry.folder.tint),
-                name: folderLabel(entry.folder, entry.rooms),
-                rooms: entry.rooms.length,
-              },
-            ]
-          : [],
+    railEntries(
+      personal.current.me?.books ?? [],
+      personal.current.me?.folders ?? [],
+    ).flatMap((entry) =>
+      entry.kind === "folder"
+        ? [
+            {
+              id: entry.folder.id,
+              tint: knownTint(entry.folder.tint),
+              name: folderLabel(entry.folder, entry.rooms),
+              rooms: entry.rooms.length,
+            },
+          ]
+        : [],
     ),
   );
   const moving = $derived(!!$mutations.pending.rail);
-  const dm = $derived(room?.dm ? dmEntry($personal.me, room.id) : undefined);
+  const dm = $derived(
+    room?.dm ? dmEntry(personal.current.me, room.id) : undefined,
+  );
   // "Você" (you and your Claude) is always on top of the list: it has nothing to archive.
   const self = $derived(!!dm?.self);
   const title = $derived(
@@ -178,7 +184,7 @@
       >
         <!-- One read item, never a disabled one (Pamela, deco.chat thread 04b8d09e msg 6266): read, it marks the
              room's own conversation unread for you until you open it. -->
-        {#if roomUnread($facts, id)}<DropdownMenuItem
+        {#if roomUnread(facts.current, id)}<DropdownMenuItem
             class={itemClass}
             data-room-menu-read="read"
             onSelect={() => {
@@ -348,13 +354,13 @@
             data-room-menu-archive-dm
             onSelect={() => controller.askArchive(id)}
             ><Icon icon="archive" />{t("Arquivar conversa")}</DropdownMenuItem
-          >{/if}{#if !room.dm && room.owner && room.owner !== $personal.me?.email}<DropdownMenuItem
+          >{/if}{#if !room.dm && room.owner && room.owner !== personal.current.me?.email}<DropdownMenuItem
             variant="destructive"
             class={cn(itemClass, destructiveFocus)}
             data-room-menu-leave
             onSelect={() => controller.askLeave(id)}
             ><Icon icon="log-out-01" />{t("Sair da sala")}</DropdownMenuItem
-          >{/if}{#if !room.dm && !room.group && room.owner && room.owner === $personal.me?.email}<!-- Its owner deletes the room for everyone (DELETE /api/books/:id). A DM or a group is only archived. --><DropdownMenuItem
+          >{/if}{#if !room.dm && !room.group && room.owner && room.owner === personal.current.me?.email}<!-- Its owner deletes the room for everyone (DELETE /api/books/:id). A DM or a group is only archived. --><DropdownMenuItem
             variant="destructive"
             class={cn(itemClass, destructiveFocus)}
             data-room-menu-delete
