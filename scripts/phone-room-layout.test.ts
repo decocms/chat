@@ -43,3 +43,18 @@ test("a layout that ended does not change", () => {
   owner.startAsPhone();
   expect(owner.read().mobile).toBe(false);
 });
+
+// "Link do app na sala" (#app:room/<name>) and a doc link (#doc) are read before the layout knows that it is on a phone.
+test("a phone opens the pane that its link asked for", () => {
+  const { owner } = layout();
+  owner.setPane("apps", { open: true });
+  owner.startAsPhone();
+  expect(owner.read()).toMatchObject({ pane: "apps", sheet: "doc" });
+});
+
+test("a room with no pane in its link opens on the chat", () => {
+  const { owner } = layout();
+  owner.setPane("apps");
+  owner.startAsPhone();
+  expect(owner.read().sheet).toBe(null);
+});
