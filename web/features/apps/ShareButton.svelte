@@ -112,7 +112,7 @@
     align="end"
     sideOffset={6}
     collisionPadding={8}
-    class="w-88 max-w-(--bits-popover-content-available-width) p-3 font-sans text-sm"
+    class="w-92 max-w-(--bits-popover-content-available-width) p-3 font-sans text-sm"
   >
     <p class="m-0 mb-2 px-3 text-xs font-semibold text-muted-foreground">
       {t("Compartilhar")}
