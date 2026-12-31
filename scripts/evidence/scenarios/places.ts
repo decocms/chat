@@ -1,5 +1,5 @@
 import type { Driver } from "../driver";
-import { arrives, field, openPane, scenario, see } from "./tools";
+import { arrives, field, message, openPane, scenario, see } from "./tools";
 
 const pills = async (t: Driver) => {
   const all = t.page.locator("[data-list-pill]:visible");
@@ -280,18 +280,20 @@ export default [
     covers: ["features/people", "features/profile"],
     async run(t) {
       await t.open(`/b/${t.world.site}`);
-      await t.step("the people", async () => {
-        await openPane(t, "people");
-        await see(t, "[data-pane-people]").waitFor();
-      });
       await t.step("a person's card", () =>
         t.press(
-          see(t, '[data-pane-people] [data-person="bruno@example.test"]'),
+          message(t, "Votei. Quem falta?")
+            .getByRole("button", { name: "Clara Nunes", exact: true })
+            .last(),
         ),
       );
       await t.step("Escape closes the card", () =>
         t.page.keyboard.press("Escape"),
       );
+      await t.step("the people", async () => {
+        await openPane(t, "people");
+        await see(t, "[data-pane-people]").waitFor();
+      });
       await t.step("invite", async () => {
         // Escape closed the pane too on a phone, where the button is in it.
         const button = see(t, "[data-room-invite-button]");

@@ -13,8 +13,9 @@ import {
   requireBuild,
   type Recording,
   type Scenario,
+  type StepRecord,
 } from "./driver";
-import { drawDifference } from "./image";
+import { comparePixels, drawDifference } from "./image";
 import { allScenarios } from "./scenarios";
 import { NOW, type World } from "./seed";
 import { startServer, type EvidenceServer } from "./server";
@@ -36,6 +37,8 @@ export type ScenarioResult = {
   })[];
   repeats: number;
   restless: string[];
+  /** Steps after which nothing was different on the head: they prove only that nothing broke. */
+  idle: string[];
   seconds: number;
 };
 
@@ -105,6 +108,14 @@ async function once(
     await server?.stop();
   }
 }
+
+const idle = (before: StepRecord, after: StepRecord) =>
+  !after.writes.length &&
+  before.focus === after.focus &&
+  before.tree.join("\n") === after.tree.join("\n") &&
+  !!before.picture &&
+  !!after.picture &&
+  !comparePixels(before.picture, after.picture);
 
 const file = (...parts: string[]) =>
   parts.join("-").replace(/[^\p{L}\p{N}.]+/gu, "-");
@@ -197,6 +208,9 @@ async function compare(
     restless: [...before, ...after].flatMap(({ steps }) =>
       steps.filter(({ restless }) => restless).map(({ name }) => name),
     ),
+    idle: after[0]!.steps
+      .filter((step, index, { [index - 1]: last }) => last && idle(last, step))
+      .map(({ name }) => name),
     seconds: Math.round((Date.now() - started) / 1000),
   };
 }
@@ -220,6 +234,7 @@ await Promise.all(
             findings: [],
             repeats: 0,
             restless: [],
+            idle: [],
             seconds: 0,
           }),
         );
@@ -227,6 +242,8 @@ await Promise.all(
         console.log(
           `${result.verdict.padEnd(9)} ${profile.name} · ${scenario.name} (${result.steps.length} steps, ${result.repeats}×, ${result.seconds} s)`,
         );
+        if (result.idle.length)
+          console.log(`  no visible effect: ${result.idle.join(", ")}`);
         if (result.brokenAt)
           console.log(
             `  broken at "${result.brokenAt.step}": ${result.brokenAt.error}`,

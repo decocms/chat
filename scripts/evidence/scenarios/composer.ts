@@ -277,10 +277,9 @@ export default [
       await t.step("schedule it", () =>
         t.press(see(t, "[data-schedule-confirm]")),
       );
-      await t.step("the list", async () => {
-        await field(t).fill("Outra");
-        await times();
-      });
+      await t.step("the scheduled messages", () =>
+        t.press(see(t, "[data-slot-action]")),
+      );
     },
   }),
   scenario({

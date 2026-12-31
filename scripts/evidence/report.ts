@@ -399,7 +399,7 @@ ${await block("Stopped early on both builds: the later steps prove nothing", bro
 ${[...byScenario]
   .map(
     ([name, list]) =>
-      `<tr><td>${escape(name)}</td>${profiles.map((profile) => `<td>${list.find((one) => one.profile === profile)?.verdict ?? "not run"}</td>`).join("")}<td>${list[0]!.steps.map(escape).join(", ")}</td></tr>`,
+      `<tr><td>${escape(name)}</td>${profiles.map((profile) => `<td>${list.find((one) => one.profile === profile)?.verdict ?? "not run"}</td>`).join("")}<td>${list[0]!.steps.map((step) => escape(step) + (list.every(({ idle }) => idle.includes(step)) ? " <i>(nothing changed)</i>" : "")).join(", ")}</td></tr>`,
   )
   .join("\n")}</table></div>
 <h2>Never covered by this harness</h2>
