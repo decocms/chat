@@ -1,0 +1,76 @@
+{
+  "web/features/call/CallControls.svelte": {
+    "component-render-cost": 1,
+    "no-inline-event-handler": 2,
+    "no-inline-object": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/call/CallPanel.svelte": {
+    "excessive-reactive-subscriptions": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 4
+  },
+  "web/features/call/CallSidebarRow.svelte": {
+    "component-render-cost": 1,
+    "no-inline-event-handler": 1,
+    "no-inline-object": 1,
+    "no-repeated-derived-allocation": 2
+  },
+  "web/features/call/CallStage.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-barrel-import": 1,
+    "no-deep-nesting": 1,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 25,
+    "no-inline-object": 10,
+    "no-repeated-derived-allocation": 6,
+    "no-unnecessary-derived-dependency": 1,
+    "no-unnecessary-state": 3,
+    "no-untrack-misuse": 1,
+    "performance-budget": 1,
+    "prop-mutation": 1
+  },
+  "web/features/call/CameraDialog.svelte": {
+    "component-complexity-score": 1,
+    "label-without-control": 1,
+    "media-has-caption": 1,
+    "no-console": 1,
+    "no-inline-event-handler": 2,
+    "no-inline-object": 3,
+    "no-mixed-runes-and-stores": 1,
+    "no-repeated-derived-allocation": 1,
+    "performance-budget": 1,
+    "prefer-runes": 1
+  },
+  "web/features/call/HoldMusicCard.svelte": {
+    "excessive-reactive-subscriptions": 1,
+    "no-inline-event-handler": 4,
+    "performance-budget": 1
+  },
+  "web/features/call/IncomingCall.svelte": {
+    "no-inline-object": 1,
+    "no-legacy-lifecycle": 1
+  },
+  "web/features/call/holdMusic.ts": {
+    "exports": 5,
+    "prefer-runes": 1,
+    "unused-function-export": 4
+  },
+  "web/features/call/hub.ts": {
+    "prefer-runes": 1,
+    "unused-function-export": 2
+  },
+  "web/features/call/layout.ts": {
+    "unused-function-export": 1
+  },
+  "web/features/call/ring.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/call/session.ts": {
+    "no-console": 3,
+    "prefer-runes": 1,
+    "unused-function-export": 4
+  }
+}

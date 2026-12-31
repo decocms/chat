@@ -1,0 +1,55 @@
+{
+  "web/features/people/InviteDialog.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-barrel-import": 1,
+    "no-deep-nesting": 6,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 16,
+    "no-inline-object": 12,
+    "no-legacy-lifecycle": 1,
+    "no-mixed-runes-and-stores": 1,
+    "no-repeated-derived-allocation": 5,
+    "no-untrack-misuse": 1,
+    "performance-budget": 1,
+    "prefer-runes": 1
+  },
+  "web/features/people/OpenToCompany.svelte": {
+    "excessive-reactive-subscriptions": 1,
+    "label-without-control": 1,
+    "no-inline-event-handler": 1,
+    "no-inline-object": 2,
+    "no-legacy-lifecycle": 1
+  },
+  "web/features/people/OpenToOrg.svelte": {
+    "excessive-reactive-subscriptions": 1,
+    "no-inline-event-handler": 1,
+    "no-inline-object": 2,
+    "no-legacy-lifecycle": 1
+  },
+  "web/features/people/PeoplePanel.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "each-missing-key": 2,
+    "excessive-reactive-subscriptions": 1,
+    "no-barrel-import": 1,
+    "no-deep-nesting": 5,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 10,
+    "no-inline-object": 11,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 1,
+    "performance-budget": 1,
+    "prop-mutation": 2
+  },
+  "web/features/people/roomOrg.ts": {
+    "prefer-runes": 1,
+    "types": 1
+  },
+  "web/features/people/session.ts": {
+    "exports": 2,
+    "prefer-runes": 1,
+    "types": 1
+  }
+}

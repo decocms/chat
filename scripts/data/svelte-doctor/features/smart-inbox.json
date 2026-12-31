@@ -1,0 +1,78 @@
+{
+  "web/features/smart-inbox/ChatPinned.svelte": {
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/smart-inbox/PaceMeter.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/features/smart-inbox/SmartAgents.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-hydration-mismatch-template-values": 5,
+    "no-inline-event-handler": 2,
+    "no-inline-object": 5,
+    "no-repeated-derived-allocation": 3,
+    "no-unnecessary-derived-dependency": 1,
+    "prop-mutation": 1
+  },
+  "web/features/smart-inbox/SmartBrief.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-deep-nesting": 3,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 25,
+    "no-inline-object": 18,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 3,
+    "no-unnecessary-state": 1,
+    "performance-budget": 1
+  },
+  "web/features/smart-inbox/SmartComposer.svelte": {
+    "no-inline-event-handler": 1
+  },
+  "web/features/smart-inbox/SmartSidebar.svelte": {
+    "component-complexity-score": 1,
+    "no-repeated-derived-allocation": 1,
+    "prop-mutation": 2
+  },
+  "web/features/smart-inbox/SmartUsage.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-deep-nesting": 2,
+    "no-inline-event-handler": 1,
+    "no-inline-object": 6,
+    "no-repeated-derived-allocation": 1,
+    "no-unnecessary-derived-dependency": 2
+  },
+  "web/features/smart-inbox/TriageFocus.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-deep-derived-chain": 1,
+    "no-deep-nesting": 1,
+    "no-giant-component": 1,
+    "no-hydration-mismatch-template-values": 1,
+    "no-inline-event-handler": 22,
+    "no-inline-object": 2,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 2,
+    "no-unnecessary-derived-dependency": 3,
+    "no-unnecessary-state": 1,
+    "performance-budget": 1,
+    "prop-mutation": 2
+  },
+  "web/features/smart-inbox/UndoBar.svelte": {
+    "no-barrel-import": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/smart-inbox/agents.ts": {
+    "unused-function-export": 1
+  },
+  "web/features/smart-inbox/brief.ts": {
+    "types": 1,
+    "unused-function-export": 1
+  }
+}

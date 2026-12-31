@@ -1,0 +1,17 @@
+{
+  "web/features/files/Files.svelte": {
+    "component-complexity-score": 1,
+    "each-missing-key": 2,
+    "excessive-reactive-subscriptions": 1,
+    "no-deep-nesting": 3,
+    "no-inline-event-handler": 8,
+    "no-inline-object": 2,
+    "no-legacy-lifecycle": 1,
+    "no-unnecessary-state": 1,
+    "performance-budget": 1
+  },
+  "web/features/files/session.ts": {
+    "exports": 1,
+    "prefer-runes": 1
+  }
+}

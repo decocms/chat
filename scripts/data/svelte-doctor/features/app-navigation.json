@@ -1,0 +1,264 @@
+{
+  "web/features/app-navigation/AccountRow.svelte": {
+    "no-unnecessary-derived-dependency": 1,
+    "prop-mutation": 1
+  },
+  "web/features/app-navigation/AppNavigation.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-barrel-import": 1,
+    "no-deep-derived-chain": 8,
+    "no-deep-nesting": 2,
+    "no-giant-component": 1,
+    "no-hydration-mismatch-template-values": 2,
+    "no-inline-event-handler": 24,
+    "no-inline-object": 1,
+    "no-legacy-lifecycle": 1,
+    "no-mixed-runes-and-stores": 1,
+    "no-repeated-derived-allocation": 14,
+    "no-unnecessary-derived-dependency": 1,
+    "no-unnecessary-state": 1,
+    "performance-budget": 1,
+    "prefer-runes": 1,
+    "prop-mutation": 3
+  },
+  "web/features/app-navigation/AppNavigationDialogs.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-deep-nesting": 18,
+    "no-expensive-derived": 1,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 28,
+    "no-inline-object": 4,
+    "no-repeated-derived-allocation": 2,
+    "no-unnecessary-derived-dependency": 1,
+    "no-unnecessary-state": 1,
+    "performance-budget": 1
+  },
+  "web/features/app-navigation/CompanyRoomRow.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/features/app-navigation/CompanyRooms.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-expensive-derived": 1,
+    "no-inline-event-handler": 4,
+    "no-inline-object": 2,
+    "no-repeated-derived-allocation": 4,
+    "no-unnecessary-derived-dependency": 2,
+    "performance-budget": 1,
+    "prop-mutation": 1
+  },
+  "web/features/app-navigation/ConversationRow.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-inline-object": 2,
+    "no-repeated-derived-allocation": 2
+  },
+  "web/features/app-navigation/DmNav.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-deep-nesting": 1,
+    "no-inline-event-handler": 2,
+    "no-inline-object": 2,
+    "no-repeated-derived-allocation": 2,
+    "no-unnecessary-state": 1
+  },
+  "web/features/app-navigation/FavoriteRooms.svelte": {
+    "component-render-cost": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/app-navigation/FavoriteStar.svelte": {
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1
+  },
+  "web/features/app-navigation/FolderMenu.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-barrel-import": 1,
+    "no-deep-derived-chain": 3,
+    "no-inline-event-handler": 9,
+    "no-inline-object": 2,
+    "no-mixed-runes-and-stores": 1,
+    "no-repeated-derived-allocation": 2,
+    "no-untrack-misuse": 1,
+    "prefer-runes": 1
+  },
+  "web/features/app-navigation/NewMessage.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 11,
+    "no-inline-object": 7,
+    "no-repeated-derived-allocation": 3,
+    "no-unnecessary-derived-dependency": 1,
+    "performance-budget": 1,
+    "prop-mutation": 2
+  },
+  "web/features/app-navigation/NewThreadLauncher.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-deep-derived-chain": 1,
+    "no-deep-nesting": 3,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 7,
+    "no-inline-object": 1,
+    "no-mixed-runes-and-stores": 1,
+    "no-repeated-derived-allocation": 3,
+    "no-unnecessary-derived-dependency": 4,
+    "no-untrack-misuse": 2,
+    "performance-budget": 1,
+    "prefer-runes": 1
+  },
+  "web/features/app-navigation/PhoneBar.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/features/app-navigation/PhoneBarItem.svelte": {
+    "button-has-name": 1,
+    "no-barrel-import": 1
+  },
+  "web/features/app-navigation/RailButton.svelte": {
+    "component-complexity-score": 1,
+    "no-barrel-import": 1
+  },
+  "web/features/app-navigation/RailDm.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1,
+    "no-inline-object": 2,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/app-navigation/RailFolder.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-deep-derived-chain": 1,
+    "no-inline-event-handler": 8,
+    "no-inline-object": 2,
+    "no-repeated-derived-allocation": 3,
+    "no-unnecessary-state": 1
+  },
+  "web/features/app-navigation/RailPill.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/features/app-navigation/RailQuiet.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 2,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/app-navigation/RailRoom.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 2,
+    "no-inline-object": 2
+  },
+  "web/features/app-navigation/Requests.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-inline-event-handler": 5,
+    "no-inline-object": 1,
+    "no-repeated-derived-allocation": 1,
+    "no-unnecessary-derived-dependency": 2
+  },
+  "web/features/app-navigation/RoomLink.svelte": {
+    "component-complexity-score": 1,
+    "no-inline-event-handler": 1,
+    "no-inline-object": 3,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/app-navigation/RoomMenu.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-barrel-import": 1,
+    "no-deep-derived-chain": 2,
+    "no-deep-nesting": 4,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 19,
+    "no-inline-object": 4,
+    "no-legacy-lifecycle": 1,
+    "no-mixed-runes-and-stores": 1,
+    "no-repeated-derived-allocation": 2,
+    "no-unnecessary-derived-dependency": 1,
+    "performance-budget": 1,
+    "prefer-runes": 1
+  },
+  "web/features/app-navigation/RoomRow.svelte": {
+    "component-complexity-score": 1,
+    "no-inline-event-handler": 1,
+    "no-inline-object": 1
+  },
+  "web/features/app-navigation/RoomSwitcher.svelte": {
+    "no-inline-event-handler": 3,
+    "no-unnecessary-state": 1
+  },
+  "web/features/app-navigation/SearchPalette.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "each-missing-key": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-barrel-import": 1,
+    "no-deep-nesting": 3,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 9,
+    "no-inline-object": 2,
+    "no-repeated-derived-allocation": 2,
+    "no-unnecessary-state": 1,
+    "performance-budget": 1
+  },
+  "web/features/app-navigation/SettingsNav.svelte": {
+    "no-inline-event-handler": 1
+  },
+  "web/features/app-navigation/TintPicker.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1
+  },
+  "web/features/app-navigation/controller.ts": {
+    "exports": 1,
+    "prefer-runes": 1,
+    "types": 4
+  },
+  "web/features/app-navigation/keyboard.ts": {
+    "exports": 1,
+    "unused-function-export": 1
+  },
+  "web/features/app-navigation/newThreadLauncher.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/app-navigation/openFolders.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/app-navigation/presentation.ts": {
+    "prefer-runes": 1,
+    "types": 1
+  },
+  "web/features/app-navigation/railActivity.ts": {
+    "exports": 1
+  },
+  "web/features/app-navigation/railFolders.ts": {
+    "unused-function-export": 7
+  },
+  "web/features/app-navigation/railNames.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/app-navigation/router.ts": {
+    "unused-function-export": 1
+  },
+  "web/features/app-navigation/search.ts": {
+    "exports": 1,
+    "prefer-runes": 1,
+    "unused-function-export": 1
+  },
+  "web/features/app-navigation/searchRows.ts": {
+    "exports": 1
+  },
+  "web/features/app-navigation/shortcut.ts": {
+    "exports": 1
+  }
+}

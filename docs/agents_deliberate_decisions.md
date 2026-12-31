@@ -10797,3 +10797,20 @@ an image somewhere else.
 - Risk: low to medium. The list's search was visible without a tap; now it is one tap away.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-31 · ci/svelte-doctor · Svelte Doctor blocks a pull request, with every rule
+
+- Agent: claude-opus-5-6
+- Context: Gimenes chose to make Svelte Doctor a blocking check with all of its rules, and to fix the old findings in later pull requests. Gimenes made this choice after seeing that the tool has many false positives. We satisfy each rule anyway, also where the code is correct. Gimenes did not say how the check lets the old findings pass until then.
+- Decision:
+  - A new development dependency: `svelte-doctor` 0.4.4, exact version, with its optional dependency knip. Its `check` command makes no network request and starts no process with the options that we use. It writes a history next to what it scans, so the check scans a copy in a temporary folder and gives it no token.
+  - The record is a count for each file and rule, in one JSON file for each feature or lib folder, so that two fixes in different folders do not conflict. The tool's own baseline has the line in each fingerprint, so an edit above an old finding makes it new.
+  - A count below its record also fails, as in the guidelines check. A person who removes a finding must also commit the lower record.
+  - A record cannot go up: the check compares the records with the base branch. A renamed file keeps its counts. Code moved into a new file does not.
+  - The rules run on `web/` alone. The dead code phase runs on the whole repository and keeps only the findings in `web/`: on `web/` alone it reports 48 more exports, which the Worker, the scripts or the tests use.
+  - Without `node_modules` next to the scanned folder, the tool leaves the dead code phase out and does not say so. That is how the first measure had 3,660 findings. With the phase, the same commit (56d2d689) has 4,029.
+  - A file with two known findings is in each scan. If the tool does not report them, the check fails, because the tool does not stop when one of its phases fails.
+- Other options: Require a clean scan now (each open pull request fails until the last fix). Record only the total (one fix pays for a new finding). Let a low count pass with a message (the old finding can come back). Leave the dead code phase out (not every rule).
+- Risk: medium. The rules can ask for a change that makes good code worse, and only a person can see that. A count does not see a finding that replaces another one of the same rule in the same file. The tool ignores folders with the name `build`, so its rules do not read `web/build/`.
+- Undo: Remove `check:svelte-doctor` from `check:ci`, the script, `scripts/data/svelte-doctor/` and the dependency.
+- Status: open

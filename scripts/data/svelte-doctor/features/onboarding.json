@@ -1,0 +1,39 @@
+{
+  "web/features/onboarding/Onboarding.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-deep-nesting": 2,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 11,
+    "no-inline-object": 7,
+    "no-repeated-derived-allocation": 1,
+    "no-unnecessary-state": 1,
+    "performance-budget": 1
+  },
+  "web/features/onboarding/OnboardingBanner.svelte": {
+    "img-missing-dimensions": 1,
+    "img-missing-loading": 1
+  },
+  "web/features/onboarding/Tour.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "derived-with-side-effect": 2,
+    "excessive-reactive-subscriptions": 1,
+    "no-derived-side-effect": 2,
+    "no-inline-event-handler": 3,
+    "no-inline-object": 2,
+    "no-repeated-derived-allocation": 3
+  },
+  "web/features/onboarding/model.ts": {
+    "unused-function-export": 1
+  },
+  "web/features/onboarding/session.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/onboarding/tour.ts": {
+    "prefer-runes": 1,
+    "types": 1,
+    "unused-function-export": 1
+  }
+}

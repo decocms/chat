@@ -1,0 +1,51 @@
+{
+  "web/features/welcome/ConnectCard.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1
+  },
+  "web/features/welcome/PromptLine.svelte": {
+    "no-unnecessary-state": 1,
+    "prop-mutation": 1
+  },
+  "web/features/welcome/WelcomeChat.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-deep-derived-chain": 6,
+    "no-deep-nesting": 1,
+    "no-expensive-derived": 1,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 11,
+    "no-inline-object": 9,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 10,
+    "no-unnecessary-derived-dependency": 1,
+    "no-unnecessary-state": 4,
+    "no-untrack-misuse": 3,
+    "performance-budget": 1
+  },
+  "web/features/welcome/WelcomeLanding.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-deep-nesting": 2,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 6,
+    "no-inline-object": 2,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/welcome/WelcomeRow.svelte": {
+    "button-has-name": 1,
+    "no-barrel-import": 1
+  },
+  "web/features/welcome/landing.ts": {
+    "prefer-runes": 1,
+    "types": 1
+  },
+  "web/features/welcome/model.ts": {
+    "exports": 6
+  },
+  "web/features/welcome/session.ts": {
+    "prefer-runes": 1,
+    "types": 1
+  }
+}

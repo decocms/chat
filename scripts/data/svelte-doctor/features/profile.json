@@ -1,0 +1,43 @@
+{
+  "web/features/profile/AgentCard.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "derived-with-side-effect": 1,
+    "no-deep-nesting": 3,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 2,
+    "no-inline-object": 5,
+    "no-unnecessary-derived-dependency": 1,
+    "performance-budget": 1
+  },
+  "web/features/profile/AgentUsage.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-deep-nesting": 1,
+    "no-inline-object": 1,
+    "no-unnecessary-derived-dependency": 2
+  },
+  "web/features/profile/CardPopover.svelte": {
+    "component-complexity-score": 1,
+    "derived-with-side-effect": 1,
+    "no-inline-event-handler": 5,
+    "no-inline-object": 1,
+    "no-unnecessary-state": 1
+  },
+  "web/features/profile/ProfileSettings.svelte": {
+    "component-complexity-score": 1,
+    "label-without-control": 1,
+    "no-inline-event-handler": 3,
+    "no-inline-object": 1
+  },
+  "web/features/profile/ProfileView.svelte": {
+    "component-render-cost": 1,
+    "no-inline-object": 3,
+    "no-repeated-derived-allocation": 2,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/features/profile/agentLive.ts": {
+    "exports": 1
+  }
+}

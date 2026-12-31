@@ -92,11 +92,32 @@ Each change that a person can see gets screens from local development before its
 2. If `check:guidelines` fails, read its output. It shows each new violation of the rules in `stack.md`, `folder-map.md` and `writing.md`.
    - Fix the new violation. Do not add it to the baseline.
    - If you removed old violations, the check also fails. Run `bun scripts/guidelines-check.ts --update`. Commit `scripts/data/guidelines-baseline.json`.
-3. If `check:legacy-names` fails, a file has the old product name. Use the deco.chat name (see "The old name").
-4. If you changed the browser, run the browser tests for that area (`test:*:browser` scripts in `package.json`). They need Playwright Chromium (`bunx playwright install chromium`).
-5. If you changed the agent tools, run `bun scripts/agent-check.ts` against local development.
+3. If `check:svelte-doctor` fails, read its output. It shows each new finding of Svelte Doctor in `web/` (see "Svelte Doctor").
+4. If `check:legacy-names` fails, a file has the old product name. Use the deco.chat name (see "The old name").
+5. If you changed the browser, run the browser tests for that area (`test:*:browser` scripts in `package.json`). They need Playwright Chromium (`bunx playwright install chromium`).
+6. If you changed the agent tools, run `bun scripts/agent-check.ts` against local development.
    If you changed a channel bot's image post (`botImageRoute`), run `bun scripts/bot-image-check.ts` against local development too.
-6. If you changed the router, the "Router bench" workflow runs `bun scripts/router-bench.ts` on main and on your branch and comments the scores on the pull request. Put the scores before and after the change in the pull request. This is a hard rule (AGENTS.md, rule 14). Every case must pass, also the production cases in D1 (table `router_feedback`: wake and every router action, each its own part), and a score must not go down. A case that fails runs two more times and passes if both pass. New behavior gets new cases in `scripts/router-cases.json` or `scripts/router-action-cases.json`.
+7. If you changed the router, the "Router bench" workflow runs `bun scripts/router-bench.ts` on main and on your branch and comments the scores on the pull request. Put the scores before and after the change in the pull request. This is a hard rule (AGENTS.md, rule 14). Every case must pass, also the production cases in D1 (table `router_feedback`: wake and every router action, each its own part), and a score must not go down. A case that fails runs two more times and passes if both pass. New behavior gets new cases in `scripts/router-cases.json` or `scripts/router-action-cases.json`.
+
+### Svelte Doctor
+
+`bun run check:svelte-doctor` runs [Svelte Doctor](https://github.com/Pimatis/svelte-doctor) on `web/` with every rule. It is part of `bun run check` and of `verify`, and takes about one minute.
+
+The tool has known false positives. Gimenes knows this and chose to satisfy every rule. Do not turn a rule off, change its severity, add a configuration, or hide a finding with a comment. The check fails on each of these.
+
+The code had findings before the check. `scripts/data/svelte-doctor/` records how many, for each file and rule. There is one record for each folder in `web/features/` and `web/lib/`, and one for each other folder of `web/`.
+
+- If a count is higher than its record, the check fails and shows the findings. Fix them. A file or a rule without a record has a limit of 0.
+- If a count is lower than its record, the check also fails. Run `bun run check:svelte-doctor --lower` and commit the records. Thus, a fixed finding cannot come back.
+- A record does not go up. `--lower` refuses a count that is higher than on `origin/main`, and the check compares the records with the base branch too.
+- If you rename a file, run `git add` on it, then `--lower`. The record moves to the new path. The check finds the rename as `git diff -M` does.
+- If you move code from a file that stays into a new file, the new file has no record. Fix the findings in the code that you move.
+- If a record has a merge conflict, merge `main`, resolve the conflicts in the code, then run `--lower`. It writes all the records again.
+- When a folder has no findings, its record goes away. When no record is left, the check fails on each finding.
+
+To see all the findings of one file, set its record to `{}` and run the check. Do not commit that change.
+
+The version of `svelte-doctor` is exact, because another version can find more. A pull request that changes it must fix each new finding.
 
 ## CI
 

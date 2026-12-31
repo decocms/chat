@@ -1,0 +1,731 @@
+{
+  "web/lib/studio/Accordion.svelte": {
+    "prop-mutation": 1
+  },
+  "web/lib/studio/AccordionContent.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/AccordionItem.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/AccordionTrigger.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Alert.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-object": 1
+  },
+  "web/lib/studio/AlertDescription.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/AlertDialogAction.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1,
+    "no-inline-object": 1
+  },
+  "web/lib/studio/AlertDialogCancel.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-object": 1
+  },
+  "web/lib/studio/AlertDialogContent.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/AlertDialogDescription.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/AlertDialogFooter.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/AlertDialogHeader.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/AlertDialogOverlay.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/AlertDialogTitle.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/AlertDialogTrigger.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/AlertTitle.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/AvatarFallback.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/AvatarImage.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/AvatarRoot.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/AvatarSkeleton.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-object": 1
+  },
+  "web/lib/studio/AvatarTile.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "effect-without-cleanup": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1,
+    "no-inline-object": 2,
+    "no-mixed-runes-and-stores": 1,
+    "prefer-runes": 1,
+    "prop-mutation": 2
+  },
+  "web/lib/studio/Badge.svelte": {
+    "no-barrel-import": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/lib/studio/BadgeDot.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Breadcrumb.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/BreadcrumbEllipsis.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/BreadcrumbItem.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/BreadcrumbLink.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/BreadcrumbList.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/BreadcrumbPage.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/BreadcrumbSeparator.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Button.svelte": {
+    "no-barrel-import": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/lib/studio/ButtonGroup.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-object": 1
+  },
+  "web/lib/studio/ButtonGroupSeparator.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ButtonGroupText.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Calendar.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 4,
+    "no-inline-object": 2,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 3,
+    "no-unnecessary-derived-dependency": 1,
+    "no-untrack-misuse": 1,
+    "prop-mutation": 3
+  },
+  "web/lib/studio/Card.svelte": {
+    "no-barrel-import": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/lib/studio/CardAction.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/CardContent.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/CardDescription.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/CardFooter.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/CardHeader.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/CardInset.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/CardTitle.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Checkbox.svelte": {
+    "no-barrel-import": 1,
+    "no-on-directive": 1
+  },
+  "web/lib/studio/Chip.svelte": {
+    "no-barrel-import": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/lib/studio/ChipMeta.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/CollapsibleContent.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Combobox.svelte": {
+    "component-complexity-score": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 2
+  },
+  "web/lib/studio/Command.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1
+  },
+  "web/lib/studio/CommandDialog.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1
+  },
+  "web/lib/studio/CommandGroup.svelte": {
+    "no-barrel-import": 1,
+    "no-unnecessary-state": 1
+  },
+  "web/lib/studio/CommandInput.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1,
+    "no-unnecessary-derived-dependency": 2
+  },
+  "web/lib/studio/CommandItem.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1,
+    "no-inline-object": 1
+  },
+  "web/lib/studio/CommandList.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/CommandSeparator.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/CommandShortcut.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Composer.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-object": 1
+  },
+  "web/lib/studio/ComposerAttachment.svelte": {
+    "no-barrel-import": 1,
+    "performance-budget": 1
+  },
+  "web/lib/studio/ComposerAttachments.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ComposerContext.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ComposerDropZone.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ComposerFooter.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ComposerGroup.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ComposerInput.svelte": {
+    "input-without-label": 1,
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ComposerMode.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-object": 1
+  },
+  "web/lib/studio/ComposerModel.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ComposerRecording.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ComposerSend.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ComposerSuggestion.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ComposerSuggestions.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ComposerToolbar.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ComposerTray.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ContextMenuCheckboxItem.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ContextMenuContent.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ContextMenuItem.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ContextMenuLabel.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ContextMenuRadioItem.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ContextMenuSeparator.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ContextMenuShortcut.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ContextMenuSubContent.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ContextMenuSubTrigger.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DateTimeInput.svelte": {
+    "component-complexity-score": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 3,
+    "no-unnecessary-derived-dependency": 1,
+    "no-unnecessary-state": 1
+  },
+  "web/lib/studio/DialogClose.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DialogContent.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1
+  },
+  "web/lib/studio/DialogDescription.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DialogFooter.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DialogHeader.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DialogOverlay.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DialogTitle.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DialogTrigger.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DrawerContent.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 4,
+    "no-inline-object": 1,
+    "no-repeated-derived-allocation": 1,
+    "no-unnecessary-state": 1
+  },
+  "web/lib/studio/DrawerHandle.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DropdownMenuCheckboxItem.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DropdownMenuContent.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DropdownMenuItem.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DropdownMenuLabel.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DropdownMenuRadioItem.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DropdownMenuSeparator.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DropdownMenuShortcut.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DropdownMenuSubContent.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DropdownMenuSubTrigger.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/DropdownMenuTrigger.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/EmptyState.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-object": 2
+  },
+  "web/lib/studio/EntityCard.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/EntityCardDescription.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/EntityCardFooter.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/EntityCardHeader.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/EntityCardTitle.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/EntityGrid.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/FilterBar.svelte": {
+    "component-complexity-score": 1,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 9,
+    "no-repeated-derived-allocation": 1,
+    "no-unnecessary-state": 1,
+    "performance-budget": 1
+  },
+  "web/lib/studio/FormControl.svelte": {
+    "no-repeated-derived-allocation": 1
+  },
+  "web/lib/studio/FormDescription.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/FormItem.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/FormLabel.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/FormMessage.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/GridLoader.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Input.svelte": {
+    "no-barrel-import": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/lib/studio/InputGroup.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/InputGroupAddon.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/InputGroupInput.svelte": {
+    "input-without-label": 1,
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Label.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ListRow.svelte": {
+    "component-complexity-score": 1,
+    "no-barrel-import": 1,
+    "no-inline-object": 1,
+    "no-repeated-derived-allocation": 1,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/lib/studio/MetricCard.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/MultiSelect.svelte": {
+    "click-needs-keyboard": 1,
+    "component-complexity-score": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 4,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/lib/studio/Pagination.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/PaginationContent.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/PaginationEllipsis.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/PaginationLink.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-object": 1
+  },
+  "web/lib/studio/PaginationNext.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/PaginationPrevious.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/PasswordInput.svelte": {
+    "no-inline-event-handler": 1
+  },
+  "web/lib/studio/PopoverContent.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1
+  },
+  "web/lib/studio/PopoverTrigger.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Progress.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-object": 1
+  },
+  "web/lib/studio/ProjectIcon.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-object": 1
+  },
+  "web/lib/studio/RadioGroup.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/RadioGroupItem.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ScrollArea.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/ScrollBar.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SelectContent.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SelectItem.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SelectLabel.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SelectScrollDownButton.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SelectScrollUpButton.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SelectSeparator.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SelectTrigger.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Separator.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SheetClose.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SheetContent.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1
+  },
+  "web/lib/studio/SheetDescription.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SheetFooter.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SheetHeader.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SheetTitle.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SheetTrigger.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Sidebar.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarContent.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarFooter.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarGroup.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarGroupAction.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarGroupContent.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarGroupLabel.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarHeader.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarInput.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarInset.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarLayout.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarMenu.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarMenuAction.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarMenuBadge.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarMenuButton.svelte": {
+    "no-barrel-import": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/lib/studio/SidebarMenuItem.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarMenuSkeleton.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarMenuSub.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarMenuSubButton.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarMenuSubItem.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarProvider.svelte": {
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/lib/studio/SidebarSeparator.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/SidebarTrigger.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1
+  },
+  "web/lib/studio/Skeleton.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Slider.svelte": {
+    "component-complexity-score": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 2
+  },
+  "web/lib/studio/Sparkline.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Spinner.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-object": 1
+  },
+  "web/lib/studio/SplitButton.svelte": {
+    "component-complexity-score": 1,
+    "no-barrel-import": 1,
+    "no-deep-nesting": 1,
+    "no-inline-event-handler": 1
+  },
+  "web/lib/studio/Stage.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-object": 1
+  },
+  "web/lib/studio/StageTracker.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1,
+    "no-inline-object": 1
+  },
+  "web/lib/studio/Switch.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Table.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/TableBody.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/TableCaption.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/TableCell.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/TableFooter.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/TableHead.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/TableHeader.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/TableRow.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/Tabs.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/TabsContent.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/TabsList.svelte": {
+    "no-barrel-import": 1,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/lib/studio/TabsTrigger.svelte": {
+    "no-barrel-import": 1,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/lib/studio/TagsInput.svelte": {
+    "component-complexity-score": 1,
+    "input-without-label": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 4
+  },
+  "web/lib/studio/Textarea.svelte": {
+    "input-without-label": 1,
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/TimeRangePicker.svelte": {
+    "component-complexity-score": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 2
+  },
+  "web/lib/studio/Toggle.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-object": 1
+  },
+  "web/lib/studio/ToggleGroup.svelte": {
+    "no-barrel-import": 1,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/lib/studio/ToggleGroupItem.svelte": {
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/lib/studio/TooltipContent.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/studio/avatar.ts": {
+    "exports": 1,
+    "types": 1
+  },
+  "web/lib/studio/calendar.ts": {
+    "types": 1
+  },
+  "web/lib/studio/dialogController.ts": {
+    "unused-function-export": 1
+  },
+  "web/lib/studio/drawer.ts": {
+    "unused-function-export": 4
+  },
+  "web/lib/studio/icons.ts": {
+    "exports": 2
+  },
+  "web/lib/studio/seekPlayback.ts": {
+    "exports": 1,
+    "types": 1
+  }
+}

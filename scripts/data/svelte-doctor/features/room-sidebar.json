@@ -1,0 +1,143 @@
+{
+  "web/features/room-sidebar/AgentMarks.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-repeated-derived-allocation": 1,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/features/room-sidebar/AgentPresenceRows.svelte": {
+    "component-complexity-score": 1,
+    "no-barrel-import": 1,
+    "no-inline-object": 1,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/features/room-sidebar/EpicActions.svelte": {
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-inline-object": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/room-sidebar/EpicStatusChoices.svelte": {
+    "component-complexity-score": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 2
+  },
+  "web/features/room-sidebar/InboxList.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-class-instance-as-$state": 2,
+    "no-deep-derived-chain": 11,
+    "no-deep-nesting": 1,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 6,
+    "no-inline-object": 2,
+    "no-repeated-derived-allocation": 8,
+    "no-unnecessary-derived-dependency": 1,
+    "no-unnecessary-state": 1,
+    "no-untrack-misuse": 3,
+    "performance-budget": 1,
+    "prop-mutation": 1
+  },
+  "web/features/room-sidebar/InboxRow.svelte": {
+    "component-complexity-score": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 2,
+    "no-repeated-derived-allocation": 1,
+    "performance-budget": 1
+  },
+  "web/features/room-sidebar/InboxSearchResults.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-expensive-derived": 1,
+    "no-inline-event-handler": 2,
+    "no-inline-object": 1,
+    "no-repeated-derived-allocation": 3,
+    "prop-mutation": 2
+  },
+  "web/features/room-sidebar/InboxSkeleton.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/features/room-sidebar/RoomActions.svelte": {
+    "no-inline-event-handler": 3,
+    "no-legacy-lifecycle": 1,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/features/room-sidebar/RowEnd.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-object": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/room-sidebar/Sidebar.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 5,
+    "no-inline-object": 3,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 2,
+    "no-unnecessary-state": 1,
+    "performance-budget": 1,
+    "prop-mutation": 1
+  },
+  "web/features/room-sidebar/SuggestionPreview.svelte": {
+    "each-missing-key": 1,
+    "no-inline-event-handler": 2,
+    "no-legacy-lifecycle": 1
+  },
+  "web/features/room-sidebar/TeamAgentsCard.svelte": {
+    "no-barrel-import": 1,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/features/room-sidebar/TeamMarkTile.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/features/room-sidebar/ThreadCards.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-expensive-derived": 1,
+    "no-inline-event-handler": 6,
+    "no-inline-object": 6,
+    "no-repeated-derived-allocation": 2,
+    "performance-budget": 1
+  },
+  "web/features/room-sidebar/ThreadMenu.svelte": {
+    "component-complexity-score": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 3,
+    "no-inline-object": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/room-sidebar/ThreadRenameDialog.svelte": {
+    "no-inline-event-handler": 2
+  },
+  "web/features/room-sidebar/ThreadRow.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-inline-object": 2,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/features/room-sidebar/inbox.ts": {
+    "exports": 8,
+    "types": 1,
+    "unused-function-export": 1
+  },
+  "web/features/room-sidebar/listHead.ts": {
+    "exports": 1
+  },
+  "web/features/room-sidebar/model.ts": {
+    "exports": 1,
+    "unused-function-export": 4
+  },
+  "web/features/room-sidebar/session.ts": {
+    "no-console": 1,
+    "prefer-runes": 1
+  },
+  "web/features/room-sidebar/threadAsk.ts": {
+    "types": 1
+  }
+}

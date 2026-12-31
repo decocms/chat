@@ -1,0 +1,124 @@
+{
+  "web/features/agents/AgentAddRow.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1
+  },
+  "web/features/agents/AgentAddWizard.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-barrel-import": 1,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 12,
+    "no-inline-object": 2,
+    "no-legacy-lifecycle": 1,
+    "no-mixed-runes-and-stores": 1,
+    "no-repeated-derived-allocation": 6,
+    "no-untrack-misuse": 2,
+    "performance-budget": 1,
+    "prefer-runes": 1,
+    "prop-mutation": 1
+  },
+  "web/features/agents/AgentBanners.svelte": {
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-inline-event-handler": 4,
+    "prop-mutation": 1
+  },
+  "web/features/agents/AgentFolderField.svelte": {
+    "no-inline-event-handler": 2,
+    "no-unnecessary-state": 1
+  },
+  "web/features/agents/AgentFoot.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-barrel-import": 1,
+    "no-deep-derived-chain": 8,
+    "no-deep-nesting": 1,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 4,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 10,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/features/agents/AgentFootSkeleton.svelte": {
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/features/agents/AgentGauge.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/features/agents/AgentLogo.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/features/agents/AgentQueue.svelte": {
+    "component-complexity-score": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-inline-event-handler": 6,
+    "no-repeated-derived-allocation": 2
+  },
+  "web/features/agents/AgentRows.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "effect-without-cleanup": 1,
+    "no-barrel-import": 1,
+    "no-deep-nesting": 1,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 5,
+    "no-inline-object": 6,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 7,
+    "no-untrack-misuse": 1,
+    "performance-budget": 1
+  },
+  "web/features/agents/AgentSettings.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-inline-event-handler": 5,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 1,
+    "no-untrack-misuse": 1
+  },
+  "web/features/agents/AgentStatusMark.svelte": {
+    "no-barrel-import": 1,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/features/agents/AgentTrigger.svelte": {
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-deep-derived-chain": 1,
+    "no-inline-event-handler": 2
+  },
+  "web/features/agents/AgentTutorial.svelte": {
+    "no-barrel-import": 1,
+    "no-legacy-lifecycle": 1
+  },
+  "web/features/agents/SetupInstructions.svelte": {
+    "no-inline-event-handler": 2,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/agents/account.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/agents/room.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/agents/runner.ts": {
+    "exports": 2,
+    "prefer-runes": 1,
+    "types": 1,
+    "unused-function-export": 2
+  },
+  "web/features/agents/service.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/agents/tutorial.ts": {
+    "exports": 1
+  },
+  "web/features/agents/wizard.ts": {
+    "exports": 1,
+    "types": 1
+  }
+}

@@ -92,6 +92,8 @@
     "scripts/agent-prompts.ts",
     "scripts/guidelines-check.ts",
     "scripts/versions.ts",
-    "scripts/release-gate.ts"
+    "scripts/release-gate.ts",
+    "scripts/svelte-doctor-check.ts",
+    "scripts/svelte-doctor-check.test.ts"
   ]
 }

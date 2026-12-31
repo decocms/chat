@@ -1,0 +1,35 @@
+{
+  "web/features/sandboxes/CloudSettings.svelte": {
+    "no-repeated-derived-allocation": 1,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/features/sandboxes/SandboxPanel.svelte": {
+    "component-complexity-score": 1,
+    "each-missing-key": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-deep-nesting": 9,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 13,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 2,
+    "performance-budget": 1
+  },
+  "web/features/sandboxes/TerminalDialog.svelte": {
+    "each-missing-key": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-inline-event-handler": 5
+  },
+  "web/features/sandboxes/credentials.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/sandboxes/session.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/sandboxes/terminalRenderer.ts": {
+    "exports": 1,
+    "unused-function-export": 1
+  },
+  "web/features/sandboxes/terminalSession.ts": {
+    "prefer-runes": 1
+  }
+}

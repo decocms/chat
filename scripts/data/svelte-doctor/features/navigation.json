@@ -1,0 +1,20 @@
+{
+  "web/features/navigation/HistoryButtons.svelte": {
+    "no-inline-event-handler": 2
+  },
+  "web/features/navigation/back.ts": {
+    "unused-function-export": 1
+  },
+  "web/features/navigation/motion.ts": {
+    "unused-function-export": 1
+  },
+  "web/features/navigation/recent.ts": {
+    "exports": 1,
+    "prefer-runes": 1,
+    "types": 1,
+    "unused-function-export": 2
+  },
+  "web/features/navigation/slide.ts": {
+    "exports": 1
+  }
+}
