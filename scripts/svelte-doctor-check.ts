@@ -144,6 +144,19 @@ export function moveCounts(
   return out;
 }
 
+/** A count above its record is new, except when the base branch allows it: then only the record is out of date. */
+export function splitHigher(
+  higher: readonly Difference[],
+  base: Counts | null,
+): { fresh: Difference[]; outdated: Difference[] } {
+  const allowed = ({ file, rule, count: n }: Difference) =>
+    n <= (base?.[file]?.[rule] ?? 0);
+  return {
+    fresh: higher.filter((difference) => !allowed(difference)),
+    outdated: higher.filter(allowed),
+  };
+}
+
 /** What turns a rule off or hides a finding. The owner chose every rule, so each of these fails the check. */
 export function suppressions(
   files: readonly string[],
@@ -426,19 +439,24 @@ async function main(): Promise<boolean> {
   }
 
   const { higher, lower } = compare(counts, records);
-  const raised = base ? compare(records, base).higher : [];
-  if (higher.length) {
+  const { fresh, outdated } = splitHigher(higher, base);
+  const stale = [...outdated, ...lower];
+  // A stale record can be above the base branch too: lowering it is enough.
+  const raised = (base ? compare(records, base).higher : []).filter(
+    ({ file, rule }) => !lower.some((d) => d.file === file && d.rule === rule),
+  );
+  if (fresh.length) {
     console.error("New Svelte Doctor findings. Fix them:");
-    printHigher(higher, findings, "record");
+    printHigher(fresh, findings, "record");
     console.error(
       `\nThe record is a count, so an old finding of the same rule can be in the list. Run it locally: ${COMMAND}`,
     );
   }
-  if (lower.length) {
+  if (stale.length) {
     console.error(
-      `\nFewer findings than the record. Good. Lower the record and commit it: ${COMMAND} --lower`,
+      `\nThese records are not up to date: a finding is fixed, or a file moved. Write them again and commit them: ${COMMAND} --lower`,
     );
-    for (const { file, rule, count: n, limit } of lower)
+    for (const { file, rule, count: n, limit } of stale)
       console.error(`  ${file}  ${rule}: ${n} (record ${limit})`);
   }
   if (raised.length) {

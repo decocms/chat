@@ -34,14 +34,11 @@
   },
   "web/features/home/HomeSearch.svelte": {
     "component-complexity-score": 1,
+    "excessive-reactive-subscriptions": 1,
     "no-barrel-import": 1,
     "no-inline-event-handler": 3,
     "no-legacy-lifecycle": 1,
-    "no-mixed-runes-and-stores": 1,
-    "no-unnecessary-derived-dependency": 1,
-    "no-unnecessary-state": 1,
-    "prefer-runes": 1,
-    "prop-mutation": 4
+    "no-unnecessary-state": 1
   },
   "web/features/home/HomeSearchResults.svelte": {
     "component-complexity-score": 1,

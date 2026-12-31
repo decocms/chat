@@ -8,6 +8,7 @@ import {
   parseRecords,
   recordFiles,
   recordOf,
+  splitHigher,
   suppressions,
 } from "./svelte-doctor-check";
 
@@ -106,6 +107,17 @@ describe("a renamed file", () => {
     expect(limits).toEqual({ [B]: { x: 2 } });
     expect(compare({ [B]: { x: 2 } }, limits).higher).toEqual([]);
     expect(compare({ [B]: { x: 3 } }, limits).higher).toHaveLength(1);
+  });
+
+  test("its record is out of date, not its findings new", () => {
+    const limits = moveCounts(base, new Map([[A, B]]));
+    const { higher } = compare({ [B]: { x: 2 } }, base);
+    expect(splitHigher(higher, limits)).toEqual({
+      fresh: [],
+      outdated: higher,
+    });
+    expect(splitHigher(higher, base).fresh).toEqual(higher);
+    expect(splitHigher(higher, null).fresh).toEqual(higher);
   });
 
   test("a copy is not a rename: the new file has no counts", () => {
