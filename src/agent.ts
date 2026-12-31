@@ -112,7 +112,9 @@ import {
   setRoomIcon,
   storeFile,
   waitsFor,
+  bookOrgStats,
 } from "./rooms";
+import { ORG_APP_RESOURCE, ORG_APP_URI, ORG_TOOL, orgActivity } from "./orgActivity";
 import { checkUrl } from "./reader";
 import { aiSpend, growthReport, productReport } from "./reports";
 import {
@@ -241,6 +243,8 @@ export const TOOLS = [
       },
     },
   },
+  // A copy: the loop below adds `model` to every tool's properties.
+  structuredClone(ORG_TOOL),
   {
     name: "search",
     description:
@@ -1703,6 +1707,7 @@ export type Me = AgentProps & {
 };
 // Tools a room-scoped (sandbox) grant can't call: they reach other rooms, the person's machine or their sandboxes.
 const ROOM_SCOPED_DENY = new Set([
+  "org_activity",
   "remove_member",
   "transfer_owner",
   "company_domains",
@@ -2729,6 +2734,20 @@ async function call(
       if (!out.ok) throw new Error(out.error);
       return { ...out, url: `${origin}/b/${id}` };
     }
+    case "org_activity":
+      return orgActivity(db, me.email, a, {
+        state: bookOrgStats(env),
+        origin,
+        waitUntil: (p) => ctx.waitUntil(p),
+      }).then((out) => {
+        ctx.waitUntil(
+          track(env, "org_activity", {
+            user: me.email,
+            dims: { via: "mcp", days: out.days, rooms: out.totals.rooms },
+          }),
+        );
+        return out;
+      });
     case "connections": {
       const id = await room();
       const signed = await signedInTo(env, me.email);
@@ -4431,7 +4450,7 @@ export async function handleAgentMcp(
           typeof p.protocolVersion === "string"
             ? p.protocolVersion
             : "2025-06-18",
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: false }, resources: {} },
         serverInfo: { name: "deco.chat", version: "0.2.0" },
         instructions: INSTRUCTIONS,
       };
@@ -4548,8 +4567,22 @@ export async function handleAgentMcp(
       break;
     }
     case "resources/list":
-      result = { resources: [] };
+      result = { resources: [ORG_APP_RESOURCE] };
       break;
+    case "resources/read": {
+      if (p.uri !== ORG_APP_URI)
+        return rpcError(body.id, -32602, `Unknown resource: ${String(p.uri)}`);
+      result = {
+        contents: [
+          {
+            uri: ORG_APP_URI,
+            mimeType: ORG_APP_RESOURCE.mimeType,
+            text: (await import("./mcp")).MCP_APP_HTML,
+          },
+        ],
+      };
+      break;
+    }
     case "prompts/list":
       result = { prompts: [] };
       break;
