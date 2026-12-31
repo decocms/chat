@@ -1,6 +1,8 @@
 /** Voice messages (web/features/voice, composer/drafts.ts sendVoice) without a browser: the recording's states, the
  *  waveform, the length written into a WebM, the drag of the held microphone, and the send with its failures. */
+import { plugin } from "bun";
 import { expect, test } from "bun:test";
+import { compile, compileModule } from "svelte/compiler";
 import { get } from "svelte/store";
 import type { RoomCommand } from "../shared/commands";
 import { RoomCommandSchema } from "../shared/commands";
@@ -11,21 +13,57 @@ import {
   type VoicePorts,
 } from "../web/features/composer/drafts";
 import { outboxMessage } from "../web/features/composer/outbox";
-import type { FireCapture } from "../web/features/composer/fireAudio";
+import {
+  createFireCaptureFactory,
+  type FireCapture,
+} from "../web/features/composer/fireAudio";
 import { holdDrag } from "../web/features/voice/hold";
 import {
   createVoiceRecorder,
   type VoiceIssue,
   type VoiceView,
 } from "../web/features/voice/recorder";
+import { createLiveWave, liveBars } from "../web/features/voice/liveWave";
 import { memoryVoices } from "../web/features/voice/store";
 import {
+  fitWave,
+  LEVEL_MS,
   packWave,
   resample,
   voiceClock,
   voiceLevel,
 } from "../web/features/voice/wave";
 import { withDuration } from "../web/features/voice/webmDuration";
+
+plugin({
+  name: "svelte",
+  setup(build) {
+    build.onLoad({ filter: /\.svelte$/ }, async ({ path }) => ({
+      contents: compile(await Bun.file(path).text(), {
+        filename: path,
+        generate: "server",
+      }).js.code,
+      loader: "ts",
+    }));
+    build.onLoad({ filter: /\.svelte\.(js|ts)$/ }, async ({ path }) => ({
+      contents: compileModule(
+        new Bun.Transpiler({ loader: "ts" }).transformSync(
+          await Bun.file(path).text(),
+        ),
+        { filename: path, generate: "server" },
+      ).js.code,
+      loader: "js",
+    }));
+    build.onResolve({ filter: /icons\.svg\?no-inline$/ }, () => ({
+      path: "icons.svg",
+      namespace: "sprite",
+    }));
+    build.onLoad({ filter: /.*/, namespace: "sprite" }, () => ({
+      contents: 'export default "/icons.svg"',
+      loader: "js",
+    }));
+  },
+});
 
 /** Time that moves only when the test says so. */
 function fakeClock() {
@@ -198,6 +236,266 @@ test("the waveform", () => {
   const wave = packWave(Array.from({ length: 3000 }, () => 0.5));
   expect(wave).toEqual(Array.from({ length: VOICE_WAVE }, () => 50));
   expect(voiceClock(102_400)).toBe("1:42");
+});
+
+/** The real recorder and the real meter, over a clock and a microphone of the test. The meter's timer starts `late` ms
+ *  after the recording, as when an AudioContext wakes up. */
+function metered(late: number, rms: (from: number, to: number) => number) {
+  const time = fakeClock();
+  let timers = 0;
+  const factory = createFireCaptureFactory({
+    stream: async () => ({ getTracks: () => [{ stop() {} }] }),
+    recorder: () => ({
+      type: "audio/mp4",
+      start: (chunk: (data: Blob) => void) => chunk(new Blob(["c"])),
+      pause: async () => {},
+      resume() {},
+      stop() {},
+      dispose() {},
+    }),
+    levels: () => ({
+      resume: () =>
+        new Promise<boolean>((resolve) =>
+          time.clock.schedule(() => resolve(true), late),
+        ),
+      sample: (ms) => rms(time.now() - ms, time.now()),
+      close: async () => {},
+    }),
+    interval(run, ms) {
+      timers++;
+      const timer = { job: 0 },
+        next = () => {
+          timer.job = time.clock.schedule(() => {
+            next();
+            run();
+          }, ms);
+        };
+      next();
+      return timer;
+    },
+    clearInterval(timer) {
+      timers--;
+      time.clock.cancel(timer.job);
+    },
+  });
+  const recorder = createVoiceRecorder({
+    capture: factory,
+    clock: time.clock,
+    now: time.now,
+    view() {},
+    issue() {},
+  });
+  return { time, recorder, timers: () => timers };
+}
+const WIDTH = 300;
+test.each([0, 13, 37, 80])(
+  "a sound's bar only goes left, with a meter %i ms late and after a pause",
+  async (late) => {
+    // One clap in the middle of a level, before and after the pause.
+    let clap = 430;
+    const { time, recorder, timers } = metered(late, (from, to) =>
+      to > clap && from < clap + 30 ? 0.3 : 0.0005,
+    );
+    /** Where the clap's bar is at each frame, from its second frame as the tallest until 2 seconds later. */
+    async function follow() {
+      const path: { ms: number; x: number }[] = [];
+      for (let frame = 0; frame < 150; frame++) {
+        // A page that is late now and then.
+        await time.pass(frame % 40 === 39 ? 50 : 1000 / 60);
+        if (time.now() < clap + 120) {
+          recorder.hear();
+          continue;
+        }
+        recorder.hear();
+        let tallest = { x: 0, level: 0 };
+        liveBars(
+          recorder.wave(),
+          recorder.ms(),
+          WIDTH,
+          false,
+          (x, level = 0) => {
+            if (level > tallest.level) tallest = { x, level };
+          },
+        );
+        expect(tallest.level).toBeGreaterThan(0.4);
+        path.push({ ms: recorder.ms(), x: tallest.x });
+      }
+      expect(path.length).toBeGreaterThan(100);
+      for (const [index, { ms, x }] of path.entries()) {
+        const last = path[index - 1];
+        // 5 px each 100 ms, whatever the meter's timer does.
+        if (last) expect(last.x - x).toBeCloseTo((ms - last.ms) / 20, 5);
+      }
+    }
+    await recorder.start();
+    await follow();
+    expect(timers()).toBe(1);
+    await time.pass(33);
+    await recorder.pause();
+    const paused = recorder.ms(),
+      before = recorder.levels().length;
+    expect(timers()).toBe(0);
+    await time.pass(777);
+    recorder.hear();
+    expect(recorder.levels()).toHaveLength(before);
+    recorder.resume();
+    // The next clap: in the middle of a level of the recorded time.
+    clap = time.now() + (Math.ceil(paused / 100) * 100 + 430 - paused);
+    await follow();
+    expect(timers()).toBe(1);
+    expect(recorder.levels()).toHaveLength(
+      Math.floor(recorder.ms() / LEVEL_MS) + 1,
+    );
+    const ms = recorder.ms(),
+      finished = recorder.finish();
+    await time.pass(3000);
+    const result = await finished;
+    expect(timers()).toBe(0);
+    expect(result!.levels.length).toBe(Math.floor(ms / LEVEL_MS) + 1);
+    expect(packWave(result!.levels).length).toBeLessThanOrEqual(VOICE_WAVE);
+  },
+);
+test("the levels come from the meter's timer when nothing draws", async () => {
+  const { time, recorder } = metered(20, () => 0.1);
+  await recorder.start();
+  await time.pass(3000);
+  expect(recorder.levels().length).toBeGreaterThanOrEqual(29);
+  expect(Math.max(...recorder.levels())).toBeGreaterThan(0.6);
+});
+test("the newest bar follows the voice, up fast and down slowly", () => {
+  const wave = createLiveWave();
+  for (let ms = 0; ms < 1000; ms += 16) wave.hear(0.0005, ms);
+  expect(wave.voice()).toBeCloseTo(0.05, 2);
+  wave.hear(0.3, 1016);
+  wave.hear(0.3, 1032);
+  wave.hear(0.3, 1048);
+  expect(wave.shown.at(-1)!).toBeGreaterThan(0.5);
+  wave.hear(0.0005, 1064);
+  expect(wave.voice()).toBeGreaterThan(0.6);
+  for (let ms = 1080; ms < 2000; ms += 16) wave.hear(0.0005, ms);
+  expect(wave.voice()).toBeLessThan(0.07);
+  // A closed bar goes to the level that is saved.
+  expect(wave.shown[10]!).toBeCloseTo(wave.levels[10]!, 1);
+});
+test("reduced motion moves a whole bar at a time", () => {
+  const at = (ms: number) => {
+    const xs: number[] = [];
+    liveBars({ shown: [] }, ms, 100, true, (x) => xs.push(x));
+    return xs;
+  };
+  expect(at(120)).toEqual(at(180));
+  expect(at(120)[0]).toBe(97);
+});
+
+const spread = (bars: number[]) => {
+  const mean = bars.reduce((sum, bar) => sum + bar, 0) / bars.length;
+  return Math.sqrt(
+    bars.reduce((sum, bar) => sum + (bar - mean) ** 2, 0) / bars.length,
+  );
+};
+test("a message's wave fills its own height", () => {
+  // Silence, and a message with no levels, are dots.
+  expect(fitWave([], 5)).toEqual([0, 0, 0, 0, 0]);
+  expect(fitWave([0.05, 0.05, 0.05], 5)).toEqual([0, 0, 0, 0, 0]);
+  // Quiet speech is as tall as loud speech.
+  const speech = Array.from(
+    { length: 64 },
+    (_, i) => 0.05 + 0.25 * Math.abs(Math.sin(i * 1.7)),
+  );
+  const quiet = fitWave(speech, 45),
+    loud = fitWave(
+      speech.map((level) => level * 3),
+      45,
+    );
+  expect(Math.max(...quiet)).toBe(1);
+  expect(Math.max(...loud)).toBe(1);
+  // One even voice is not blown up into noise.
+  expect(
+    spread(
+      fitWave(
+        Array.from({ length: 64 }, (_, i) => 0.6 + (i % 2) * 0.01),
+        45,
+      ),
+    ),
+  ).toBeLessThan(0.1);
+});
+test("a long message is not a block, and a short one has no steps", () => {
+  // 64 levels of a 4:37 message are means of 43 levels each: they are almost the same.
+  const long = Array.from(
+      { length: 64 },
+      (_, i) => (72 + Math.round(4 * Math.sin(i * 2.3))) / 100,
+    ),
+    before = resample(long, 45),
+    now = fitWave(long, 45);
+  expect(spread(before)).toBeLessThan(0.04);
+  expect(spread(now)).toBeGreaterThan(0.12);
+  const short = Array.from(
+      { length: 20 },
+      (_, i) => 0.1 + 0.8 * Math.abs(Math.sin(i)),
+    ),
+    same = (bars: number[]) =>
+      bars.filter((bar, i) => i && bar === bars[i - 1]).length;
+  expect(same(resample(short, 45))).toBeGreaterThan(20);
+  expect(same(fitWave(short, 45))).toBeLessThan(5);
+  for (const count of [1, 8, 45, 64, 65, 200])
+    for (const levels of [[0.5], short, long]) {
+      const bars = fitWave(levels, count);
+      expect(bars).toHaveLength(count);
+      expect(bars.every((bar) => bar >= 0 && bar <= 1)).toBe(true);
+    }
+});
+
+/** The real component, as the server would write it. */
+async function messageHtml(props: Record<string, unknown>) {
+  const { render } = await import("svelte/server"),
+    { createRawSnippet } = await import("svelte"),
+    { default: VoiceMessage } =
+      await import("../web/features/voice/VoiceMessage.svelte");
+  // The player stops its frames when it goes, on the server too.
+  globalThis.cancelAnimationFrame ??= () => {};
+  const { text, ...rest } = props;
+  return render(VoiceMessage as never, {
+    props: {
+      file: { id: "f1" },
+      voice: { ms: 10_000, wave: [5, 60, 80, 20] },
+      roomId: "r1",
+      who: "Marina",
+      mine: false,
+      vb: { t: (key: string) => key, locale: "pt-BR" },
+      ...(text
+        ? {
+            transcript: createRawSnippet(() => ({
+              render: () => `<p data-rich-content>${text}</p>`,
+            })),
+          }
+        : {}),
+      ...rest,
+    } as never,
+  }).body;
+}
+test("the transcript is in the message's card, in each of its states", async () => {
+  const card = /data-voice-message[\s\S]*data-voice-transcript/;
+  const said = await messageHtml({ text: "oi, tudo bem?" });
+  expect(said).toMatch(card);
+  expect(said).toContain("oi, tudo bem?");
+  expect(said).toContain("Não ouvida");
+  expect(said).not.toContain("Sem transcrição.");
+  // Before play: the length, and no dot on the wave.
+  expect(said).toContain("0:10");
+  expect(said).not.toContain("data-voice-total");
+  expect(said).not.toContain("data-voice-head");
+  const waits = await messageHtml({
+    mine: true,
+    clientId: "c1",
+    transcribing: true,
+  });
+  expect(waits).toMatch(card);
+  expect(waits).toContain("Transcrevendo…");
+  expect(waits).not.toContain("Não ouvida");
+  expect(await messageHtml({})).toContain("Sem transcrição.");
+  // Not sent, or its text is in the editor: there is nothing to say under the player.
+  for (const props of [{ mine: true, clientId: "c1" }, { editing: true }])
+    expect(await messageHtml(props)).not.toContain("data-voice-transcript");
 });
 
 test("the length goes into a WebM that has none, and nothing else changes", () => {
