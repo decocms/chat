@@ -26,4 +26,3 @@ export function createCell<T>(initial: T) {
     },
   };
 }
-export type Cell<T> = ReturnType<typeof createCell<T>>;

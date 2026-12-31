@@ -123,6 +123,6 @@ export type AgentRoom = {
   manageBot?(botId: string): void;
 };
 /** The context key (exported for tests that mount a card in a room). */
-export const KEY = Symbol("deco-chat-agent-room");
+const KEY = Symbol("deco-chat-agent-room");
 export const provideAgentRoom = (room: AgentRoom) => setContext(KEY, room);
 export const agentRoom = () => getContext<AgentRoom | undefined>(KEY);
