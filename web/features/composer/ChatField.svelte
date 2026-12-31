@@ -747,7 +747,8 @@
         menuOpen = false;
     };
     const voiceEscape = (event: KeyboardEvent) => {
-      // With the phone's bar, Escape closes the box, which ends the dictation without losing it (`rest`).
+      // With the phone's bar, Escape in the field drops what you dictate now (`keydown`). Any other one closes the box,
+      // which loses nothing (`rest`).
       if (event.key === "Escape" && ok() && !covered() && !settles)
         speech.cancel();
     };

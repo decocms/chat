@@ -469,10 +469,13 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(page.locator("[data-composer-dictate]"));
     await page.waitForTimeout(1500);
   };
-  /** The stop button, then send while the text is still on its way. */
+  /** The stop button, then a send while the text is still on its way: the send button comes back with the text, so this
+   *  is the form's own submit, as a keyboard's. */
   const sendDictation = async () => {
     await composer.locator("[data-composer-dictate-stop]").tap();
-    await send.tap();
+    await composer
+      .locator("form")
+      .evaluate((form: HTMLFormElement) => form.requestSubmit());
   };
   await trial("closed while a dictation is finished", async () => {
     await open(`/b/${room}?t=${thread}`);
@@ -513,6 +516,9 @@ async function run(width: number, scheme: "light" | "dark") {
     await resting();
     await expect(slot.locator("[data-slot-title]")).toBeVisible();
     await expect(line).toHaveText("Rascunho: Já escrito");
+    await expect(
+      page.locator("[data-chat-message]").filter({ hasText: "Já escrito" }),
+    ).toHaveCount(0);
     await press(pencil);
     await field.fill("");
     await page.goBack();
@@ -562,17 +568,14 @@ async function run(width: number, scheme: "light" | "dark") {
     await open(`/b/${room}?t=${thread}`);
     await press(pencil);
     await composing();
+    // Closed and opened again is a Back of the history: the field would take the focus after the tap ended.
     await page.evaluate(() => {
-      const seen: string[] = [];
-      Reflect.set(window, "composerClosed", seen);
-      const watch = () => {
-        const close = document.querySelector<HTMLElement>(
-          "[data-composer-close]",
-        );
-        if (!close) seen.push("closed");
-        requestAnimationFrame(watch);
+      const native = history.back.bind(history);
+      Reflect.set(window, "backs", 0);
+      history.back = () => {
+        Reflect.set(window, "backs", Number(Reflect.get(window, "backs")) + 1);
+        native();
       };
-      watch();
     });
     const said = page
       .locator("[data-chat-message]")
@@ -592,11 +595,12 @@ async function run(width: number, scheme: "light" | "dark") {
     });
     await press(page.locator("[data-sheet-reply]"));
     await composing();
-    assert.deepEqual(
-      await page.evaluate(() => Reflect.get(window, "composerClosed")),
-      [],
+    assert.equal(
+      await page.evaluate(() => Reflect.get(window, "backs")),
+      0,
       "the composer closed and opened again",
     );
+    await expect(composer).toContainText("Fechamos o que entra");
     await page.goBack();
     await resting();
     await at(`/b/${room}?t=${thread}`);
