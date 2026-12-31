@@ -280,7 +280,7 @@
   --vb-room-tint-pink: oklch(0.65 0.18 350);
   --vb-room-tint-purple: oklch(0.58 0.17 300);
   /* The text on a room color: an idea of "Ícone da sala" (rooms/IconIdeaTile.svelte). */
-  --vb-room-tint-foreground: oklch(0.99 0 0);
+  --vb-room-tint-foreground: oklch(1 0 0);
   /* The text on the room colors where white does not reach AA contrast (all but purple): 5:1 or more. */
   --vb-room-tint-ink: oklch(0.16 0 0);
 }

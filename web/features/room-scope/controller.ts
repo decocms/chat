@@ -1,10 +1,11 @@
-import { knownTint } from "../app-navigation/tints";
+import { toggleThreadsKeepingFocus } from "../room-layout/threadsFocus";
+import { storedRoomTint } from "../rooms/iconTint";
 import { rowAgo } from "../room-sidebar/inbox";
 import { CODE_COPY, errorText } from "../snackbar/errors";
 import { badge, readPoint, threadBold } from "../../../shared/state/select";
 import { chatTime, chatDateTime } from "../chat/time";
 import { CALL_THREAD, roomHasThread } from "../../../shared/call";
-import { roomIconUrl } from "../../../shared/avatar";
+import { knownRoomIcon, roomIconUrl } from "../../../shared/avatar";
 import { isSmartInboxId } from "../../../shared/dm";
 import { sendRoomCommandOnceHttp } from "../../app/roomReact";
 import { HomeFailure } from "../home/api";
@@ -1767,8 +1768,15 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               showNotice(text, action ? THREAD_KILL_UNDO_MS : 2500, action);
           },
         };
-        const book = me()?.books.find((book) => book.id === value.id),
-          icon = roomIconUrl(value.id, book?.icon);
+        const book = me()?.books.find((book) => book.id === value.id);
+        const icon = roomIconUrl(
+          value.id,
+          knownRoomIcon(
+            value.id,
+            me()?.books,
+            get(services.navigation.company),
+          ),
+        );
         const pre = suggestionAt(value, thread);
         const openAgents = () => {
           if (current()) setPane("people", { open: true });
@@ -1801,7 +1809,6 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             room: value,
             thread,
             roomIcon: icon,
-            roomTint: knownTint(book?.tint),
             locale,
             mutations,
             presence: data ?? undefined,
@@ -1816,7 +1823,16 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             onpin:
               display.sidebarCollapsed && !display.mobile
                 ? () => {
-                    if (current()) layout.toggleSidebar();
+                    if (current())
+                      toggleThreadsKeepingFocus(() => layout.toggleSidebar());
+                  }
+                : undefined,
+            // The bar open on a computer: ◫ in its top row closes it, as ⌘\ does (Pamela, thread a2bc8406).
+            onclosebar:
+              !display.sidebarCollapsed && !display.mobile
+                ? () => {
+                    if (current())
+                      toggleThreadsKeepingFocus(() => layout.toggleSidebar());
                   }
                 : undefined,
             onrenameroom: () => {
@@ -1848,19 +1864,29 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             owner: mutations,
             vb: sidebarBridge,
             roomIcon: icon,
-            // In the main chat the threads list is a page of the room (`?threads=1`), so Back from a thread comes back
-            // to it; the phone's Threads and Chat swap it in place (Gui #1512). In a thread it opens over the thread,
-            // as before, with the thread marked.
+            // The top bar's pill: the member's color, else the icon's (rooms/iconTint.ts); null: the pill guesses it.
+            roomTint: storedRoomTint(book?.tint, book?.icon_tint),
+            // The threads list is a page of the room (`?threads=1`). In the main chat the phone's Threads and Chat swap it
+            // in place (Gui #1512). In a thread, Threads goes to the room as its icon in the top bar does: a new entry, so
+            // Back comes to the thread, and Chat is then the main chat (Gimenes, deco.chat msg 12268).
             onopenside: (open = true) => {
               if (!current()) return;
-              if (selected() !== "main") layout.openSheet("side");
-              else
-                services.actions.navigate(
-                  open
-                    ? { roomId: scope.roomId, threads: true }
-                    : { roomId: scope.roomId, thread: "main" },
-                  true,
-                );
+              const inThread = selected() !== "main";
+              const go = () => {
+                if (current())
+                  services.actions.navigate(
+                    open
+                      ? { roomId: scope.roomId, threads: true }
+                      : { roomId: scope.roomId, thread: "main" },
+                    !(open && inThread),
+                  );
+              };
+              // A pane's own entry closes first, so Back comes to the conversation.
+              if (open && inThread && layout.read().sheet) {
+                layout.closeSheet();
+                if (layout.deferNavigation(go)) return;
+              }
+              go();
             },
             onrenameroom: () => {
               if (current()) services.navigation.askRename(value.id);
@@ -2318,6 +2344,15 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     services.personal.facts.subscribe((value) => {
       if (!current() || value === projectedFacts) return;
       projectedFacts = value;
+      project("stay");
+    }),
+  );
+  // A room opened from "Da sua empresa" takes its icon from that list (knownRoomIcon): it can arrive after the room.
+  let projectedCompany: unknown;
+  track(
+    services.navigation.company.subscribe((value) => {
+      if (!current() || value === projectedCompany) return;
+      projectedCompany = value;
       project("stay");
     }),
   );

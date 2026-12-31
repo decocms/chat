@@ -234,6 +234,11 @@ export function agentMark(
   return { state, count, on: on || state === "blocked" };
 }
 
+/** The color of the gauge of "Seus agents" (AgentGauge): low (lime), high from 60% (amber), full from 85% (red). */
+export type GaugeTone = "low" | "high" | "full";
+export const gaugeTone = (pct: number): GaugeTone =>
+  pct >= 85 ? "full" : pct >= 60 ? "high" : "low";
+
 /** One meter of an agent's plan usage (shared/subscriptionUsage.ts): its window, % used, its reset time as text, and
  *  its pace and projection when the reading allows one. */
 export type UsageMeter = {

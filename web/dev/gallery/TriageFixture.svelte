@@ -26,7 +26,8 @@
   // summary somewhere else: `end` ("Tudo em dia"), `endline` (it, once seen: one line), `continue` (left midway:
   // "Continuar triagem"). `?dismissed=1`: what you dismissed today ("N dispensadas · ver"). `?arrive=1`: the summary
   // built again after your first action has a new answer in the first thread and one new thread (the continuous queue).
-  // `?undo=fail`: "Desfazer" is refused.
+  // `?arrive=batch`: built again as the triage opens, with a newer line in a "parece concluída" thread and a new ask in
+  // a "parada" one (what "Concluir todas" and "Dispensar N paradas" settled). `?undo=fail`: "Desfazer" is refused.
   const params = new URL(location.href).searchParams;
   const language = params.get("lang") === "en" ? "en" : "pt";
   document.documentElement.dataset.theme =
@@ -213,7 +214,22 @@
   /** ?arrive=1: the summary built again (POST /api/smart-inbox/brief) after your first action: the triage asks once
    *  as it opens, then after each action. */
   let refreshes = 0;
+  function arriveBatch() {
+    if (++refreshes !== 1) return;
+    brief = {
+      ...brief,
+      at: Date.now(),
+      needs: brief.needs.map((n) =>
+        n.key === "r2/t7" ? { ...n, refs: [...n.refs, "m92"] } : n,
+      ),
+      done: brief.done.map((d) =>
+        d.key === "r2/t3" ? { ...d, since: Date.now() } : d,
+      ),
+      sweep: brief.sweep?.filter((s) => s.key !== "r2/t7"),
+    };
+  }
   function arrive() {
+    if (params.get("arrive") === "batch") return arriveBatch();
     if (params.get("arrive") !== "1" || ++refreshes !== 2) return;
     const [first, ...rest] = brief.needs;
     brief = {

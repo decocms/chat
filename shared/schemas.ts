@@ -236,6 +236,8 @@ export const ArchivedRoom = z.object({
   dm: z.optional(z.boolean()),
   /** A group conversation (books.grp): listed with the DMs, under its own title. */
   group: z.optional(z.boolean()),
+  /** The room's icon version (books.icon, null = none): absent from older servers. */
+  icon: z.optional(z.nullable(z.number())),
 });
 /** A room archived for everyone (books.archived_at, shared/roomArchive.ts): who did it (email and name), and whether
  *  you are a member (a company room is listed to its whole domain, like "Da sua empresa"). */
@@ -1138,6 +1140,8 @@ export const MeBook = z.object({
   updated_at: num,
   created_at: num,
   icon: num,
+  /** The room color nearest to the icon's main color (shared/roomTint.ts), stored at upload; null: unknown. */
+  icon_tint: z.optional(str),
   busy_until: num,
   position: num,
   tint: str,
@@ -1549,6 +1553,8 @@ export type InboxThreadsResult = z.infer<typeof InboxThreadsResult>;
 // The two image uploads (raw bytes; the app resizes first). Their type is the request's content-type.
 export const ImageHeaders = z.object({
   "content-type": z.optional(z.string()),
+  /** A room icon's color (shared/roomTint.ts nearestTint), from the browser that uploads it; unknown values are ignored. */
+  "x-icon-tint": z.optional(z.string()),
 });
 export const AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
 export const AvatarResult = z.object({
@@ -2293,8 +2299,13 @@ export const Bot = z.object({
   status: z.enum(["active", "paused"]),
   /** The bot's one picture, on our own origin (GET /api/books/:id/bot-avatar/:bot_id?v=), or null. */
   avatar_url: z.nullable(z.string()),
+  /** A member lets it wake, in this room, the agents of the roles that its posts mention. Only the room's list and the
+   *  PATCH answer have it; absent in older servers and other answers. */
+  wake: z.optional(z.boolean()),
 });
 export type Bot = z.infer<typeof Bot>;
+/** A member's change to a bot in this room (PATCH /api/books/:id/bots/:botId). */
+export const PatchBotBody = z.object({ wake: z.boolean() });
 export const BotsResult = z.object({ bots: z.array(Bot) });
 export type BotsResult = z.infer<typeof BotsResult>;
 /** GET /api/me/bots: the bots with a live seat in rooms where you are a member, one entry per bot. No url, secret or token. */
@@ -2362,6 +2373,10 @@ export const BotPostBody = z.object({
   thread: z.optional(z.string()),
   reply_to: z.optional(z.int()),
   client_id: z.optional(z.string()),
+  /** Role names (the room's `agents/<role>.md`) whose agents the line wakes, if a member allows it for this bot. An
+   *  unknown role is left out and listed in the answer (`unknown_mentions`). Only this field wakes an agent: an "@" in
+   *  the text wakes none. */
+  mention: z.optional(z.array(z.string())),
 });
 /** The `meta` field of a channel bot's image (POST /bot/:id/rooms/:room/image): a post's fields, the text is the caption. */
 export const BotImageMeta = z.object({

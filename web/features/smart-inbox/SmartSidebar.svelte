@@ -14,7 +14,9 @@
   import ListTopBar from "../list-pills/ListTopBar.svelte";
   import ListPills from "../list-pills/ListPills.svelte";
   import { INBOX_PILLS } from "../list-pills/model";
-  import RailCube from "../home/RailCube.svelte";
+  import IconButton from "../../lib/studio/IconButton.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
+  import { threadsBarShortcut } from "../app-navigation/shortcut";
   /**
    * The home's sidebar on a computer with the smart Inbox, version B (Gimenes, deco.chat df22340d msgs 4726, 4745):
    * the top bar (ListTopBar: the search, always open, and the +), then one row of pills (ListPills): Pra você, DMs,
@@ -28,6 +30,7 @@
     t,
     onpick,
     action,
+    onclose,
     top,
     chats,
     dms,
@@ -44,6 +47,8 @@
     onpick: (tab: SmartSidebarTab) => void;
     /** The + (NewMessage: the Inbox's menu), after the search, never squeezed. */
     action?: Snippet;
+    /** ◫ after the +: closes the box, as a room's (Sidebar `onclosebar`; Pamela, deco.chat thread a2bc8406). */
+    onclose?: () => void;
     /** A row above the lists (the welcome preview's "Boas-vindas", web/features/welcome). */
     top?: Snippet;
     /** Pra você and its filters: the threads you follow and your DMs (InboxNav, with the pill's filter). */
@@ -109,9 +114,13 @@
   ]);
 </script>
 
-<!-- The header names the Inbox with the rail's cube (Gui, sidebar "C · topo"); "Inbox" as the rail says it, in both
-     languages. -->
-{#snippet cube()}<RailCube />{/snippet}
+{#snippet barActions()}{@render action?.()}{#if onclose}<IconButton
+      label={`${t("Recolher threads")} (${threadsBarShortcut})`}
+      tooltipSide="bottom"
+      size="icon"
+      data-threads-close
+      onclick={onclose}><Icon icon="layout-left" /></IconButton
+    >{/if}{/snippet}
 <div data-home-sidebar={mode} class="flex min-h-0 flex-1 flex-col">
   <ListTopBar
     bind:value={searchValue}
@@ -123,15 +132,14 @@
       name: (email) => email,
       avatarVersion: () => null,
     }}
-    {action}
-    place={{ title: "Inbox", tint: "inbox", icon: cube }}
+    action={barActions}
   />
   {#if !searching}<ListPills
       {pills}
       active={mode}
       {onpick}
       label={t("Lista da barra lateral")}
-      class="-mx-2 px-3 pt-2"
+      class="-mx-2 px-2 pt-2"
     />{/if}
   {#if top && !searching}{@render top()}{/if}
   {#if searching && search}<div

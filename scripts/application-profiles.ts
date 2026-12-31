@@ -272,14 +272,14 @@ async function renderedFonts(page: Page) {
     const evidence = [];
     // Phones (≤900px) show the header's title button; the desktop thread
     // header is hidden there and renders no glyphs.
-    // On desktop the title link, rename button or plain span is the first child of the title group.
+    // On desktop the title link, rename button or plain span is the first child of the title group; a room's main has the place pill's name.
     const phone = (page.viewportSize()?.width ?? 1440) <= 900;
     for (const [role, selector, family] of [
       [
         "Room title",
         phone
           ? "[data-room-bar] [data-phone-title] [data-phone-thread]"
-          : "[data-room-bar] [data-thread-title-group] > :first-child",
+          : "[data-room-bar] [data-thread-title] :is([data-place-name], [data-thread-title-group] > :first-child)",
         "Inter",
       ],
       ["Canonical code", "[data-chat-message] pre code", "CommitMono"],
@@ -807,6 +807,11 @@ export async function auditApplicationProfiles(
             await draft.fill("");
             await draft.blur();
             await settleAnimations(page);
+            await expect(
+              page.locator(
+                '[data-room-icon-hint] [data-icon-idea="initials"].bg-room-tint-purple',
+              ),
+            ).toBeVisible();
             await axe(page, "Room initial", evidence);
             await page.screenshot({
               path: `${fixture.output}/${key}-room.png`,

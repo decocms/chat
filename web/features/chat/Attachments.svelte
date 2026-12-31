@@ -5,10 +5,9 @@
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import { kb } from "../../app/panels";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { appFocusRequest } from "../room-layout/focus";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import AttachmentCard, { cardIconClass } from "./AttachmentCard.svelte";
-  import ShareButton from "../apps/ShareButton.svelte";
+  import AppCard from "./AppCard.svelte";
   import { previewImage } from "../../../shared/composition";
   import { soloAudio } from "../voice/solo";
   let {
@@ -99,48 +98,15 @@
             5,
             -5,
           )}<!-- A room app: the shared card; the body opens it beside the chat, the icons open it beside or expand it. -->
-        <AttachmentCard
+        <AppCard
           data-room-app-card={tool}
-          icon="grid-01"
+          target={{ connection: "room", tool }}
           name={tool}
           meta={vb.t("App · {who}", { who: vb.name(file.author) })}
-          disabled={!actions.openApp}
-          openData={{ "data-room-app-open": true }}
-          open={(event) => {
-            if (!active || !event.currentTarget.isConnected) return;
-            appFocusRequest.set(null);
-            actions.openApp?.({ connection: "room", tool });
-          }}
-        >
-          {#snippet trailing()}{#if actions.appShare}<ShareButton
-                share={actions.appShare}
-                fileId={file.id}
-                {tool}
-                t={vb.t}
-              />{/if}<IconButton
-              label={vb.t("Abrir ao lado")}
-              data-room-app-beside
-              size="icon"
-              disabled={!actions.openApp}
-              class={cardIconClass}
-              onclick={(event) => {
-                if (!active || !event.currentTarget.isConnected) return;
-                appFocusRequest.set(null);
-                actions.openApp?.({ connection: "room", tool });
-              }}><Icon icon="layout-right" size={18} /></IconButton
-            ><IconButton
-              label={vb.t("Expandir")}
-              data-room-app-expand
-              size="icon"
-              disabled={!actions.openApp}
-              class={cardIconClass}
-              onclick={(event) => {
-                if (!active || !event.currentTarget.isConnected) return;
-                appFocusRequest.set(tool);
-                actions.openApp?.({ connection: "room", tool });
-              }}><Icon icon="expand-01" size={18} /></IconButton
-            >{/snippet}
-        </AttachmentCard>
+          fileId={file.id}
+          {actions}
+          {vb}
+        />
       {:else if file.embed}<Embed
           url={url(file)}
           {file}

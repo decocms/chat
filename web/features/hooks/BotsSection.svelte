@@ -3,6 +3,7 @@
   import Alert from "../../lib/studio/Alert.svelte";
   import AlertDescription from "../../lib/studio/AlertDescription.svelte";
   import Button from "../../lib/studio/Button.svelte";
+  import Checkbox from "../../lib/studio/Checkbox.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Input from "../../lib/studio/Input.svelte";
@@ -26,7 +27,8 @@
 
   /**
    * The channel bots of one room (never a DM), in the people panel: each bot with its picture (click to change it,
-   * a button to remove it), its "BOT" tag and a remove button, and "Adicionar bot" (name, https URL and an optional
+   * a button to remove it), its "BOT" tag, a remove button and "Pode acordar agents" (off when the bot is added: the
+   * roles that its posts mention wake only while it is on), and "Adicionar bot" (name, https URL and an optional
    * picture, the webhook's picker and limits). The token and the signing secret come once, in the answer to the install,
    * so the dialog shows them with copy buttons and they are gone when it closes. `api` is injectable for tests.
    */
@@ -109,7 +111,10 @@
     picker?.click();
   }
   function replace(next: Bot) {
-    bots = (bots ?? []).map((item) => (item.id === next.id ? next : item));
+    // Only the list and the wake switch's own answer say `wake`: another answer keeps the one on the screen.
+    bots = (bots ?? []).map((item) =>
+      item.id === next.id ? { ...next, wake: next.wake ?? item.wake } : item,
+    );
     if (next.avatar_url) forgetPicture(next.avatar_url);
   }
   async function chosen(event: Event) {
@@ -140,6 +145,16 @@
       replace(await api.clearAvatar(bot.id));
     } catch (e) {
       error = locked(e) ?? t("Não deu para remover a imagem.");
+    }
+  }
+
+  async function saveWake(bot: Bot, wake: boolean) {
+    if (wake === !!bot.wake) return;
+    try {
+      replace(await api.setWake(bot.id, wake));
+      error = "";
+    } catch {
+      error = t("Não deu para salvar se o bot acorda agents.");
     }
   }
 
@@ -358,6 +373,21 @@
             confirmOpen = true;
           }}><Icon icon="x" /></IconButton
         >
+      </div>
+      <div class="grid gap-1 pr-2 pb-2 pl-11">
+        <label class="flex cursor-pointer items-center gap-2 text-xs">
+          <Checkbox
+            checked={!!bot.wake}
+            data-bot-wake={bot.id}
+            onCheckedChange={(value) => void saveWake(bot, value === true)}
+          />
+          <span>{t("Pode acordar agents")}</span>
+        </label>
+        {#if bot.wake}<p class="m-0 text-xs leading-4 text-muted-foreground">
+            {t(
+              "Só os agents dos papéis que o bot chamar, no máximo 10 vezes por hora.",
+            )}
+          </p>{/if}
       </div>
     {/each}
   {/if}

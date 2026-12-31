@@ -3,17 +3,30 @@
 // "voltou"; each action of one row can be taken back for 5 s (Z or ⌘Z); what you dismissed today has "Trazer de volta".
 // The rules are pure (web/features/smart-inbox/brief.ts), so SmartBrief and this test read the same ones.
 //   bun test scripts/triage-continuous.test.ts
-import { describe, expect, test } from "bun:test";
-import type { BriefNeed, InboxBrief } from "../shared/inboxBrief";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type {
+  BriefDone,
+  BriefNeed,
+  BriefSweep,
+  InboxBrief,
+} from "../shared/inboxBrief";
 import {
+  batchReceipt,
+  briefLocal,
   cameBack,
   dismissedList,
   doneToday,
+  emptyLocal,
   growQueue,
+  leaveLocal,
+  putBackLocal,
+  receiptsOf,
   returnedKeys,
+  saveBriefLocal,
   sendUndo,
   undoKey,
   undoStep,
+  unsettleLocal,
   type BriefRow,
   type Receipt,
 } from "../web/features/smart-inbox/brief";
@@ -108,6 +121,186 @@ describe("returnedKeys", () => {
       ],
     };
     expect(returnedKeys(b, local)).toEqual(["r1/t1"]);
+  });
+});
+
+// "Concluir todas" and "Dispensar N paradas": one receipt, and each of its rows comes back on its own.
+describe("a batch's rows come back one by one", () => {
+  const sweep = (key: string, refs: string[]): BriefSweep => ({
+    ...need(key, refs),
+    why: "read",
+  });
+  const done = (key: string, since = NOW - 3600e3): BriefDone => ({
+    key,
+    book: key.split("/")[0]!,
+    room: "Sala de teste",
+    thread: key.split("/")[1]!,
+    title: key,
+    since,
+    proof: "said",
+  });
+  const swept = () => {
+    const rows = [sweep("r1/t1", ["m1"]), sweep("r1/t2", ["m2"])];
+    return leaveLocal(
+      emptyLocal(),
+      rows.map((r) => r.key),
+      [batchReceipt("sweep", "2 dispensadas", rows, "dismissed", NOW)],
+    );
+  };
+  const concluded = () => {
+    const rows = [done("r1/t1"), done("r1/t2")];
+    return leaveLocal(
+      emptyLocal(),
+      rows.map((r) => r.key),
+      [batchReceipt("batch", "2 concluídas", rows, "done", NOW)],
+    );
+  };
+  /** SmartBrief mergeBrief: what came back is open again; its receipt still counts. */
+  const back = (local: ReturnType<typeof swept>, keys: string[]) => ({
+    ...local,
+    gone: local.gone.filter((k) => !keys.includes(k)),
+  });
+
+  test("Dispensar N: a new ask, or a new voltou, brings back that row only", () => {
+    const same = [need("r1/t1", ["m1"]), need("r1/t2", ["m2"])];
+    expect(returnedKeys(brief(same), swept())).toEqual([]);
+    for (const again of [
+      need("r1/t1", ["m1", "m9"]),
+      need("r1/t1", ["m1"], { back: "mention" }),
+    ])
+      expect(returnedKeys(brief([again, same[1]!]), swept())).toEqual([
+        "r1/t1",
+      ]);
+  });
+  test("Concluir todas: a newer line, or an ask, brings back that row only", () => {
+    const still = done("r1/t2");
+    expect(
+      returnedKeys(brief([], { done: [done("r1/t1"), still] }), concluded()),
+    ).toEqual([]);
+    expect(
+      returnedKeys(
+        brief([], { done: [done("r1/t1", NOW + 1), still] }),
+        concluded(),
+      ),
+    ).toEqual(["r1/t1"]);
+    expect(
+      returnedKeys(
+        brief([need("r1/t1", ["m4"])], { done: [still] }),
+        concluded(),
+      ),
+    ).toEqual(["r1/t1"]);
+  });
+  test("Feito hoje counts each thread once, also when it is settled again", () => {
+    const open = back(swept(), ["r1/t1"]);
+    expect(doneToday(open.receipts)).toBe(2);
+    const again = leaveLocal(
+      open,
+      ["r1/t1"],
+      [receipt("r1/t1", { refs: ["m1", "m9"], at: NOW + 5 })],
+    );
+    expect(doneToday(again.receipts)).toBe(2);
+    // The other row of the batch still comes back by itself.
+    expect(
+      returnedKeys(
+        brief([need("r1/t1", ["m1", "m9"]), need("r1/t2", ["m2", "m8"])]),
+        again,
+      ),
+    ).toEqual(["r1/t2"]);
+  });
+  test("one settled alone that came back, settled again, counts once too", () => {
+    const first = leaveLocal(emptyLocal(), ["r1/t1"], [receipt("r1/t1")]);
+    const again = leaveLocal(
+      back(first, ["r1/t1"]),
+      ["r1/t1"],
+      [receipt("r1/t1", { did: "snoozed" })],
+    );
+    expect(again.receipts.map((r) => r.did)).toEqual(["snoozed"]);
+  });
+  test("a refused action on a row that came back keeps the count", () => {
+    const open = back(swept(), ["r1/t1"]);
+    const did = [receipt("r1/t1", { did: "snoozed" })];
+    const refused = putBackLocal(
+      leaveLocal(open, ["r1/t1"], did),
+      ["r1/t1"],
+      did,
+      receiptsOf(open.receipts, ["r1/t1"]),
+    );
+    expect(refused.gone).toEqual(["r1/t2"]);
+    expect(doneToday(refused.receipts)).toBe(2);
+    expect(refused.receipts.map((r) => r.did)).toEqual([
+      "dismissed",
+      "dismissed",
+    ]);
+  });
+  test("a refused batch opens all its rows, with nothing counted", () => {
+    const local = swept();
+    expect(putBackLocal(local, local.gone, local.receipts, [])).toEqual({
+      gone: [],
+      receipts: [],
+    });
+  });
+  test("one row brought back by hand leaves the batch; the last one takes it", () => {
+    const one = unsettleLocal(swept(), "r1/t1", null);
+    expect(one.gone).toEqual(["r1/t2"]);
+    expect(doneToday(one.receipts)).toBe(1);
+    expect(unsettleLocal(one, "r1/t2", null).receipts).toEqual([]);
+  });
+
+  describe("kept on this device (localStorage)", () => {
+    const KEY = "vb.smartBrief";
+    const had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    let saved: Map<string, string>;
+    beforeEach(() => {
+      saved = new Map();
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: {
+          getItem: (k: string) => saved.get(k) ?? null,
+          setItem: (k: string, v: string) => void saved.set(k, v),
+        },
+      });
+    });
+    afterEach(() => {
+      if (had) Object.defineProperty(globalThis, "localStorage", had);
+      else Reflect.deleteProperty(globalThis, "localStorage");
+    });
+    test("a batch's row comes back after a reload too", () => {
+      saveBriefLocal("batch-new:20", { ...emptyLocal(), ...swept() });
+      // Another id reads the storage, not this tab's copy, as a reload does.
+      saved.set(
+        KEY,
+        saved.get(KEY)!.replace("batch-new:20", "batch-reload:20"),
+      );
+      const local = briefLocal("batch-reload:20");
+      expect(doneToday(local.receipts)).toBe(2);
+      expect(returnedKeys(brief([need("r1/t1", ["m1", "m9"])]), local)).toEqual(
+        ["r1/t1"],
+      );
+    });
+    test("a batch saved before this still loads and counts; its rows stay out", () => {
+      saved.set(
+        KEY,
+        JSON.stringify({
+          id: "batch-old:20",
+          gone: ["r1/t1", "r1/t2", "r1/t3"],
+          receipts: [
+            {
+              key: "sweep:2:1",
+              title: "2 dispensadas",
+              did: "dismissed",
+              n: 2,
+            },
+            receipt("r1/t3", { refs: ["m3"] }),
+          ],
+        }),
+      );
+      const local = briefLocal("batch-old:20");
+      expect(doneToday(local.receipts)).toBe(3);
+      const b = brief([need("r1/t1", ["m9"]), need("r1/t3", ["m3", "m8"])]);
+      expect(returnedKeys(b, local)).toEqual(["r1/t3"]);
+      const next = leaveLocal(local, ["r1/t3"], [receipt("r1/t3")]);
+      expect(doneToday(next.receipts)).toBe(3);
+    });
   });
 });
 

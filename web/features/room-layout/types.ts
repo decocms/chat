@@ -91,8 +91,6 @@ export type RoomLayoutProps = {
   /** Desktop: no sidebar of its own; the app shell draws the list beside it (a DM: AppShell's DM list, the same
    *  instance as on the Inbox, so going between them remounts nothing). */
   noSidebar?: boolean;
-  /** Desktop: the sidebar's outline in its room's color (tints.ts `placeLook().edge`); none keeps the neutral divider. */
-  sidebarEdge?: string;
   header: Snippet;
   peek: Snippet;
   attention?: Snippet;

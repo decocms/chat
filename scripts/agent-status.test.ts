@@ -187,8 +187,8 @@ test("the lines and buttons of the approved table, pt and en", () => {
   expect(agentStatusText("en", "retrying", v)).toBe("reconnecting on its own…");
   expect(agentStatusText("pt", "stuck", v)).toBe("não conseguiu reconectar");
   expect(agentStatusText("en", "stuck", v)).toBe("couldn't reconnect");
-  expect(agentStatusText("pt", "off", v)).toBe("desligado");
-  expect(agentStatusText("en", "off", v)).toBe("off");
+  expect(agentStatusText("pt", "off", v)).toBe("desativado");
+  expect(agentStatusText("en", "off", v)).toBe("disabled");
   expect(agentStatusButton("pt", "retry")).toBe("Tentar de novo");
   expect(agentStatusButton("en", "retry")).toBe("Try again");
   expect(agentStatusButton("pt", "update")).toBe("Atualizar");

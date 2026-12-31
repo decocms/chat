@@ -2,6 +2,7 @@
   import { onDestroy, onMount, untrack, type Snippet } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
   import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
+  import { roomIconUrl } from "../../../shared/avatar";
   import { isChatChannelId } from "../../../shared/dm";
   import type { Room } from "../../../shared/room";
   import type { MeData, OrgRoom } from "../../../shared/schemas";
@@ -317,7 +318,7 @@
     ...rooms,
     ...(open ?? [])
       .filter((r) => joined.has(r.id) && !rooms.some((o) => o.id === r.id))
-      .map((r) => ({ id: r.id, title: r.title })),
+      .map((r) => ({ id: r.id, title: r.title, icon: r.icon })),
   ]);
   // The complete prompt for the AI you picked (prompt.ts): it does everything for you, in your language.
   const prompt = $derived(
@@ -752,7 +753,11 @@
             class="group flex w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
           >
             <Avatar
-              subject={{ kind: "room", title: room.title ?? "" }}
+              subject={{
+                kind: "room",
+                title: room.title ?? "",
+                picture: roomIconUrl(room.id, room.icon),
+              }}
               size="sm"
             />
             <span class="flex min-w-0 flex-1 flex-col">
@@ -791,7 +796,14 @@
           {#each openShown as room (room.id)}
             {@const inside = joined.has(room.id)}
             <li class="flex items-center gap-3 rounded-xl px-2 py-2">
-              <Avatar subject={{ kind: "room", title: room.title }} size="sm" />
+              <Avatar
+                subject={{
+                  kind: "room",
+                  title: room.title,
+                  picture: roomIconUrl(room.id, room.icon),
+                }}
+                size="sm"
+              />
               <span class="flex min-w-0 flex-1 flex-col">
                 <span class="truncate text-sm font-medium">{room.title}</span>
                 <span class="text-xs text-muted-foreground"
@@ -870,7 +882,11 @@
                 disabled={!!going || making === "busy"}
                 onclick={() => land({ id: room.id, title: room.title ?? "" })}
                 ><Avatar
-                  subject={{ kind: "room", title: room.title ?? "" }}
+                  subject={{
+                    kind: "room",
+                    title: room.title ?? "",
+                    picture: roomIconUrl(room.id, room.icon),
+                  }}
                   size="2xs"
                 />{room.title}</Button
               >{/each}

@@ -20,42 +20,43 @@ export const epicStatus = (
   const status = storedStatus(epic);
   return status === "dismissed" ? "done" : status;
 };
-/** How each thread state looks: the thread bar's pill and menu, and the sidebar's icon. `text` tints the icon alone. */
+/** How each thread state looks: the thread bar's pill and menu, and the sidebar's icon. `text` tints the icon alone.
+ * `ink`: no background, the state's color on the icon and the name (Gimenes, deco.chat thread de6d4ae9), mixed with
+ * the text's color for AA contrast on the bar in light and dark (the green is the darkest one in dark, so it takes more). */
 const epicStatusLooks = {
   todo: {
     label: "A fazer",
     icon: "circle",
-    pill: "bg-muted text-muted-foreground",
+    ink: "[--epic-status-ink:color-mix(in_oklab,var(--vb-muted-foreground)_70%,var(--vb-foreground))]",
     text: "text-muted-foreground",
   },
   doing: {
     label: "Fazendo",
     icon: "clock",
-    pill: "bg-warning/15 text-warning",
+    ink: "[--epic-status-ink:color-mix(in_oklab,var(--vb-warning)_70%,var(--vb-foreground))]",
     text: "text-warning",
   },
   review: {
     label: "Em revisão",
     icon: "eye",
-    // The tint stays light in dark mode: tint from the text color like the others.
-    pill: "bg-brand-purple-text/15 text-brand-purple-text",
+    ink: "[--epic-status-ink:color-mix(in_oklab,var(--vb-brand-purple-text)_70%,var(--vb-foreground))]",
     text: "text-brand-purple-text",
   },
   done: {
     label: "Feito",
     icon: "check-circle",
-    pill: "bg-success/15 text-success",
+    ink: "[--epic-status-ink:color-mix(in_oklab,var(--vb-success)_60%,var(--vb-foreground))]",
     text: "text-success",
   },
   dismissed: {
     label: "Feito",
     icon: "check-circle",
-    pill: "bg-success/15 text-success",
+    ink: "[--epic-status-ink:color-mix(in_oklab,var(--vb-success)_60%,var(--vb-foreground))]",
     text: "text-success",
   },
 } satisfies Record<
   EpicStatus,
-  { label: string; icon: IconName; pill: string; text: string }
+  { label: string; icon: IconName; ink: string; text: string }
 >;
 export const epicStatusLook = (status: EpicStatus) => epicStatusLooks[status];
 /** The status menu, in this order: the 4 states (dismissed is done). */

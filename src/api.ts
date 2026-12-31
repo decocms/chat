@@ -75,6 +75,7 @@ import {
   CreateHookBody,
   InstallBotBody,
   InstalledBot,
+  PatchBotBody,
   PatchHookBody,
   type Hook,
   HooksResult,
@@ -649,7 +650,7 @@ export interface ApiServices {
   /** Set (or with null remove) a room's icon; returns its version or null. Throws a user-facing Error. */
   setRoomIcon(
     roomId: string,
-    img: { type: string; body: ArrayBuffer } | null,
+    img: { type: string; body: ArrayBuffer; tint?: string | null } | null,
   ): Promise<number | null>;
   /** A thread's incoming webhooks (src/hooks.ts hookOps); membership is checked by the route. */
   hooks: {
@@ -703,6 +704,12 @@ export interface ApiServices {
       botId: string,
     ): Promise<{ ok: boolean; why?: string }>;
     uninstall(roomId: string, botId: string): Promise<OkResult | BotFail>;
+    /** Whether the bot may wake, in this room, the agents of the roles that its posts mention. */
+    setWake(
+      roomId: string,
+      botId: string,
+      on: boolean,
+    ): Promise<Bot | BotFail>;
     rotateToken(
       roomId: string,
       botId: string,
@@ -3563,6 +3570,22 @@ export const botsApi = hooksApi
     const r = await svc.bots.uninstall(id, c.req.param("botId"));
     return "error" in r ? c.json(botFail(r), r.status) : c.json(ok, 200);
   })
+  // Whether the bot may wake, in this room, the agents of the roles that its posts mention.
+  .patch("/api/books/:id/bots/:botId", body(PatchBotBody), async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.bots.setWake(
+      id,
+      c.req.param("botId"),
+      c.req.valid("json").wake,
+    );
+    return "error" in r
+      ? c.json(botFail(r), r.status)
+      : c.json(r satisfies Bot, 200, noStore);
+  })
   // The bot's picture in this room: the same raw body, limits and rate limit as a webhook's; the GET route is the webhook's.
   .put("/api/books/:id/bots/:botId/avatar", async (c) => {
     const svc = c.get("svc"),
@@ -3815,12 +3838,18 @@ export const uploadsApi = meApi
     const type = mediaType(c.req.valid("header"));
     try {
       // A JSON body removes the icon; anything else is the image (setRoomIcon checks type and size).
-      let image: { type: string; body: ArrayBuffer } | null = null;
+      let image: { type: string; body: ArrayBuffer; tint: string | null } | null =
+        null;
       if (type === "application/json")
         await c.req.raw.body?.cancel().catch(() => {});
       else {
         try {
-          image = { type, body: await requestBytes(c.req.raw, 256_000) };
+          image = {
+            type,
+            body: await requestBytes(c.req.raw, 256_000),
+            // The icon's room color, worked out by the uploading browser (shared/roomTint.ts); setRoomIcon keeps a known one.
+            tint: c.req.valid("header")["x-icon-tint"] ?? null,
+          };
         } catch (error) {
           if (error instanceof RequestBytesError)
             return c.json(
@@ -3966,7 +3995,7 @@ export const uploadsApi = meApi
   .get("/api/metrics/external-people", async (c) => {
     const svc = c.get("svc"),
       room = c.req.query("room") ?? "";
-    if (!svc.reportRoom(room) || !(await svc.isMember(room)))
+    if (!svc.reportRoom(room) || !(await readD1(() => svc.isMember(room))))
       return c.json(forbidden, 403);
     const since = parseSince(c.req.query("since"));
     if (since === undefined)

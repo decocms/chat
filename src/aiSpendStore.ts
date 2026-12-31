@@ -136,9 +136,15 @@ export async function spendRows(
   ).results;
 }
 
-/** How long an isolate holds a recompute before another may take it over. */
+/** The most bytes that a report puts in one value: D1 refuses a value of more than 2,000,000. A test sets it. */
+export const D1_VALUE = { max: 1_900_000 };
+export const fitsD1 = (text: string) =>
+  new TextEncoder().encode(text).length <= D1_VALUE.max;
+
+/** How long an isolate holds a recompute before another may take it over. The holder renews it while it works, so only
+ *  an isolate that is gone loses it. */
 export const LEASE_MS = 60_000;
-const WAIT_MS = 20_000,
+const WAIT_MS = 60_000,
   POLL_MS = 500;
 
 /**
@@ -146,7 +152,8 @@ const WAIT_MS = 20_000,
  * - fresh: the stored one (one D1 row);
  * - stale: the isolate that takes the lease recomputes it; with `waitUntil` the caller gets the stale one at once and
  *   the recompute runs after the response (stale-while-revalidate). The others get the stale one;
- * - none yet: the others wait for the lease holder's result (up to WAIT_MS, then compute alone).
+ * - none yet: the others wait for the holder's result. If the holder fails or is gone, one of them takes the lease. After
+ *   WAIT_MS they fail: N isolates that compute the same report alone are what makes a slow D1 stop.
  * `ttl` says how long a result stays fresh (a result with a failed part can stay less).
  */
 export async function sharedReport<T>(
@@ -164,49 +171,77 @@ export async function sharedReport<T>(
   const read = () =>
     readD1(() =>
       db
-        .prepare(`SELECT v, until FROM report_state WHERE k = ?1`)
+        .prepare(`SELECT v, until, lease FROM report_state WHERE k = ?1`)
         .bind(key)
-        .first<{ v: string | null; until: number | null }>(),
+        .first<{
+          v: string | null;
+          until: number | null;
+          lease: number | null;
+        }>(),
     );
-  const now = Date.now();
-  const row = await read();
-  if (row?.v && (row.until ?? 0) > now) return JSON.parse(row.v) as T;
-  const won = await readD1(() =>
-    db
-      .prepare(
-        `INSERT INTO report_state (k, lease) VALUES (?1, ?2)
-         ON CONFLICT (k) DO UPDATE SET lease = excluded.lease WHERE coalesce(lease, 0) < ?3`,
+  /** The lease that this call holds (its end), or null. */
+  const take = async () => {
+    const mine = Date.now() + LEASE_MS;
+    const won = await readD1(() =>
+      db
+        .prepare(
+          `INSERT INTO report_state (k, lease) VALUES (?1, ?2)
+           ON CONFLICT (k) DO UPDATE SET lease = excluded.lease WHERE coalesce(lease, 0) < ?3`,
+        )
+        .bind(key, mine, Date.now())
+        .run(),
+    );
+    return won.meta.changes ? mine : null;
+  };
+  const run = async (mine: number) => {
+    const beat = setInterval(() => {
+      const next = Date.now() + LEASE_MS;
+      db.prepare(
+        `UPDATE report_state SET lease = ?3 WHERE k = ?1 AND lease = ?2`,
       )
-      .bind(key, Date.now() + LEASE_MS, Date.now())
-      .run(),
-  );
-  if (won.meta.changes) {
-    const run = compute().then(
-      async (value) => {
-        await readD1(() =>
-          db
-            .prepare(
-              `UPDATE report_state SET v = ?2, until = ?3, lease = NULL WHERE k = ?1`,
-            )
-            .bind(key, JSON.stringify(value), Date.now() + ttl(value))
-            .run(),
-        );
-        return value;
-      },
-      async (error: unknown) => {
-        await db
-          .prepare(`UPDATE report_state SET lease = NULL WHERE k = ?1`)
-          .bind(key)
-          .run()
-          .catch(() => {});
-        throw error;
-      },
-    );
+        .bind(key, mine, next)
+        .run()
+        .then((r) => r.meta.changes && (mine = next))
+        .catch(() => {});
+    }, LEASE_MS / 4);
+    try {
+      const value = await compute();
+      const text = JSON.stringify(value);
+      // Too large to store: the lease is free again, and this caller still gets its report.
+      const fits = fitsD1(text);
+      if (!fits) console.error("Report too large to store", { key });
+      await readD1(() =>
+        db
+          .prepare(
+            `UPDATE report_state SET v = ?2, until = ?3, lease = NULL WHERE k = ?1`,
+          )
+          .bind(key, fits ? text : null, fits ? Date.now() + ttl(value) : null)
+          .run(),
+      );
+      return value;
+    } catch (error) {
+      await db
+        .prepare(
+          `UPDATE report_state SET lease = NULL WHERE k = ?1 AND lease = ?2`,
+        )
+        .bind(key, mine)
+        .run()
+        .catch(() => {});
+      throw error;
+    } finally {
+      clearInterval(beat);
+    }
+  };
+  const row = await read();
+  if (row?.v && (row.until ?? 0) > Date.now()) return JSON.parse(row.v) as T;
+  const mine = await take();
+  if (mine) {
+    const fresh = run(mine);
     if (row?.v && opts.waitUntil) {
-      opts.waitUntil(run.catch(() => {}));
+      opts.waitUntil(fresh.catch(() => {}));
       return JSON.parse(row.v) as T;
     }
-    return run;
+    return fresh;
   }
   if (row?.v) return JSON.parse(row.v) as T;
   const sleep =
@@ -215,6 +250,9 @@ export async function sharedReport<T>(
     await sleep(POLL_MS);
     const next = await read();
     if (next?.v) return JSON.parse(next.v) as T;
+    if ((next?.lease ?? 0) >= Date.now()) continue;
+    const free = await take();
+    if (free) return run(free);
   }
-  return compute();
+  throw new Error(`Report ${key} is still being computed`);
 }

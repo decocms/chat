@@ -29,7 +29,7 @@
   >
     {@render children()}
   </div>{:else}<div
-    class="sticky -bottom-2 z-10 mt-auto -mb-2 shrink-0 bg-sidebar pb-2 max-md:hidden"
+    class="sticky -bottom-2 z-10 mt-auto -mb-2 shrink-0 bg-inherit pb-2 max-md:hidden"
   >
     {#if above}<div class="pb-2">{@render above()}</div>{/if}
     <div

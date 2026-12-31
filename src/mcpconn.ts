@@ -25,6 +25,9 @@ import { findSecret } from "./secrets";
 import { bookStub, isMember } from "./rooms";
 import { connectionIdentity } from "./connectionIdentity";
 import { AuthNeeded, finishAuth, forget, identityJwt, signedInTo, startAuth, tokenFor } from "./mcpauth";
+import { ORG_TOOL, orgActivity, OrgRefused } from "./orgActivity";
+import { orgDomain } from "./orgDomains";
+import { bookOrgStats } from "./rooms";
 
 /** Who is looking: every call carries their identity seal, and their own sign-in when the server wants one. `studio`: the
  *  Studio session of their deco.chat sign-in. An agent has none. */
@@ -257,10 +260,27 @@ export async function appHtml(env: Env, c: Conn, tool: string, who: Who) {
   const html = typeof item.text === "string" ? item.text : typeof item.blob === "string" && item.blob ? new TextDecoder().decode(Uint8Array.from(atob(item.blob), (ch) => ch.charCodeAt(0))) : ""; // raw-text: an MCP resource's text, not a message
   if (!html) throw new Error("HTML do app vazio");
   const csp = cspFor(item._meta).replace(/"/g, "");
-  // Right after the doctype (or first): nothing in the page runs before the policy. Before the doctype = quirks mode.
+  return { html: withCsp(html, csp), tool: t, uri, csp, cspMeta: cspMetaFor(item._meta), domain: appDomainFor(item._meta) ?? appDomainFor(t._meta) };
+}
+/** Right after the doctype (or first): nothing in the page runs before the policy. Before the doctype = quirks mode. */
+function withCsp(html: string, csp: string) {
   const meta = `<meta http-equiv="Content-Security-Policy" content="${csp}">`;
   const dt = html.match(/^\s*<!doctype[^>]*>/i)?.[0] ?? "";
-  return { html: `${dt}${meta}\n${html.slice(dt.length)}`, tool: t, uri, csp, cspMeta: cspMetaFor(item._meta), domain: appDomainFor(item._meta) ?? appDomainFor(t._meta) };
+  return `${dt}${meta}\n${html.slice(dt.length)}`;
+}
+
+// ---- The built-in app: the company's activity map (src/orgActivity.ts). ----
+// Every room lists it for a person with a company email, as if it were a connection: no server, no row, no sign-in.
+// Its id has the connection id format (12 hex), so every client that checks ids takes [[app:dec0dec0dec0/org_activity]].
+export const ORG_CONN_ID = "dec0dec0dec0";
+export function orgConn(origin: string) {
+  return Connection.parse({
+    id: ORG_CONN_ID, title: "deco.chat", host: new URL(origin).host, scope: "room", owner: "", mine: false, created_at: null,
+    auth: "identity", signed_in: true,
+    apps: [{ tool: ORG_TOOL.name, title: ORG_TOOL.title, description: "Atividade da empresa por sala: mensagens, threads, feitas, pendentes e pessoas.", screen: true }],
+    tools: [{ name: ORG_TOOL.name, description: firstLine(ORG_TOOL.description), read_only: true, app: true }],
+    context: {},
+  });
 }
 
 // ---- Routes ----
@@ -308,17 +328,19 @@ export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void },
     return e instanceof AuthNeeded ? { error: e.message, status: 401, sign_in: true } : { error: e instanceof Error ? e.message : String(e), status };
   };
   const missing: ConnFail = { error: "conexão não encontrada", status: 404 };
+  const builtIn: ConnFail = { error: "o app da empresa é do deco.chat: não tem conexão para mudar", status: 400 };
   return {
     async list(room: string) {
-      const signed = await signedInTo(env, email);
-      const connections = await Promise.all((await listConns(env, room, email)).map(async (x) => {
+      const [signed, conns, org] = await Promise.all([signedInTo(env, email), listConns(env, room, email), orgDomain(env.DB, email)]);
+      const connections = await Promise.all(conns.map(async (x) => {
         // Studio did not answer: yes, so that the page asks first. The call finds out.
         const session = !signed.has(x.url) && (await studio?.takenBy(x.url).catch(() => true));
         return { ...publicConn(x, email, signed), ...(session ? { studio_session: true } : {}) };
       }));
-      return ConnectionsResult.parse({ connections });
+      return ConnectionsResult.parse({ connections: [...connections, ...(org ? [orgConn(origin)] : [])] });
     },
     identity(room: string, cid: string) {
+      if (cid === ORG_CONN_ID) return Promise.resolve({ direct: false as const, why: "signed_in" as const });
       return connectionIdentity(room, cid, {
         email,
         member: (id) => isMember(env.DB, id, email),
@@ -335,10 +357,12 @@ export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void },
       catch (e) { return fail(e, 400); }
     },
     async remove(room: string, cid: string) {
+      if (cid === ORG_CONN_ID) return builtIn;
       try { await deleteConn(env, room, cid, email); return { ok: true as const }; }
       catch (e) { return fail(e, 400); }
     },
     async refresh(room: string, cid: string) {
+      if (cid === ORG_CONN_ID) return { ok: true as const, connection: orgConn(origin) };
       const x = await getConn(env, room, cid, email); if (!x) return missing;
       try {
         const tools = await listTools(env, x, who(room));
@@ -348,6 +372,12 @@ export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void },
     },
     /** The app's HTML and its CSP. The page sends both to the sandbox proxy on apps.decocms.com. */
     async ui(room: string, cid: string, tool: string) {
+      if (cid === ORG_CONN_ID) {
+        if (tool !== ORG_TOOL.name) return missing;
+        const { MCP_APP_HTML } = await import("./mcp");
+        ctx.waitUntil(track(env, "app_open", { user: email, dims: { book: room, host: "deco.chat", tool, via: "app" } }));
+        return { html: withCsp(MCP_APP_HTML, cspFor(undefined)), csp: cspMetaFor(undefined), tool: ORG_TOOL };
+      }
       const x = await getConn(env, room, cid, email); if (!x) return missing;
       try {
         const a = await appHtml(env, x, tool, who(room));
@@ -358,6 +388,14 @@ export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void },
     /** tools/call from the open app (a person's click), or the host's first call when opening it. */
     async call(room: string, cid: string, name: string, args: unknown) {
       if (!(await env.AGENT_LIMIT.limit({ key: `app:${email}` })).success) return { error: "muitas chamadas no último minuto", status: 429 } satisfies ConnFail;
+      if (cid === ORG_CONN_ID) {
+        if (name !== ORG_TOOL.name) return missing;
+        try {
+          const out = await orgActivity(env.DB, email, record(args) ? args : {}, { state: bookOrgStats(env), origin, waitUntil: (p) => ctx.waitUntil(p) });
+          ctx.waitUntil(track(env, "org_activity", { user: email, dims: { book: room, via: "app", days: out.days, rooms: out.totals.rooms } }));
+          return { result: { content: [{ type: "text", text: JSON.stringify(out) }], structuredContent: out } };
+        } catch (e) { return { error: e instanceof Error ? e.message : String(e), status: e instanceof OrgRefused ? 403 : 502 } satisfies ConnFail; }
+      }
       const x = await getConn(env, room, cid, email); if (!x) return missing;
       try {
         const result: unknown = await callTool(env, x, name, args, who(room));
@@ -367,6 +405,7 @@ export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void },
     },
     /** ui/update-model-context: what the open app says about itself, kept per tool so every Claude in the room reads it. */
     async context(room: string, cid: string, tool: string, text: string) {
+      if (cid === ORG_CONN_ID) return { ok: true as const };
       const x = await getConn(env, room, cid, email); if (!x) return missing;
       if (findSecret(text)) return { error: "parece um segredo; não guardei", status: 400, code: "secret" } satisfies ConnFail;
       const c = ctxOf(x);
@@ -376,6 +415,7 @@ export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void },
     },
     /** Forget this person's sign-in on that connection's server. */
     async signout(room: string, cid: string) {
+      if (cid === ORG_CONN_ID) return builtIn;
       const x = await getConn(env, room, cid, email); if (!x) return missing;
       await forget(env, email, x.url);
       sessions.delete(`${x.id}:${email}`);

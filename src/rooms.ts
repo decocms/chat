@@ -43,11 +43,11 @@ import {
   type ForYouGap,
   type ForYouRow,
 } from "./forYou";
-import type { InboxThreadsResult } from "../shared/schemas";
+import { TINTS, type InboxThreadsResult } from "../shared/schemas";
 import { DECLINE_HOLD_MS } from "./inviteHold";
 import { closedRoom, groupPeople, groupTitle, isChatChannelId, isOrgMainId, isOwnerOnlyId, CHANNEL_REFUSED } from "../shared/dm";
 import { openDm, splitGroup } from "./dm";
-import { openToMe, type MyOrgs } from "./orgRooms";
+import { openToMe, roomIconAudience, type MyOrgs } from "./orgRooms";
 import { isPrivateRoom, PRIVATE_SQL } from "../shared/privateRoom";
 
 // The call's recorder (shared/call.ts) is a member of its own room, with no row: only a link that the Worker
@@ -259,6 +259,13 @@ export async function rolloutRpc<T>(
     return undefined;
   }
 }
+/** Book.orgStats of one room, for the activity map (src/orgActivity.ts); undefined when it fails. */
+export const bookOrgStats = (env: Env) => (id: string, since: number[], from: number) =>
+  rolloutRpc("orgStats", id, async () => {
+    const s = await bookStub(env, id).orgStats(since, from);
+    // A Book still on the code before `msgs` (rollout): no message counts rather than zeros.
+    return Array.isArray(s.msgs) && Array.isArray(s.openedDays) ? s : undefined;
+  });
 /** The co-editing relay for a room's doc (epic = "" for the room's own doc). */
 export const docRoomName = (id: string, epic?: string) =>
   epic ? `${id}~${epic}` : id;
@@ -400,14 +407,17 @@ export const ICON_TYPES = [
 export async function setRoomIcon(
   env: Env,
   bookId: string,
-  img: { type: string; body: ArrayBuffer } | null,
+  img: { type: string; body: ArrayBuffer; tint?: string | null } | null,
   en = false,
 ): Promise<number | null> {
   if (!img) {
     await env.FILES.delete(`icons/${bookId}`);
-    await env.DB.prepare(`UPDATE books SET icon = NULL WHERE id = ?`)
+    await env.DB.prepare(
+      `UPDATE books SET icon = NULL, icon_tint = NULL WHERE id = ?`,
+    )
       .bind(bookId)
       .run();
+    await pokeIconChanged(env, bookId);
     return null;
   }
   if (!ICON_TYPES.includes(img.type))
@@ -424,10 +434,24 @@ export async function setRoomIcon(
     httpMetadata: { contentType: img.type },
   });
   const v = Date.now();
-  await env.DB.prepare(`UPDATE books SET icon = ? WHERE id = ?`)
-    .bind(v, bookId)
+  // The icon's color (shared/roomTint.ts) when the uploader sent one we know; else unknown, and the clients guess it.
+  const tint = (TINTS as readonly string[]).includes(img.tint ?? "")
+    ? img.tint!
+    : null;
+  await env.DB.prepare(`UPDATE books SET icon = ?, icon_tint = ? WHERE id = ?`)
+    .bind(v, tint, bookId)
     .run();
+  await pokeIconChanged(env, bookId);
   return v;
+}
+/** Everyone who draws the room's icon gets "me" and reads the new version from their /api/me: the room's header, the
+ *  room list and the invite show it at once, not only after the app reloads. 50 people per call (poke's cap). */
+async function pokeIconChanged(env: Env, bookId: string) {
+  const all = await roomIconAudience(env.DB, bookId);
+  const parts = [];
+  for (let i = 0; i < all.length; i += 50)
+    parts.push(poke(env, all.slice(i, i + 50), { t: "me" }));
+  await Promise.all(parts);
 }
 
 // Files: any type (uploadType). Images, PDF, HTML, Markdown, plain text, CSV, audio and video open in the app; other

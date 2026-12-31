@@ -467,6 +467,35 @@ try {
     );
   await page.getByRole("button", { name: "Arrive", exact: true }).click();
   await expect(foot.locator("[data-agent]")).toHaveCount(4);
+  // Each agent's status beside its name, the week in its gauge, and the switch over the gauge with the mouse on its row
+  // (Gimenes, thread 0d4fa0f9 msgs 11528, 11545, 11569, 11579).
+  const claude = foot.locator('[data-agent="claude"]');
+  await expect(claude.locator("[data-agent-status]")).toHaveText("working");
+  await expect(
+    foot.locator('[data-agent="opencode"] [data-agent-status]'),
+  ).toHaveText("disabled");
+  await expect(claude.locator('[data-agent-gauge="low"]')).toHaveAccessibleName(
+    /32%/,
+  );
+  await expect(
+    foot.locator('[data-agent="codex"] [data-agent-gauge="full"]'),
+  ).toHaveAccessibleName(/94%/);
+  const over = claude.locator("span:has(> [role=switch])");
+  await expect(over).toHaveCSS("opacity", "0");
+  await claude.hover();
+  await expect(over).toHaveCSS("opacity", "1");
+  await expect(claude.locator("[data-agent-gauge]")).toHaveCSS("opacity", "0");
+  // Edit and remove stay on the switch's line (msg 11657).
+  const middles = await claude
+    .locator("[data-agent-edit], [data-agent-remove], [role=switch]")
+    .evaluateAll((els) =>
+      els.map((e) => {
+        const r = e.getBoundingClientRect();
+        return Math.round(r.top + r.height / 2);
+      }),
+    );
+  assert.equal(middles.length, 3);
+  assert.equal(new Set(middles).size, 1, `not aligned: ${middles.join()}`);
   // The trash shows with the mouse over its row.
   await foot.locator("[data-agent]").first().hover();
   await foot.locator("[data-agent-remove]").first().click();
@@ -508,6 +537,9 @@ try {
     ...(window as unknown as { addSpots: Set<string> }).addSpots,
   ]);
   assert.equal(spots.length, 1, `Adicionar agent moved: ${spots.join(" | ")}`);
+  // A click on the row opens the agent's card.
+  await foot.locator('[data-agent="codex"] [data-card-trigger]').click();
+  await expect(page.locator('[data-agent-card="codex"]')).toBeVisible();
   report.agentFaces = { loading: loadingFaces, loaded: loadedFaces };
 
   // A thread row's one end slot (RowEnd): a red @, else the red number, else the tasks, else a done thread's ✓. The
@@ -707,6 +739,51 @@ try {
   await expect(retry).toBeVisible();
   await settled();
   assert.equal(await reads(), 2);
+  // A room's pinned items are on top of its thread list, under every pill (Gui, deco.chat b1e9be13fb69 thread 88ee3af0,
+  // m12181): a "Fixados N" block that its header closes and opens. There is no Fixados pill.
+  checkpoint("desktop/pinned-on-top");
+  await openPages("list=room&pins=3&unread=all");
+  const block = pages.locator("[data-inbox-pinned]");
+  const firstPin = block.locator("[data-pin-id]").first();
+  const firstThread = pages.locator("[data-inbox-row]").first();
+  await expect(firstPin).toBeVisible();
+  await expect(firstThread).toBeVisible();
+  await expect(pages.getByRole("tab", { name: /^Fixados/ })).toHaveCount(0);
+  const toggle = block.locator("[data-inbox-pinned-toggle]");
+  await expect(toggle).toHaveText(/Fixados\s*3/);
+  for (const pill of ["Pra você", "Todas", "Não lidas"]) {
+    await pages.getByRole("tab", { name: new RegExp(`^${pill}`) }).click();
+    await expect(firstPin).toBeVisible();
+    const pin = (await firstPin.boundingBox())!;
+    const threads = pages.locator("[data-inbox-row]");
+    if (await threads.count())
+      assert(
+        pin.y < (await threads.first().boundingBox())!.y,
+        `${pill}: the pinned items are above the threads`,
+      );
+  }
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(block.locator("[data-pin-id]")).toHaveCount(0);
+  await toggle.click();
+  await expect(firstPin).toBeVisible();
+  // A room with no pins starts closed ("se o pinned esta vazio ele pode vir fechado default", same thread), its header
+  // still there with a + that opens it and presses "Fixar um link"; a choice made in the room wins over the default.
+  checkpoint("desktop/pinned-empty-closed");
+  await tab.evaluate(() => localStorage.removeItem("vb:room-pins-open"));
+  await openPages("list=room&pins=0&unread=all");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(block.locator("[data-pins]")).toHaveCount(0);
+  await block.locator("[data-inbox-pinned-add]").click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(pages.locator("[data-pin-added]")).toHaveCount(1);
+  await openPages("list=room&pins=0&unread=all");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await toggle.click();
+  await openPages("list=room&pins=3&unread=all");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(firstPin).toBeVisible();
   assert.deepEqual(errors, []);
 
   report.status = "passed";
