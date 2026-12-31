@@ -56,7 +56,17 @@ const ctxOf = (c: Conn): Record<string, z.infer<typeof ConnectionContext>> => {
   return Object.fromEntries(Object.entries(all).flatMap(([k, v]) => { const r = ConnectionContext.safeParse(v); return r.success ? [[k, r.data]] : []; }));
 };
 const firstLine = (s = "") => s.split("\n")[0].slice(0, 200);
+/** The apps a member took out of the room's list (tool names), or null: nobody chose yet. */
+const hiddenOf = (c: Conn): string[] | null => { const v = json(c.hidden_views, null); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null; };
 
+// The one filter of what a room lists (Hugo, like the pinned views of a deco Studio project). Once a member chose, every
+// app shows except the ones they took out, so an app that the server adds later shows by itself. Before anyone chose,
+// the old default: the screens, else all. `shown` is only the list: a pin, a doc marker, a link or app_open still opens
+// an app that is not shown.
+function listed<A extends { tool: string; screen: boolean }>(apps: A[], hidden: string[] | null) {
+  const screens = apps.some((a) => a.screen);
+  return apps.map((a) => ({ ...a, shown: hidden ? !hidden.includes(a.tool) : !screens || a.screen }));
+}
 /** What the app and agents get: no token, no raw URL path (it may carry a key). */
 export function publicConn(c: Conn, email: string, signed?: Set<string>) {
   const tools = toolsOf(c);
@@ -66,7 +76,8 @@ export function publicConn(c: Conn, email: string, signed?: Set<string>) {
     auth: "identity" as const, signed_in: !!signed?.has(c.url),
     // Screens first: tools with a UI only the app calls (visibility ["app"], e.g. autogui's APP_*) are the views meant to
     // be opened; the rest of the UI tools render a tool result and sit behind "ver todas" in the tab.
-    apps: tools.filter(uiOf).map((t) => ({ tool: t.name, title: t.title || t.annotations?.title || t.name, description: firstLine(t.description), screen: !!t._meta?.ui?.visibility && !t._meta.ui.visibility.includes("model") })).sort((a, b) => Number(b.screen) - Number(a.screen)),
+    apps: listed(tools.filter(uiOf).map((t) => ({ tool: t.name, title: t.title || t.annotations?.title || t.name, description: firstLine(t.description), screen: !!t._meta?.ui?.visibility && !t._meta.ui.visibility.includes("model") })).sort((a, b) => Number(b.screen) - Number(a.screen)), hiddenOf(c)),
+    chosen: hiddenOf(c) !== null,
     tools: tools.filter(modelVisible).map((t) => ({ name: t.name, description: firstLine(t.description), read_only: !!t.annotations?.readOnlyHint, app: !!uiOf(t) })),
     context: ctxOf(c),
   });
@@ -277,7 +288,7 @@ export function orgConn(origin: string) {
   return Connection.parse({
     id: ORG_CONN_ID, title: "deco.chat", host: new URL(origin).host, scope: "room", owner: "", mine: false, created_at: null,
     auth: "identity", signed_in: true,
-    apps: [{ tool: ORG_TOOL.name, title: ORG_TOOL.title, description: "Atividade da empresa por sala: mensagens, threads, feitas, pendentes e pessoas.", screen: true }],
+    apps: listed([{ tool: ORG_TOOL.name, title: ORG_TOOL.title, description: "Atividade da empresa por sala: mensagens, threads, feitas, pendentes e pessoas.", screen: true }], null), chosen: false,
     tools: [{ name: ORG_TOOL.name, description: firstLine(ORG_TOOL.description), read_only: true, app: true }],
     context: {},
   });
@@ -412,6 +423,19 @@ export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void },
       c[tool] = { text, by: email, at: Date.now() };
       await env.DB.prepare(`UPDATE mcp_connections SET ctx = ? WHERE id = ?`).bind(JSON.stringify(c), x.id).run();
       return { ok: true as const };
+    },
+    /** The apps taken out of the room's list (Apps tab › Escolher apps). Any member who sees the connection (the route
+     *  checks membership, getConn the scope), as for its context. Unknown names are dropped. */
+    // ponytail: the whole list per write, last write wins; a per-app toggle if two members race on it.
+    async views(room: string, cid: string, hidden: string[]) {
+      if (cid === ORG_CONN_ID) return builtIn;
+      const x = await getConn(env, room, cid, email); if (!x) return missing;
+      const apps = new Set(toolsOf(x).filter(uiOf).map((t) => t.name));
+      const list = [...new Set(hidden)].filter((v) => apps.has(v)), kept = JSON.stringify(list);
+      await env.DB.prepare(`UPDATE mcp_connections SET hidden_views = ? WHERE id = ?`).bind(kept, x.id).run();
+      ctx.waitUntil(bookStub(env, room).connsChanged());
+      ctx.waitUntil(track(env, "mcp_views", { user: email, dims: { book: room, host: new URL(x.url).host, hidden: list.length, apps: apps.size } }));
+      return { ok: true as const, connection: publicConn({ ...x, hidden_views: kept }, email) };
     },
     /** Forget this person's sign-in on that connection's server. */
     async signout(room: string, cid: string) {

@@ -247,6 +247,9 @@ export function createAppsSession(
           },
         );
     },
+    /** The apps that a connection does not list in the room. Any member. */
+    views: (cid: string, hidden: string[]) =>
+      mutate((signal) => api.views(cid, hidden, signal)),
     signout: (cid: string) =>
       mutate(
         (signal) => api.signout(cid, signal),

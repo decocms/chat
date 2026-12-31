@@ -163,6 +163,10 @@ export function createAppsApi(roomId: string, fetcher?: FetchLike) {
       connections[":cid"].refresh
         .$post({ param: param(cid) }, { ...allowed, init: { signal } })
         .then((value) => read(value, RefreshConnectionResult)),
+    views: (cid: string, hidden: string[], signal: AbortSignal) =>
+      connections[":cid"].views
+        .$post({ param: param(cid), json: { hidden } }, { init: { signal } })
+        .then((value) => read(value, RefreshConnectionResult)),
     signout: (cid: string, signal: AbortSignal) =>
       connections[":cid"].signout
         .$post({ param: param(cid) }, { init: { signal } })

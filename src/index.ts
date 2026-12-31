@@ -538,6 +538,9 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN org_open_at INTEGER`,
   // 1 = a "Sala privada" (shared/privateRoom.ts): set when the room is made, never changed. Null = an ordinary room.
   PRIVATE_ALTER,
+  // The apps a member took out of an MCP connection's list in its room (src/mcpconn.ts publicConn, JSON array of tool
+  // names; NULL = nobody chose: the default list).
+  `ALTER TABLE mcp_connections ADD COLUMN hidden_views TEXT`,
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [
