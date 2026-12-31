@@ -75,6 +75,7 @@
 - Bun 1.4.4 (pinned by `packageManager` in `package.json`). Use `bun` and `bunx`.
 - TypeScript 7 (`@typescript/native`) checks the server. TypeScript 6 and `svelte-check` check the browser.
 - ESLint with the Svelte team's recommended rules (`eslint-plugin-svelte`) checks the Svelte files in `web/` (`bun run check:svelte-lint`, part of `check:ci`). It has no baseline. Correct each finding. Do not turn a rule off, ignore a file or write an `eslint-disable` comment.
+- Svelte Doctor 0.4.4 (`svelte-doctor`, Apache 2.0, exact version) checks `web/` with every rule, and with knip for the dead code. It runs only in the checks. See [workflow.md](workflow.md), "Svelte Doctor".
 - Tests: `bun test`, happy-dom, Playwright (Chromium), axe-core.
 - Prettier formats only the files in `format:check`. Most of `src/` has its own format. Do not reformat those files.
 

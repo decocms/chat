@@ -1,0 +1,14 @@
+{
+  "web/build/appDevelopment.ts": {
+    "unused-function-export": 4
+  },
+  "web/build/chunkDiagnosticModel.ts": {
+    "unused-function-export": 2
+  },
+  "web/build/chunkDiagnostics.ts": {
+    "unused-function-export": 1
+  },
+  "web/build/lazyChunks.ts": {
+    "unused-function-export": 1
+  }
+}

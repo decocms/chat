@@ -1,0 +1,15 @@
+{
+  "web/features/snackbar/connection.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/snackbar/errors.ts": {
+    "no-console": 1
+  },
+  "web/features/snackbar/link.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/snackbar/store.ts": {
+    "prefer-runes": 1,
+    "types": 1
+  }
+}

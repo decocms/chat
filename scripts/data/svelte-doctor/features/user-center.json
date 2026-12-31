@@ -1,0 +1,31 @@
+{
+  "web/features/user-center/AppOffer.svelte": {
+    "component-complexity-score": 1,
+    "no-inline-event-handler": 2,
+    "no-legacy-lifecycle": 1,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/features/user-center/InboxShortcut.svelte": {
+    "no-inline-event-handler": 1,
+    "no-inline-object": 2
+  },
+  "web/features/user-center/Notice.svelte": {
+    "effect-without-cleanup": 1,
+    "no-inline-event-handler": 1,
+    "no-legacy-lifecycle": 1,
+    "prefer-snippet-over-passed-function": 1,
+    "prop-mutation": 1
+  },
+  "web/features/user-center/UpdateRow.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 2,
+    "no-inline-object": 1,
+    "no-unnecessary-derived-dependency": 1,
+    "prop-mutation": 1
+  },
+  "web/features/user-center/WhatsNewDialog.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 2,
+    "no-unnecessary-derived-dependency": 1
+  }
+}

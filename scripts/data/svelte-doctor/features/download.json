@@ -1,0 +1,24 @@
+{
+  "web/features/download/DesktopAsk.svelte": {
+    "no-inline-event-handler": 1,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 1,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/features/download/DownloadPage.svelte": {
+    "component-complexity-score": 1,
+    "no-deep-nesting": 2,
+    "no-inline-event-handler": 1,
+    "no-inline-object": 2,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 2,
+    "performance-budget": 1
+  },
+  "web/features/download/desktopLink.ts": {
+    "exports": 1
+  },
+  "web/features/download/platform.ts": {
+    "exports": 1,
+    "types": 1
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "web/lib/ui/Heading.svelte": {
+    "no-barrel-import": 1,
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/lib/ui/cssColor.ts": {
+    "unused-function-export": 1
+  }
+}

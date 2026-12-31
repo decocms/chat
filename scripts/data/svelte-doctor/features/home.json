@@ -1,0 +1,91 @@
+{
+  "web/features/home/ArchivedPanel.svelte": {
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-inline-event-handler": 6,
+    "no-inline-object": 9,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 2,
+    "performance-budget": 1
+  },
+  "web/features/home/ChatList.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-inline-event-handler": 1,
+    "no-inline-object": 2,
+    "no-repeated-derived-allocation": 2,
+    "no-unnecessary-state": 1
+  },
+  "web/features/home/HomePanel.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-deep-nesting": 16,
+    "no-expensive-derived": 2,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 11,
+    "no-inline-object": 2,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 10,
+    "no-unnecessary-derived-dependency": 1,
+    "no-unnecessary-state": 2,
+    "performance-budget": 1,
+    "prop-mutation": 2
+  },
+  "web/features/home/HomeSearch.svelte": {
+    "component-complexity-score": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 3,
+    "no-legacy-lifecycle": 1,
+    "no-unnecessary-state": 1
+  },
+  "web/features/home/HomeSearchResults.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-deep-nesting": 1,
+    "no-inline-event-handler": 2,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/home/PhoneTabs.svelte": {
+    "no-inline-event-handler": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/home/RailCube.svelte": {
+    "no-unnecessary-state": 1
+  },
+  "web/features/home/RoomTile.svelte": {
+    "no-inline-event-handler": 1,
+    "no-inline-object": 2,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/home/VibeCube.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/features/home/WaitList.svelte": {
+    "no-inline-event-handler": 2
+  },
+  "web/features/home/connection.ts": {
+    "unused-function-export": 1
+  },
+  "web/features/home/cube.ts": {
+    "exports": 2,
+    "prefer-runes": 1,
+    "unused-function-export": 1
+  },
+  "web/features/home/deskHand.ts": {
+    "unused-function-export": 2
+  },
+  "web/features/home/model.ts": {
+    "exports": 1,
+    "unused-function-export": 5
+  },
+  "web/features/home/personal.ts": {
+    "no-tree-shaking-incompatible-export": 1
+  },
+  "web/features/home/session.ts": {
+    "prefer-runes": 1,
+    "types": 1
+  }
+}

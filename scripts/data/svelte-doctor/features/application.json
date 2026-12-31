@@ -1,0 +1,100 @@
+{
+  "web/features/application/AppShell.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-deep-derived-chain": 7,
+    "no-deep-nesting": 3,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 22,
+    "no-inline-object": 3,
+    "no-legacy-lifecycle": 1,
+    "no-mixed-runes-and-stores": 1,
+    "no-repeated-derived-allocation": 4,
+    "no-unnecessary-derived-dependency": 3,
+    "no-untrack-misuse": 4,
+    "performance-budget": 1,
+    "prefer-runes": 1
+  },
+  "web/features/application/Application.svelte": {
+    "no-legacy-lifecycle": 1
+  },
+  "web/features/application/HomeDesk.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-mixed-runes-and-stores": 1,
+    "no-repeated-derived-allocation": 3,
+    "prefer-runes": 1
+  },
+  "web/features/application/HomeInbox.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-inline-event-handler": 3,
+    "no-inline-object": 1,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 3,
+    "no-unnecessary-state": 1
+  },
+  "web/features/application/InboxNav.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-inline-event-handler": 3,
+    "no-inline-object": 2,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 4,
+    "no-unnecessary-derived-dependency": 1,
+    "prop-mutation": 1
+  },
+  "web/features/application/PinnedRooms.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-barrel-import": 1,
+    "no-deep-nesting": 1,
+    "no-inline-event-handler": 7,
+    "no-inline-object": 3,
+    "no-repeated-derived-allocation": 1,
+    "no-untrack-misuse": 1
+  },
+  "web/features/application/ThreadInbox.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-barrel-import": 1,
+    "no-class-instance-as-$state": 1,
+    "no-expensive-derived": 2,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 4,
+    "no-repeated-derived-allocation": 5,
+    "no-unnecessary-derived-dependency": 3,
+    "no-unnecessary-state": 1,
+    "no-untrack-misuse": 1,
+    "prop-mutation": 2
+  },
+  "web/features/application/dmFoot.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/application/inbox.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/application/listKeys.ts": {
+    "unused-function-export": 1
+  },
+  "web/features/application/mount.ts": {
+    "exports": 1
+  },
+  "web/features/application/pinnedThreads.ts": {
+    "exports": 1,
+    "prefer-runes": 1,
+    "types": 1
+  },
+  "web/features/application/services.ts": {
+    "no-tree-shaking-incompatible-export": 1,
+    "prefer-runes": 1,
+    "types": 1
+  },
+  "web/features/application/threadInbox.ts": {
+    "unused-function-export": 1
+  }
+}

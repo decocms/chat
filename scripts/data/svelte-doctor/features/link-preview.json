@@ -1,0 +1,10 @@
+{
+  "web/features/link-preview/TweetCard.svelte": {
+    "component-render-cost": 1,
+    "no-repeated-derived-allocation": 2
+  },
+  "web/features/link-preview/tweets.ts": {
+    "exports": 1,
+    "unused-function-export": 1
+  }
+}

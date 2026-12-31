@@ -1,0 +1,66 @@
+{
+  "web/features/file-viewer/FileViewer.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-deep-derived-chain": 2,
+    "no-deep-nesting": 4,
+    "no-expensive-derived": 1,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 14,
+    "no-legacy-lifecycle": 1,
+    "no-mixed-runes-and-stores": 1,
+    "no-repeated-derived-allocation": 6,
+    "no-unnecessary-derived-dependency": 4,
+    "performance-budget": 1,
+    "prefer-runes": 1,
+    "prop-mutation": 1
+  },
+  "web/features/file-viewer/SideFilePanel.svelte": {
+    "excessive-reactive-subscriptions": 1,
+    "no-inline-event-handler": 5
+  },
+  "web/features/file-viewer/StageDialog.svelte": {
+    "component-complexity-score": 1,
+    "no-inline-event-handler": 2
+  },
+  "web/features/file-viewer/ThreadFiles.svelte": {
+    "no-expensive-derived": 1,
+    "no-inline-event-handler": 1,
+    "no-inline-object": 1,
+    "no-repeated-derived-allocation": 1
+  },
+  "web/features/file-viewer/VersionPicker.svelte": {
+    "excessive-reactive-subscriptions": 1,
+    "no-repeated-derived-allocation": 1,
+    "no-unnecessary-state": 1
+  },
+  "web/features/file-viewer/ViewerMedia.svelte": {
+    "component-complexity-score": 1,
+    "no-inline-event-handler": 5,
+    "no-legacy-lifecycle": 1,
+    "performance-budget": 1
+  },
+  "web/features/file-viewer/api.ts": {
+    "exports": 2,
+    "types": 1
+  },
+  "web/features/file-viewer/history.ts": {
+    "types": 1
+  },
+  "web/features/file-viewer/model.ts": {
+    "unused-function-export": 1
+  },
+  "web/features/file-viewer/session.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/file-viewer/side.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/file-viewer/sourceMode.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/file-viewer/zoom.ts": {
+    "exports": 1
+  }
+}

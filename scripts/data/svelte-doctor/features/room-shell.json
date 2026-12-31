@@ -1,0 +1,112 @@
+{
+  "web/features/room-shell/FocusPeek.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-mixed-runes-and-stores": 1,
+    "no-repeated-derived-allocation": 2
+  },
+  "web/features/room-shell/KeptThread.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-repeated-derived-allocation": 1,
+    "prop-mutation": 1
+  },
+  "web/features/room-shell/PlacePill.svelte": {
+    "no-mixed-runes-and-stores": 1,
+    "no-repeated-derived-allocation": 1,
+    "prefer-runes": 1
+  },
+  "web/features/room-shell/RoomBarTitle.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-inline-event-handler": 5,
+    "no-inline-object": 1,
+    "no-unnecessary-derived-dependency": 2
+  },
+  "web/features/room-shell/RoomCrumbLink.svelte": {
+    "no-inline-object": 1
+  },
+  "web/features/room-shell/RoomHeader.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-deep-derived-chain": 8,
+    "no-deep-nesting": 3,
+    "no-expensive-derived": 3,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 27,
+    "no-inline-object": 3,
+    "no-legacy-lifecycle": 1,
+    "no-mixed-runes-and-stores": 1,
+    "no-repeated-derived-allocation": 11,
+    "no-unnecessary-derived-dependency": 3,
+    "no-unnecessary-state": 1,
+    "performance-budget": 1,
+    "prefer-runes": 1,
+    "prop-mutation": 7
+  },
+  "web/features/room-shell/RoomScene.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-deep-derived-chain": 3,
+    "no-giant-component": 1,
+    "no-hydration-mismatch-template-values": 2,
+    "no-inline-event-handler": 19,
+    "no-inline-object": 4,
+    "no-legacy-lifecycle": 1,
+    "no-mixed-runes-and-stores": 1,
+    "no-repeated-derived-allocation": 5,
+    "no-unnecessary-derived-dependency": 1,
+    "no-untrack-misuse": 1,
+    "performance-budget": 1,
+    "prefer-runes": 1
+  },
+  "web/features/room-shell/RoomShell.svelte": {
+    "excessive-reactive-subscriptions": 1
+  },
+  "web/features/room-shell/RoomSkeleton.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-deep-derived-chain": 4,
+    "no-deep-nesting": 3,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 1,
+    "no-inline-object": 2,
+    "no-repeated-derived-allocation": 1,
+    "no-unnecessary-derived-dependency": 9,
+    "performance-budget": 1,
+    "prop-mutation": 7
+  },
+  "web/features/room-shell/RoomStatus.svelte": {
+    "excessive-reactive-subscriptions": 1,
+    "no-inline-event-handler": 2
+  },
+  "web/features/room-shell/SidePanelCard.svelte": {
+    "no-inline-event-handler": 1
+  },
+  "web/features/room-shell/SidePanelHeader.svelte": {
+    "no-inline-event-handler": 11,
+    "no-inline-object": 2,
+    "no-unnecessary-state": 1
+  },
+  "web/features/room-shell/SidePanelLauncher.svelte": {
+    "no-inline-event-handler": 1
+  },
+  "web/features/room-shell/ThreadsPreview.svelte": {
+    "component-render-cost": 1,
+    "no-inline-object": 2,
+    "no-repeated-derived-allocation": 3
+  },
+  "web/features/room-shell/edgeBack.ts": {
+    "exports": 1,
+    "unused-function-export": 1
+  },
+  "web/features/room-shell/panelViews.ts": {
+    "unused-function-export": 1
+  },
+  "web/features/room-shell/sidePanel.ts": {
+    "exports": 3,
+    "prefer-runes": 1
+  }
+}

@@ -1,0 +1,85 @@
+{
+  "web/lib/components/Avatar.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 1,
+    "performance-budget": 1
+  },
+  "web/lib/components/ConfirmDialog.svelte": {
+    "component-complexity-score": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 4,
+    "no-unnecessary-state": 1
+  },
+  "web/lib/components/Count.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/components/EmptyState.svelte": {
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/lib/components/ErrorState.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/components/FilterChip.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/components/HoverCard.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 2
+  },
+  "web/lib/components/ImagePicker.svelte": {
+    "aria-hidden-focus": 1,
+    "component-complexity-score": 1,
+    "input-without-label": 1,
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 6,
+    "no-unnecessary-state": 1
+  },
+  "web/lib/components/InlineAdd.svelte": {
+    "input-without-label": 1,
+    "no-inline-event-handler": 1
+  },
+  "web/lib/components/InlineFailure.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/components/PaneEmpty.svelte": {
+    "no-inline-event-handler": 1
+  },
+  "web/lib/components/PresenceDot.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/components/SidebarHeader.svelte": {
+    "no-barrel-import": 1
+  },
+  "web/lib/components/Snapshot.svelte": {
+    "prefer-snippet-over-passed-function": 1
+  },
+  "web/lib/components/SortableItem.svelte": {
+    "no-unnecessary-derived-dependency": 1
+  },
+  "web/lib/components/SortableList.svelte": {
+    "no-inline-event-handler": 3,
+    "no-inline-object": 1,
+    "no-legacy-lifecycle": 1
+  },
+  "web/lib/components/TapTooltip.svelte": {
+    "no-inline-event-handler": 2,
+    "prop-mutation": 1
+  },
+  "web/lib/components/TitledDialog.svelte": {
+    "no-barrel-import": 1,
+    "no-inline-event-handler": 2
+  },
+  "web/lib/components/avatar.ts": {
+    "exports": 1,
+    "types": 2
+  },
+  "web/lib/components/boring.ts": {
+    "exports": 1
+  },
+  "web/lib/components/flipList.ts": {
+    "exports": 1
+  },
+  "web/lib/components/sortOrder.ts": {
+    "unused-function-export": 1
+  }
+}

@@ -58,7 +58,7 @@ If you add, move or delete a top-level folder, update this file in the same comm
 | Folder              | Contents                                                                                                                                                  |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `scripts/`          | Checks, tests, benchmarks and generators. `*.test.ts` = `bun test`. `*-check.ts` = a check against local development. `*-browser.ts` = a Playwright test. |
-| `scripts/data/`     | Data files that checks and browser tests read: font digests (`font-assets.json`), Studio design tokens and reference (`studio-*.json`)).                  |
+| `scripts/data/`     | Data files that checks and browser tests read: font digests (`font-assets.json`), Studio design tokens and reference (`studio-*.json`), and the findings that Svelte Doctor still has in `web/` (`svelte-doctor/`, see [workflow.md](workflow.md), "Svelte Doctor"). |
 | `scripts/fixtures/` | Test data.                                                                                                                                                |
 | `.github/`          | CI workflows and the shared setup action.                                                                                                                 |
 
