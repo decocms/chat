@@ -5033,6 +5033,83 @@ export class Book extends DurableObject<Env> {
     for (const email of done.joined)
       await this.presenceLine(roomId, { t: "join", email });
   }
+  /** Counts for the company's activity map (src/orgActivity.ts): open and done threads, pending and done tasks, the
+   *  threads opened since each time in `since` (ms, at most 4), and the room's messages from `from` on, per UTC day,
+   *  author and agent or not (agent 0/1, n = count, last = newest ts). Counts only, never a text or a title.
+   *  Deleted threads and their tasks, deleted, private and system ("ai") messages do not count. */
+  async orgStats(
+    since: number[],
+    from = Date.now(),
+  ): Promise<{
+    open: number;
+    done: number;
+    tasksPending: number;
+    tasksDone: number;
+    opened: number[];
+    /** Threads opened per UTC day from `from` on. */
+    openedDays: { day: number; n: number }[];
+    msgs: { day: number; author: string; agent: number; n: number; last: number }[];
+  }> {
+    const cut = since.slice(0, 4).map(Number);
+    const e = this.sql
+      .exec<Record<string, number>>(
+        `SELECT count(*) AS n, coalesce(sum(coalesce(done, 0) > 0), 0) AS done${cut.map((_, i) => `, coalesce(sum(ts >= ?${i + 1}), 0) AS o${i}`).join("")}
+           FROM epics WHERE killed IS NULL`,
+        ...cut,
+      )
+      .one();
+    const t = this.sql
+      .exec<{ n: number; done: number }>(
+        `SELECT count(*) AS n, coalesce(sum(done = 1), 0) AS done FROM tasks
+          WHERE epic_id IS NULL OR epic_id NOT IN (SELECT id FROM epics WHERE killed IS NOT NULL)`,
+      )
+      .one();
+    // The first message of the window: ids grow with time, so a binary search on the rowid reads ~log2(n) rows
+    // instead of the whole table (messages has no index on ts alone).
+    const ends = this.sql
+      .exec<{ lo: number | null; hi: number | null }>(
+        `SELECT min(id) AS lo, max(id) AS hi FROM messages`,
+      )
+      .one();
+    let lo = ends.lo ?? 0,
+      hi = (ends.hi ?? -1) + 1;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const row = this.sql
+        .exec<{ ts: number }>(
+          `SELECT ts FROM messages WHERE id >= ? ORDER BY id LIMIT 1`,
+          mid,
+        )
+        .toArray()[0];
+      if (row && row.ts < from) lo = mid + 1;
+      else hi = mid;
+    }
+    const msgs = this.sql
+      .exec<{ day: number; author: string; agent: number; n: number; last: number }>(
+        `SELECT ts / 86400000 AS day, author, agent_name IS NOT NULL AS agent, count(*) AS n, max(ts) AS last
+           FROM messages
+          WHERE id >= ? AND ts >= ? AND deleted IS NULL AND private_to IS NULL AND author IS NOT NULL AND author != 'ai'
+          GROUP BY day, author, agent`,
+        lo,
+        from,
+      )
+      .toArray()
+      .map((m) => ({ ...m, agent: m.agent ? 1 : 0 }));
+    return {
+      open: e.n - e.done,
+      done: e.done,
+      tasksPending: t.n - t.done,
+      tasksDone: t.done,
+      opened: cut.map((_, i) => e[`o${i}`] ?? 0),
+      openedDays: this.sql
+        .exec<{ day: number; n: number }>(
+          `SELECT ts / 86400000 AS day, count(*) AS n FROM epics WHERE killed IS NULL AND ts >= ? GROUP BY day`,
+          from,
+        )
+        .toArray(),
+      msgs,
+    };
+  }
   async members(): Promise<string[]> {
     const id = this.get("book_id");
     if (!id) return [];

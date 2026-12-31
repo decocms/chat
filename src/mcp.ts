@@ -9,6 +9,8 @@ import type { Env } from "./index";
 
 const MCP_APP_MIME = "text/html;profile=mcp-app";
 const HTML = bundledHtml;
+/** The same bundle, for the org app of the agents' MCP (src/agent.ts) and the rooms' built-in app (src/mcpconn.ts). */
+export const MCP_APP_HTML: string = String(HTML);
 
 const RESOURCES = [
   {

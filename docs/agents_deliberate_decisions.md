@@ -10327,6 +10327,25 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: an IntersectionObserver that opens only the apps on screen (more code; the 3-app cap already stops the burst); close the older app when a 4th comes (the reader loses what they use).
 - Risk: low. A message without `[[app:` takes the same path as before.
 - Undo: revert the commit.
+
+### 2026-12-28 · feat/org-activity-map · Company activity map: org, rooms, cost and the room app
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for an MCP app that shows, for a company (deco.cx), which rooms have the most movement, threads, done, pending and members. The request did not say how the company and its rooms are found, what "movement" is, or how a room shows the app without a connection.
+- Decision:
+  - The company is the caller's verified email domain (`orgDomain`, so a verified alias is the same company). Not the deco Studio organization: its members come from Studio per person, and the cron cannot ask Studio.
+  - A company's rooms are the rooms whose owner is one of its people, or that are open to its domain (`books.org`). DMs, smart Inboxes, chat channels, guide rooms, archived rooms and Sala privada rooms are not counted. A room open only to a Studio organization (`org_open`) counts as closed for a caller who is not in it.
+  - "Movement" is the messages of the period (people and agents), counted by each room's Book (`Book.orgStats`), not from D1 `events`: D1 was overloaded on 2026-12-28, and a build must not read the platform's message events. Only rooms whose `books.updated_at` is in the window are asked (a room with no write since then has no message there). A room whose Book fails shows no count, not a zero. Threads opened come from the Book (`epics.ts`), threads done from one shared `epic_status` pass per cron tick, tasks pending and done from the Book now (not per period).
+  - The window is 14 days; 60 only while someone asked for the 30-day view in the last 7 days (the first 30-day ask builds inline once).
+  - Days are UTC days. The snapshot is one D1 row per company (`org_activity`), not KV: no new binding.
+  - A new cron trigger `*/10 * * * *` in `wrangler.jsonc` rebuilds only the companies that someone looked at in the last 7 days. The digest and the prune still run only on `0 11,21 * * *`. This changes the deploy configuration: a human must approve it before the merge.
+  - At most 250 Book calls per build (the rooms written most recently in the window); the other rooms show no counts, and the app says how many.
+  - The room app is a built-in connection with the fixed id `dec0dec0dec0` (the 12-hex format that every client already checks), listed only for a person with a company email: `[[app:dec0dec0dec0/org_activity]]`.
+  - The top people are the company's people only: a guest's email is never listed. Their counts add up only the rooms the viewer sees (member or open to the company): the snapshot keeps each room's writers (at most 50 per room), so a closed room's activity never shows tied to a person (review by Sacci's agent on #1740). Whether a per-person ranking should be shown at all is Gui's call, with the cron.
+  - The charts follow decocms/finance-operations (web/STYLE.md §1 and §6: compact KPI tiles with an (i) and a reserved subtitle, dashed grid, the value on top of each bar, one rich tooltip, hover shared by the charts of the same days), in plain SVG: no chart library in the mcp-app bundle. Backlog over time is walked back from the open threads now (approximate when threads are reopened or deleted); pending tasks over time only exist from the first build on (tasks keep no done time); time-to-done is left out until epics keep one.
+- Other options: a KV namespace (a new binding); request-time stale-while-revalidate only (no cron change, but the first look after a quiet hour is old); a new id format like `deco` (five regexes in web, shared and the Book to change); counting threads from `thread_create` events (not every path tracks it); an expression index on `events (json_extract(dims, '$.book'), ts)` (a full scan of `events` to build it, and one more write on every event).
+- Risk: medium (the cron trigger and the Book fan-out cost; the counts are new numbers people will read)
+- Undo: remove the trigger and the `ORG_ACTIVITY_CRON` branch in `src/index.ts`, the tool in `src/agent.ts` and the built-in connection in `src/mcpconn.ts`; the `org_activity` table can stay.
 - Status: open
 
 ### 2026-12-28 · feat/scheduled-messages · "Programar envio": the points that the mock left open
