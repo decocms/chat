@@ -10822,6 +10822,7 @@ an image somewhere else.
   - `createOverlay` has a `changed` callback, only for `root-room/session.ts`, which still copies its overlay into a store.
   - The archived rooms page reads its list again when `/api/me` answers. Before, it also did that when an intent or the overlay changed `me` on this device.
   - `bun test` compiles `web/**/*.svelte.ts` with the browser build of Svelte (`bunfig.toml`). With the server build a `$derived` has no memory and an effect does not run.
+  - The two `media-has-caption` findings (`CameraDialog`, `VoicePlayer`) stay. The camera preview has no sound. A voice message has its transcript as text next to the player, and the transcript has no times. A canvas or an `Audio` object made in code only hides the same media from the tool. A caption track that nobody can see helps nobody.
 - Other options: Copy the code of a store into the repository, or use a cell with a `subscribe` (a store with a new name). Use effects for all subscribers (an account change would be late by one flush). Keep a store next to each cell until all readers move (two sources of the same value).
 - Risk: medium. The tests in `scripts/personal-overlay.test.ts` and `scripts/account-order.test.ts` ran on the old code first.
 - Undo: Revert the pull request.

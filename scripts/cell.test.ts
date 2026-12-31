@@ -8,6 +8,38 @@ const flush = async () => {
   for (let i = 0; i < 4; i++) await Promise.resolve();
 };
 
+describe("cell", () => {
+  test("a write from inside a computed value is refused, and the value stays", () => {
+    const cell = createCell(1);
+    const bad = computed(() => (cell.set(2), cell.current));
+    expect(() => bad.peek()).toThrow();
+    expect(cell.peek()).toBe(1);
+  });
+  test("the same value again is no change; peek and update do not make the reader run again", async () => {
+    const cell = createCell(1),
+      seen: number[] = [];
+    let runs = 0;
+    const stop = watch(
+      () => (runs++, cell.peek()),
+      (value) => seen.push(value),
+    );
+    const stopCurrent = watch(
+      () => cell.current,
+      () => seen.push(-cell.peek()),
+    );
+    await flush();
+    cell.update((n) => n);
+    await flush();
+    expect(seen).toEqual([1, -1]);
+    cell.update((n) => n + 1);
+    await flush();
+    expect(runs).toBe(1);
+    expect(seen).toEqual([1, -1, -2]);
+    stop();
+    stopCurrent();
+  });
+});
+
 describe("computed", () => {
   test("a read right after a change has it, through every step", () => {
     const server = createCell(1);

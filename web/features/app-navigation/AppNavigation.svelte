@@ -206,8 +206,8 @@
   // it). While a tile is dragged, the rail shows where it would go in its own
   // list (dragShape); a drop on a room, into a folder or out of one shows when
   // it lands.
-  const books = $derived(personal.current.me?.books ?? []);
-  const folders = $derived(personal.current.me?.folders ?? []);
+  const books = $derived(controller.personal.state.current.me?.books ?? []);
+  const folders = $derived(controller.personal.state.current.me?.folders ?? []);
   const serverShape = $derived(shapeOf(railEntries(books, folders)));
   let dragShape = $state<RailShape | null>(null),
     intent = $state<RailIntent | null>(null),

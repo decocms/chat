@@ -17,18 +17,22 @@ export type Reading<T> = { readonly current: T; peek(): T };
  * which one to use.
  */
 export function createCell<T>(initial: T) {
-  let value = $state.raw(initial);
-  const peek = () => untrack(() => value);
+  // The same value two times: `value` is for a plain read, `signal` is for a reader that must run again.
+  let value = initial,
+    signal = $state.raw(initial);
+  const set = (next: T) => {
+    // First the signal: it refuses a write from inside a `computed`, and then the value must not change.
+    signal = next;
+    value = next;
+  };
   return {
     get current() {
-      return value;
+      return signal;
     },
-    peek,
-    set(next: T) {
-      value = next;
-    },
+    peek: () => value,
+    set,
     update(change: (value: T) => T) {
-      value = change(peek());
+      set(change(value));
     },
   };
 }
@@ -65,8 +69,8 @@ export function computed<T>(compute: () => T): Reading<T> {
 export function watch<T>(source: () => T, run: (value: T) => void) {
   return $effect.root(() => {
     $effect(() => {
-      const value = source();
-      untrack(() => run(value));
+      const latest = source();
+      untrack(() => run(latest));
     });
   });
 }
