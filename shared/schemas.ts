@@ -1449,13 +1449,14 @@ export const MeResult = z.extend(MeData, {
    *  native desktop app may join calls (phase 1, decocms/chat-desktop). smart_inbox true: everyone, since
    *  2026-12-15 (POST /api/smart-inbox); kept for the clients that read it.
    *  native_back true: everyone, since 2026-12-23; kept for open tabs with an older web app, which read it (src/flags.ts
-   *  says when it can go). */
+   *  says when it can go). phone_bar true: the phone's one bar at the bottom of a room (web/features/phone-bar). */
   flags: z.optional(
     z.object({
       dataflow: z.optional(z.literal("wsme")),
       calls: z.optional(z.literal(true)),
       smart_inbox: z.optional(z.literal(true)),
       native_back: z.optional(z.literal(true)),
+      phone_bar: z.optional(z.literal(true)),
     }),
   ),
   cached: z.optional(z.literal(true)),
