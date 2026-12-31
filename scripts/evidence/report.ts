@@ -77,16 +77,21 @@ for (const name of named("coverage-")) {
     for (const line of lines.code) all.add(line);
   }
 }
-const changed = new Map<string, Set<number>>();
+const changed = new Map<string, Set<number>>(),
+  written = new Map<string, string>();
 if (values.diff) {
-  let file = "";
+  let file = "",
+    next = 0;
   for (const line of (await readFile(values.diff, "utf8")).split("\n")) {
     if (line.startsWith("+++ ")) file = line.slice(4).replace(/^b\//, "");
+    else if (line.startsWith("+"))
+      written.set(`${file}:${next++}`, line.slice(1).trim());
     const hunk = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (!hunk || file === "/dev/null") continue;
     const lines = changed.get(file) ?? new Set();
     changed.set(file, lines);
-    const from = Number(hunk[1]),
+    next = Number(hunk[1]);
+    const from = next,
       count = Number(hunk[2] ?? 1);
     for (let at = from; at < from + count; at++) lines.add(at);
   }
@@ -97,6 +102,8 @@ type Changed = {
   phone: number;
   desktop: number;
   either: number;
+  /** The changed lines with code that ran on neither device. */
+  never: number[];
   built: boolean;
 };
 const changedFiles: Changed[] = [...changed]
@@ -111,6 +118,13 @@ const changedFiles: Changed[] = [...changed]
       lines: withCode.length,
       phone: count("phone"),
       desktop: count("desktop"),
+      never: withCode
+        .filter(
+          (line) =>
+            !ran.phone.get(file)?.has(line) &&
+            !ran.desktop.get(file)?.has(line),
+        )
+        .sort((a, b) => a - b),
       either: withCode.filter(
         (line) =>
           ran.phone.get(file)?.has(line) || ran.desktop.get(file)?.has(line),
@@ -266,10 +280,27 @@ const summary = [
   ...(changedFiles.length
     ? [
         `**Changed lines that the scenarios ran:** ${percent(total("either"), total("lines"))} of ${total("lines")} (phone ${percent(total("phone"), total("lines"))}, desktop ${percent(total("desktop"), total("lines"))}). Changed files with no line run: ${changedFiles.filter(({ either, lines }) => lines && !either).length} of ${changedFiles.length}. For the rest, this run proves nothing.`,
+        "",
+        ...changedFiles
+          .filter(({ never }) => never.length)
+          .map(({ file, never }) => `- Never ran: \`${file}\` ${spans(never)}`),
       ]
     : ["No changed line of `web/` or `shared/` to look for."]),
   "",
 ].join("\n");
+
+/** 3, 4, 5, 9 → "3-5, 9" */
+function spans(lines: number[]) {
+  const out: [number, number][] = [];
+  for (const line of lines) {
+    const last = out.at(-1);
+    if (last && line === last[1] + 1) last[1] = line;
+    else out.push([line, line]);
+  }
+  return out
+    .map(([from, to]) => (from === to ? `${from}` : `${from}-${to}`))
+    .join(", ");
+}
 
 function groupBy<T, K>(list: readonly T[], keyOf: (item: T) => K) {
   const groups = new Map<K, T[]>();
@@ -406,12 +437,19 @@ ${[...byScenario]
 <ul>${NEVER.map((line) => `<li>${escape(line)}</li>`).join("")}</ul>
 ${
   changedFiles.length
-    ? `<h2>Changed lines that ran, by file</h2><p>Lines with code in the head that the change touched. "Not in the app" is a file that the built app does not have, such as a type, a test or the gallery.</p><div class="scroll"><table><tr><th>File</th><th>Changed lines</th><th>Ran on a phone</th><th>Ran on a desktop</th></tr>${changedFiles
+    ? `<h2>Changed lines that ran, by file</h2><p>Lines with code in the head that the change touched. "Not in the app" is a file that the built app does not have, such as a type, a test or a part that only the gallery shows (the scenarios compare it, but its lines are not counted).</p><div class="scroll"><table><tr><th>File</th><th>Changed lines</th><th>Ran on a phone</th><th>Ran on a desktop</th></tr>${changedFiles
         .map(
           ({ file, lines, phone, desktop, built }) =>
             `<tr><td>${escape(file)}</td>${built ? `<td>${lines}</td><td>${percent(phone, lines)}</td><td>${percent(desktop, lines)}</td>` : "<td colspan=3>not in the app</td>"}</tr>`,
         )
-        .join("")}</table></div>`
+        .join("")}</table></div>
+<h3>Changed lines that never ran</h3><p>No scenario ran these, on any device. This page proves nothing about them.</p>${changedFiles
+        .filter(({ never }) => never.length)
+        .map(
+          ({ file, never }) =>
+            `<details><summary>${escape(file)} · ${never.length}</summary><pre>${never.map((line) => escape(`${line}  ${written.get(`${file}:${line}`) ?? ""}`)).join("\n")}</pre></details>`,
+        )
+        .join("")}`
     : ""
 }
 `;
