@@ -82,18 +82,3 @@ export function permissionParts(
     input: permissionInput(match[1]!, tool),
   };
 }
-
-/** The input on one line, for a short row (the user center): nothing when it is empty. */
-export function permissionInputLine(input: PermissionInput): string {
-  if (input.kind === "none") return "";
-  if (input.kind === "code") return input.text;
-  return input.fields.map(({ key, value }) => `${key}: ${value}`).join(" · ");
-}
-
-/** Your Claude's permission text with each code span read as an input: `{}` goes, an object becomes "key: value". */
-export const readablePermissionText = (text: string) =>
-  /^⏸/.test(text)
-    ? text.replace(/`([^`\n]*)`/g, (_, raw: string) =>
-        permissionInputLine(permissionInput(raw)),
-      )
-    : text;

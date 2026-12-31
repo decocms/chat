@@ -1,143 +1,50 @@
 <script lang="ts">
   import AnswerStatus from "./AnswerStatus.svelte";
-  import { onDestroy, untrack } from "svelte";
-  import type { Room, Message } from "../../../shared/room";
-  import type { ChatActions, ChatBridge } from "../../app/chatTypes";
-  import type { Choices } from "./model";
-  import { answerOf, canAnswer } from "./model";
-  import { createInteractiveSession, idleState } from "./session";
-  import Button from "../../lib/studio/Button.svelte";
-  import { PILL, quietPill } from "./pill";
-  import { alwaysLabel, askRule } from "../composer/asks";
-  let {
-    choices,
-    message,
-    room,
-    actions,
-    vb,
-  }: {
-    choices: Choices;
-    message: Message;
-    room: Room;
-    actions: ChatActions;
-    vb: ChatBridge;
-  } = $props();
-  let active = true,
-    status = $state(idleState());
-  const session = untrack(() =>
-    createInteractiveSession(
-      room.id,
-      message.id,
-      (next) => (status = next),
-      undefined,
-      "permission",
-    ),
-  );
-  const answer = $derived(answerOf(room, message));
-  const approved = $derived(!!answer && /^\s*aprov/i.test(answer.text));
-  const actionable = $derived(canAnswer(room, message) && !choices.closed);
-  /** "Aprovar sempre para <host>", an option after Aprovar: the rule that it makes (the tool and the host of its URLs),
-   *  or none. */
-  const rule = $derived(askRule(message));
-  let ruleFailed = $state(false);
-  $effect(() => {
-    const snapshot = room;
-    untrack(() => session.sync(snapshot));
-  });
-  onDestroy(() => {
-    active = false;
-    session.dispose();
-  });
-  function select(value: "Aprovar" | "Negar", event: MouseEvent) {
-    if (
-      !active ||
-      !actionable ||
-      !(event.currentTarget instanceof HTMLElement) ||
-      !event.currentTarget.isConnected
-    )
-      return;
-    // One click, no confirmation (Gimenes #7427, #7430): Aprovar and Negar answer at once.
-    void session.reply(value, actions.request);
-  }
-  /** "Aprovar sempre": the room keeps the rule (yours, for your agents in this room), then Aprovar answers this ask. */
-  async function always(event: MouseEvent) {
-    const made = rule;
-    if (
-      !active ||
-      !actionable ||
-      !made ||
-      !(event.currentTarget instanceof HTMLElement) ||
-      !event.currentTarget.isConnected
-    )
-      return;
-    ruleFailed = false;
-    const result = await actions
-      .request({
-        t: "approveRule.add",
-        tool: made.tool,
-        host: made.host ?? null,
-      })
-      .catch(() => ({ ok: false as const }));
-    if (!active) return;
-    if (!result.ok) {
-      ruleFailed = true;
-      return;
-    }
-    void session.reply("Aprovar", actions.request);
-  }
+  import { createPermission } from "./permission.svelte";
+  import PermissionButtons from "./PermissionButtons.svelte";
+  import { quietPill } from "./pill";
+  import type { ChoicesProps } from "./types";
+  import { closedText, permissionAnswerText, waitingForText } from "./words";
+
+  /** Your Claude asks to do something: Aprovar or Negar, the answer, or whose permission it is. */
+  const props: ChoicesProps = $props();
+  const permission = createPermission(() => props);
+  const vb = $derived(props.vb);
+  const approved = (text: string) => /^\s*aprov/i.test(text);
 </script>
 
 <div data-permission class="space-y-2 font-sans text-sm text-foreground">
-  {#if answer}<p
+  {#if permission.answer}<p
       role="status"
       class="m-0 rounded-control border border-border bg-muted p-3"
     >
-      {approved
-        ? "✓ " + vb.t("Aprovado por {who}", { who: vb.name(answer.author) })
-        : "✕ " + vb.t("Negado por {who}", { who: vb.name(answer.author) })} · {vb.hhmm(
-        answer.ts,
-      )}
+      {permissionAnswerText(
+        approved(permission.answer.text),
+        vb.name(permission.answer.author),
+        vb.t,
+      )} · {vb.hhmm(permission.answer.ts)}
     </p>
-  {:else if choices.closed}<p class="m-0 text-muted-foreground">
-      {choices.dismissed
-        ? vb.t("Fechado sem resposta")
-        : vb.t("foi pro terminal")}
+  {:else if props.choices.closed}<p class="m-0 text-muted-foreground">
+      {closedText(props.choices, vb.t)}
     </p>
-  {:else if actionable}<div class="flex flex-wrap gap-2">
-      <Button
-        data-permission-value="Aprovar"
-        size="sm"
-        class={PILL}
-        disabled={status.phase === "pending" || status.phase === "unconfirmed"}
-        onclick={(event) => select("Aprovar", event)}>{vb.t("Aprovar")}</Button
-      >{#if rule}<Button
-          data-permission-always
-          variant="outline"
-          size="sm"
-          class={PILL}
-          disabled={status.phase === "pending" ||
-            status.phase === "unconfirmed"}
-          onclick={(event: MouseEvent) => void always(event)}
-          >{alwaysLabel(rule, vb.t)}</Button
-        >{/if}<Button
-        data-permission-value="Negar"
-        variant="outline"
-        size="sm"
-        class={PILL}
-        disabled={status.phase === "pending" || status.phase === "unconfirmed"}
-        onclick={(event) => select("Negar", event)}>{vb.t("Negar")}</Button
-      >
-    </div>
+  {:else if permission.actionable}<PermissionButtons {permission} t={vb.t} />
   {:else}<div class="flex flex-wrap gap-2">
-      {#each choices.options as option, index (index)}<span
+      {#each props.choices.options as option, index (index)}<span
           class={quietPill(false)}>{option}</span
         >{/each}
     </div>
     <small class="text-muted-foreground"
-      >{vb.t("esperando {who}", { who: vb.name(message.author) })}</small
+      >{waitingForText(vb.name(props.message.author), vb.t)}</small
     >{/if}
-  {#if ruleFailed}<p role="alert" class="m-0 text-xs text-destructive-text">
+  {#if permission.ruleFailed}<p
+      role="alert"
+      class="m-0 text-xs text-destructive-text"
+    >
       {vb.t("Não deu para criar a regra.")}
     </p>{/if}
-  <AnswerStatus {status} t={vb.t} onretry={() => session.retry()} />
+  <AnswerStatus
+    status={permission.status}
+    t={vb.t}
+    onretry={permission.retry}
+  />
 </div>
