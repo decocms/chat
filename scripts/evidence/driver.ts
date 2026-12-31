@@ -96,6 +96,8 @@ export type Driver = {
  *  because the page and the server do more after the first answer (a read mark, a list that loads behind). */
 const REST_MS = 400;
 const LONG_REST_MS = 1500;
+/** The server keeps the "seen" marks for 2 s and then sends them together (Book.pushReceiptsSoon). */
+const OTHERS_REST_MS = 2500;
 const REST_LIMIT_MS = 9000;
 const ACTION_MS = 12_000;
 /** Heartbeats and measurements (settings-usage: a section was on the screen for a second): their number depends on the
@@ -585,7 +587,8 @@ export async function record(options: {
       try {
         await action();
         // Another place of the app loads its lists behind.
-        if (server && page.url() !== address) quiet = LONG_REST_MS;
+        if (server && page.url() !== address)
+          quiet = Math.max(quiet, LONG_REST_MS);
       } catch (error) {
         entry.error = clean(
           (error instanceof Error ? error.message : String(error))
@@ -622,7 +625,7 @@ export async function record(options: {
       world,
       as: (who) => {
         if (!server) throw new Error("A gallery scenario has no people");
-        quiet = LONG_REST_MS;
+        quiet = OTHERS_REST_MS;
         return person(server.port, who);
       },
       step,
