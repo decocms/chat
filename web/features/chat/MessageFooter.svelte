@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+  import { coveredTop } from "../chat-viewport/surface";
   import Avatar from "../../lib/components/Avatar.svelte";
   import type { ChatBridge } from "../../app/chatTypes";
   import type { ChatActions } from "../../app/chatTypes";
@@ -126,7 +127,8 @@
   const scrollTop = (el: HTMLElement) => {
     for (let p = el.parentElement; p; p = p.parentElement) {
       const y = getComputedStyle(p).overflowY;
-      if (y === "auto" || y === "scroll") return p.getBoundingClientRect().top;
+      if (y === "auto" || y === "scroll")
+        return p.getBoundingClientRect().top + coveredTop(p);
     }
     return 0;
   };

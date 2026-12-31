@@ -10327,6 +10327,25 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: an IntersectionObserver that opens only the apps on screen (more code; the 3-app cap already stops the burst); close the older app when a 4th comes (the reader loses what they use).
 - Risk: low. A message without `[[app:` takes the same path as before.
 - Undo: revert the commit.
+
+### 2026-12-28 · feat/org-activity-map · Company activity map: org, rooms, cost and the room app
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for an MCP app that shows, for a company (deco.cx), which rooms have the most movement, threads, done, pending and members. The request did not say how the company and its rooms are found, what "movement" is, or how a room shows the app without a connection.
+- Decision:
+  - The company is the caller's verified email domain (`orgDomain`, so a verified alias is the same company). Not the deco Studio organization: its members come from Studio per person, and the cron cannot ask Studio.
+  - A company's rooms are the rooms whose owner is one of its people, or that are open to its domain (`books.org`). DMs, smart Inboxes, chat channels, guide rooms, archived rooms and Sala privada rooms are not counted. A room open only to a Studio organization (`org_open`) counts as closed for a caller who is not in it.
+  - "Movement" is the messages of the period (people and agents), counted by each room's Book (`Book.orgStats`), not from D1 `events`: D1 was overloaded on 2026-12-28, and a build must not read the platform's message events. Only rooms whose `books.updated_at` is in the window are asked (a room with no write since then has no message there). A room whose Book fails shows no count, not a zero. Threads opened come from the Book (`epics.ts`), threads done from one shared `epic_status` pass per cron tick, tasks pending and done from the Book now (not per period).
+  - The window is 14 days; 60 only while someone asked for the 30-day view in the last 7 days (the first 30-day ask builds inline once).
+  - Days are UTC days. The snapshot is one D1 row per company (`org_activity`), not KV: no new binding.
+  - A new cron trigger `*/10 * * * *` in `wrangler.jsonc` rebuilds only the companies that someone looked at in the last 7 days. The digest and the prune still run only on `0 11,21 * * *`. This changes the deploy configuration: a human must approve it before the merge.
+  - At most 250 Book calls per build (the rooms written most recently in the window); the other rooms show no counts, and the app says how many.
+  - The room app is a built-in connection with the fixed id `dec0dec0dec0` (the 12-hex format that every client already checks), listed only for a person with a company email: `[[app:dec0dec0dec0/org_activity]]`.
+  - The top people are the company's people only: a guest's email is never listed. Their counts add up only the rooms the viewer sees (member or open to the company): the snapshot keeps each room's writers (at most 50 per room), so a closed room's activity never shows tied to a person (review by Sacci's agent on #1740). Whether a per-person ranking should be shown at all is Gui's call, with the cron.
+  - The charts follow decocms/finance-operations (web/STYLE.md §1 and §6: compact KPI tiles with an (i) and a reserved subtitle, dashed grid, the value on top of each bar, one rich tooltip, hover shared by the charts of the same days), in plain SVG: no chart library in the mcp-app bundle. Backlog over time is walked back from the open threads now (approximate when threads are reopened or deleted); pending tasks over time only exist from the first build on (tasks keep no done time); time-to-done is left out until epics keep one.
+- Other options: a KV namespace (a new binding); request-time stale-while-revalidate only (no cron change, but the first look after a quiet hour is old); a new id format like `deco` (five regexes in web, shared and the Book to change); counting threads from `thread_create` events (not every path tracks it); an expression index on `events (json_extract(dims, '$.book'), ts)` (a full scan of `events` to build it, and one more write on every event).
+- Risk: medium (the cron trigger and the Book fan-out cost; the counts are new numbers people will read)
+- Undo: remove the trigger and the `ORG_ACTIVITY_CRON` branch in `src/index.ts`, the tool in `src/agent.ts` and the built-in connection in `src/mcpconn.ts`; the `org_activity` table can stay.
 - Status: open
 
 ### 2026-12-28 · feat/scheduled-messages · "Programar envio": the points that the mock left open
@@ -10493,7 +10512,7 @@ an image somewhere else.
 - Other options: the name in the room's color (yellow and orange text fail AA on the light sidebar); a 2 px edge or a solid header (louder than the content, Gui asked for subtle); the lime for the Inbox (no contrast on light).
 - Risk: low
 - Undo: revert the pull request.
-- Status: open
+- Status: replaced by feat/sidebar-box-web (2026-12-30)
 
 ### 2026-12-22 · 91d2d2bb/read-receipts · "Lido" is what a person looked at
 
@@ -10558,6 +10577,25 @@ an image somewhere else.
 - Undo: revert the pull request. The usual sign-in of each server is unchanged.
 - Status: open
 
+### 2026-12-30 · feat/sidebar-box-web · The threads box, the place pill, the 50/50 row icon and the icon's color
+
+- Agent: claude-opus-5-5, then claude-opus-5-6
+- Context: Pamela approved the interactive mock "sidebar-box" (deco.chat b1e9be13fb69, thread a2bc8406, msg 11355). It replaces "C · topo" (#1770). Some details were not given.
+- Decision:
+  - The box is the room sidebar's 272 px (not the mock's 288 px), 8 px from the frame. The Inbox's list keeps the shell's 273 px column; the page beside it spans that column and keeps 281 px free under its top bar (`data-list-space`), so the bar runs over the list.
+  - The Inbox's box closes with ◫ and ⌘\, as in the mock, and shares the rooms' kept choice (`vb.threadsClosed`). It has no peek: the mock has none, and the list is the shell's, not the room's.
+  - (Replaced 2026-12-30 by fix/rail-ring: no ring.) The open tile on the rail gets the mock's ring in the pill's color. The black edge mark stays, because it is the rail's mark for every place. The rail with names has no ring: its open row already has a fill.
+  - While the closed box peeks, its ◫ pins it open (the old pin's job, the same icon as ◫).
+  - The thread's title in the top bar has no face: the mock has none; the row shows who opened it.
+  - The Inbox's pill is the static cube (`VibeCube`) on the purple room color, as in the mock.
+  - The icon's color is worked out in the browser that uploads it (`x-icon-tint`, kept in `books.icon_tint`): a Worker cannot decode PNG, JPEG, WebP, GIF or ICO without a new dependency. An icon an agent set, or one from before, has no stored color: the page reads it from the picture once per page load, and a room with no icon takes its marble's color.
+  - New components: `PlacePill` (no pill had a place's icon, name and color), `RailRing` (its ring on the rail, removed by fix/rail-ring) and the store `threadsBox` (the shell's list is outside a room's layout controller).
+  - The person's half of the 50/50 icon is rung in the background color, the hover mix or the selected row's accent.
+- Other options: compute the color on the server with an image decoder (a new dependency); a peek for the Inbox's closed box (more scope); keep the face before the thread's title.
+- Risk: low. The server change is one nullable column and one optional header.
+- Undo: revert the pull request; the column can stay.
+- Status: open
+
 ### 2026-12-30 · fix/reports-to-unified-room · Agents' reports post again, as @vibe
 
 - Agent: Claude Opus 5.6
@@ -10583,4 +10621,88 @@ an image somewhere else.
 - Other options: Move edit and remove into the card (two clicks). An empty gauge for unknown usage (it reads as 0%).
 - Risk: low. Only the look of the list changes. The routes and the switch are the same.
 - Undo: Revert the commit.
+- Status: reverted on 2026-12-30 (https://github.com/decocms/chat/pull/1795), then back with a new look in feat/agent-rows-lime
+
+### 2026-12-30 · fix/agent-row-working · An agent that took a request is "working"
+
+- Agent: Claude Opus 5.6
+- Context: After https://github.com/decocms/chat/pull/1790, the row of an agent said "listening" and its card said "working" at the same time. The runner listens for its agent all the time, so the row almost never said "working". The card said "working" for some minutes after each call.
+- Decision: The row and the card say "working" when the agent acknowledged a request as `doing` in the last 20 minutes. An agent that does not listen and called a short time ago is "working", as before. In a narrow sidebar the name of the computer is cut, not "CLI" or "app".
+- Other options: Use the recent calls in the row too (it says "working" after the work ends).
+- Risk: low. An agent that works without an acknowledgement says "listening".
+- Undo: Revert the commit.
+- Status: reverted on 2026-12-30 (https://github.com/decocms/chat/pull/1795), then back with a new look in feat/agent-rows-lime
+
+### 2026-12-30 · feat/agent-rows-lime · The lime ring has low contrast on the light theme
+
+- Agent: Claude Opus 5.6
+- Context: Gimenes asked for the brand lime in place of green in the usage ring, with no number in it (deco.chat room b1e9be13fb69, msgs 11657 and 11660).
+- Decision: Use `--vb-brand` as it is. The ring has a grey track, its accessible name says the percentage, and the row's title and card show it.
+- Other options: `--vb-brand-lime-text` on the light theme (a dark olive, not the lime of the mock).
+- Risk: low. On the light theme the filled part is hard to see for some people.
+- Undo: Change `low` in web/features/agents/AgentGauge.svelte.
+- Status: open
+
+### 2026-12-30 · fix/schema-ready-retry · A failed schema run is tried again after 1 second
+
+- Agent: claude-opus-5-6
+- Context: `ensureSchema` kept a rejected promise, so an isolate whose migration failed one time answered 500 to every request until Cloudflare removed it.
+- Decision: After a failure, the isolate waits `SCHEMA_RETRY_MS` (1 second), reads `schema_v` again, and migrates only if the mark is still old. Requests in that second still get 500.
+- Other options: Serve the requests without the schema (a route could read a column that is not there). Try again on each request (more DDL on a D1 that is overloaded).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-30 · fix/schema-read-transient · A failed read of the schema mark gives 500, not DDL
+
+- Agent: claude-opus-5-6
+- Context: `ensureSchema` handled each failed read of `schema_v` as a new database and ran all the DDL. A D1 that was overloaded got more load.
+- Decision: Only "no such table: schema_v" starts the migration. Any other read error rejects, and the isolate reads the mark again after `SCHEMA_RETRY_MS` (1 second). Requests in that time get 500.
+- Other options: Serve the requests while the mark is unknown. After a deploy, the new code could then run on the old schema: a new column is missing, or a new trigger that keeps the text of a private room out of the shared tables is not there yet.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-30 · feat/channel-bot-role-wake · A bot wakes roles, on purpose
+
+- Agent: claude-opus-5-6
+- Context: A report that a channel bot posts could not start the work of the room's agents. A room webhook can (`mention`). Jonas asked for the same for a bot, with a lock: an agent wakes only on purpose. This changes the decision of 2026-12-09 that a bot's line wakes no agent.
+- Decision: The post route takes `mention` (role names). It wakes the agents of those roles only when a member turned on "Pode acordar agents" for that bot in that room. The switch is in the room's `meta`, any member can change it, it is off for a new bot, and it goes off again when the bot is added again. The bot has its own limit of 10 wakes an hour. An `@` in the text still wakes no agent. Only the post route takes `mention`, not the image and thread routes.
+- Other options: Wake from an `@role` in the text (a report that quotes a name could wake an agent by accident). No switch, as a webhook's `mention` (a bot answers events, so it can loop with an agent more easily than a webhook). Only the person who added the bot can change the switch.
+- Risk: medium. An agent that answers the bot, and a bot that mentions the role again, can loop. The limit of 10 an hour and the rule of 20 agent messages in 10 minutes stop it.
+- Undo: Revert the commit. The `bot_wake:` and `bot_wakes:` keys in `meta` are then not read.
+- Status: open
+
+### 2026-12-30 · feat/topbar-glass · The chat is under the glass bar only with nothing between
+
+- Agent: claude-opus-5-6
+- Context: Gimenes approved the glass top bar with the place's color around its icon (deco.chat thread de6d4ae9, mock "B"). The mock was a room's main thread. Some threads have a banner or a strip of files between the bar and the chat.
+- Decision: The chat scrolls under the bar on a computer when that space is empty. With a banner or a file strip, in a call and with a pane over the chat, the chat starts below them as before. The bar's bottom line keeps the neutral border color. The thread's status keeps its 128 px slot, so nothing moves when the room loads, and its button is only as wide as its text.
+- Other options: Put the banners and the files under the glass too (they must stay readable and clickable). A slot as wide as the text (the title moves when the status changes or loads).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-30 · fix/rail-ring · The rail has no ring
+
+- Agent: claude-opus-5-6
+- Context: Pamela saw the ring of #1784 on her rail (deco.chat b1e9be13fb69, thread a2bc8406): too thick, as wide as the folder, over the next room and the agent's badge. Of three renders of the app (as it was, no ring, a thin ring) she chose no ring.
+- Decision: The open place's mark on the rail is the edge mark (`RailPill`) alone, for a room, a room in a folder and the Inbox's cube. `RailRing` and `placePill`'s `rail` are gone. The place pill in the top bar keeps its ring and its color.
+- Other options: a ring of 1.5 px at 2 px from the tile (the badges cut its lower corners).
+- Risk: low
+- Undo: revert the pull request.
+- Status: open
+
+### 2026-12-30 · fix/external-people-cache · The list of external people is stored for 10 minutes
+
+- Agent: claude-opus-5-6
+- Context: `GET /api/metrics/external-people` ran 5 D1 reads at the same time on every call, one of them over all the events of 91 days. D1 answers "overloaded" at times.
+- Decision:
+  - The list is stored in `report_state` for 10 minutes and computed by one isolate at a time (`sharedReport`), as the growth report. The reads run one after the other with `readD1`. The room check runs before the stored list is read.
+  - The list has names and e-mails, so there is one row for every `since`, not one for each date. The list is the newest 500 accounts, so a cohort is its first part and is filtered in memory.
+  - The cron (two times a day) clears the stored list when it is out of date, so the copy does not stay when nobody opens the page.
+  - The other reads look up only the listed people, by the existing indexes on the person.
+- Other options: One row for each `since`, as the growth report (more copies of e-mails, with no end). Store only the counts and read the names each time (more reads on each call, and the counts need the e-mail as the key).
+- Risk: low. A person who is removed from `users` can stay in the answer until the list is computed again or cleared.
+- Undo: Revert the commit, and clear the `report_state` row `external_people`.
 - Status: open

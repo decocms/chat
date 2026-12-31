@@ -57,11 +57,11 @@
     onopenpinapp,
     activePinApp,
     roomIcon,
-    roomTint = null,
     locale,
     mutations,
     presence = { agents: [], sandboxes: [] },
     onpin,
+    onclosebar,
     onrenameroom = () => {},
     footer,
     call,
@@ -179,8 +179,8 @@
   data-room-sidebar-panel
   class={cn(
     studioType,
-    // A phone draws it as the threads panel, on the page's background as the home's Threads (msg 3364).
-    "flex h-full min-h-[32rem] flex-col overflow-x-hidden bg-sidebar p-2 text-sm leading-5 text-sidebar-foreground max-md:bg-background",
+    // The page's background: a computer's box (RoomLayoutFrame, thread a2bc8406) and a phone's threads panel (msg 3364).
+    "flex h-full min-h-[32rem] flex-col overflow-x-hidden bg-background p-2 text-sm leading-5 text-sidebar-foreground",
     // Expanded, the sections take their full height and the sidebar scrolls whole.
     // A phone's title menu keeps its shortcuts and the room's row in place:
     // only the epics scroll (Gimenes #3775).
@@ -222,17 +222,15 @@
         {pinned}
         onmenu={openMenu}
         menuThread={menu?.id}
-        action={room.members.includes(room.me) || onpin
+        action={room.members.includes(room.me) || onpin || onclosebar
           ? barActions
           : undefined}
         beforeRows={call ? callBanner : undefined}
-        place={dm
-          ? undefined
-          : { title: room.book.title, tint: roomTint, icon: placeIcon }}
+        {roomIcon}
       />
     </div>{/snippet}
-  <!-- The top bar's +: Nova thread in this room (msg 4765). While the bar peeks over the chat (B), the pin after it
-         keeps it open (A), as ◧ and ⌘\ do. -->
+  <!-- The top bar's +: Nova thread in this room (msg 4765). Then ◫ (Pamela, thread a2bc8406, mock "sidebar-box"): with
+       the box open it closes it, as ⌘\ does; while the closed box peeks over the chat (B), it keeps it open (A). -->
   {#snippet barActions(
     fab = false,
   )}{#if room.members.includes(room.me)}{@render newThread(
@@ -242,7 +240,13 @@
         tooltipSide="bottom"
         size="icon"
         data-threads-pin
-        onclick={onpin}><Icon icon="pin-02" /></IconButton
+        onclick={onpin}><Icon icon="layout-left" /></IconButton
+      >{:else if onclosebar && !fab}<IconButton
+        label={`${vb.t("Recolher threads")} (${threadsBarShortcut})`}
+        tooltipSide="bottom"
+        size="icon"
+        data-threads-close
+        onclick={onclosebar}><Icon icon="layout-left" /></IconButton
       >{/if}{/snippet}
   {#snippet newThread(fab = false)}<RoomNewThread
       {fab}
@@ -252,11 +256,6 @@
       {request}
       onopen={open}
       t={vb.t}
-    />{/snippet}
-  <!-- The room's tile in the header, as the rail draws it (Gui, sidebar "C · topo"). -->
-  {#snippet placeIcon()}<Avatar
-      subject={{ kind: "room", title: room.book.title, picture: roomIcon }}
-      size="sm"
     />{/snippet}
   {#snippet callBanner()}{#if call}<div class="px-2 py-2 max-md:hidden">
         {@render call()}

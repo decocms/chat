@@ -61,12 +61,12 @@ type Frame = {
   first: number | null;
   last: number | null;
   rows: number;
-  /** The unread line: its number and its top from the chat's top. */
+  /** The unread line: its number and its top from the chat's visible top. */
   unread: number | null;
   line: number | null;
   /** The messages do not fill the chat: they are at its foot, and a new one goes under them. */
   short: boolean;
-  /** The foot of each message in view, from the chat's top. */
+  /** The foot of each message in view, from the chat's visible top. */
   feet: Record<string, number>;
   /** The ↓ button. */
   down: boolean;
@@ -109,7 +109,13 @@ const recorder = () => {
     };
     if (!chat) return none;
     // A page that slides moves as a whole: every place is from the chat's own top.
-    const box = chat.getBoundingClientRect(),
+    // On a computer the glass top bar covers the chat's top (`scroll-padding-top`, RoomLayoutFrame): the places are from
+    // the bar's foot, where the messages start to be seen. A move on the screen still changes them.
+    const { top, bottom } = chat.getBoundingClientRect(),
+      box = {
+        top: top + (parseFloat(getComputedStyle(chat).scrollPaddingTop) || 0),
+        bottom,
+      },
       rows = [...chat.querySelectorAll<HTMLElement>("[data-chat-row]")],
       first = rows.find(
         (row) => row.getBoundingClientRect().bottom > box.top + 1,

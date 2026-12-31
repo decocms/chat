@@ -12,6 +12,8 @@ export type ThreadHeaderProps = {
   onrenameroom: () => void;
   titleId?: string;
   roomIcon?: string;
+  /** The room's known color (the member's pick, else its icon's): the top bar's place pill (PlacePill). */
+  roomTint?: import("../home/api").RoomTint;
 };
 export type SuggestionPreviewProps = {
   room: Room;

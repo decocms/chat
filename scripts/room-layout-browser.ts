@@ -474,15 +474,28 @@ try {
   await expect(
     foot.locator('[data-agent="opencode"] [data-agent-status]'),
   ).toHaveText("disabled");
-  await expect(claude.locator('[data-agent-gauge="low"]')).toHaveText("32%");
+  await expect(claude.locator('[data-agent-gauge="low"]')).toHaveAccessibleName(
+    /32%/,
+  );
   await expect(
     foot.locator('[data-agent="codex"] [data-agent-gauge="full"]'),
-  ).toHaveText("94%");
+  ).toHaveAccessibleName(/94%/);
   const over = claude.locator("span:has(> [role=switch])");
   await expect(over).toHaveCSS("opacity", "0");
   await claude.hover();
   await expect(over).toHaveCSS("opacity", "1");
   await expect(claude.locator("[data-agent-gauge]")).toHaveCSS("opacity", "0");
+  // Edit and remove stay on the switch's line (msg 11657).
+  const middles = await claude
+    .locator("[data-agent-edit], [data-agent-remove], [role=switch]")
+    .evaluateAll((els) =>
+      els.map((e) => {
+        const r = e.getBoundingClientRect();
+        return Math.round(r.top + r.height / 2);
+      }),
+    );
+  assert.equal(middles.length, 3);
+  assert.equal(new Set(middles).size, 1, `not aligned: ${middles.join()}`);
   // The trash shows with the mouse over its row.
   await foot.locator("[data-agent]").first().hover();
   await foot.locator("[data-agent-remove]").first().click();

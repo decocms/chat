@@ -43,7 +43,7 @@ import {
   type ForYouGap,
   type ForYouRow,
 } from "./forYou";
-import type { InboxThreadsResult } from "../shared/schemas";
+import { TINTS, type InboxThreadsResult } from "../shared/schemas";
 import { DECLINE_HOLD_MS } from "./inviteHold";
 import { closedRoom, groupPeople, groupTitle, isChatChannelId, isOrgMainId, isOwnerOnlyId, CHANNEL_REFUSED } from "../shared/dm";
 import { openDm, splitGroup } from "./dm";
@@ -259,6 +259,13 @@ export async function rolloutRpc<T>(
     return undefined;
   }
 }
+/** Book.orgStats of one room, for the activity map (src/orgActivity.ts); undefined when it fails. */
+export const bookOrgStats = (env: Env) => (id: string, since: number[], from: number) =>
+  rolloutRpc("orgStats", id, async () => {
+    const s = await bookStub(env, id).orgStats(since, from);
+    // A Book still on the code before `msgs` (rollout): no message counts rather than zeros.
+    return Array.isArray(s.msgs) && Array.isArray(s.openedDays) ? s : undefined;
+  });
 /** The co-editing relay for a room's doc (epic = "" for the room's own doc). */
 export const docRoomName = (id: string, epic?: string) =>
   epic ? `${id}~${epic}` : id;
@@ -400,12 +407,14 @@ export const ICON_TYPES = [
 export async function setRoomIcon(
   env: Env,
   bookId: string,
-  img: { type: string; body: ArrayBuffer } | null,
+  img: { type: string; body: ArrayBuffer; tint?: string | null } | null,
   en = false,
 ): Promise<number | null> {
   if (!img) {
     await env.FILES.delete(`icons/${bookId}`);
-    await env.DB.prepare(`UPDATE books SET icon = NULL WHERE id = ?`)
+    await env.DB.prepare(
+      `UPDATE books SET icon = NULL, icon_tint = NULL WHERE id = ?`,
+    )
       .bind(bookId)
       .run();
     return null;
@@ -424,8 +433,12 @@ export async function setRoomIcon(
     httpMetadata: { contentType: img.type },
   });
   const v = Date.now();
-  await env.DB.prepare(`UPDATE books SET icon = ? WHERE id = ?`)
-    .bind(v, bookId)
+  // The icon's color (shared/roomTint.ts) when the uploader sent one we know; else unknown, and the clients guess it.
+  const tint = (TINTS as readonly string[]).includes(img.tint ?? "")
+    ? img.tint!
+    : null;
+  await env.DB.prepare(`UPDATE books SET icon = ?, icon_tint = ? WHERE id = ?`)
+    .bind(v, tint, bookId)
     .run();
   return v;
 }

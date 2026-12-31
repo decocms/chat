@@ -127,7 +127,8 @@
   const name = (raw: string | null) =>
     machineLabel(raw ?? text("computer"), lang);
   // Its card reads the room's own roster (RoomScene). In the smart Inbox there is no room around it: this list's.
-  if (!agentRoom())
+  const room =
+    agentRoom() ??
     provideAgentRoom({
       live: (email, agent) =>
         agentLive({ presence: data, me: owner.account, now }, email, agent),
@@ -172,10 +173,15 @@
     /** Opened by hand, its session gone: no switch can bring it back (owner, msg 7481), only edit and remove. */
     down: boolean;
   } => {
-    const st = statusOf(
+    const at = statusOf(
       { ...p, stopped: agentStopped(stopped, owner.account, p) },
       now,
     );
+    // It listens (its runner does that all the time) and took a request: it works, as its card says.
+    const st =
+      at.kind === "listening" && room.live(owner.account, p.name)?.task
+        ? { ...at, kind: "working" as const }
+        : at;
     return {
       word: agentStatusWord(lang, st.kind),
       asleep: st.kind === "asleep",
@@ -203,13 +209,7 @@
         ? prettyModel(who).replace(/^Claude /, "")
         : KIND_NAME[p.kind],
       name(p.machine_name),
-      seen && ago
-        ? ago(seen)
-        : !p.managed
-          ? text("rowSession")
-          : machine?.kind === "herdr-app"
-            ? "app"
-            : "CLI",
+      ...(seen && ago ? [ago(seen)] : !p.managed ? [text("rowSession")] : []),
     ].join(" · ");
   };
   /** How much of its plan's week it used, as its card says; null = its runner did not say. */
@@ -404,7 +404,7 @@
           {lang}
           side="right"
           label={[`@${p.name}`, s.label, used].filter(Boolean).join(", ")}
-          title={[s.label, meta].join(" · ")}
+          title={[s.label, meta, used].filter(Boolean).join(" · ")}
           class="absolute inset-0 rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
           >{#snippet children()}{/snippet}</CardPopover
         >
@@ -420,37 +420,8 @@
                 !s.down &&
                   "[@media(hover:hover)]:group-hover:hidden [@media(hover:hover)]:group-has-focus-visible:hidden",
               )}>{@render status(s.word, s.label, s.spin)}</span
-            >
-            <!-- Edit and remove on hover or focus, no ⋮ (Gimenes #6487); always shown where there is no hover. -->
-            <span
-              class={cn(
-                "pointer-events-auto ml-auto shrink-0 items-center",
-                s.down
-                  ? "flex"
-                  : "hidden group-hover:flex group-has-focus-visible:flex [@media(hover:none)]:flex",
-              )}
-            >
-              <IconButton
-                variant="ghost"
-                size="icon-sm"
-                label={`${text("agentEdit")} @${p.name}`}
-                data-agent-edit={p.id}
-                onclick={() => {
-                  error = "";
-                  onedit(p.id);
-                }}><Icon icon="pencil-01" /></IconButton
-              ><IconButton
-                variant="ghost"
-                size="icon-sm"
-                label={`${text("agentRemove")} @${p.name}`}
-                data-agent-remove={p.id}
-                disabled={busy}
-                class="hover:text-destructive-text"
-                onclick={() => void remove(p)}
-                ><Icon icon="trash-01" /></IconButton
-              >
-            </span></span
-          ><!-- Its model and where it runs; strong words in their place when it needs you. -->
+            ></span
+          ><!-- Its model and where it runs; strong words in their place when it needs you. "CLI" and "app" are in its card. -->
           <span
             data-agent-line
             class={cn(
@@ -460,31 +431,63 @@
                 : STATUS_TONE[s.tone === "bad" ? "bad" : "off"],
             )}>{meta}</span
           ></span
-        >{#if !s.down}<!-- One place: the gauge, and the switch over it with the mouse or the keyboard on the row. With no
-             usage known, the switch alone. No hover (a phone): the gauge, and the switch is in the card. -->
+        ><span class="pointer-events-none relative flex items-center gap-1">
+          <!-- Edit and remove on hover or focus, no ⋮ (Gimenes #6487), in the middle of the row as the switch (#11657); always shown where
+                 there is no hover. -->
           <span
-            class="pointer-events-none relative grid size-9 place-items-center"
-            >{#if usage}<AgentGauge
-                pct={usage.pct}
-                quiet={!p.on || s.asleep}
-                label={used}
+            class={cn(
+              "pointer-events-auto relative shrink-0 items-center",
+              s.down
+                ? "flex"
+                : "hidden group-hover:flex group-has-focus-visible:flex [@media(hover:none)]:flex",
+            )}
+          >
+            <IconButton
+              variant="ghost"
+              size="icon-sm"
+              label={`${text("agentEdit")} @${p.name}`}
+              data-agent-edit={p.id}
+              onclick={() => {
+                error = "";
+                onedit(p.id);
+              }}><Icon icon="pencil-01" /></IconButton
+            ><IconButton
+              variant="ghost"
+              size="icon-sm"
+              label={`${text("agentRemove")} @${p.name}`}
+              data-agent-remove={p.id}
+              disabled={busy}
+              class="hover:text-destructive-text"
+              onclick={() => void remove(p)}
+              ><Icon icon="trash-01" /></IconButton
+            >
+          </span>
+          {#if !s.down}<!-- One place: the gauge, and the switch over it with the mouse or the keyboard on the row. With no
+             usage known, the switch alone. No hover (a phone): the gauge, and the switch is in the card. -->
+            <span
+              class="pointer-events-none relative grid size-9 place-items-center"
+              >{#if usage}<AgentGauge
+                  pct={usage.pct}
+                  quiet={!p.on || s.asleep}
+                  label={used}
+                  class={cn(
+                    "col-start-1 row-start-1 transition-opacity duration-100 motion-reduce:transition-none [@media(hover:hover)]:group-hover:opacity-0 [@media(hover:hover)]:group-has-focus-visible:opacity-0",
+                    (!p.on || usage.stale) && "opacity-60",
+                  )}
+                />{/if}<span
                 class={cn(
-                  "col-start-1 row-start-1 transition-opacity duration-100 motion-reduce:transition-none [@media(hover:hover)]:group-hover:opacity-0 [@media(hover:hover)]:group-has-focus-visible:opacity-0",
-                  (!p.on || usage.stale) && "opacity-60",
+                  "pointer-events-auto col-start-1 row-start-1 flex",
+                  usage &&
+                    "opacity-0 transition-opacity duration-100 group-hover:opacity-100 group-has-focus-visible:opacity-100 motion-reduce:transition-none [@media(hover:none)]:hidden",
                 )}
-              />{/if}<span
-              class={cn(
-                "pointer-events-auto col-start-1 row-start-1 flex",
-                usage &&
-                  "opacity-0 transition-opacity duration-100 group-hover:opacity-100 group-has-focus-visible:opacity-100 motion-reduce:transition-none [@media(hover:none)]:hidden",
-              )}
-              ><Switch
-                checked={p.on}
-                onCheckedChange={(on) => deliver({ agent: p.id }, on)}
-                aria-label={text("agentSwitch", { name: `@${p.name}` })}
-              /></span
-            ></span
-          >{/if}{#if !p.taken && s.action}{@const action = s.action}<span
+                ><Switch
+                  checked={p.on}
+                  onCheckedChange={(on) => deliver({ agent: p.id }, on)}
+                  aria-label={text("agentSwitch", { name: `@${p.name}` })}
+                /></span
+              ></span
+            >{/if}</span
+        >{#if !p.taken && s.action}{@const action = s.action}<span
             class="pointer-events-none relative col-span-2 col-start-2 pt-1"
             ><Button
               variant="outline"

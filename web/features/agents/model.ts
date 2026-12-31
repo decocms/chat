@@ -234,7 +234,7 @@ export function agentMark(
   return { state, count, on: on || state === "blocked" };
 }
 
-/** The color of the gauge of "Seus agents" (AgentGauge): low (green), high from 60% (amber), full from 85% (red). */
+/** The color of the gauge of "Seus agents" (AgentGauge): low (lime), high from 60% (amber), full from 85% (red). */
 export type GaugeTone = "low" | "high" | "full";
 export const gaugeTone = (pct: number): GaugeTone =>
   pct >= 85 ? "full" : pct >= 60 ? "high" : "low";

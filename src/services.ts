@@ -117,7 +117,7 @@ import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
 import { setHandle, setProfilePublic } from "./profile";
 import { aiSpend, infraMonitor, recordSends, sharedGrowth } from "./reports";
-import { externalPeople } from "./externalPeople";
+import { sharedExternalPeople } from "./externalPeople";
 import { recordRum } from "./rum";
 import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
@@ -332,7 +332,7 @@ export async function meFor(
     db
       .prepare(
         // raw-text: books.last_text, flattened when written (Book.touch)
-        `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.grp AS "group", b.private, b.org_id, b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.favorite_at, m.opened_at, ${AGENT_ON_SQL} AS agent_on, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
+        `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.grp AS "group", b.private, b.org_id, b.updated_at, b.created_at, b.icon, b.icon_tint, b.busy_until, m.position, m.tint, m.rail_folder, m.favorite_at, m.opened_at, ${AGENT_ON_SQL} AS agent_on, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
          coalesce(b.last_news_id, 0) AS last_news_id,
          coalesce(r.last_id, 0) AS read_id, b.last_by, b.last_text, b.last_deleted, b.last_agent,
          -- The last agent's current name by its id (a rename shows at once), the stored one for a row with no id.
@@ -1448,7 +1448,8 @@ export function services(
     },
     growthMetrics: (window, segment, since) =>
       sharedGrowth(env, window, { segment, since }, (p) => ctx.waitUntil(p)),
-    externalPeople: (since) => externalPeople(env, since),
+    externalPeople: (since) =>
+      sharedExternalPeople(env, since, (p) => ctx.waitUntil(p)),
     costs: (window) =>
       costsReport(env, window, Date.now(), (p) => ctx.waitUntil(p)),
   };

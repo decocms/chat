@@ -28,9 +28,12 @@
   let {
     services,
     ago,
+    inInbox = false,
   }: {
     services: BrowserApplicationServices;
     ago: (ts: number) => string;
+    /** The Inbox is the open place, a thread beside its list (AppNavigation). */
+    inInbox?: boolean;
   } = $props();
   const pinned = untrack(() => createPinnedThreads(services)),
     list = pinned.state,
@@ -116,7 +119,9 @@
   >
     <RailButton
       label={t("Salas fixadas")}
-      current={!folderOpen && rooms.some((room) => room.id === here?.roomId)}
+      current={!inInbox &&
+        !folderOpen &&
+        rooms.some((room) => room.id === here?.roomId)}
       aria-expanded={folderOpen}
       data-pinned-star
       name={named ? t("Salas fixadas") : undefined}
@@ -166,7 +171,7 @@
                       {named}
                       onBlock
                       now={$personal.now}
-                      selected={here?.roomId === room.id}
+                      selected={!inInbox && here?.roomId === room.id}
                       news={roomRow($facts, room.id)?.news ?? null}
                       waiting={roomRow($facts, room.id)?.red ?? 0}
                       onnavigate={services.navigation.callbacks.navigate}
