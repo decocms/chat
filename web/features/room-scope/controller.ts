@@ -305,6 +305,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     attentionElement: HTMLElement | null = null;
   let chatSurface: ReturnType<typeof createChatSurface> | null = null;
   let chatRevision = 0;
+  /** The account and the facts that the last project() read. */
+  let drawnMe: unknown, drawnFacts: unknown;
   // The room's notices are the app's one snackbar (features/snackbar/, proposta of warnings pass 2): those shown
   // here go away with the room, so no button of theirs is in another one.
   const noticeIds: number[] = [];
@@ -1362,6 +1364,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               reportOffRoster,
             );
         if (!snapshot || !value) break;
+        drawnMe = me();
+        drawnFacts = services.personal.facts.peek();
         const thread = snapshot.thread,
           owned = () => forThread(thread),
           writesTo = composerThread(),
@@ -2328,29 +2332,18 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     state.set(null);
   }
   track(services.rootRoom.state.subscribe((snapshot) => sync(snapshot)));
-  // project() reads only `me` from this state; its clock changes `now` up to every 60 s (more often while a room is busy).
-  let projectedMe: unknown;
+  // project() reads `me` and the state module's facts (needsYouIn's red numbers): a change of them that it did not draw
+  // yet draws again. The clock of the personal state changes `now` up to every 60 s, and draws nothing here.
   track(
     watch(
-      () => services.personal.state.current,
-      ({ me }) => {
+      () => ({
+        me: services.personal.state.current.me,
+        facts: services.personal.facts.current,
+      }),
+      ({ me, facts }) => {
         if (!current()) return;
         syncAgent();
-        if (me === projectedMe) return;
-        projectedMe = me;
-        project("stay");
-      },
-    ),
-  );
-  // The red numbers (needsYouIn) read the state module's facts: a change of them draws again too.
-  let projectedFacts: unknown;
-  track(
-    watch(
-      () => services.personal.facts.current,
-      (value) => {
-        if (!current() || value === projectedFacts) return;
-        projectedFacts = value;
-        project("stay");
+        if (me !== drawnMe || facts !== drawnFacts) project("stay");
       },
     ),
   );

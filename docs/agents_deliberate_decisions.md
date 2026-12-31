@@ -10819,6 +10819,7 @@ an image somewhere else.
   - `personal.state.me` is a computed value. Before, three subscriptions copied the overlay, the intents and the rooms into it, one after the other. Now a read makes it from its sources, so no order is necessary.
   - `identified`, `answered` and `followed` are events with no value. The state module gets the server's copy by a call (`onServer`) before the events.
   - The room's presentation and the read of the company's rooms use `watch`: they need only the latest value.
+  - A `watch` can run after a render is in the page and before its callback. The chat's `capture` then puts the chat in its place first (`chat-viewport/presentation.ts`). Without this, the unread line moved by 28 px when the faces of the readers came over it. The room also records which `me` and facts it drew, so one room event draws one time.
   - `createOverlay` has a `changed` callback, only for `root-room/session.ts`, which still copies its overlay into a store.
   - The archived rooms page reads its list again when `/api/me` answers. Before, it also did that when an intent or the overlay changed `me` on this device.
   - `bun test` compiles `web/**/*.svelte.ts` with the browser build of Svelte (`bunfig.toml`). With the server build a `$derived` has no memory and an effect does not run.
