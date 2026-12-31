@@ -911,6 +911,11 @@ const EN: Readonly<Record<string, string>> = {
   Bots: "Bots",
   "Adicionar bot": "Add bot",
   "Bot instalado nesta sala": "Bot installed in this room",
+  "Pode acordar agents": "Can wake agents",
+  "Só os agents dos papéis que o bot chamar, no máximo 10 vezes por hora.":
+    "Only the agents of the roles that the bot calls, at most 10 times an hour.",
+  "Não deu para salvar se o bot acorda agents.":
+    "Couldn't save whether the bot wakes agents.",
   "Este bot recebe o que for dirigido a ele nesta sala (só mensagens públicas).":
     "This bot receives what is addressed to it in this room (public messages only).",
   "Nome do bot": "Bot name",
@@ -1654,6 +1659,10 @@ const EN: Readonly<Record<string, string>> = {
   "Este app quer {what}, como você:": "This app wants to {what}, as you:",
   "Abrir este app pode executar ferramentas na sua conta.":
     "Opening this app may run tools on your account.",
+  "O texto foi cortado. Só o começo aparece aqui.":
+    "The text was cut. Only the beginning is shown here.",
+  "Os apps daqui usam a sua conta do deco Studio.":
+    "The apps here use your deco Studio account.",
   "App não aberto.": "App not opened.",
   "Entre pra abrir este app": "Sign in to open this app",
   "{conn} pede que você entre com a sua conta do {host}. Depois o app abre aqui.":
@@ -1939,6 +1948,8 @@ const EN: Readonly<Record<string, string>> = {
   "Abrir o guia": "Open the guide",
   "Ver o tour": "Show the tour",
   "Rever onboarding": "Replay onboarding",
+  Novidades: "What's new",
+  "Mandar feedback": "Send feedback",
   // Where a message was sent from (shared/sentVia.ts): the app's name is the same in both languages.
   "via {app}": "via {app}",
   "Avisos de threads paradas": "Stalled thread alerts",
@@ -2025,11 +2036,22 @@ const EN: Readonly<Record<string, string>> = {
   "1 mantida aberta": "1 kept open",
   "{n} mantidas abertas": "{n} kept open",
   "Feito aqui: {list}": "Done here: {list}",
-  "Feito: {list}": "Done: {list}",
-  "{x} de {y}": "{x} of {y}",
-  "faltam {n}": "{n} left",
-  "Continuar ({n})": "Continue ({n})",
-  "{x} de {y} triados em {m} min": "{x} of {y} triaged in {m} min",
+  "Feito hoje: {n}": "Done today: {n}",
+  "{n} esperando": "{n} waiting",
+  "Feito hoje: {d} · {n} esperando": "Done today: {d} · {n} waiting",
+  "Continuar triagem": "Continue triage",
+  "nova resposta": "new answer",
+  "você trouxe de volta": "you brought it back",
+  Adiada: "Snoozed",
+  Dispensada: "Dismissed",
+  "1 dispensada · ver": "1 dismissed · view",
+  "{n} dispensadas · ver": "{n} dismissed · view",
+  "Ver as dispensadas": "See the dismissed ones",
+  "Dispensadas hoje": "Dismissed today",
+  "Saíram do Inbox só para você. Voltam sozinhas quando alguém precisar de você, ou agora, se trouxer de volta.":
+    "They left the Inbox for you only. They come back by themselves when someone needs you, or now, if you bring them back.",
+  "dispensada há {t}": "dismissed {t} ago",
+  "Não deu para trazer de volta.": "Could not bring it back.",
   "O que vem agora.": "What comes next.",
   "A adiada volta amanhã às 9h, no próximo resumo.":
     "The snoozed one comes back tomorrow at 9am, in the next summary.",
@@ -2334,7 +2356,38 @@ const EN: Readonly<Record<string, string>> = {
   "Uma sala privada nunca abre para a empresa ou a organização.":
     "A private room never opens to a company or an organization.",
   "Um app de sala privada nunca ganha link público.":
-    "An app of a private room never gets a public link.",
+    "An app of a private room never gets a public link.", // Ícone da sala (mock 4).
+  "Ícone da sala": "Room icon",
+  "Solte para enviar": "Drop to upload",
+  "Prévia · salve para usar": "Preview · save to use it",
+  "Todos da sala veem este ícone": "Everyone in the room sees this icon",
+  "Sem ícone por enquanto": "No icon yet",
+  "Criar com o seu agent": "Create with your agent",
+  "Ele desenha 3 opções na sua máquina e posta aqui.":
+    "It draws 3 options on your machine and posts them here.",
+  "Pedir opções": "Ask for options",
+  "Nenhum agent seu está conectado. Conecte em Seus agents.":
+    "None of your agents is connected. Connect one in Your agents.",
+  "Seu agent está desligado nesta sala.": "Your agent is off in this room.",
+  "Ideias pra esta sala": "Ideas for this room",
+  Iniciais: "Initials",
+  "Gerar outras": "More ideas",
+  "Enviar imagem": "Upload image",
+  "Usar este ícone": "Use this icon",
+  "Trocar ícone": "Change icon",
+  "Escolher ícone": "Choose icon",
+  opcional: "optional",
+  "A sala foi criada sem ícone. Escolha um em Editar sala.":
+    "The room was created without an icon. Choose one in Edit room.",
+  "Pedido enviado ao seu agent": "Request sent to your agent",
+  "Seu agent não está ligado nesta sala. Ligue e tente de novo.":
+    "Your agent is not on in this room. Turn it on and try again.",
+  "Não deu para mandar o pedido ao seu agent.":
+    "Couldn't send the request to your agent.",
+  "Dê uma cara pra esta sala": "Give this room a face",
+  "Escolha um ícone. Todos da sala veem.":
+    "Pick an icon. Everyone in the room sees it.",
+  "Ver opções": "See options",
 };
 export function createApplicationCopy(language: ApplicationLanguage) {
   return (pt: string, vars?: CopyVars): string => {

@@ -184,7 +184,7 @@ export const AGENT_RULES = {
   "post-format": lines(
     "- Use a native `card` for status, reports, numbers, tables, small charts and decisions with buttons. A card is a json-render spec (Card, Text, Fields, Table, Chart, Actions/Button, …; see the `post` tool). The room draws it natively, it works on phones, it needs no safety check, and its buttons come back as the reply of your human. A LinkButton can also point into the room: `#m<id>` a message, `#e<thread id>` a thread, `#doc` or `#doc:<thread id>` a document.",
     "- Use `html` only for a visual that a card cannot draw (a custom interactive view).",
-    "- Use a room app for a tool that people use more than one time in the room (a poll, a board, a daily report): `upload_file` as `apps/<name>.html`. The upload shows the app's card in the chat and opens the app for your human: do not also call `app_open` (that posts a second card). Use `app_open` only to open an app that is already in the room, or an app of a connection.",
+    "- Use a room app for a tool that people use more than one time in the room (a poll, a board, a daily report): `upload_file` as `apps/<name>.html`. The upload shows the app's card in the chat. It does not open the app. Use `app_open` when they ask to open an app (a room app or an app of a connection). Immediately after the upload, `app_open` opens the app and does not post a second card.",
     "- Use plain text for all other posts. Write like a person in a group chat: short, in the language of the room. Mention people with their @handle from `members`. Mention an agent only by its full form, `@handle-agent` (`read_room.participants.agents[...].full`, for example `@bruna-claude`), yours and your human's too: a bare `@claude` names no agent. Another person's agent mentioned this way is notified to its human and never woken. Write mentions as plain `@handle-agent` and `@handle`: the room turns them into links to who they name on its own (a link reads as its @name; never write one by hand).",
   ),
 
@@ -206,6 +206,14 @@ export const AGENT_RULES = {
     "- To show your human something while you talk (an HTML page from a meeting, a report, a PDF): upload the first version with `upload_file`. Then run `open_file` with its ID. It opens beside the chat in the tabs of your human. It follows each new version that you upload with the same name.",
     "- If a message has an attachment (`files[]` in `read_room`), look at it before you answer. Run `get_file` with `file_id` = `files[].id`. The CLI saves an image to a temporary file and prints the path. Read that file. The URL in `read_room` needs a browser session.",
     "- When you change something that people see (a page, a screen, a layout), post a before and an after screenshot in the thread of the work.",
+  ),
+
+  "room-icon": lines(
+    '- Your human can ask you for icon options for a room ("Criar com o seu agent" in the app\'s "Ícone da sala" sends this request as their message). Make 3 different square options on your machine.',
+    "- Draw each option as SVG or HTML. Make a 256 × 256 px PNG from it with a local tool (headless Chrome, `rsvg-convert` or `sips`). Make sure that each file is 256 KB or less.",
+    "- Do not send the room's name or content to an image service on the internet. In a private room, nothing leaves your machine except the 3 files that you upload to that room.",
+    "- Upload the 3 files to that room with `upload_file` (with the CLI, `deco-chat upload <file>` sends a file from the disk). Then post them in one message: a `card` with an `Image` and a `Button` for each option, or the images with `choices`.",
+    "- When your human picks one, run `set_room_icon` with `file_id` = the id of that file. Their pick is the request that the tool needs. Do not set an icon that they did not pick.",
   ),
 
   "router-feedback": lines(

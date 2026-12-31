@@ -198,6 +198,14 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     // "Dispensar N paradas…".
     via: z.optional(z.enum(["row", "triage", "sweep"])),
   }),
+  // The way back of a private "Dispensar" (deco.chat thread 1bc9d93e, mock v9): the thread is in your Inbox and "Pra
+  // você" again. via "undo": the triage's 5 s "Desfazer", as if it was never dismissed; via "list": "Trazer de volta"
+  // in the summary's "N dispensadas", which marks it "voltou: você trouxe de volta" (BriefBack "restored").
+  z.object({
+    t: z.literal("thread.undismiss"),
+    id,
+    via: z.enum(["undo", "list"]),
+  }),
   z.object({
     t: z.literal("epic.done"),
     id,

@@ -2,6 +2,8 @@
 // minus what you cleared here, the triage queue ("Triar agora", one at a time), its receipts and its end. Pure, so
 // scripts/smart-brief-dom.test.ts and the component read the same rules.
 import type {
+  BriefBack,
+  BriefDismissed,
   BriefDone,
   BriefNeed,
   BriefStuck,
@@ -37,12 +39,23 @@ export type InboxBriefPort = {
   snooze(
     row: { book: string; thread: string },
     until: number,
+    /** The 5 s "Desfazer" of a snooze (until = now). */
+    undo?: boolean,
   ): Promise<boolean>;
   /** "Lembrar": your short line in the thread, after your confirm (room.command msg). */
   remind(row: { book: string; thread: string }, text: string): Promise<boolean>;
   /** "Não fechar" on a "parece concluída" row: not offered as done again until a newer line (POST
-   *  /api/smart-inbox/keep). */
-  keep(row: { book: string; thread: string }): Promise<boolean>;
+   *  /api/smart-inbox/keep). undo: the 5 s "Desfazer" of it, it can be offered as done again. */
+  keep(row: { book: string; thread: string }, undo?: boolean): Promise<boolean>;
+  /** The way back of a private "Dispensar" (room command `thread.undismiss`): "undo" is the 5 s "Desfazer", "list" is
+   *  "Trazer de volta" in "N dispensadas" (its row says "voltou: você trouxe de volta"). Absent: no way back here. */
+  undismiss?(
+    row: { book: string; thread: string },
+    via: "undo" | "list",
+  ): Promise<boolean>;
+  /** The continuous triage: the summary of the day is built again now (POST /api/smart-inbox/brief), so a thread that
+   *  got a new answer joins the queue. The card changes in place, through the room. */
+  refresh?(): Promise<void>;
   /** The triage's focus mode: what it shows of each row (POST /api/smart-inbox/triage), in one request. Null: it did
    *  not come; the triage shows the brief's own line. */
   peek?(
@@ -72,7 +85,17 @@ export type Receipt = {
   who?: string;
   /** "Adiar": until when (ms). */
   until?: number;
+  /** When you did it (ms): "Feito hoje", and a later line of the thread brings it back (cameBack). */
+  at?: number;
+  /** What needed you then (BriefNeed refs and back): a new ask, or a new "voltou", brings it back (cameBack). */
+  refs?: string[];
+  back?: BriefBack;
+  /** A batch: what each of its `n` rows needed then, so each comes back on its own (returnedKeys). Absent on one saved
+   *  before this: it only counts. */
+  rows?: ReceiptRow[];
 };
+/** One row of a batch's receipt. */
+export type ReceiptRow = Pick<Receipt, "refs" | "back"> & { key: string };
 
 /** The local state of one summary (its message): kept per message in this tab, so a reply in a thread and back finds
  *  the triage where it was. */
@@ -89,6 +112,13 @@ export type BriefLocal = {
   last?: { keys: string[]; started: number; took?: number };
   /** "Tudo em dia" was on screen once: from then on it is one line (mock v5, note 6). */
   endSeen?: boolean;
+  /** Keys that came back after you acted on them (a new answer, cameBack): the triage shows "voltou: nova resposta". */
+  answered?: string[];
+  /** Keys you brought back from "N dispensadas" here, until the summary is built again without them. */
+  restored?: string[];
+  /** The rows of the triage's keys as the summary last had them: one you settled leaves the summary when it is built
+   *  again (the continuous triage asks for it), and the triage still shows it, with its stamp. */
+  rows?: Record<string, BriefRow>;
 };
 export const emptyLocal = (): BriefLocal => ({
   gone: [],
@@ -195,6 +225,142 @@ export function nextMondayAt9(now = new Date()) {
   d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7));
   d.setHours(9, 0, 0, 0);
   return d.getTime();
+}
+
+/** "Feito hoje": what you did with this summary (a batch counts each row). */
+export const doneToday = (receipts: readonly Receipt[]) =>
+  receipts.reduce((n, r) => n + (r.n ?? 1), 0);
+
+/** A row of the summary as it is now came back after what you did with it (its receipt): what needs you has a new ask
+ *  (a wait you did not have then) or a new "voltou"; what looks done or is stuck has a newer line. A receipt from
+ *  before this rule (no `at`) never brings one back. */
+export function cameBack(row: BriefRow, receipt: Receipt): boolean {
+  if (receipt.at === undefined) return false;
+  if (row.group === "needs") {
+    const had = new Set(receipt.refs ?? []);
+    return (
+      row.refs.some((r) => !had.has(r)) ||
+      (!!row.back && row.back !== receipt.back)
+    );
+  }
+  return row.since > receipt.at;
+}
+
+/** The keys you acted on here (gone) that the summary, built again, has back (cameBack). */
+export function returnedKeys(
+  brief: InboxBrief,
+  local: Pick<BriefLocal, "gone" | "receipts">,
+): string[] {
+  const gone = new Set(local.gone);
+  const last = new Map(
+    receiptsOf(local.receipts, local.gone).map((r) => [r.key, r]),
+  );
+  return triageRows(brief, []).flatMap((row) => {
+    const r = last.get(row.key);
+    return gone.has(row.key) && r && cameBack(row, r) ? [row.key] : [];
+  });
+}
+
+/** The continuous triage (deco.chat thread 1bc9d93e, Pamela: "fila contínua mesmo"): `fresh` keys (new rows of the
+ *  summary, and those that came back) go right after the item on screen, so they are next. One already in the queue
+ *  moves there. The item on screen stays where it is. */
+export function growQueue(
+  tr: { keys: readonly string[]; at: number },
+  fresh: readonly string[],
+): { keys: string[]; at: number } {
+  const cur = tr.keys[tr.at];
+  const move = new Set(fresh.filter((k) => k !== cur));
+  if (!move.size) return { keys: [...tr.keys], at: tr.at };
+  const rest = tr.keys.filter((k) => !move.has(k));
+  const at = cur === undefined ? -1 : rest.indexOf(cur);
+  return {
+    keys: [...rest.slice(0, at + 1), ...move, ...rest.slice(at + 1)],
+    at: Math.max(0, at),
+  };
+}
+
+/** The 5 s "Desfazer" (deco.chat thread 1bc9d93e, mock v9): the request that takes an action back, or null when there
+ *  is none. A concluded thread opens again (the waits the done cleared do not come back: no route for that); a
+ *  private dismissal ends (thread.undismiss); a snooze ends now; "Manter aberta" is forgotten. A room's main is never
+ *  done nor dismissed (its waits are cleared), and a reply stays in the thread: nothing to take back. */
+export type UndoStep = { t: "reopen" | "undismiss" | "unsnooze" | "unkeep" };
+export function undoStep(did: Receipt["did"], thread: string): UndoStep | null {
+  if (did === "snoozed") return { t: "unsnooze" };
+  if (did === "kept") return { t: "unkeep" };
+  if (thread === "main") return null;
+  if (did === "done") return { t: "reopen" };
+  if (did === "dismissed") return { t: "undismiss" };
+  return null;
+}
+/** Sends an undo (undoStep) for `row`. False: it did not go (or this summary has no way back for it). */
+export function sendUndo(
+  port: Pick<InboxBriefPort, "reopen" | "snooze" | "keep" | "undismiss">,
+  row: { book: string; thread: string },
+  step: UndoStep,
+  now = Date.now(),
+): Promise<boolean> {
+  const sent =
+    step.t === "reopen"
+      ? port.reopen(row)
+      : step.t === "unsnooze"
+        ? port.snooze(row, now, true)
+        : step.t === "unkeep"
+          ? port.keep(row, true)
+          : (port.undismiss?.(row, "undo") ?? Promise.resolve(false));
+  return sent.catch(() => false);
+}
+/** How long "Desfazer" stays (mock v9: 5 s), and how long a failed one stays with "Tentar de novo". */
+export const UNDO_MS = 5_000;
+export const UNDO_FAILED_MS = 10_000;
+/** The undo key: Z, or ⌘Z / Ctrl+Z, never while typing (the field's own undo), nor with Shift (redo) or Alt. */
+export function undoKey(event: {
+  key: string;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  target?: EventTarget | null;
+}): boolean {
+  if (event.altKey || event.shiftKey || event.key.toLowerCase() !== "z")
+    return false;
+  const el = event.target as
+    | (EventTarget & { tagName?: string; isContentEditable?: boolean })
+    | null
+    | undefined;
+  return !(
+    el &&
+    (el.isContentEditable ||
+      ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName ?? ""))
+  );
+}
+
+/** "N dispensadas · ver": what you dismissed privately today, newest first. The summary's list (InboxBrief.dismissed,
+ *  from when it was built) and what you dismissed here since, minus what you brought back or what is in the summary
+ *  again. `rows`: the rows you dismissed here (BriefLocal.rows). */
+export function dismissedList(
+  brief: InboxBrief,
+  local: Pick<BriefLocal, "receipts" | "restored" | "rows" | "gone">,
+): BriefDismissed[] {
+  const out = new Set(local.restored ?? []);
+  const gone = new Set(local.gone);
+  const shown = new Set(
+    triageRows(brief, [])
+      .filter((r) => !gone.has(r.key))
+      .map((r) => r.key),
+  );
+  const here = [...local.receipts]
+    .filter((r) => r.did === "dismissed" && !r.n)
+    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
+    .flatMap((r): BriefDismissed[] => {
+      const row = local.rows?.[r.key] ?? briefRow(brief, r.key);
+      if (!row || row.thread === "main") return [];
+      const { key, book, room, thread, title } = row;
+      return [{ key, book, room, thread, title, since: r.at ?? Date.now() }];
+    });
+  const seen = new Set<string>();
+  return [...here, ...(brief.dismissed ?? [])].filter((d) => {
+    if (seen.has(d.key) || out.has(d.key) || shown.has(d.key)) return false;
+    seen.add(d.key);
+    return true;
+  });
 }
 
 /** In the triage, the item after `at` that is still open (wrapping around); -1: none left. */
@@ -306,18 +472,100 @@ export function focusHere(
   return !!now && !!sent && now.keys === sent.keys && onScreen === key;
 }
 
+/** What needed you in a row: a later ask, or a new "voltou", brings it back (cameBack). */
+export const needOf = (
+  row: BriefNeed | BriefDone | BriefStuck | BriefSweep,
+): Pick<Receipt, "refs" | "back"> =>
+  "refs" in row
+    ? {
+        refs: [...row.refs],
+        ...("back" in row && row.back ? { back: row.back } : {}),
+      }
+    : {};
+
+/** One receipt for a batch ("Concluir todas", "Dispensar N"): it counts each row (doneToday), and each comes back on
+ *  its own (returnedKeys). */
+export const batchReceipt = (
+  kind: "batch" | "sweep",
+  title: string,
+  rows: readonly (BriefDone | BriefSweep)[],
+  did: Receipt["did"],
+  now = Date.now(),
+): Receipt => ({
+  key: `${kind}:${rows.length}:${now}`,
+  title,
+  did,
+  n: rows.length,
+  at: now,
+  rows: rows.map((row) => ({ key: row.key, ...needOf(row) })),
+});
+
+/** What you did with each of `keys`, one receipt a thread (a batch's row as its own). */
+export function receiptsOf(
+  receipts: readonly Receipt[],
+  keys: readonly string[],
+): Receipt[] {
+  const want = new Set(keys);
+  return receipts.flatMap((r): Receipt[] => {
+    if (!r.rows) return want.has(r.key) ? [r] : [];
+    const { did, at } = r;
+    return r.rows
+      .filter((row) => want.has(row.key))
+      .map((row) => ({
+        ...row,
+        title: "",
+        did,
+        ...(at === undefined ? {} : { at }),
+      }));
+  });
+}
+
+/** `receipts` without what you did with `keys`: a batch keeps, and counts, its other rows. */
+export function withoutReceipts(
+  receipts: readonly Receipt[],
+  keys: readonly string[],
+): Receipt[] {
+  const out = new Set(keys);
+  return receipts.flatMap((r) => {
+    if (!r.rows) return out.has(r.key) ? [] : [r];
+    const rows = r.rows.filter((row) => !out.has(row.key));
+    if (rows.length === r.rows.length) return [r];
+    return rows.length ? [{ ...r, n: rows.length, rows }] : [];
+  });
+}
+
+/** The rows of `keys` leave the summary, with what you did (`receipts`) in place of what you did with them before: a
+ *  thread that came back counts once. */
+export const leaveLocal = (
+  local: Pick<BriefLocal, "gone" | "receipts">,
+  keys: readonly string[],
+  receipts: readonly Receipt[],
+): Pick<BriefLocal, "gone" | "receipts"> => ({
+  gone: [...new Set([...local.gone, ...keys])],
+  receipts: [...withoutReceipts(local.receipts, keys), ...receipts],
+});
+
+/** The server refused what leaveLocal did: the rows are open again, with what you did with them `before` (receiptsOf). */
+export function putBackLocal(
+  local: Pick<BriefLocal, "gone" | "receipts">,
+  keys: readonly string[],
+  receipts: readonly Receipt[],
+  before: readonly Receipt[],
+): Pick<BriefLocal, "gone" | "receipts"> {
+  const refused = new Set(receipts.map((r) => r.key));
+  return {
+    gone: local.gone.filter((k) => !keys.includes(k)),
+    receipts: [...local.receipts.filter((r) => !refused.has(r.key)), ...before],
+  };
+}
+
 /** The summary's state once you settle an item in the triage, or change what you did with it: it is out of the queue,
  *  and its one receipt is the new one. */
 export function settleLocal(
   local: Pick<BriefLocal, "gone" | "receipts">,
   receipt: Receipt,
 ): Pick<BriefLocal, "gone" | "receipts"> {
-  return {
-    gone: local.gone.includes(receipt.key)
-      ? local.gone
-      : [...local.gone, receipt.key],
-    receipts: [...local.receipts.filter((r) => r.key !== receipt.key), receipt],
-  };
+  return leaveLocal(local, [receipt.key], [receipt]);
 }
 
 /** Back to what was there before a settle that the server refused: its earlier receipt, or open again. */
@@ -326,7 +574,7 @@ export function unsettleLocal(
   key: string,
   before: Receipt | null,
 ): Pick<BriefLocal, "gone" | "receipts"> {
-  const others = local.receipts.filter((r) => r.key !== key);
+  const others = withoutReceipts(local.receipts, [key]);
   return before
     ? { gone: local.gone, receipts: [...others, before] }
     : { gone: local.gone.filter((k) => k !== key), receipts: others };
@@ -379,11 +627,52 @@ export function briefKey(event: {
 export const stepRow = (at: number, count: number, key: "j" | "k") =>
   count ? Math.max(0, Math.min(count - 1, at + (key === "j" ? 1 : -1))) : -1;
 
-/** The summary's local state, per message (room:id), for this tab. */
+/** The summary's local state, per message (room:id), for this tab. What you did today (gone, receipts and the rest,
+ *  not the triage itself) is also kept on this device (localStorage), so "Feito hoje" survives a reload; only the
+ *  newest summary's. */
 const locals = new Map<string, BriefLocal>();
-export const briefLocal = (id: string) => locals.get(id) ?? emptyLocal();
-export const saveBriefLocal = (id: string, value: BriefLocal) =>
-  void locals.set(id, value);
+const STORE_KEY = "vb.smartBrief";
+type Stored = { id: string } & Pick<
+  BriefLocal,
+  "gone" | "receipts" | "answered" | "restored" | "endSeen"
+>;
+function stored(id: string): BriefLocal | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(STORE_KEY);
+    const got = raw ? (JSON.parse(raw) as Stored) : null;
+    if (!got || got.id !== id || !Array.isArray(got.gone)) return null;
+    const { id: _, ...rest } = got;
+    return { ...emptyLocal(), ...rest };
+  } catch {
+    return null;
+  }
+}
+export const briefLocal = (id: string) =>
+  locals.get(id) ?? stored(id) ?? emptyLocal();
+/** room:id → the message id: an older day's summary on screen never takes the newest one's place. */
+const msgOf = (id: string) => Number(id.slice(id.lastIndexOf(":") + 1)) || 0;
+export function saveBriefLocal(id: string, value: BriefLocal) {
+  locals.set(id, value);
+  const { gone, receipts, answered, restored, endSeen } = value;
+  try {
+    const raw = globalThis.localStorage?.getItem(STORE_KEY);
+    const was = raw ? (JSON.parse(raw) as { id?: unknown }).id : null;
+    if (typeof was === "string" && was !== id && msgOf(was) > msgOf(id)) return;
+    globalThis.localStorage?.setItem(
+      STORE_KEY,
+      JSON.stringify({
+        id,
+        gone,
+        receipts,
+        answered,
+        restored,
+        endSeen,
+      } satisfies Stored),
+    );
+  } catch {
+    // Storage blocked or full: this tab still has it.
+  }
+}
 /** The newest summary on screen takes the keys (an older day's stays still). */
 let newest = 0;
 export const claimKeys = (id: number) => void (newest = Math.max(newest, id));

@@ -56,8 +56,10 @@
         ...(target.args ? { args: target.args } : {}),
       },
       name: spec.title,
-      // Who made it (a room app), or the connection it comes from.
-      who: inRoom ? vb.name(message.author) : spec.meta.split(" · ")[0]!,
+      // Who uploaded it (a room app, as on the upload's card), or the connection it comes from.
+      who: inRoom
+        ? vb.name(file?.author ?? message.author)
+        : spec.meta.split(" · ")[0]!,
       fileId: file?.id,
     };
   });

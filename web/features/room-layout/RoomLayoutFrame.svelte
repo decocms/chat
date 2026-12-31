@@ -1,4 +1,9 @@
 <script lang="ts">
+  import { isThreadsBoxShortcut, threadsBox } from "./threadsBox";
+  import {
+    focusThreadsControl,
+    toggleThreadsKeepingFocus,
+  } from "./threadsFocus";
   import { tick, untrack } from "svelte";
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
@@ -49,25 +54,32 @@
   const threadsBar = $derived(!$view.mobile && !props.noSidebar);
   const closedBar = $derived(threadsBar && $view.sidebarCollapsed);
   const peeking = $derived(closedBar && $view.sidebarPeek);
+  // Beside the app shell's list, its box is this room's: its ◫ gives the room its width back (the pane's maximum).
+  // This room's effects run before the shell's: the kept choice is read first, or an old one would be written over it.
+  threadsBox.sync();
+  $effect(() => {
+    if (
+      props.noSidebar &&
+      !$view.mobile &&
+      $view.active &&
+      $threadsBox !== $view.sidebarCollapsed
+    )
+      untrack(() => owner.toggleSidebar());
+  });
   let sidebarCell = $state<HTMLElement>();
   const toggleButton = () =>
     root?.querySelector<HTMLElement>("[data-threads-toggle]") ?? null;
   function closePeek(focusToggle: boolean) {
     owner.unpeekSidebar("now");
-    if (focusToggle) toggleButton()?.focus({ preventScroll: true });
+    if (focusToggle) focusThreadsControl(toggleButton());
   }
   // ⌘\ (Ctrl+\) closes the bar or pins it open again; with the bar closed, "/" opens it on its search (the search's
   // own "/", ListTopBar, skips a field that is not drawn).
   function keys(event: KeyboardEvent) {
     if (event.defaultPrevented || !threadsBar || !$view.active) return;
-    if (
-      event.key === "\\" &&
-      (event.metaKey || event.ctrlKey) &&
-      !event.altKey &&
-      !event.shiftKey
-    ) {
+    if (isThreadsBoxShortcut(event)) {
       event.preventDefault();
-      owner.toggleSidebar();
+      toggleThreadsKeepingFocus(() => owner.toggleSidebar());
       return;
     }
     if (
@@ -151,6 +163,17 @@
       (props.stageOnly
         ? "hidden"
         : "w-96 justify-self-end border-l border-border"),
+  );
+  // Desktop: the chat scrolls under the top bar, which is glass (Gimenes and Pamela, deco.chat thread de6d4ae9, mock
+  // "B"). Only when nothing is between them: a banner or the thread's files keep the chat under themselves. The scroll
+  // length is the same both ways (the bar's height moves from the cell to its padding), so nothing moves on a change.
+  let attentionHeight = $state(0);
+  const under = $derived(
+    !$view.mobile &&
+      !props.stage &&
+      !focus &&
+      !props.overlayOpen &&
+      !attentionHeight,
   );
   // Another pane (or none) ends Expand: it belongs to the pane that asked for it.
   let focusedPane = $view.pane;
@@ -282,10 +305,12 @@
         data-threads-peek={peeking ? "" : undefined}
         aria-label={peeking ? props.labels.threads : undefined}
         class={[
-          "min-h-0 min-w-0 w-room-sidebar flex-col overflow-hidden overflow-x-clip bg-sidebar text-sidebar-foreground",
+          // A box under the top bar, as the side panel's card (SidePanelCard; Pamela, deco.chat thread a2bc8406, mock
+          // "sidebar-box"): the top bar runs over its column, and ◫ in its top row closes it.
+          "min-h-0 min-w-0 w-room-sidebar flex-col overflow-hidden overflow-x-clip rounded-xl border border-border bg-background text-sidebar-foreground",
           peeking
-            ? "z-40 col-start-1 col-end-3 row-start-2 row-end-6 mb-2 ml-px justify-self-start rounded-tr-xl rounded-bl-surface shadow-lg outline-1 outline-hairline animate-in duration-150 fade-in slide-in-from-left-2 motion-reduce:animate-none"
-            : "relative z-10 col-start-1 row-start-1 row-end-6 my-2 ml-px rounded-l-surface border-r border-border",
+            ? "z-40 col-start-1 col-end-3 row-start-2 row-end-6 mt-2 mb-4 ml-2 justify-self-start shadow-lg animate-in duration-150 fade-in slide-in-from-left-2 motion-reduce:animate-none"
+            : "relative z-10 col-start-1 row-start-2 row-end-6 mt-2 mr-2 mb-4 ml-2",
           closedBar && !peeking ? "hidden" : "flex",
           (focus || (staged && props.stageFull)) && "hidden!",
         ]}
@@ -320,6 +345,14 @@
         </div>
       </aside>
     {/if}
+    {#if !$view.mobile && props.noSidebar}<!-- Beside the app shell's list (the Inbox, a DM): the shell lays this room over
+         the list's column too (AppShell `data-list-beside`), so the top bar runs over the list's box; this keeps the box's
+         place (the shell's 273 px column and an 8 px gap) free under the bar, while the box is open (`data-list-open`). -->
+      <div
+        aria-hidden="true"
+        data-list-space
+        class="col-start-1 row-start-2 row-end-6 hidden w-[281px] in-data-list-open:block"
+      ></div>{/if}
     {#if closedBar && !peeking}<!-- B: the chat's left edge, 8 px, peeks too (the same wait, so the pointer on its way to the
          rail does not open it). -->
       <div
@@ -341,7 +374,7 @@
           // right and bottom (the left one falls outside the room and is cut; the list's border-r is that side), as a
           // room's surface and the desktop app have it (Pamela, deco.chat thread fec75e0e).
           props.noSidebar
-            ? "rounded-r-surface shadow-edge"
+            ? "rounded-r-surface shadow-edge in-data-list-beside:ml-px in-data-list-beside:rounded-surface"
             : "ml-px rounded-surface shadow-edge",
           split || props.overlayOpen || carded ? "col-end-4" : "col-end-3",
         ]}
@@ -351,14 +384,32 @@
       data-room-header
       class={[
         // data-quiet-bar: the panel's ✕ was just clicked; no hover until the pointer moves (RoomScene's closePanel).
-        "relative z-30 col-start-2 row-start-1 min-w-0 [[data-quiet-bar]_&]:pointer-events-none",
+        "relative z-30 row-start-1 min-w-0 [[data-quiet-bar]_&]:pointer-events-none",
+        // Desktop: over the threads box's column too (thread a2bc8406), and over the shell's list beside this room.
+        threadsBar
+          ? "col-start-1"
+          : $view.mobile
+            ? "col-start-2"
+            : "col-start-2 in-data-list-beside:col-start-1",
         $view.mobile
           ? "max-h-[20cqh] overflow-y-auto overscroll-contain border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3"
           : [
-              "mt-2 flex h-room-header items-center border-b border-border pr-3 pl-5",
+              "mt-2 flex h-room-header items-center border-b border-border pr-3",
+              // Glass, and solid where the browser has no blur. It clips the place's glow (PlacePill). The blur is on this
+              // cell: on a layer inside it, Chrome did not blur the chat.
+              "overflow-clip bg-background backdrop-blur-[18px] backdrop-saturate-180 supports-backdrop-filter:bg-background/62",
+              // A room switch: a layer of its own, or the chat's layer would be drawn over it. Solid and with no blur: the
+              // browser puts the blur on the layer, and it would blur the next room's bar.
+              "vt-room:bg-background vt-room:backdrop-filter-none vt-room:[view-transition-name:room-bar]",
+              // Inside the surface's edge (`ml-px`, data-room-surface); the content starts 20px from the frame.
+              threadsBar
+                ? "ml-px rounded-tl-surface pl-4.75"
+                : "pl-5 in-data-list-beside:ml-px in-data-list-beside:rounded-tl-surface in-data-list-beside:pl-4.75",
               // With the panel open the bar ends at the panel's column, its bottom border meeting the column's
               // divider (Valls, msg 444). Only one margin class at a time: two would leave it to the CSS order.
-              (props.overlayOpen || (carded && !split)) && "col-end-4",
+              props.overlayOpen || (carded && !split)
+                ? "col-end-4"
+                : "col-end-3",
               columned ? "mr-0" : "mr-2 rounded-tr-surface",
               (focus || (staged && props.stageFull)) && "hidden!",
             ],
@@ -388,6 +439,7 @@
       </div>{/if}
     <div
       bind:this={attention}
+      bind:offsetHeight={attentionHeight}
       inert={props.overlayOpen || ($view.mobile && !!$view.sheet)}
       data-room-attention
       class={[
@@ -412,7 +464,12 @@
         ? "hidden"
         : [
             // A column, so the timeline can sit at its foot (Chat.svelte, `mt-auto`): a short chat is next to the composer.
-            "col-start-2 row-start-4 flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain px-4",
+            "col-start-2 flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain px-4",
+            // Under the bar: scroll-padding is how far the bar covers it (chat-viewport/surface.ts `coveredTop`).
+            under
+              ? "row-start-1 row-end-5 mt-2 scroll-pt-room-header pt-room-header"
+              : "row-start-4",
+            under && !columned && !carded && "rounded-tr-surface",
             // Its own layer in a room switch, so the conversation lifts in (browser.viewTransition).
             "vt-room:[view-transition-name:room-chat]",
             // Full width as in Discord and Slack, with 24px gutters (16px on mobile) lined up with the composer and the cards above.

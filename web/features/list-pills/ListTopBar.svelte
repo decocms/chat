@@ -56,7 +56,8 @@
 
 <svelte:window onkeydown={slash} />
 
-<SidebarHeader class={cn("gap-1.5 md:px-3", className)}>
+<!-- In the threads box (thread a2bc8406): the box's own 8 px, no hairline under it. -->
+<SidebarHeader class={cn("gap-1.5 md:mt-0 md:h-8 md:border-b-0", className)}>
   <div data-list-top-bar class="flex min-w-0 flex-1 items-center gap-1.5">
     <RoomSearchField
       {value}

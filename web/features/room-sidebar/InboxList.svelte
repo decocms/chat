@@ -80,12 +80,15 @@
     onmenu,
     menuThread,
     action,
+    roomIcon,
     most,
   }: {
     /** Draw at most this many rows: a picture of the list's first screen (room-shell/ThreadsPreview). */
     most?: number;
     /** The bar's + (Sidebar: Nova thread in this room), after the search; on a phone (`true`), the home's floating +. */
     action?: Snippet<[boolean?]>;
+    /** The room's icon URL: the rows' 50/50 icon (ThreadRow `tile`). */
+    roomIcon?: string;
     room: Room;
     scopedForYou?: ScopedForYou;
     thread: string;
@@ -648,6 +651,7 @@
                     {draft}
                     {ask}
                     {lang}
+                    tile={{ title: room.book.title, icon: roomIcon ?? null }}
                     data-inbox-waiting={ask?.kind}
                     badge={row.done
                       ? null

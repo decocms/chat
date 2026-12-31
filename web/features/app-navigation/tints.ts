@@ -25,6 +25,14 @@ export function tintDot(tint: RoomTint): string {
   }
 }
 
+/** The text on a room color, for AA contrast (axe in `test:application:ci`): white only on purple, the one room color
+ *  dark enough for it; dark on the others, where white is 1.8:1 (yellow) to 3.8:1 (blue). An idea of "Ícone da sala"
+ *  (rooms/IconIdeaTile.svelte, rooms/images.ts). */
+export function tintInk(tint: RoomTint): string {
+  if (tint === null) return "text-foreground";
+  return tint === "purple" ? "text-room-tint-foreground" : "text-room-tint-ink";
+}
+
 /** The color's name, in Portuguese; the caller translates it. */
 export function tintName(tint: RoomTint): string {
   switch (tint) {
@@ -76,3 +84,50 @@ export function tintText(tint: RoomTint): string {
 /** A stored tint, if it is one the app knows; anything else is no color. */
 export const knownTint = (raw: string | null | undefined): RoomTint =>
   (TINTS as readonly string[]).includes(raw ?? "") ? (raw as RoomTint) : null;
+
+/** The top bar's place pill (room-shell/PlacePill.svelte; Pamela, deco.chat thread a2bc8406, mock "sidebar-box"):
+ *  a ring of the place's color at half around its icon, and that color as a soft glow in the bar around it (thread
+ *  de6d4ae9, mock "B"; it was a 14% wash behind the pill). No color: no ring and no glow. */
+export function placePill(tint: RoomTint): {
+  glow: string;
+  ring: string;
+} {
+  switch (tint) {
+    case null:
+      return { glow: "", ring: "" };
+    case "blue":
+      return {
+        glow: "from-room-tint-blue/24",
+        ring: "outline-2 outline-room-tint-blue/50",
+      };
+    case "green":
+      return {
+        glow: "from-room-tint-green/24",
+        ring: "outline-2 outline-room-tint-green/50",
+      };
+    case "yellow":
+      return {
+        glow: "from-room-tint-yellow/24",
+        ring: "outline-2 outline-room-tint-yellow/50",
+      };
+    case "orange":
+      return {
+        glow: "from-room-tint-orange/24",
+        ring: "outline-2 outline-room-tint-orange/50",
+      };
+    case "pink":
+      return {
+        glow: "from-room-tint-pink/24",
+        ring: "outline-2 outline-room-tint-pink/50",
+      };
+    case "purple":
+      return {
+        glow: "from-room-tint-purple/24",
+        ring: "outline-2 outline-room-tint-purple/50",
+      };
+    default: {
+      const unknown: never = tint;
+      return unknown;
+    }
+  }
+}

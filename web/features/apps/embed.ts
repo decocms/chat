@@ -105,13 +105,13 @@ export function mountChatApp(options: {
         requests
           .run((signal) => api.file(fileId, signal), APP_FILE_TIMEOUT)
           .catch(membershipError),
-      call: async (cid, tool, args) => {
+      call: async (cid, tool, args, studio) => {
         const result = await appDocumentAction(
           current,
           () => bridge,
           () =>
             requests
-              .run((signal) => api.call(cid, tool, args, signal))
+              .run((signal) => api.call(cid, tool, args, signal, studio))
               .catch(membershipError),
         );
         if (!result.ok || !documentCurrent())

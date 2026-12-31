@@ -34,8 +34,9 @@ type El = {
 };
 
 /**
- * The app that a message's card opens, when the card has the shape of appOpenCard (also the messages app_open posted
- * before this test existed). Null for any other card.
+ * The app that a message's card opens, when the card is exactly what appOpenCard writes: its shape, its muted meta line
+ * and its "Abrir <title>" label (also the messages app_open posted before this test existed). Null for any other card,
+ * also an agent's own card with one button to an app: its text must stay.
  */
 export function appOpenCardOf(
   card: string | null | undefined,
@@ -63,11 +64,14 @@ export function appOpenCardOf(
     const url = link?.props?.url;
     if (
       link?.type !== "LinkButton" ||
+      text.props?.style !== "muted" ||
       typeof title !== "string" ||
       !title ||
       typeof meta !== "string" ||
       typeof url !== "string" ||
-      !url.startsWith("#app:")
+      !url.startsWith("#app:") ||
+      link.props?.label !== `Abrir ${title}` ||
+      !/ · app (da sala|de \S.*)$/.test(meta)
     )
       return null;
     return { title, meta, url };

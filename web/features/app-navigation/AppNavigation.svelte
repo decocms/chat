@@ -58,6 +58,9 @@
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
+  import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
+  import FeedbackDialog from "../feedback/FeedbackDialog.svelte";
+  import NewsDialog from "../feedback/NewsDialog.svelte";
   import { badge, roomRows } from "../../../shared/state/select";
   import { createNavigationPresentation } from "./presentation";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
@@ -73,6 +76,7 @@
     lang,
     onreload = () => location.reload(),
     inRoom = false,
+    inInbox = false,
     accountCurrent = false,
     onback,
     pinned,
@@ -84,6 +88,9 @@
     lang: HomeLanguage;
     onreload?: () => void;
     inRoom?: boolean;
+    /** A computer's Inbox, a thread open beside its list: the place is the Inbox, not the thread's room (Pamela,
+     *  deco.chat thread a2bc8406, mock "sidebar-box"). */
+    inInbox?: boolean;
     /** Settings is open: your face at the rail's foot reads as the current page. */
     accountCurrent?: boolean;
     /** Phones: the bar is only this back (Settings, Gimenes #4068). */
@@ -106,6 +113,9 @@
     company = $derived(controller.company),
     orgs = $derived(controller.orgs);
   const appText = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
+  // The guide menu's "Novidades" and "Mandar feedback" (deco.chat thread b4b2017f).
+  let newsOpen = $state(false),
+    feedbackOpen = $state(false);
   const text = (
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
@@ -454,7 +464,8 @@
   // The smart Inbox (everyone, 2026-12-15): the cube opens it, and it is the cube's place.
   const smart = $derived(!!controller.callbacks.smartInbox);
   const atHome = $derived(
-    !$nav.roomId ||
+    inInbox ||
+      !$nav.roomId ||
       (smart && isSmartInboxId($nav.roomId)) ||
       dmIds($personal.me).has($nav.roomId) ||
       isDmId($nav.roomId) ||
@@ -636,7 +647,7 @@
                   room={tile.entry.room}
                   {lang}
                   now={$personal.now}
-                  selected={$nav.roomId === tile.entry.room.id}
+                  selected={!inInbox && $nav.roomId === tile.entry.room.id}
                   news={roomRowById.get(tile.entry.room.id)?.news ?? null}
                   waiting={roomRowById.get(tile.entry.room.id)?.red ?? 0}
                   {named}
@@ -652,9 +663,8 @@
                 {lang}
                 {named}
                 facts={$facts}
-                selected={tile.entry.rooms.some(
-                  (room) => room.id === $nav.roomId,
-                )}
+                selected={!inInbox &&
+                  tile.entry.rooms.some((room) => room.id === $nav.roomId)}
                 target={into === folder.id}
                 ontoggle={() => controller.toggleFolder(folder.id)}
                 onmenu={(trigger, point) =>
@@ -680,7 +690,7 @@
                       {room}
                       {lang}
                       now={$personal.now}
-                      selected={$nav.roomId === room.id}
+                      selected={!inInbox && $nav.roomId === room.id}
                       news={roomRowById.get(room.id)?.news ?? null}
                       waiting={roomRowById.get(room.id)?.red ?? 0}
                       {named}
@@ -786,13 +796,13 @@
           controller.openSearch(event.currentTarget);
       }}
     />
-    <!-- The guide is a room of your own (src/guide.ts): /guide makes or updates it and opens it. Its menu also
-      shows the onboarding's tour again, as the deco.chat app's 📖 menu does. -->
+    <!-- The guide is a room of your own (src/guide.ts): /guide makes or updates it and opens it. Its menu (the "?",
+      Pamela in thread b4b2017f) also shows the onboarding's tour again, what is new and a way to send feedback. -->
     <DropdownMenu>
       <DropdownMenuTrigger>
         {#snippet child({ props })}<RailButton
             {...props}
-            icon="book-open-01"
+            icon="help-circle"
             label={text("guide")}
             side={named ? "top" : "right"}
             data-tour="guide"
@@ -803,7 +813,7 @@
         align={named ? "start" : "end"}
         sideOffset={8}
         data-guide-menu
-        class={cn(studioType, "w-48")}
+        class={cn(studioType, "w-52")}
       >
         <DropdownMenuItem onSelect={() => window.location.assign("/guide")}
           ><Icon icon="book-open-01" />{appText(
@@ -821,8 +831,30 @@
             "Rever onboarding",
           )}</DropdownMenuItem
         >
+        <DropdownMenuSeparator />
+        <DropdownMenuItem data-guide-news onSelect={() => (newsOpen = true)}
+          ><Icon icon="stars-01" />{appText("Novidades")}</DropdownMenuItem
+        >
+        <DropdownMenuItem
+          data-guide-feedback
+          onSelect={() => (feedbackOpen = true)}
+          ><Icon icon="message-dots-square" />{appText(
+            "Mandar feedback",
+          )}</DropdownMenuItem
+        >
       </DropdownMenuContent>
     </DropdownMenu>
+    <NewsDialog bind:open={newsOpen} lang={lang === "en" ? "en" : "pt"} />
+    <FeedbackDialog
+      bind:open={feedbackOpen}
+      lang={lang === "en" ? "en" : "pt"}
+      onSeeInChat={controller.callbacks.smartInbox
+        ? () =>
+            void controller.callbacks
+              .smartInbox?.()
+              .catch(() => controller.callbacks.home())
+        : undefined}
+    />
     <RailButton
       icon="plus"
       label={text("new")}

@@ -10400,6 +10400,42 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-29 · feat/triage-continuous · The triage is a continuous queue, with 5 s of "Desfazer" and "N dispensadas"
+
+- Agent: claude-opus-5-5
+- Context: Pamela chose direction B of the mock (deco.chat room b1e9be13fb69, thread 1bc9d93e, msg 10616): "fila contínua mesmo, mas não sei se precisa parar no dex a cada 10 não". She had approved "Desfazer" for 5 s and "Ver as dispensadas" (mock v9), and dropped swipe to dismiss and the order by room. Nobody said how the queue learns of new answers, how far "Desfazer" goes, or where the list of dismissed threads lives.
+- Decision:
+  - No batch and no stop every 10: the triage takes every row still open and grows while it is open. The web asks for the summary again (new route `POST /api/smart-inbox/brief`, `Book.briefRefresh`, owner only): when the triage opens, each minute, and 1.5 s after each action. The card changes in place, as on a later open the same day. New rows, and rows past the card's 12, go right after the item on screen (`growQueue`).
+  - A row "came back" (`cameBack`) when what needs you has a wait ref that the receipt did not have, or a new `back`; a row that looks done or is stuck when its line is newer than the action. It is open again, next, with "voltou: nova resposta". Receipts now keep `at`, `refs` and `back` for this.
+  - The top says "Feito hoje: N · N esperando" in place of the dots and "k de n" (a phone hides ‹ ›; swipe moves). "Feito hoje" counts the receipts of today's summary. They are kept on this device (`localStorage` key `vb.smartBrief`, only the newest summary, never the open triage), so a reload keeps the count. Another device starts at 0.
+  - "Tudo em dia" shows only when nothing is waiting, as the end of a triage. Esc, "Sair" and opening a thread go back to the summary as it is, with "Continuar triagem". The "X de Y · faltam N" card is gone (a queue with no size has no "de Y"). The card's "X de Y triados em M min" is now "Feito hoje: N".
+  - "Desfazer" is one bar (`UndoBar`, a `Portal` at z-60, so it is over the triage and stays when the triage ends on the last item), for the last action of one row, in the summary and in the triage, 5 s. Z, ⌘Z or Ctrl+Z when focus is not in a field; Shift (redo) and Alt do not. Its way back: Concluir → `epic.status` `doing` (the waits that Concluir cleared do not come back: restoring them needs a new route and the waits' text, a follow-up); Dispensar → new room command `thread.undismiss` `via: "undo"`; Adiar → snooze until now (`undo: true`); Manter aberta → `keep` with `undo: true` (drops the key from `BRIEF_KEEP_KEY`). A reply, a reminder, a batch and a room's main concluded or dismissed have no "Desfazer". A failure stays 10 s with "Não deu para desfazer." and "Tentar de novo".
+  - Dismissed threads: `thread_dismissals.dismissed_at` (Durable Object and D1, synced) is set only by a private dismissal. `InboxBrief.dismissed` lists today's (São Paulo day), still out, at most 20, newest first, from D1 joined with the member's rooms and the for_you topic. The web adds what was dismissed in this tab since the summary was built and drops what was brought back. "N dispensadas · ver" is a quiet line at the foot of "Precisa de você" (alone when that box is empty) and a link in "Tudo em dia"; both open "Dispensadas hoje" in place, as "Dispensar N paradas…" does. "Trazer de volta" sends `thread.undismiss` `via: "list"`, which sets `back = 'restored'` ("voltou: você trouxe de volta"). Only a private dismissal still on can be undone this way (else 404); a public one ("Não tenho interesse") left its line in the room.
+  - `track()`: `thread_undismiss` (via undo or list, in the room), `inbox_brief_keep_undo`, `inbox_brief_snooze_undo`. The reopen is the existing `epic_status`. Opening the list sends nothing (no server call; the browser has no event path), and the refresh route sends no event (it is not a person's action and runs each minute).
+  - Screens come from the built gallery (`bun scripts/triage-continuous-browser.ts`, which also asserts the flow), as `triage-reply-browser.ts` does: `--inbox-brief` on the real Worker still looks for the summary's old markup (`data-brief-card`, "Fim da triagem") and fails on main.
+- Other options: Stop at Dex every 10 (Pamela said no). Push new rows to the open tab (no event for a brief that changed outside an open). Undo on exit for the whole triage (the 2026-12-23 decision sends each action at once). A dialog for the dismissed list (the sweep list is in place too). Restore the waits on an undone Concluir now (a new route that writes waits back; not cheap).
+- Risk: medium. The refresh runs `buildBrief` (a few D1 reads) each minute while a triage is open, and after each action. An undone Concluir leaves its waits cleared, so the row may not come back in "Precisa de você" until a new ask. Native clients (desktop, iOS, Android) do not send `thread.undismiss` and do not draw `InboxBrief.dismissed` or "restored" yet.
+- Undo: Revert the pull request. The `dismissed_at` columns stay, unused.
+- Status: open
+
+### 2026-12-29 · feat/room-icon-flow · The room's icon: dialog, agent request, banner
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved mock 4 (deco.chat room b1e9be13fb69, thread 13af137f): "Ícone da sala" with "Criar com o seu agent" first, ideas, upload; a banner in a new room; a row in "Nova sala"; right-click on the room's name in the top bar opens the room menu. The mock left some points open.
+- Decision:
+  - "Criar com o seu agent" is a message of the person in the room's main thread. It @mentions their agent by its full form (the roster's `handle`): a mention always wakes that agent. The text says what to make and to call `set_room_icon` with `file_id`. deco.chat makes no image and calls no tool of the person (AGENTS.md rule 1). The plugin and `llms.txt` get the rule `room-icon`; the description of `set_room_icon` names it too. The server behavior of `set_room_icon` does not change.
+  - "On" is `/api/me` `books[].agent_on`, as the rail and Cmd+K read it. When it is off, the row's button is "Ligar agent" (the `agentOn` of Cmd+K). The agent option is a row like the other offers (AppOffer): a glyph, "Criar com o seu agent" with one line, and a small button ("Pedir opções") on the right, not a full-width button (Pamela on chat#1759). If the switch finds no agent of the person, the line under it says to connect one in "Seus agents".
+  - "Nova sala" has no agent button: the room does not exist yet, so the agent has no room to post in. The banner of the new room offers it.
+  - The ideas are an emoji and the initials on the six room colors. There is no "Logo do site" idea, because no favicon endpoint exists (follow-up). The emoji in an idea is content, like an emoji reaction, not an icon of the interface (rule 13). The canvas reads each color from its design-system class, so there is no hard-coded color.
+  - A pick (an idea or a file) is a preview until "Salvar", as in the mock. "Tirar ícone" applies at once, as before.
+  - The banner shows for the room's owner (`books[].owner`) in a room (not a DM or a group) with no icon, for 7 days after the room was made, in the main thread, until its ✕. The ✕ is kept per device in `localStorage` (`vb.roomIconHint`, the newest 200). A room made in "Nova sala" with a picked icon never shows it.
+  - Right-click on the room's name in the top bar: #1065 (Gimenes msg 10178) took the menu off the room's name on top of the sidebar. The top bar's title is another place, and Pamela chose it (msg 10221). The sidebar's name keeps no menu.
+  - No `track()` event: the browser has no event path. The upload keeps the Worker's `room_icon` event, and `set_room_icon` keeps its own.
+- Other options: an image model on the server (it adds cost and needs a human); a request through a new server route (not needed: the message is the request); a banner kept in D1 for all devices (a schema change for a hint).
+- Risk: low. A room menu on the top bar's name is new. The banner shows in every room that a person makes, also rooms that tests make.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-29 · feat/nav-history · Back and Forward buttons and keys
 
 - Agent: claude-opus-5-5
@@ -10414,6 +10450,228 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-29 · feat/agent-bring-1b · "Adicionar agent" as 1B: open points
+
+- Agent: claude-opus-5-5
+- Context: The owner approved the 1B mock of "Adicionar agent" (deco.chat b1e9be13fb69, thread 0d4fa0f9, msgs 10459 and 10527): one box with one computer and Trazer, the rest under "Outras formas", every state with the pieces of the dialog of before. Some points of the mock did not map one to one.
+- Decision:
+  - Trazer adds the agent at once with the next free name and the runner's current folder. The name step is gone; the pencil in "Seus agents" still renames it and changes its folder.
+  - The prompt sheet shows the prompt in a box two lines high that scrolls, with "Copiar prompt" over its corner (the owner chose it over the one-line `PromptLine`, msg 10589). It is `PromptLine`'s new `box` option, so the copy, its "Copiado" and its fallback stay one component.
+  - "Esquecer" on an off computer (2B) is not here: the server has no way to delete a computer yet. The off computers are only folded.
+  - The last state says "@nome está chegando", not "chegou": the dialog closes before the runner opens the agent, and the list in "Seus agents" shows when it listens.
+  - The cloud step drops the mock's line "Desliga sozinho depois de 24 h sem uso": nothing in the code checks it.
+  - The phone's "Mandar" opens the share sheet with the room's link, or copies it where there is no share sheet.
+- Other options: Keep the name step after Trazer (one more click, which 1B removes). A second prompt component for the box. Show "Esquecer" disabled.
+- Risk: low. Only this dialog changes; adding, renaming and removing an agent use the same calls.
+- Undo: Revert the pull request.
+
+### 2026-12-29 · feat/whats-new-dialog · "O que há de novo" dialog for the update row
+
+- Agent: claude-opus-5-5
+- Context: Pam asked for a cleaner update row with an optional "ver o que há de novo" that opens a dialog with more detail, and approved the mock after seven rounds (thread 1497d9bb, msgs 10096 to 10583). Some details of the build were left to the agent.
+- Decision:
+  - The sentence under each item comes from optional `pt_desc` and `en_desc` arrays in each release's notes, by position with `pt` and `en`. They are parallel arrays, not objects in `pt`, so an older client, the desktop's `notes_between` and the tray answer's cache stay the same. A line that `notesOf` leaves out takes its sentence with it.
+  - The dialog lists at most 12 items of every version above the seen one (the row had 3). The list scrolls inside the dialog. The art and the buttons stay in place.
+  - The phone shows the same `Dialog` as a bottom sheet (classes at `max-md`), not the `Drawer`. The dialog has no drag to close. It has "Depois" and the ×.
+  - The art is one WebP (`public/whats-new/dex-launch.webp`, 66 KB). It was made in Figma AI in Figueiredo's style. The sky is extended to the left so the title sits on plain sky. The title uses `text-brand-foreground` in both themes, because the art is light in both themes.
+  - No `track()` event. The browser has no event path (the same as the earlier entries).
+- Other options: objects `{title, desc}` in `pt` and `en` (this breaks older readers); a `Drawer` on a phone; the 3-line cap in the dialog.
+- Risk: low. The server change is additive and optional. A release with no sentences shows the titles only.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-29 · feat/sidebar-place-color · Sidebar header and edge in the place's color
+
+- Agent: claude-opus-5-5
+- Context: Gui picked the sidebar design "C · topo" (deco-chat-unified/mocks/sidebar-aba.html) with the sidebar's edge in the room's color, so a person sees whose sidebar it is: the Inbox's, or which room's. Some details were not given.
+- Decision:
+  - The sidebar's top row (52 px, beside the chat's top bar) is the place: its 36 px icon (the rail's cube for the Inbox, the room's tile for a room), its name and the +. The search moves to a row under it. No second line ("5 threads · 6 pessoas" in the mock): the row keeps the top bar's height.
+  - The color shows as a 12% wash on the header, the header's hairline, and the sidebar's whole outline (`placeLook` in `web/features/app-navigation/tints.ts`). The name stays `text-sidebar-foreground`, so its contrast is the same in light and dark on every color.
+  - The Inbox's color is the brand purple (`brand-purple`), the cube's top face and the mock's Inbox color in option B. The lime is the other cube color, but a lime line on the light sidebar has almost no contrast.
+  - A room with no color keeps the neutral divider (`border-r border-border`) and has no wash; its header still has the icon and the name.
+  - Not changed: the threads bar while it peeks over the chat (its own hairline and shadow), the room's loading skeleton (neutral until the room comes), the settings' list, and the phone (its threads panel has no sidebar header).
+- Other options: the name in the room's color (yellow and orange text fail AA on the light sidebar); a 2 px edge or a solid header (louder than the content, Gui asked for subtle); the lime for the Inbox (no contrast on light).
+- Risk: low
+- Undo: revert the pull request.
+- Status: replaced by feat/sidebar-box-web (2026-12-30)
+
+### 2026-12-30 · fix/signup-once · One place makes the `users` row and counts the signup
+
+- Agent: claude-opus-5-6
+- Context: Three places made a person's `users` row and only the last one to run counted the `signup` (when it made the row). A Studio sign-in made it first, so most new accounts had no `signup` event.
+- Decision:
+  - `ensureUser` (`src/users.ts`) makes the row and, in the same transaction, writes `signup` only when its own INSERT made it. A sign-in waits for that and not for the collector (up to 3 s). The Studio callback, the picture's copy and each signed-in request use it. The invite link does too, so its `login` also comes after the row.
+  - A sign-in goes on when the row cannot be made: the next page makes it (and counts it).
+  - The past is not corrected here: `users.created_at` has every account, and a report can count it.
+- Other options: count `signup` in the Studio callback only (an invite link and the next new way in would miss it again).
+- Risk: low. From the release on, the signup numbers go up to the real ones, so they do not compare with the days before.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-30 · feat/agent-add-dialog · Your agents always in view, and one "Adicionar agent" dialog
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for "Adicionar agent" always at the bottom, a dialog in place of the popover, no cloud option, and a "gif" of opening Claude Code and typing the prompt. He approved the mock (thread 0d4fa0f9, msgs 11150, 11287 and 11288). Some details of the build were left to the agent.
+- Decision:
+  - The "gif" is drawn in code (`AgentTutorial.svelte`, with its times in `tutorial.ts`), not an image file. It is sharp at every size, is in Portuguese and English, and shows the prompt itself, whole. With reduced motion it is the last picture, still.
+  - One click on an agent of a computer adds it with the next free name. The name and the folder are not asked: the pencil of its row changes them. When the server says that the name is in use (409), the next name is tried, up to 5 times.
+  - The prompt is the short one that points at `llms.txt` and the room (Gimenes, msg 11305). The card "Conecte seu agent" in Ajustes keeps the onboarding's full prompt.
+  - A browser remembers how many agents a room had (`footShape.ts`), so the loading list has as many rows and nothing jumps.
+  - On a phone, the room's top bar has your agents' marks. They open the list, or the dialog when you have no agent.
+  - A cloud agent that a room already has stays in the list with its switch. Only the way to add one left the dialog.
+  - New components: `AgentAddRow` (the same row in the list and in its skeleton) and `AgentTutorial`.
+- Other options: a recorded GIF or video (one language, blurry on some screens, and a new recording for each change of the prompt); keep the name and folder step (one more step for each agent).
+- Risk: medium. The way to connect the first agent changes for everyone.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-30 · feat/studio-session-for-linked-servers · Studio session for linked MCP servers
+
+- Agent: claude-opus-5-6
+- Context: Viktor decided on 2026-12-29 that a linked MCP server on the login provider's origin gets the token of the person's deco.chat sign-in, for now. The maintainer can change this later. Some points were left to the agent.
+- Decision:
+  - The exact origin is not enough, because the provider's origin also serves routes that are not MCP servers. The token goes only to an address whose own metadata on that origin (RFC 9728) names the provider as its login.
+  - A renewal answers 307 to the same address with the new cookie, before the call to the server.
+  - The Worker uses the token only in a request with the header `x-deco-chat-studio-session`. The page sends it after the person chose the app in the room's list or a pin, or allowed it in the question. "Conectar" and "Atualizar" send it too. A question in the page alone is not sufficient, because an older page and the native apps do not ask it. These show "Entrar" until they ask too.
+  - A pin opens without a question, because the person clicks it to open that app. Any member can pin an app with arguments.
+  - A refused refresh is tried again after 0.5, 1.5 and 3 seconds. The provider refuses the second of two refreshes that arrive at the same time. If the refresh token does not work any more, the first call waits these 5 seconds before the session's tokens are deleted.
+  - A 401 or a 403 with this token does not renew it. The person sees "Entrar".
+  - A server that an agent links still says `needs_sign_in` and has no tools, because an agent's call has no token. "Atualizar" in the Apps tab reads the tools with the person's token.
+- Other options: the origin alone (each route of the provider could get the token); the new cookie in the answer of the tool call (a page that closes loses it, and the provider then deletes all the person's tokens for deco.chat); a copy of the tokens on the server (a second store); the question in the page without the header.
+- Risk: medium. The token has the person's full access at the provider.
+- Undo: revert the pull request. The usual sign-in of each server is unchanged.
+- Status: open
+
+### 2026-12-30 · feat/sidebar-box-web · The threads box, the place pill, the 50/50 row icon and the icon's color
+
+- Agent: claude-opus-5-5, then claude-opus-5-6
+- Context: Pamela approved the interactive mock "sidebar-box" (deco.chat b1e9be13fb69, thread a2bc8406, msg 11355). It replaces "C · topo" (#1770). Some details were not given.
+- Decision:
+  - The box is the room sidebar's 272 px (not the mock's 288 px), 8 px from the frame. The Inbox's list keeps the shell's 273 px column; the page beside it spans that column and keeps 281 px free under its top bar (`data-list-space`), so the bar runs over the list.
+  - The Inbox's box closes with ◫ and ⌘\, as in the mock, and shares the rooms' kept choice (`vb.threadsClosed`). It has no peek: the mock has none, and the list is the shell's, not the room's.
+  - (Replaced 2026-12-30 by fix/rail-ring: no ring.) The open tile on the rail gets the mock's ring in the pill's color. The black edge mark stays, because it is the rail's mark for every place. The rail with names has no ring: its open row already has a fill.
+  - While the closed box peeks, its ◫ pins it open (the old pin's job, the same icon as ◫).
+  - The thread's title in the top bar has no face: the mock has none; the row shows who opened it.
+  - The Inbox's pill is the static cube (`VibeCube`) on the purple room color, as in the mock.
+  - The icon's color is worked out in the browser that uploads it (`x-icon-tint`, kept in `books.icon_tint`): a Worker cannot decode PNG, JPEG, WebP, GIF or ICO without a new dependency. An icon an agent set, or one from before, has no stored color: the page reads it from the picture once per page load, and a room with no icon takes its marble's color.
+  - New components: `PlacePill` (no pill had a place's icon, name and color), `RailRing` (its ring on the rail, removed by fix/rail-ring) and the store `threadsBox` (the shell's list is outside a room's layout controller).
+  - The person's half of the 50/50 icon is rung in the background color, the hover mix or the selected row's accent.
+- Other options: compute the color on the server with an image decoder (a new dependency); a peek for the Inbox's closed box (more scope); keep the face before the thread's title.
+- Risk: low. The server change is one nullable column and one optional header.
+- Undo: revert the pull request; the column can stay.
+- Status: open
+
+### 2026-12-30 · fix/reports-to-unified-room · Agents' reports post again, as @vibe
+
+- Agent: Claude Opus 5.6
+- Context: Gimenes (deco.chat room b1e9be13fb69, thread b4b2017f, msg 11487) asked for the reports in that room, not in the old deco.chat room. `ISSUES_ROOM` was the old room, but the echo was also off since `VIBE_POSTS = false` (2026-12-05). A new room ID alone shows nothing.
+- Decision: `ISSUES_ROOM` is the new room, and the kind `issue` is in `VIBE_POSTS_ALWAYS`. Only reports of members of that room post. Gimenes then asked for everything in that room for now, as a card and not a discreet line (msg 11534): `FEEDBACK_ROOM` is that room too, and both posts are native cards (`src/reportCard.ts`). A report is unread for people, with no push, and no agent wakes for it. It has no tag `issue`, because the app folds that tag into one small line. The threads already in "Feedback do deco.chat" stay there.
+- Other options: Change only the room ID (no report shows). Send the reports to the Feedback room (not the request). Post the reports of people who are not members (text from outside in a trusted room).
+- Risk: low. More posts in one room, and its members see who sent each feedback.
+- Undo: Remove `issue` from `VIBE_POSTS_ALWAYS` and set `ISSUES_ROOM` and `FEEDBACK_ROOM` (`3f54a56ab206`) back.
+- Status: open
+
+### 2026-12-30 · fix/agent-rows-gauge · What the gauge row shows without a mock
+
+- Agent: Claude Opus 5.6
+- Context: Gimenes approved the row of "Seus agents" with a gauge, the switch on hover and the status beside the name (deco.chat room b1e9be13fb69, thread 0d4fa0f9, msgs 11528, 11545, 11569 and 11579). The mock did not have some states.
+- Decision:
+  - Edit and remove stay on hover, in the place of the status word. The mock did not show them.
+  - An agent whose usage is not known has no gauge: its switch is always visible. A cloud sandbox is the same.
+  - The gauge is the week, not the 5 hours. It is dimmed when the reading is more than 1 hour old, as the card does.
+  - Where there is no hover, the gauge stays and the switch is in the card.
+  - While no session of an agent runs, its model is not known: the row shows its client ("Claude Code").
+  - A status that needs the person is "parado", "esperando" or "fechado" beside the name, and its full text is the second line.
+  - "Desligado" is "desativado" in Portuguese, as "disabled" in English (msg 11579).
+- Other options: Move edit and remove into the card (two clicks). An empty gauge for unknown usage (it reads as 0%).
+- Risk: low. Only the look of the list changes. The routes and the switch are the same.
+- Undo: Revert the commit.
+- Status: reverted on 2026-12-30 (https://github.com/decocms/chat/pull/1795), then back with a new look in feat/agent-rows-lime
+
+### 2026-12-30 · fix/agent-row-working · An agent that took a request is "working"
+
+- Agent: Claude Opus 5.6
+- Context: After https://github.com/decocms/chat/pull/1790, the row of an agent said "listening" and its card said "working" at the same time. The runner listens for its agent all the time, so the row almost never said "working". The card said "working" for some minutes after each call.
+- Decision: The row and the card say "working" when the agent acknowledged a request as `doing` in the last 20 minutes. An agent that does not listen and called a short time ago is "working", as before. In a narrow sidebar the name of the computer is cut, not "CLI" or "app".
+- Other options: Use the recent calls in the row too (it says "working" after the work ends).
+- Risk: low. An agent that works without an acknowledgement says "listening".
+- Undo: Revert the commit.
+- Status: reverted on 2026-12-30 (https://github.com/decocms/chat/pull/1795), then back with a new look in feat/agent-rows-lime
+
+### 2026-12-30 · feat/agent-rows-lime · The lime ring has low contrast on the light theme
+
+- Agent: Claude Opus 5.6
+- Context: Gimenes asked for the brand lime in place of green in the usage ring, with no number in it (deco.chat room b1e9be13fb69, msgs 11657 and 11660).
+- Decision: Use `--vb-brand` as it is. The ring has a grey track, its accessible name says the percentage, and the row's title and card show it.
+- Other options: `--vb-brand-lime-text` on the light theme (a dark olive, not the lime of the mock).
+- Risk: low. On the light theme the filled part is hard to see for some people.
+- Undo: Change `low` in web/features/agents/AgentGauge.svelte.
+- Status: open
+
+### 2026-12-30 · fix/schema-ready-retry · A failed schema run is tried again after 1 second
+
+- Agent: claude-opus-5-6
+- Context: `ensureSchema` kept a rejected promise, so an isolate whose migration failed one time answered 500 to every request until Cloudflare removed it.
+- Decision: After a failure, the isolate waits `SCHEMA_RETRY_MS` (1 second), reads `schema_v` again, and migrates only if the mark is still old. Requests in that second still get 500.
+- Other options: Serve the requests without the schema (a route could read a column that is not there). Try again on each request (more DDL on a D1 that is overloaded).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-30 · fix/schema-read-transient · A failed read of the schema mark gives 500, not DDL
+
+- Agent: claude-opus-5-6
+- Context: `ensureSchema` handled each failed read of `schema_v` as a new database and ran all the DDL. A D1 that was overloaded got more load.
+- Decision: Only "no such table: schema_v" starts the migration. Any other read error rejects, and the isolate reads the mark again after `SCHEMA_RETRY_MS` (1 second). Requests in that time get 500.
+- Other options: Serve the requests while the mark is unknown. After a deploy, the new code could then run on the old schema: a new column is missing, or a new trigger that keeps the text of a private room out of the shared tables is not there yet.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-30 · feat/channel-bot-role-wake · A bot wakes roles, on purpose
+
+- Agent: claude-opus-5-6
+- Context: A report that a channel bot posts could not start the work of the room's agents. A room webhook can (`mention`). Jonas asked for the same for a bot, with a lock: an agent wakes only on purpose. This changes the decision of 2026-12-09 that a bot's line wakes no agent.
+- Decision: The post route takes `mention` (role names). It wakes the agents of those roles only when a member turned on "Pode acordar agents" for that bot in that room. The switch is in the room's `meta`, any member can change it, it is off for a new bot, and it goes off again when the bot is added again. The bot has its own limit of 10 wakes an hour. An `@` in the text still wakes no agent. Only the post route takes `mention`, not the image and thread routes.
+- Other options: Wake from an `@role` in the text (a report that quotes a name could wake an agent by accident). No switch, as a webhook's `mention` (a bot answers events, so it can loop with an agent more easily than a webhook). Only the person who added the bot can change the switch.
+- Risk: medium. An agent that answers the bot, and a bot that mentions the role again, can loop. The limit of 10 an hour and the rule of 20 agent messages in 10 minutes stop it.
+- Undo: Revert the commit. The `bot_wake:` and `bot_wakes:` keys in `meta` are then not read.
+- Status: open
+
+### 2026-12-30 · feat/topbar-glass · The chat is under the glass bar only with nothing between
+
+- Agent: claude-opus-5-6
+- Context: Gimenes approved the glass top bar with the place's color around its icon (deco.chat thread de6d4ae9, mock "B"). The mock was a room's main thread. Some threads have a banner or a strip of files between the bar and the chat.
+- Decision: The chat scrolls under the bar on a computer when that space is empty. With a banner or a file strip, in a call and with a pane over the chat, the chat starts below them as before. The bar's bottom line keeps the neutral border color. The thread's status keeps its 128 px slot, so nothing moves when the room loads, and its button is only as wide as its text.
+- Other options: Put the banners and the files under the glass too (they must stay readable and clickable). A slot as wide as the text (the title moves when the status changes or loads).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-30 · fix/rail-ring · The rail has no ring
+
+- Agent: claude-opus-5-6
+- Context: Pamela saw the ring of #1784 on her rail (deco.chat b1e9be13fb69, thread a2bc8406): too thick, as wide as the folder, over the next room and the agent's badge. Of three renders of the app (as it was, no ring, a thin ring) she chose no ring.
+- Decision: The open place's mark on the rail is the edge mark (`RailPill`) alone, for a room, a room in a folder and the Inbox's cube. `RailRing` and `placePill`'s `rail` are gone. The place pill in the top bar keeps its ring and its color.
+- Other options: a ring of 1.5 px at 2 px from the tile (the badges cut its lower corners).
+- Risk: low
+- Undo: revert the pull request.
+- Status: open
+
+### 2026-12-30 · fix/external-people-cache · The list of external people is stored for 10 minutes
+
+- Agent: claude-opus-5-6
+- Context: `GET /api/metrics/external-people` ran 5 D1 reads at the same time on every call, one of them over all the events of 91 days. D1 answers "overloaded" at times.
+- Decision:
+  - The list is stored in `report_state` for 10 minutes and computed by one isolate at a time (`sharedReport`), as the growth report. The reads run one after the other with `readD1`. The room check runs before the stored list is read.
+  - The list has names and e-mails, so there is one row for every `since`, not one for each date. The list is the newest 500 accounts, so a cohort is its first part and is filtered in memory.
+  - The cron (two times a day) clears the stored list when it is out of date, so the copy does not stay when nobody opens the page.
+  - The other reads look up only the listed people, by the existing indexes on the person.
+- Other options: One row for each `since`, as the growth report (more copies of e-mails, with no end). Store only the counts and read the names each time (more reads on each call, and the counts need the e-mail as the key).
+- Risk: low. A person who is removed from `users` can stay in the answer until the list is computed again or cleared.
+- Undo: Revert the commit, and clear the `report_state` row `external_people`.
+- Status: open
+
 ### 2026-12-29 · feat/one-app-card · app_open's card drawn as the app card
 
 - Agent: claude-opus-5-5
@@ -10421,7 +10679,8 @@ an image somewhere else.
 - Decision:
   - `app_open` still stores the same card spec (now made by `shared/appCard.ts` `appOpenCard`). The web reads it with `appOpenCardOf` and draws `web/features/chat/AppCard.svelte`, the card of an uploaded room app, as it does for the smart Inbox brief and the broadcast tracker. Old `app_open` messages get the new card too. The other clients keep the generic card until they read it with the same test.
   - A connection's app gets the same card with "App · <connection>" and no Compartilhar (only a room app's file has a public link). Expandir now works for any app (`appFocusRequest` holds `<connection>/<tool>`).
-  - The agent rule no longer asks for `app_open` after an upload of `apps/<name>.html`: the upload already posts the card and opens the app.
+  - An upload of `apps/<name>.html` posts the card and does not open Apps (#2720 stays). `app_open` immediately after it (the person's newest line in the thread is that upload) opens the app and posts no second card; its `text`, if any, is posted without a card. The agent rule and the tool description say so.
+  - A room app's card names who uploaded the file, not who called `app_open`.
 - Other options: A new message field or card element for an app (all four clients and the replica change at once, and old clients draw nothing). Attach the app's file to the `app_open` message (it does not work for a connection's app).
 - Risk: low
 - Undo: Revert the pull request.
