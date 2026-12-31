@@ -94,8 +94,32 @@
     };
   });
 
+  // A file dropped anywhere while the dialog is open is the dialog's, on its form, its edges or the dim around it, in
+  // every state: with no one to take it, the browser would open the file in the app's place. It attaches only while
+  // the feedback is being written (`add`).
+  $effect(() => {
+    if (!open) return;
+    const over = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = phase === "edit" ? "copy" : "none";
+    };
+    const dropped = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      void add(event.dataTransfer.files);
+    };
+    document.addEventListener("dragover", over);
+    document.addEventListener("drop", dropped);
+    return () => {
+      document.removeEventListener("dragover", over);
+      document.removeEventListener("drop", dropped);
+    };
+  });
+
+  /** Attaches a pick, a paste or a drop. Refused once it is being sent: it would go up and stay out of the feedback. */
   async function add(list: FileList | null) {
-    if (!list) return;
+    if (!list?.length || phase !== "edit") return;
     error = "";
     for (const file of Array.from(list)) {
       if (files.length >= FEEDBACK_FILES_MAX) {
@@ -212,15 +236,6 @@
             event.preventDefault();
             void add(pasted);
           }
-        }}
-        ondragover={(event) => {
-          if (event.dataTransfer?.types.includes("Files"))
-            event.preventDefault();
-        }}
-        ondrop={(event) => {
-          if (!event.dataTransfer?.files.length) return;
-          event.preventDefault();
-          void add(event.dataTransfer.files);
         }}
         data-feedback-form
       >
