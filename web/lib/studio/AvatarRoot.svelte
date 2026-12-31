@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Avatar as AvatarPrimitive } from "bits-ui";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Renders a `span` as the React original does; Bits UI's own root is a `div`. */
   let {

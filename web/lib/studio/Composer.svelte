@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import { composerVariants, type ComposerVariants } from "./composer";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Where you talk to the agent; `compact` is one line, for side panels and threads. */
   let {

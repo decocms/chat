@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** A plain heading row, as in React: it does not need to sit inside a group. */
   let {

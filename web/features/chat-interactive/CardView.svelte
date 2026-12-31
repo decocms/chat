@@ -17,7 +17,7 @@
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import Button from "../../lib/studio/Button.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { PILL, pill, pillTone, pillVariant, quietPill } from "./pill";
   import { fieldDeltaTone } from "./chartProjection";
   import CardBox from "../../lib/studio/Card.svelte";

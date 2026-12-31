@@ -10,7 +10,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { KBD_CLASS } from "../app-navigation/shortcut";
   import { railNames } from "../app-navigation/railNames";
   import type { Receipt } from "./brief";

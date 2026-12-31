@@ -4,6 +4,7 @@ import {
   type ErrorCode,
 } from "../../../shared/errorCodes";
 import { refusalText } from "./refusals";
+import { logger } from "../../lib/logger";
 /**
  * The app's one error translator (warnings pass 2, deco.chat thread eaf90a50). A failure becomes one sentence of the
  * catalogue (chat-ux `guia-texto-de-erro.md`), as a `t()` key (application/copy.ts has the English):
@@ -92,7 +93,7 @@ export function translateFailure(reason: unknown, action: string): Failure {
   const refusal = refusalText(reason);
   if (refusal) return { text: refusal, action: false, rate: false };
   if (reason !== undefined && reason !== null && reason !== "")
-    console.info("failure", action, reason);
+    logger.info("failure", action, reason);
   return { text: action, action: true, rate: false };
 }
 /** The sentence for a failure (a `t()` key): never the server's text. `action`: "Não deu para <ação>." */

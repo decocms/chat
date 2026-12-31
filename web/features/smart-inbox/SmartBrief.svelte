@@ -19,7 +19,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import TriageFocus, {
     type FocusActions,

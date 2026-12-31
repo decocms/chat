@@ -3,7 +3,7 @@
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import RoomSearchField from "../chat/RoomSearchField.svelte";
   import { NO_SEARCH, type SearchFilter } from "../chat/roomSearch";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   /**
    * A list's top bar, version B (Gimenes, deco.chat df22340d msgs 4726, 4745): the search, always open and the bar's
    * whole width ("Buscar", with its "/" key), then the + (`action`): the Inbox's + menu, or a room's Nova thread. The

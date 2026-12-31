@@ -13,7 +13,7 @@
     type DrawerSide,
   } from "./drawer";
   import { selectTextOnAutoFocus } from "./overlay";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /**
    * Every phone drawer (Gimenes #6174, #6221). One engine (createDrawerMotion) slides it and drags it, from the panel,

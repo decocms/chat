@@ -32,7 +32,7 @@
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
   import { studioType } from "../../lib/components/type";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import BotsSection from "../hooks/BotsSection.svelte";
   import { teamWide } from "../room-layout/teamWide";

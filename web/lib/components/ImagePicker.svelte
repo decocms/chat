@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import Icon from "../studio/Icon.svelte";
   import Spinner from "../studio/Spinner.svelte";
-  import { cn } from "../studio/utils";
+  import { cn } from "../studio/cn";
 
   /**
    * A picture you change: a person's photo or a room's icon. The picture is a

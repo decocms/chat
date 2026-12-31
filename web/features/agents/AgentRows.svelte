@@ -5,7 +5,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import Switch from "../../lib/studio/Switch.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { AgentKind } from "../../../shared/agentKinds";
   import type {
     AgentsResult,

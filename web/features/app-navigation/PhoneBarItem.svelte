@@ -6,7 +6,7 @@
   import type { IconName } from "../../lib/studio/icons";
   import Icon from "../../lib/studio/Icon.svelte";
   import Avatar from "../../lib/components/Avatar.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import StateBadge from "../waits/StateBadge.svelte";
   import VibeCube from "../home/VibeCube.svelte";
   import RailPill from "./RailPill.svelte";

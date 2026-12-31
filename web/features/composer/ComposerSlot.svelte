@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { connection, retryConnection } from "../snackbar/link";
   import { attachSlotHost, slotHost, snackbar } from "../snackbar/store";
   import {

@@ -4,7 +4,7 @@
   // PhoneBarItem buttons in it. Same height, padding and look; the open item is filled with the rail's bar under it.
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   let {
     class: className,
     children,

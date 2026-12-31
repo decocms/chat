@@ -17,7 +17,7 @@
   // The room's threads as an inbox: chips, then one row per thread (inbox.ts).
   import type { Room } from "../../../shared/room";
   import { agentVia } from "../../lib/components/agent";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { SidebarBridge } from "../../app/sidebar";
   import { isBot } from "../chat/model";
   import ThreadRow from "./ThreadRow.svelte";

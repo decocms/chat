@@ -17,7 +17,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import Input from "../../lib/studio/Input.svelte";
   import Label from "../../lib/studio/Label.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import LiveFrame from "./LiveFrame.svelte";
   import { readable, type Readable } from "svelte/store";
   import { resolvePin, samePinApp, type PinAppTarget } from "./model";

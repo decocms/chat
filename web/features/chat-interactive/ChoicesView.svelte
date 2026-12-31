@@ -7,7 +7,7 @@
   import { mergeProps } from "bits-ui";
   import TapTooltip from "../../lib/components/TapTooltip.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { pill, quietPill } from "./pill";
   let {
     choices,

@@ -14,7 +14,7 @@
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { buttonVariants } from "../../lib/studio/button";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   /**
    * The epic's status: a pill that opens the list of statuses (A fazer …
    * Feito). "Feito" marks the epic done, an open status

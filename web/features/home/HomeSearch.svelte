@@ -3,7 +3,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { SearchSession } from "../app-navigation/search";
   import { inAppEntry } from "../navigation/back";
   import { homeText, type HomeLanguage } from "./copy";

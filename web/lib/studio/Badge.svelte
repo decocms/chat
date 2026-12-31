@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { HTMLAnchorAttributes, HTMLAttributes } from "svelte/elements";
   import { badgeVariants, type BadgeVariants } from "./badge";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `Badge`. `asChild` became `href` for a link and the `child` snippet for any other element. */
   let {

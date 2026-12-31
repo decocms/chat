@@ -1,6 +1,6 @@
 <script lang="ts">
   import Progress from "../../lib/studio/Progress.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { usageMeters } from "../agents/model";
   import { roomAgentText } from "../agents/roomCopy";
   import AgentUsage from "../profile/AgentUsage.svelte";

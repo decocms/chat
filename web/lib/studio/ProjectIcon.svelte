@@ -5,7 +5,7 @@
     projectIconVariants,
     type ProjectIconVariants,
   } from "./project-icon";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Small tiles are round (nav rows, chips); large ones are rounded squares (rails, cards). */
   let {

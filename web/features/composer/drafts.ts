@@ -50,6 +50,7 @@ import { overRpc } from "../app-navigation/newThread";
 import { createRoomApi, type FetchLike } from "../../app/transport";
 import { createVoiceApi } from "./voiceApi";
 import { noSendRecorder, type SendRecorder } from "./sendMetrics";
+import { logger } from "../../lib/logger";
 export type ComposerPhase = "idle" | "pending" | "error" | "unconfirmed";
 export type PollDraft = {
   question: string;
@@ -576,7 +577,7 @@ export function createComposerDrafts(
       const item = get(outbox).find((one) => one.clientId === clientId);
       if (!item) return;
       metrics.failed(clientId, error);
-      console.warn("send refused", error);
+      logger.warn("send refused", error);
       forget(clientId);
       patch(clientId, { status: "failed", error });
       if (backs.has(clientId)) void takeBackVoice(clientId);
@@ -679,7 +680,7 @@ export function createComposerDrafts(
             return text.trim();
           } catch (error) {
             if (again || controller.signal.aborted) {
-              console.warn("voice message without a transcript", error);
+              logger.warn("voice message without a transcript", error);
               return "";
             }
             await new Promise<void>((resolve) => clock.schedule(resolve, 2000));
