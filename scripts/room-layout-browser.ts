@@ -798,6 +798,8 @@ try {
       hasTouch: phone,
       reducedMotion: "reduce",
     });
+    // An update marks the notes as seen, and the next page would then have none.
+    await updateContext.addInitScript(() => localStorage.clear());
     const at = await updateContext.newPage(),
       failures: string[] = [];
     at.on("pageerror", (error) => failures.push(error.name));
