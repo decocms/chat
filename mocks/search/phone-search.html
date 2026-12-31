@@ -42,6 +42,7 @@ h1{font-size:18px;line-height:24px;font-weight:600;letter-spacing:-.015em;text-w
 .seg{display:flex;gap:2px;padding:3px;border-radius:999px;background:var(--sidebar-accent)}
 .seg button{min-height:32px;padding:0 12px;border-radius:999px;font-size:13px;font-weight:500;white-space:nowrap}
 .seg button[aria-pressed="true"]{background:var(--card);box-shadow:var(--edge)}
+:root[data-theme="dark"] .seg button[aria-pressed="true"]{background:oklch(36% 0 0);box-shadow:none}
 .theme button{width:36px;padding:0;display:grid;place-items:center}
 .theme svg.i{width:16px;height:16px}
 .opts{margin-inline:4px;padding-inline:3px!important}
@@ -226,10 +227,10 @@ const $=(s,r=document)=>r.querySelector(s);
 const OPT={
   hoje:{tab:"Hoje",name:"Hoje: duas buscas",short:"Lupa na barra e campo logo abaixo.",
     text:"A lupa abre outra tela e acha só mensagens. O campo de baixo acha threads e mensagens, mas não filtra por pessoa.",
-    hint:"Busque “cupom” nas duas e compare.",good:"Buscar uma thread leva um toque.",bad:"Duas buscas parecidas com resultados diferentes, e o campo ocupa 56 px da lista."},
+    hint:"Busque “cupom” nas duas e compare.",good:"O campo “Buscar na sala” já está à vista.",bad:"Duas buscas parecidas com resultados diferentes, e o campo ocupa 56 px da lista."},
   a:{tab:"A",name:"A · Filtros sobem",pick:1,short:"Os filtros ficam no lugar do campo.",
     text:"O campo sai e os filtros sobem para baixo da barra. A lupa vira o campo na própria barra.",
-    hint:"Toque na lupa e busque “cupom”.",good:"Filtros e número de não lidas sempre à vista, a um toque. A lista ganha 56 px.",bad:"Os filtros continuam ocupando uma linha no topo, longe do polegar."},
+    hint:"Toque na lupa e busque “cupom”.",good:"Filtros e número de não lidas sempre à vista, a um toque. A lista ganha 56 px.",bad:"A busca da sala vira só um ícone. Os filtros seguem no topo, longe do polegar."},
   b:{tab:"B",name:"B · Filtros embaixo",short:"Os filtros flutuam ao lado do +.",
     text:"Os filtros vão para perto do polegar, ao lado do +. A lista começa logo abaixo da barra.",
     hint:"Troque de filtro com o polegar.",good:"Melhor alcance com uma mão e mais lista no topo.",bad:"Cobre parte da lista, fica diferente do Inbox e, com 5 filtros, só três aparecem de uma vez."},
