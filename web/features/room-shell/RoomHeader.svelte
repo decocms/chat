@@ -476,16 +476,15 @@
   let maisOpen = $state(false);
   // The bar's Inbox goes to the Inbox itself, wherever you came from; ← in the top bar is the history's back.
   const openInbox = () => presentation.oninbox?.();
-  // The foot bar's Threads opens the room's threads panel (msg 3364) in a room, not in the smart Inbox, a DM or a group.
+  // The foot bar's Threads goes to the room's threads list (msg 3364) in a room, not in the smart Inbox, a DM or a group.
   const roomThreads = $derived(
     !solo && !header.room.book.dm && !group && !isChatChannelId(header.room.id),
   );
   const threadsOpen = $derived($geometry.sheet === "side");
   // The main chat's threads list is the room's page on a phone (`?threads=1`, Gui a7a426c0): Chat swaps it for the
-  // main chat in place, and ← leaves the room. Over a thread it is a panel, closed as the others.
+  // main chat in place, and ← leaves the room. The bar's Threads in a thread goes there too (Gimenes, msg 12268), so Chat
+  // is always the main chat from the list.
   const threadsPage = $derived(threadsOpen && header.thread === "main");
-  const closeThreads = () =>
-    threadsPage ? header.onopenside(false) : layout.closeSheet();
   // Phone, the threads panel or a pane open (Gimenes, df22340d msg 3364): the bar names it, with the room under it, and
   // ← goes back to the chat.
   const sheetTitle = $derived(
@@ -1178,7 +1177,7 @@
       {t}
       onclick={(event) => {
         if (!live(event) || !current()) return;
-        if (threadsOpen) closeThreads();
+        if (threadsOpen) header.onopenside(false);
         else if (sheetPane) layout.closeSheet();
       }}
     />{#if barDoc}<PhoneBarItem
