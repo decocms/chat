@@ -10795,5 +10795,18 @@ an image somewhere else.
   - `overThreads` in the room layout remembers that the search opened over the list. Other panes opened from the list still close to the chat, as before.
 - Other options: The search only in the threads list (the magnifier would then do two things). A new results screen (a second copy of the pane).
 - Risk: low to medium. The list's search was visible without a tap; now it is one tap away.
+
+### 2026-12-31 · fix/svelte-doctor-pilot · A state cell for sessions, and `cn` in its own file
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor` 0.4.4 and to mute none. This pilot does two folders, `reminders` and `profile`. The request does not choose the shape of the code.
+- Decision:
+  - `createCell` (`web/lib/cell.svelte.ts`) holds the state of a session in place of a Svelte store. It has `current`, `peek()`, `set` and `update`. It has no `subscribe`: a session that other code subscribes to keeps its store until its own change.
+  - The sessions stay plain `.ts` files and only the cell is a `.svelte.ts` file. ESLint's `prefer-svelte-reactivity` flags each `Map` and `Set` in a `.svelte.ts` file.
+  - `cn` is in `web/lib/studio/cn.ts`. `web/lib/studio/utils.ts` only exports it again, until the other folders import the new file. Then delete `utils.ts`.
+  - `AgentCard`, `CardPopover`, `AgentUsage` and `RemindersPanel` are now small components in the same folder. Their pure helpers are in `.ts` files.
+  - The button that opens a reminder takes its name from its label with `aria-labelledby`. The name is the same as before.
+- Other options: Write runes in each session (ESLint flags its maps). Hide the store behind a new export (the same store with a new name). Rename `cn` in all the files now (about 290 files, in conflict with the open work).
+- Risk: low. A read of `current` in an effect makes the effect run again, and `get(store)` did not. Use `peek()` there.
 - Undo: Revert the pull request.
 - Status: open

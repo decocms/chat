@@ -1,8 +1,8 @@
-import { get, writable } from "svelte/store";
 import type { Reminder } from "../../../shared/room";
 import type { CommandOutcome } from "../../../shared/commands";
 import type { RoomApi } from "../../../shared/rpc";
 import type { RequestRoomCommand } from "../../app/roomConnection";
+import { createCell } from "../../lib/cell.svelte";
 
 export type ReminderDraft = { name: string; text: string; fixed?: boolean };
 export type ReminderIssue = {
@@ -42,7 +42,7 @@ export function createRemindersSession(
   roomId: string,
   clock: ReminderClock = defaultClock,
 ) {
-  const state = writable<RemindersState>({
+  const state = createCell<RemindersState>({
     draft: null,
     saving: false,
     issue: null,
@@ -80,7 +80,7 @@ export function createRemindersSession(
     sync(next: readonly Reminder[]) {
       if (!active) return;
       reminders = next;
-      for (const [id, pending] of Object.entries(get(state).pending))
+      for (const [id, pending] of Object.entries(state.peek().pending))
         if (pending.acknowledged && canonical(id, pending)) finish(id);
     },
     open(draft: ReminderDraft) {
@@ -110,7 +110,7 @@ export function createRemindersSession(
       }));
     },
     async save(upload: RoomApi["uploadFile"]): Promise<void> {
-      const before = get(state);
+      const before = state.peek();
       if (!active || !before.draft || uploading) return;
       const draft = { ...before.draft },
         owner = form,
@@ -127,7 +127,7 @@ export function createRemindersSession(
       outstandingUploads.add(uploadKey);
       uploading = true;
       state.update((s) => ({ ...s, saving: true, issue: null }));
-      const owns = () => active && owner === form && !!get(state).draft;
+      const owns = () => active && owner === form && !!state.peek().draft;
       try {
         const result = await upload({
           name: `reminders/${name}.md`,
@@ -188,7 +188,7 @@ export function createRemindersSession(
       request: RequestRoomCommand,
       enabled?: boolean,
     ): Promise<boolean> {
-      if (!active || get(state).pending[id]) return false;
+      if (!active || state.peek().pending[id]) return false;
       const token = ++sequence;
       const pending: Pending = {
         sequence: token,
@@ -214,7 +214,7 @@ export function createRemindersSession(
           error: error instanceof Error ? error.message : "failed",
         };
       }
-      if (!active || get(state).pending[id]?.sequence !== token) return false;
+      if (!active || state.peek().pending[id]?.sequence !== token) return false;
       if (!answer.ok) {
         finish(id, { kind: "command", detail: answer.error });
         return false;
@@ -229,7 +229,7 @@ export function createRemindersSession(
         timers.set(
           id,
           clock.schedule(() => {
-            if (active && get(state).pending[id]?.sequence === token)
+            if (active && state.peek().pending[id]?.sequence === token)
               finish(id, { kind: "unconfirmed", detail: "unconfirmed" });
           }, REMINDER_CONFIRMATION_TIMEOUT),
         );
@@ -243,3 +243,4 @@ export function createRemindersSession(
     },
   };
 }
+export type RemindersSession = ReturnType<typeof createRemindersSession>;
