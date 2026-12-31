@@ -767,6 +767,23 @@ try {
   await expect(block.locator("[data-pin-id]")).toHaveCount(0);
   await toggle.click();
   await expect(firstPin).toBeVisible();
+  // A room with no pins starts closed ("se o pinned esta vazio ele pode vir fechado default", same thread), its header
+  // still there with a + that opens it and presses "Fixar um link"; a choice made in the room wins over the default.
+  checkpoint("desktop/pinned-empty-closed");
+  await tab.evaluate(() => localStorage.removeItem("vb:room-pins-open"));
+  await openPages("list=room&pins=0&unread=all");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(block.locator("[data-pins]")).toHaveCount(0);
+  await block.locator("[data-inbox-pinned-add]").click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(pages.locator("[data-pin-added]")).toHaveCount(1);
+  await openPages("list=room&pins=0&unread=all");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await toggle.click();
+  await openPages("list=room&pins=3&unread=all");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(firstPin).toBeVisible();
   assert.deepEqual(errors, []);
 
   report.status = "passed";
