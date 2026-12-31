@@ -1237,6 +1237,7 @@ const EN: Readonly<Record<string, string>> = {
   "Seus agents": "Your agents",
   "Ir para": "Go to",
   "Chat da sala": "Room chat",
+  "Mensagem em {name}…": "Message in {name}…",
   "Fechar a caixa de mensagem": "Close the message box",
   "Barra da thread": "Thread bar",
   Busca: "Search",

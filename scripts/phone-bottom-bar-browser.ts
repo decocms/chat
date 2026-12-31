@@ -1,0 +1,656 @@
+// The phone's bottom bar in a room (web/features/phone-bar, docs/design.md "The phone's bottom bar"), in real Chromium
+// against a real loopback Worker. CI runs it with the design-system suite. The flag is on for the Worker's DEV_EMAIL
+// (src/flags.ts phoneBarOn) and off for everybody else, so the same room is also opened by a person without it: that
+// phone must have today's bars. Each trial starts from a clean page; one that fails does not stop the others.
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import {
+  chromium,
+  expect as baseExpect,
+  type Locator,
+  type Page,
+  type WebSocketRoute,
+} from "@playwright/test";
+import { seedPhoneBar } from "./phone-bottom-bar-seed";
+
+const expect = baseExpect.configure({ timeout: 20_000 });
+const base = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8797";
+assert(
+  /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base),
+  "Use a loopback test Worker with DEV_EMAIL enabled",
+);
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-phone-bottom-bar";
+const state = process.env.TEST_WORKER_STATE;
+await mkdir(output, { recursive: true });
+
+/** One statement on the Worker's local D1 (as scripts/refs-chips-browser.ts): the receive-only room is an old kind that
+ *  no route makes any more. */
+function d1(sql: string) {
+  for (let attempt = 1; ; attempt++) {
+    const run = Bun.spawnSync(
+      [
+        process.execPath,
+        "x",
+        "--no-install",
+        "wrangler",
+        "d1",
+        "execute",
+        "chat",
+        "--local",
+        "--persist-to",
+        state!,
+        "--command",
+        sql,
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    if (run.exitCode === 0) return;
+    const error = run.stderr.toString();
+    if (attempt >= 6 || !error.includes("SQLITE_BUSY"))
+      throw Error(`d1: ${error.slice(0, 400)}`);
+    Bun.sleepSync(250 * attempt);
+  }
+}
+
+const me = (await (await fetch(`${base}/api/me`)).json()) as {
+  email: string;
+  flags?: { phone_bar?: boolean };
+};
+assert.equal(me.flags?.phone_bar, true, "the flag is on for DEV_EMAIL");
+const seed = await seedPhoneBar(base, me.email);
+const { room, thread, other, group, dm, archived } = seed;
+const channel = `ch${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
+if (state) {
+  const now = Date.now();
+  d1(
+    `INSERT INTO books (id,title,owner,created_at,updated_at) VALUES ('${channel}','chat','${me.email}',${now},${now});INSERT INTO members (book_id,email) VALUES ('${channel}','${me.email}')`,
+  );
+}
+
+const browser = await chromium.launch({
+  headless: true,
+  args: [
+    "--no-sandbox",
+    "--disable-gpu",
+    "--use-fake-device-for-media-stream",
+    "--use-fake-ui-for-media-stream",
+  ],
+});
+const broken: string[] = [],
+  pictures: string[] = [];
+
+async function phone(
+  email: string,
+  look: { width: number; scheme: "light" | "dark"; lang?: "pt" | "en" },
+) {
+  const context = await browser.newContext({
+    viewport: { width: look.width, height: look.width === 360 ? 740 : 844 },
+    locale: "pt-BR",
+    colorScheme: look.scheme,
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+  });
+  await context.grantPermissions(
+    ["clipboard-read", "clipboard-write", "microphone"],
+    { origin: base },
+  );
+  await context.addCookies([
+    { name: "dev_as", value: encodeURIComponent(email), url: base },
+    { name: "vb_lang", value: look.lang ?? "pt", url: base },
+  ]);
+  const page = await context.newPage();
+  // setOffline leaves the open sockets open: the drop closes them too.
+  let down = false;
+  const sockets = new Set<WebSocketRoute>();
+  await page.routeWebSocket(/.*/, (socket) => {
+    if (down) return void socket.close();
+    sockets.add(socket);
+    const server = socket.connectToServer();
+    socket.onClose((code, reason) => {
+      sockets.delete(socket);
+      void server.close({ code: code === 1000 ? 1000 : 3000, reason });
+    });
+  });
+  const drop = async (now: boolean) => {
+    down = now;
+    await context.setOffline(now);
+    if (!now) return;
+    for (const socket of sockets) await socket.close();
+    sockets.clear();
+  };
+  return { context, page, drop };
+}
+
+async function run(width: number, scheme: "light" | "dark") {
+  const tag = `${scheme}-${width}`;
+  const { context, page, drop } = await phone(me.email, { width, scheme });
+  const bar = page.locator("[data-room-tabbar] [data-phone-room-bar]"),
+    place = page.locator("[data-phone-bar-place]"),
+    name = place.locator("[data-phone-bar-title]"),
+    line = place.locator("[data-phone-bar-line]"),
+    back = page.locator("[data-phone-bar-back]:visible"),
+    pencil = page.locator("[data-phone-bar-write]:visible"),
+    map = page.locator("[data-phone-map]"),
+    composer = page.locator("[data-room-composer] [data-composer]"),
+    field = composer.locator("textarea").first(),
+    send = composer.locator("[data-composer-send]"),
+    slot = page.locator("[data-room-composer] [data-composer-slot]"),
+    layout = page.locator("[data-room-layout]");
+  const at = (path: string) =>
+    expect
+      .poll(() => {
+        const url = new URL(page.url());
+        return url.pathname + url.search;
+      })
+      .toBe(path);
+  /** A press as a person makes it: after the time in which what just came up takes none. */
+  const press = async (target: Locator) => {
+    await target.waitFor();
+    await page.waitForTimeout(700);
+    await target.tap();
+  };
+  const open = async (path: string) => {
+    await page.goto(`${base}${path}`);
+    await expect(place).toBeVisible();
+    await page.waitForTimeout(500);
+  };
+  const shot = async (id: string) => {
+    await page.waitForTimeout(500);
+    const wide = await page.evaluate(
+      () => document.documentElement.scrollWidth - innerWidth,
+    );
+    assert(wide <= 0, `${id}: the page is ${wide}px wider than the screen`);
+    // Every button of the bar and of the map takes a finger. The drawer's own handle is the design system's.
+    const small = await page.evaluate(() =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          "[data-phone-room-bar] button, [data-phone-map] button:not([data-drawer-handle])",
+        ),
+      ]
+        .filter((node) => node.checkVisibility())
+        .map((node) => {
+          const box = node.getBoundingClientRect();
+          return { text: node.innerText, w: box.width, h: box.height };
+        })
+        .filter((box) => box.w < 44 || box.h < 44),
+    );
+    assert.deepEqual(small, [], `${id}: under 44 px`);
+    const file = `${id}-${tag}.png`;
+    await page.screenshot({ path: `${output}/${file}` });
+    pictures.push(file);
+  };
+  /** At rest: the bar, and the composer without a field. */
+  const resting = async () => {
+    await expect(bar).toBeVisible();
+    await expect(field).toBeHidden();
+  };
+  const composing = async () => {
+    await expect(field).toBeVisible();
+    await expect(field).toBeFocused();
+    await expect(bar).toBeHidden();
+  };
+  const row = page.locator(`[data-inbox-row="${thread}"]`);
+  const trial = async (id: string, body: () => Promise<void>) => {
+    try {
+      await body();
+    } catch (error) {
+      const text = String(error).replace(/\u001b\[\d+m/g, "");
+      broken.push(`${tag} ${id}: ${text.split("\n").slice(0, 8).join(" ")}`);
+      console.error(`phone bottom bar ${broken.at(-1)}`);
+      await page
+        .screenshot({ path: `${output}/broken-${broken.length}.png` })
+        .catch(() => {});
+    }
+    await drop(false);
+    await page.goto("about:blank");
+  };
+
+  await trial("one bar, no other", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    await resting();
+    await expect(page.locator("[data-phone-bar]:visible")).toHaveCount(0);
+    await expect(page.locator("[data-room-bar]:visible")).toHaveCount(0);
+    await expect(name).toHaveText("Lançamento de janeiro");
+    await expect(line).toContainText("Produto");
+    await expect(page).toHaveTitle(/deco\.chat/);
+    await shot("01-thread");
+    // The next load has it from the first frame: the old bars never show.
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      Reflect.set(window, "seenBars", seen);
+      new MutationObserver(() => {
+        for (const at of [
+          "[data-phone-bar]",
+          "[data-room-skeleton-phone-header]",
+          "[data-room-bar]",
+        ]) {
+          const node = document.querySelector<HTMLElement>(at);
+          if (node?.checkVisibility()) seen.push(at);
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.reload();
+    await expect(name).toHaveText("Lançamento de janeiro");
+    assert.deepEqual(
+      await page.evaluate(() => Reflect.get(window, "seenBars")),
+      [],
+      "an old bar flashed",
+    );
+  });
+
+  await trial("Inbox, thread, back", async () => {
+    await page.goto(`${base}/`);
+    await page.locator(`[data-thread-inbox-row="${room}/${thread}"]`).tap();
+    await at(`/b/${room}?t=${thread}`);
+    await expect(name).toHaveText("Lançamento de janeiro");
+    await press(back);
+    await at("/");
+    await expect(page.locator("[data-phone-tabs]")).toBeVisible();
+    // From the room's list, Back is the list.
+    await page.locator('[data-phone-tab="rooms"]').tap();
+    await page.locator(`[data-home-chat="${room}"]`).tap();
+    await at(`/b/${room}?threads=1`);
+    await expect(name).toHaveText("Threads");
+    await shot("02-threads");
+    await row.tap();
+    await at(`/b/${room}?t=${thread}`);
+    await press(back);
+    await at(`/b/${room}?threads=1`);
+    // A direct link has no page before: Back is the thread's parent.
+    await page.goto("about:blank");
+    const fresh = await context.newPage();
+    await fresh.goto(`${base}/b/${room}?t=${thread}`);
+    const freshBack = fresh.locator("[data-phone-bar-back]:visible");
+    await fresh.locator("[data-phone-bar-place]").waitFor();
+    await freshBack.tap();
+    await expect.poll(() => new URL(fresh.url()).search).toBe("?threads=1");
+    await fresh.close();
+  });
+
+  await trial("the map goes places", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    await press(place);
+    await expect(map).toBeVisible();
+    await expect(
+      map.locator('[data-phone-map-place="thread"]'),
+    ).toHaveAttribute("aria-current", "page");
+    assert.deepEqual(
+      await map
+        .locator("[data-phone-map-place]")
+        .evaluateAll((all) =>
+          all.map((one) => one.getAttribute("data-phone-map-place")),
+        ),
+      [
+        "thread",
+        "threads",
+        "chat",
+        "doc",
+        "people",
+        "files",
+        "apps",
+        "decisions",
+        "reminders",
+      ],
+    );
+    await shot("03-map");
+    await press(map.locator('[data-phone-map-place="doc"]'));
+    await expect(layout).toHaveAttribute("data-sheet", "doc");
+    await expect(name).toHaveText("Doc");
+    await expect(page.locator("[data-document]")).toContainText(
+      "Conferir as métricas do dia",
+    );
+    await shot("04-doc");
+    // Written from the Doc: the field says where it goes, and Back closes the field, then the Doc.
+    await press(pencil);
+    await composing();
+    await expect(field).toHaveAttribute(
+      "placeholder",
+      "Mensagem em Lançamento de janeiro…",
+    );
+    await page.goBack();
+    await resting();
+    await expect(layout).toHaveAttribute("data-sheet", "doc");
+    await page.goBack();
+    await expect(layout).not.toHaveAttribute("data-sheet", "doc");
+    await at(`/b/${room}?t=${thread}`);
+    await press(place);
+    await press(map.locator('[data-phone-map-place="chat"]'));
+    await at(`/b/${room}`);
+    await expect(name).toHaveText("Produto");
+    await press(place);
+    await press(map.locator('[data-phone-map-place="threads"]'));
+    await at(`/b/${room}?threads=1`);
+    // A pane over the threads list closes to it.
+    await press(place);
+    await press(map.locator('[data-phone-map-place="files"]'));
+    await expect(name).toHaveText("Arquivos");
+    await press(back);
+    await expect(name).toHaveText("Threads");
+    await expect(row).toBeVisible();
+    await press(place);
+    await press(map.locator("[data-phone-map-search]"));
+    await expect(layout).toHaveAttribute("data-pane", "search");
+    await page.goBack();
+    await expect(name).toHaveText("Threads");
+    await press(place);
+    await press(map.locator(`[data-phone-map-room="${other}"]`));
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/b/${other}`);
+  });
+
+  await trial("the actions of a thread", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    await press(place);
+    await press(map.locator("[data-phone-map-more]"));
+    await expect(map).toHaveAttribute("data-phone-map", "actions");
+    await shot("05-actions");
+    await press(map.locator('[data-phone-map-action="link"]'));
+    await expect(map).toHaveCount(0);
+    await expect(slot.locator("[data-slot-title]")).toContainText("Copiado");
+    assert.equal(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      `${base}/b/${room}?t=${thread}`,
+    );
+    await press(place);
+    await press(map.locator("[data-phone-map-more]"));
+    await press(map.locator('[data-phone-map-action="rename"]'));
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("dialog").locator("input")).toHaveValue(
+      "Lançamento de janeiro",
+    );
+  });
+
+  await trial("system Back closes each layer", async () => {
+    await open(`/b/${room}?threads=1`);
+    await row.tap();
+    await at(`/b/${room}?t=${thread}`);
+    await press(place);
+    await press(map.locator("[data-phone-map-more]"));
+    await expect(map).toHaveAttribute("data-phone-map", "actions");
+    await page.goBack();
+    await expect(map).toHaveAttribute("data-phone-map", "map");
+    await page.goBack();
+    await expect(map).toHaveCount(0);
+    await at(`/b/${room}?t=${thread}`);
+    await press(pencil);
+    await composing();
+    await page.goBack();
+    await resting();
+    await at(`/b/${room}?t=${thread}`);
+    // Search opens over the conversation.
+    await press(place);
+    await press(map.locator("[data-phone-map-search]"));
+    await expect(layout).toHaveAttribute("data-sheet", "doc");
+    await page.goBack();
+    await expect(layout).not.toHaveAttribute("data-sheet", "doc");
+    await at(`/b/${room}?t=${thread}`);
+    await page.goBack();
+    await at(`/b/${room}?threads=1`);
+    // Forward comes to the thread, with nothing open over it.
+    await page.goForward();
+    await at(`/b/${room}?t=${thread}`);
+    await resting();
+    await expect(map).toHaveCount(0);
+  });
+
+  await trial("the draft is kept", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    await press(pencil);
+    await composing();
+    await field.fill("Vou revisar hoje à tarde");
+    await shot("06-writing");
+    await page.goBack();
+    await resting();
+    await expect(line).toHaveAttribute("data-phone-bar-line", "draft");
+    await expect(line).toHaveText("Rascunho: Vou revisar hoje à tarde");
+    await expect(page.locator("[data-phone-bar-draft]")).toBeVisible();
+    await shot("07-draft");
+    await press(place);
+    await press(map.locator('[data-phone-map-place="threads"]'));
+    await at(`/b/${room}?threads=1`);
+    await row.tap();
+    await expect(line).toHaveAttribute("data-phone-bar-line", "draft");
+    await press(pencil);
+    await composing();
+    await expect(field).toHaveValue("Vou revisar hoje à tarde");
+    // Its own button closes it too, and Escape.
+    await press(composer.locator("[data-composer-close]"));
+    await resting();
+    await press(pencil);
+    await field.press("Escape");
+    await resting();
+    await press(pencil);
+    await field.fill("");
+    await page.goBack();
+    await expect(line).toHaveAttribute("data-phone-bar-line", "normal");
+  });
+
+  await trial("a double tap on send", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    await press(pencil);
+    await composing();
+    const text = `Fechado, publico às 18h (${tag})`;
+    await field.fill(text);
+    await page.waitForTimeout(700);
+    const box = (await send.boundingBox())!,
+      x = box.x + box.width / 2,
+      y = box.y + box.height / 2;
+    await page.touchscreen.tap(x, y);
+    await page.waitForTimeout(120);
+    await page.touchscreen.tap(x, y);
+    const sent = page.locator("[data-chat-message]").filter({ hasText: text });
+    await expect(sent).toHaveCount(1);
+    await page.waitForTimeout(900);
+    // One message; the second tap started no recording, and the field is still open for the next one.
+    await expect(sent).toHaveCount(1);
+    await expect(field).toBeVisible();
+    await expect(field).toHaveValue("");
+    await expect(bar).toBeHidden();
+    await expect(composer.locator("[data-voice-bar]")).toHaveCount(0);
+    // The button that closes it is under the finger that then finds Back: a double tap there stays in the thread.
+    const close = (await composer
+      .locator("[data-composer-close]")
+      .boundingBox())!;
+    const cx = close.x + close.width / 2,
+      cy = close.y + close.height / 2;
+    await page.touchscreen.tap(cx, cy);
+    await page.waitForTimeout(150);
+    await page.touchscreen.tap(cx, cy);
+    await page.waitForTimeout(700);
+    await resting();
+    await at(`/b/${room}?t=${thread}`);
+    await expect(map).toHaveCount(0);
+  });
+
+  await trial("a permission answered from rest", async () => {
+    await open(`/b/${room}`);
+    const ask = async () => {
+      const { id } = (await seed.agent("post", {
+        room_id: room,
+        text: "⏸ Seu Claude pede permissão: **Bash** · publicar\n`bun run publicar`\n\nSó vale a resposta da sua conta logada aqui.",
+        choices: ["Aprovar", "Negar"],
+      })) as { id?: number };
+      assert(id && id > 0, "no question");
+      return id;
+    };
+    const id = await ask();
+    await expect(line).toHaveAttribute("data-phone-bar-line", "waiting");
+    await resting();
+    await shot("08-waiting");
+    await press(slot.locator('[data-slot-action="open"]'));
+    await expect(slot.locator("[data-ask-card]")).toBeVisible();
+    await resting();
+    await shot("09-question");
+    await press(slot.locator('[data-ask-option="0"]'));
+    await expect(line).toHaveAttribute("data-phone-bar-line", "normal");
+    const { text } = (await seed.agent("permission_wait", {
+      room_id: room,
+      message_id: id,
+      timeout_seconds: 8,
+    })) as { text?: string };
+    assert.equal(text, "Aprovar");
+    await resting();
+    // "Outra coisa…" is an answer you type: the composer opens for it.
+    const typed = await ask();
+    await press(slot.locator('[data-slot-action="open"]'));
+    await press(
+      slot.locator("[data-ask-option]").filter({ hasText: "Outra coisa" }),
+    );
+    await composing();
+    await page.goBack();
+    await resting();
+    await expect(line).toHaveAttribute("data-phone-bar-line", "waiting");
+    await seed.agent("permission_close", { room_id: room, message_id: typed });
+  });
+
+  await trial("offline and an error at rest", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    await drop(true);
+    await expect(slot.locator("[data-slot-title]")).toHaveText("Sem conexão");
+    await resting();
+    await shot("10-offline");
+    await drop(false);
+    await expect(slot).toHaveCount(0);
+    // What did not work, with the composer closed: the phone refuses the copy.
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = () => Promise.reject(Error("no"));
+      document.execCommand = () => false;
+    });
+    await press(place);
+    await press(map.locator("[data-phone-map-more]"));
+    await press(map.locator('[data-phone-map-action="link"]'));
+    await expect(slot.locator("[data-slot-title]")).toBeVisible();
+    await resting();
+    const [note, foot] = [
+      (await slot.boundingBox())!,
+      (await bar.boundingBox())!,
+    ];
+    assert(note.y + note.height <= foot.y + 1, "the row is over the bar");
+    await shot("11-error");
+  });
+
+  await trial("somebody types while you read", async () => {
+    await open(`/b/${group}`);
+    await expect(name).toBeVisible();
+    await resting();
+    await press(place);
+    assert.deepEqual(
+      await map
+        .locator("[data-phone-map-place]")
+        .evaluateAll((all) =>
+          all.map((one) => one.getAttribute("data-phone-map-place")),
+        ),
+      ["chat", "files", "apps", "reminders"],
+      "a group has no Threads, Doc, Equipe or Decisões",
+    );
+    await expect(map).toContainText("Bia");
+    await shot("12-group");
+    await press(map.locator(`[data-phone-map-room="${dm}"]`));
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/b/${dm}`);
+    await expect(name).toHaveText("Bia Ramos");
+    await press(pencil);
+    await composing();
+    await field.fill(`Olho agora (${tag})`);
+    await page.waitForTimeout(700);
+    await send.tap();
+    await expect(
+      page.locator("[data-chat-message]").filter({ hasText: `(${tag})` }),
+    ).toHaveCount(1);
+    await expect(field).toBeVisible();
+    await page.goBack();
+    await resting();
+    await press(place);
+    await shot("13-dm");
+    await page.goBack();
+    await press(back);
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/b/${group}`);
+  });
+
+  await trial("where nobody writes there is no pencil", async () => {
+    await open(`/b/${archived}`);
+    await expect(page.locator("[data-archived-composer]")).toBeVisible();
+    await expect(bar).toBeVisible();
+    await expect(pencil).toHaveCount(0);
+    await shot("14-archived");
+    if (state) {
+      await open(`/b/${channel}`);
+      await expect(page.locator("[data-receive-only]")).toBeVisible();
+      await expect(bar).toBeVisible();
+      await expect(pencil).toHaveCount(0);
+      await shot("15-receive-only");
+    }
+  });
+
+  await trial("the pencil over the threads list starts a thread", async () => {
+    await open(`/b/${room}?threads=1`);
+    await expect(page.locator("[data-room-fab]:visible")).toHaveCount(0);
+    await expect(pencil).toHaveAccessibleName("Nova thread");
+    await press(pencil);
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("dialog").locator("textarea")).toBeVisible();
+  });
+
+  await context.close();
+}
+
+/** The same room for a person without the flag: today's bars, and nothing of this one in the page. */
+async function off() {
+  const { context, page } = await phone(seed.bia, {
+    width: 390,
+    scheme: "light",
+  });
+  try {
+    await page.goto(`${base}/b/${room}?t=${thread}`);
+    await expect(page.locator("[data-phone-thread-bar]")).toBeVisible();
+    await expect(
+      page.locator("[data-room-bar] [data-phone-back]"),
+    ).toBeVisible();
+    await expect(
+      page.locator("[data-room-composer] [data-composer] textarea").first(),
+    ).toBeVisible();
+    await expect(
+      page.locator(
+        "[data-phone-room-bar], [data-phone-map], [data-composer-rest], [data-composer-close]",
+      ),
+    ).toHaveCount(0);
+    assert.equal(
+      await page.evaluate(() => localStorage.getItem("deco-phone-bar-server")),
+      null,
+    );
+    // A pane's own entry is the only one that the page adds.
+    await page.locator('[data-phone-thread-item="doc"]').tap();
+    await expect(page.locator("[data-room-layout]")).toHaveAttribute(
+      "data-sheet",
+      "doc",
+    );
+    await page.goBack();
+    await expect(page.locator("[data-room-layout]")).not.toHaveAttribute(
+      "data-sheet",
+      "doc",
+    );
+    await page.screenshot({ path: `${output}/16-flag-off.png` });
+  } catch (error) {
+    broken.push(`flag off: ${String(error).split("\n").slice(0, 8).join(" ")}`);
+    await page.screenshot({ path: `${output}/broken-off.png` }).catch(() => {});
+  }
+  await context.close();
+}
+
+try {
+  await off();
+  for (const [width, scheme] of [
+    [390, "light"],
+    [360, "dark"],
+  ] as const) {
+    await run(width, scheme);
+    console.log(`phone bottom bar ${scheme}-${width}: done`);
+  }
+  assert.equal(broken.length, 0, `\n${broken.join("\n")}`);
+} finally {
+  await writeFile(
+    `${output}/results.json`,
+    `${JSON.stringify({ pictures, broken }, null, 2)}\n`,
+  );
+  await browser.close();
+}
+console.log(`phone bottom bar: ${pictures.length} pictures`);

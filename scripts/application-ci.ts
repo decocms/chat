@@ -374,6 +374,13 @@ try {
               args: [],
               output: resolve(reportDirectory, "schedule"),
             },
+            // The phone's one bar in a room (flag phone_bar): its map, the composer in its place, Back, and the flag off.
+            {
+              name: "phone bottom bar",
+              script: "scripts/phone-bottom-bar-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "phone-bottom-bar"),
+            },
           ];
   let failed = false;
   for (const check of checks) {

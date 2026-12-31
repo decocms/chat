@@ -33,6 +33,8 @@ export async function seedPhoneBar(base: string, ana: string) {
     bia = `bia-${tag}@example.test`,
     caio = `caio-${tag}@example.test`;
   await post(base, "/api/me", { name: "Ana Souza" }, ana);
+  // A permission of the agent asks, it is not approved by itself.
+  await post(base, "/api/me/auto-approve", { on: false }, ana);
   await post(base, "/api/me", { name: "Bia Ramos" }, bia);
   await post(base, "/api/me", { name: "Caio Reis" }, caio);
   const make = async (body: object, people: string[]) => {

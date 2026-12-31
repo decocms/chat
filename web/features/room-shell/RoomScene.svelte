@@ -632,6 +632,18 @@
         }
       : undefined,
   );
+  /** Over a pane the conversation is not on screen: the field says where the message goes. */
+  const paneTarget = $derived.by(() => {
+    if (!composing || $geometry.sheet !== "doc" || !$view?.composer) return;
+    const { room, thread } = $view.composer;
+    const epic = room.epics.find((item) => item.id === thread);
+    const name = epic
+      ? $view.header.owner.drawn(epic).title
+      : thread === "main"
+        ? room.book.title
+        : threadTitle(room, thread);
+    return name ? services.t("Mensagem em {name}…", { name }) : undefined;
+  });
   function newThread() {
     const sidebar = get(owner.state)?.sidebar;
     if (!current() || !sidebar) return;
@@ -1471,6 +1483,7 @@
               />{/if}{/snippet}</SmartComposer
         >{:else}<Composer
           {...$view.composer}
+          placeholder={paneTarget}
           {rest}
           covered={composerCovered}
           hidden={$view.composer.hidden || forwarding}

@@ -308,10 +308,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   };
   /** The phone's bottom bar (web/features/phone-bar): the server's flag, and the last answer until /api/me comes. */
   const phoneBar = writable(rememberedPhoneBar(browser.storage));
-  let phoneBarKnown: boolean | null = null;
+  let phoneBarKnown = get(phoneBar);
   const stopPhoneBar = personal.state.subscribe(({ me }) => {
-    const on = me ? me.flags?.phone_bar === true : phoneBarKnown;
-    if (on === null || on === phoneBarKnown) return;
+    if (!me) return;
+    const on = me.flags?.phone_bar === true;
+    if (on === phoneBarKnown) return;
     phoneBarKnown = on;
     phoneBar.set(on);
     rememberPhoneBar(browser.storage, on);
