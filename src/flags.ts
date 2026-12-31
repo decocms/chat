@@ -92,7 +92,8 @@ function emailHash(email: string) {
   }
   return kept;
 }
-/** Who has the phone's bottom bar. The Worker var `PHONE_BOTTOM_BAR`:
+/** Who has the phone's bottom bar. `PHONE_BOTTOM_BAR` is a Worker secret: `wrangler secret put` works at once, and a
+ *  deploy keeps it. A plain var of the dashboard goes away at the next deploy (wrangler.jsonc has no `keep_vars`).
  *  - not set or empty: the people of the list above, and DEV_EMAIL in local development;
  *  - `off`: nobody (the off switch, with no deploy of code);
  *  - `on`: everyone;

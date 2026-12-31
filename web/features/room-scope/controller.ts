@@ -1,3 +1,4 @@
+import { deferPast } from "../phone-bar/deferPast";
 import { toggleThreadsKeepingFocus } from "../room-layout/threadsFocus";
 import { storedRoomTint } from "../rooms/iconTint";
 import { rowAgo } from "../room-sidebar/inbox";
@@ -530,20 +531,14 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       signal.removeEventListener("abort", abort);
     }
   };
-  function defer(callback: () => void) {
+  function defer(callback: () => void, keepComposer = false) {
     const thread = selected(),
       generation = services.router.generation();
     const run = () => {
       if (forThread(thread) && generation === services.router.generation())
         callback();
     };
-    if (
-      viewer.deferNavigation(() => {
-        if (current() && !layout.deferNavigation(run)) run();
-      })
-    )
-      return true;
-    return layout.deferNavigation(run);
+    return deferPast(viewer, layout, { current, keepComposer }, run);
   }
   /** A line of the room in the snackbar ("Copiado"; "Thread deletada" with "Desfazer"). `text` is already in the
    *  person's language. */
@@ -1091,7 +1086,11 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     },
   };
   function reply(id: number, draft?: { thread: string; text: string }) {
-    if (!current() || defer(() => reply(id, draft))) return;
+    if (!current()) return;
+    // In the thread you write in, the open composer takes it: closed and opened again, an iPhone's keyboard would not
+    // come back.
+    const here = roomMessages(room()!).find((message) => message.id === id);
+    if (defer(() => reply(id, draft), here?.thread === selected())) return;
     const value = room()!,
       target = roomMessages(value).find((message) => message.id === id);
     if (!target || !visibleMessage(value, target)) return;

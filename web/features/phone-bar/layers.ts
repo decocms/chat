@@ -1,12 +1,21 @@
 import type { RoomLayoutBrowser } from "../room-layout/types";
 
-/** What the phone's bottom bar opens over a room: the map, its actions (over the map), and the composer. */
-export type PhoneLayer = "map" | "actions" | "compose";
+/** What the phone's bottom bar opens over a room: the map, its actions (over the map), the composer, and a dialog of the
+ *  composer (over it: a poll, a time to send). */
+export type PhoneLayer = "map" | "actions" | "compose" | "dialog";
+/** What opens over another layer, not in its place. */
+const OVER: Partial<Record<PhoneLayer, PhoneLayer>> = {
+  actions: "map",
+  dialog: "compose",
+};
 type Entry = { token: string; stack: readonly PhoneLayer[] };
 
 const MARK = "vbPhoneLayer";
 const isLayer = (value: unknown): value is PhoneLayer =>
-  value === "map" || value === "actions" || value === "compose";
+  value === "map" ||
+  value === "actions" ||
+  value === "compose" ||
+  value === "dialog";
 const fields = (state: unknown): Record<string, unknown> =>
   state && typeof state === "object" && !Array.isArray(state)
     ? { ...state }
@@ -133,13 +142,19 @@ export function createPhoneLayers(options: {
     browser.history.back();
   }
   function open(next: PhoneLayer): void {
-    if (!active || !options.current() || pending || layer() === next) return;
-    // The actions open over the map; anything else takes the place of what is open.
-    if (entry && next !== "actions") {
-      closeTo(0, () => open(next));
+    if (!active || !options.current()) return;
+    if (pending) {
+      // A dialog that opens as another one closes waits for that one's entry to go.
+      if (next === "dialog") pending.then ??= () => open(next);
       return;
     }
-    if (next === "actions" && layer() !== "map") return;
+    if (layer() === next) return;
+    // The actions open over the map, and a dialog over the composer; anything else takes the place of what is open.
+    const under = OVER[next];
+    if (under ? layer() !== under : entry) {
+      if (!under) closeTo(0, () => open(next));
+      return;
+    }
     const before = entry;
     entry = {
       token: before?.token ?? `layer-${crypto.randomUUID()}`,
@@ -170,7 +185,7 @@ export function createPhoneLayers(options: {
     open,
     /** Every layer closes, then `then` runs. */
     close: (then?: () => void) => closeTo(0, then),
-    /** One layer closes: the actions go back to the map. */
+    /** One layer closes: the actions go back to the map, a dialog to the composer. */
     back: () => closeTo(Math.max(0, (entry?.stack.length ?? 0) - 1)),
     /** True: `callback` runs once the open layers are gone. */
     defer(callback: () => void) {

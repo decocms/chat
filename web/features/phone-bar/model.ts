@@ -1,3 +1,4 @@
+import { composerError } from "../composer/model";
 import type { DocumentPane } from "../documents/types";
 import { paneIcons, paneLabel } from "../documents/paneIcons";
 import type { SidePanelItem } from "../room-shell/sidePanel";
@@ -5,13 +6,25 @@ import type { IconName } from "../../lib/studio/icons";
 
 type T = (text: string, vars?: Record<string, string | number>) => string;
 
-/** The bar's second line says one thing: what waits for you here, else what you left unsent, else where you are. */
-export type BarLine = { kind: "waiting" | "draft" | "normal"; text: string };
+/** The bar's second line says one thing: what waits for you here, else what you left unsent (and why, when a file of it
+ *  did not go), else where you are. */
+export type BarLine = {
+  kind: "waiting" | "failed" | "draft" | "normal";
+  text: string;
+};
 export function barLine(
-  input: { waiting: boolean; draft: string | null; normal: string },
+  input: {
+    waiting: boolean;
+    /** Why a file of the draft did not go. */
+    failed?: string | null;
+    draft: string | null;
+    normal: string;
+  },
   t: T,
 ): BarLine {
   if (input.waiting) return { kind: "waiting", text: t("Esperando você") };
+  if (input.draft !== null && input.failed)
+    return { kind: "failed", text: input.failed };
   if (input.draft !== null)
     return {
       kind: "draft",
@@ -33,6 +46,17 @@ export function draftText(input: {
   if (text) return text.slice(0, 80);
   if (input.attachments.length) return input.attachments[0]!.name;
   return input.voice || input.quotes ? "" : null;
+}
+
+/** The file of the draft that did not go: why, then its name. */
+export function failedFile(
+  attachments: readonly { name: string; phase: string; error?: string }[],
+  t: T,
+): string | null {
+  const file = attachments.find((item) => item.phase === "error");
+  return file
+    ? `${composerError(file.error || "failed", t)} ${file.name}`
+    : null;
 }
 
 export type MapPlace = {

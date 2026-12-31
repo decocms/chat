@@ -163,6 +163,8 @@ export type RoomLayoutOptions = {
   documentHidden?: boolean;
   /** The person has the phone's bottom bar (web/features/phone-bar). */
   phoneBar?(): boolean;
+  /** This page is on its way out (application/services.ts `leavingPage`): a phone opens nothing over it. */
+  leaving?(): boolean;
   browser?: RoomLayoutBrowser;
 };
 export type RoomLayoutBrowser = {

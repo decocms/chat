@@ -1,5 +1,7 @@
 import { rememberPane, restingPane } from "./restingPane";
 import { writable } from "svelte/store";
+import { paneIcons } from "../documents/paneIcons";
+import type { DocumentPane } from "../documents/types";
 import { docDecisionsOpen } from "../documents/decisionsInDoc";
 import { createRoomLayoutBrowser } from "./browser";
 import {
@@ -132,15 +134,29 @@ export function createRoomLayout(
     widths = new Map<HTMLElement, { stop: (() => void) | null }>();
   const current = () =>
     active && options.scopeKey === scopeKey && options.current();
+  const leaving = () => !!options.leaving?.();
   const publish = (patch: Partial<RoomLayoutState>) => {
     value = { ...value, ...patch };
     state.set(value);
   };
+  /** A reload opened a pane over the threads list: the address's own list goes under it, not over it. */
+  let restored = false;
   const history = createRoomSheetHistory({
     browser,
     current,
-    changed(sheet) {
+    over: () => (value.overThreads ? value.pane : undefined),
+    changed(sheet, over) {
       if (!active) return;
+      if (over) {
+        // A reload with a pane over the threads list: the same pane (but a side file, which is gone), over the list.
+        restored = true;
+        publish({
+          overThreads: true,
+          ...(over !== "view" && Object.hasOwn(paneIcons, over)
+            ? { pane: over as DocumentPane }
+            : {}),
+        });
+      }
       // A pane closed over the threads list: the list again, as you left it (it stayed built under the search).
       const next = sheet ?? (value.overThreads ? "side" : null);
       const closed =
@@ -211,7 +227,7 @@ export function createRoomLayout(
     state,
     layer,
     openLayer(next) {
-      if (current() && value.mobile) layers.open(next);
+      if (current() && value.mobile && !leaving()) layers.open(next);
     },
     closeLayer: layers.close,
     layerBack: layers.back,
@@ -234,6 +250,7 @@ export function createRoomLayout(
         }
         return;
       }
+      if (flags.open && value.mobile && leaving()) return;
       const set = () => {
         const toggle =
           flags.toggle &&
@@ -259,6 +276,7 @@ export function createRoomLayout(
       keepLayer = false;
     },
     toggleDocument() {
+      if (value.mobile && leaving()) return;
       intent(() => {
         if (value.mobile) {
           if (value.sheet === "doc") history.close();
@@ -333,6 +351,7 @@ export function createRoomLayout(
       }, PEEK_GRACE_MS);
     },
     openSheet(which) {
+      if (value.mobile && leaving()) return;
       intent(() => {
         if (value.mobile && value.sheet !== which) {
           if (which === "doc") publish({ documentVisible: true });
@@ -342,6 +361,9 @@ export function createRoomLayout(
     },
     showThreads() {
       if (!current()) return;
+      const under = restored;
+      restored = false;
+      if (under && value.sheet === "doc" && value.overThreads) return;
       publish({ sheet: "side" });
       geometry?.sync(value);
     },

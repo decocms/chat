@@ -174,6 +174,7 @@
       ),
       onDocumentClosed: () => scoped?.actions.closeDocument(),
       phoneBar: () => get(services.phoneBar) && !smartRoom,
+      leaving: () => get(services.phoneBar) && services.leavingPage(),
       onPane: (pane) => {
         if (current() && get(services.state).pane !== pane)
           services.actions.selectPane(pane);
@@ -584,7 +585,8 @@
       !(smartRoom && $view.header.thread === "main"),
   );
   let smartWrites = $state(false),
-    recording = $state(false);
+    recording = $state(false),
+    waitsForYou = $state(false);
   /** The composer can open: nothing has its place, and what you write would go. */
   const writes = $derived.by(() => {
     const composer = $view?.composer;
@@ -602,14 +604,26 @@
   });
   const layer = layout.layer;
   const composing = $derived(
-    writes && $layer === "compose" && $geometry.sheet !== "side",
+    writes &&
+      ($layer === "compose" || $layer === "dialog") &&
+      $geometry.sheet !== "side",
   );
   // What took the composer's place (a forward, an archived room) ends its layer too.
   $effect(() => {
-    if ($view && $layer === "compose" && !writes)
+    if ($view && ($layer === "compose" || $layer === "dialog") && !writes)
       untrack(() => layout.closeLayer());
   });
   let composerNode: HTMLElement | null = null;
+  // Closed, the field is not on screen: it does not keep the focus, or a phone's keyboard.
+  $effect(() => {
+    if (!barOn || composing) return;
+    const focused = document.activeElement;
+    if (
+      focused instanceof HTMLTextAreaElement &&
+      composerNode?.contains(focused)
+    )
+      focused.blur();
+  });
   /** The pencil: the field takes the focus in the tap itself, or an iPhone opens no keyboard. */
   function compose() {
     if (!current()) return;
@@ -629,6 +643,13 @@
             if (current()) layout.closeLayer();
           },
           onvoice: (waiting) => (recording = waiting),
+          onwaiting: (waiting) => (waitsForYou = waiting),
+          dialog: $layer === "dialog",
+          ondialog: (open) => {
+            if (!current()) return;
+            if (open) layout.openLayer("dialog");
+            else if (get(layout.layer) === "dialog") layout.layerBack();
+          },
         }
       : undefined,
   );
@@ -1185,6 +1206,7 @@
       {writes}
       {composing}
       {recording}
+      waits={waitsForYou}
       solo={smartRoom}
       agentsOnline={$view.sidebar.presence?.agents.filter(
         (agent) => agent.listening,

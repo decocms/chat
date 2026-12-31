@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { untrack, type ComponentProps } from "svelte";
+  import { tick, untrack, type ComponentProps } from "svelte";
   import { readable } from "svelte/store";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import { recordSettingsUsage } from "../account/api";
   import { localTimes } from "../chat/time";
-  import { composerAsks } from "../composer/asks";
   import type { ComposerProps } from "../composer/types";
   import { docDecisionsOpen } from "../documents/decisionsInDoc";
   import { paneLabel } from "../documents/paneIcons";
@@ -17,7 +16,7 @@
   import { threadTitle } from "../room-sidebar/model";
   import type { ThreadHeaderProps } from "../room-sidebar/types";
   import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
-  import { BAR_GUARD_MS, barLine, draftText } from "./model";
+  import { BAR_GUARD_MS, barLine, draftText, failedFile } from "./model";
   import PhoneBarRow from "./PhoneBarRow.svelte";
   import PhoneRoomMap from "./PhoneRoomMap.svelte";
   /**
@@ -36,6 +35,7 @@
     writes,
     composing,
     recording,
+    waits,
     solo,
     agentsOnline,
     oncompose,
@@ -57,6 +57,8 @@
     composing: boolean;
     /** A voice message waits in the composer. */
     recording: boolean;
+    /** The composer's slot has something that waits for you. */
+    waits: boolean;
     /** The smart Inbox. */
     solo: boolean;
     agentsOnline: number;
@@ -71,6 +73,7 @@
   > = $props();
   const services = untrack(() => presentation.services),
     geometry = untrack(() => layout.state),
+    layer = untrack(() => layout.layer),
     edits = untrack(() => header.owner.edits);
   const en = $derived(services.language === "en");
   const t = (text: string, vars?: Record<string, string | number>) =>
@@ -161,13 +164,17 @@
         })
       : null,
   );
-  const waiting = $derived(
-    !!composer &&
-      here !== "threads" &&
-      (composerAsks(composer.room, composer.thread).length > 0 ||
-        !!composer.waits?.length),
+  const line = $derived(
+    barLine(
+      {
+        waiting: waits && here !== "threads",
+        failed: $draft ? failedFile($draft.attachments, t) : null,
+        draft: unsent,
+        normal,
+      },
+      t,
+    ),
   );
-  const line = $derived(barLine({ waiting, draft: unsent, normal }, t));
 
   // Back in the composer's place, under the same finger: its second tap is not a press.
   let quietUntil = 0,
@@ -176,6 +183,34 @@
     if (wasComposing && !composing)
       quietUntil = performance.now() + BAR_GUARD_MS;
     wasComposing = composing;
+  });
+  // Closed with the keyboard, the composer and the search leave the focus on what opens them again.
+  let root = $state<HTMLElement | null>(null),
+    byKey = false,
+    focusFrom = untrack(() => ({ composing, searching: here === "search" }));
+  function noteKey(event: KeyboardEvent) {
+    byKey =
+      event.key === "Escape" ||
+      ((event.key === "Enter" || event.key === " ") &&
+        event.target instanceof Element &&
+        !!event.target.closest("[data-composer-close], [data-phone-bar-back]"));
+  }
+  $effect(() => {
+    const now = { composing, searching: here === "search" },
+      to =
+        focusFrom.composing && !now.composing
+          ? "[data-phone-bar-write]"
+          : focusFrom.searching && !now.searching
+            ? "[data-phone-bar-place]"
+            : null;
+    focusFrom = now;
+    if (!to || !byKey) return;
+    byKey = false;
+    void tick().then(() => {
+      const focused = document.activeElement;
+      if (current() && (!focused || focused === document.body))
+        root?.querySelector<HTMLElement>(to)?.focus({ preventScroll: true });
+    });
   });
   const press = (run: () => void) => () => {
     if (current() && performance.now() >= quietUntil) run();
@@ -200,11 +235,15 @@
 </script>
 
 <svelte:window
+  onkeydowncapture={noteKey}
+  onpointerdowncapture={() => (byKey = false)}
   onkeydown={(event) => {
     if (
       event.key !== "Escape" ||
       event.defaultPrevented ||
       !composing ||
+      // A dialog over the composer has its own Escape.
+      $layer === "dialog" ||
       !current()
     )
       return;
@@ -214,6 +253,7 @@
 />
 
 <PhoneBarRow
+  bind:root
   {t}
   {title}
   {line}

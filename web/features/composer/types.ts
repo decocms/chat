@@ -50,6 +50,11 @@ export type ComposerRest = {
   close(): void;
   /** A recording waits in the composer. */
   onvoice?(waiting: boolean): void;
+  /** Something here waits for you: the questions and the waits that the slot has. */
+  onwaiting?(waiting: boolean): void;
+  /** A dialog of the open composer has its own history entry (phone-bar/layers.ts): Back closes the dialog first. */
+  dialog?: boolean;
+  ondialog?(open: boolean): void;
 };
 export type ComposerProps = {
   room: Room;

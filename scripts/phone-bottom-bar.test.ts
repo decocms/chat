@@ -1,14 +1,23 @@
 // The phone's bottom bar (web/features/phone-bar): who has it, what its second line says, where its map goes, and the
 // history of what it opens (the map, its actions, the composer).
 import { describe, expect, test } from "bun:test";
-import { get } from "svelte/store";
+import { get, writable } from "svelte/store";
 import { createHash } from "node:crypto";
 import { meFlags, phoneBarOn } from "../src/flags";
+import { accountHint } from "../shared/accountHint";
+import { createViewerHistory } from "../web/features/file-viewer/history";
+import { deferPast } from "../web/features/phone-bar/deferPast";
 import {
+  forgetPhoneBar,
   rememberPhoneBar,
   rememberedPhoneBar,
 } from "../web/features/phone-bar/flag";
-import { barLine, draftText, mapPlaces } from "../web/features/phone-bar/model";
+import {
+  barLine,
+  draftText,
+  failedFile,
+  mapPlaces,
+} from "../web/features/phone-bar/model";
 import { createRoomLayout } from "../web/features/room-layout/controller";
 import type { RoomLayoutBrowser } from "../web/features/room-layout/types";
 import { sidePanelItems } from "../web/features/room-shell/sidePanel";
@@ -53,24 +62,31 @@ describe("who has the bar", () => {
     expect(await on("yes", "ana@example.test")).toBe(false);
     expect(await on(" ", "ana@example.test")).toBe(true);
   });
-  test("the browser keeps the last answer; nothing kept, or no storage, is off", () => {
+  test("the browser keeps whose answer it was: nobody else starts with the bar", async () => {
     const kept = new Map<string, string>();
     const storage = {
       getItem: (key: string) => kept.get(key) ?? null,
       setItem: (key: string, value: string) => void kept.set(key, value),
     };
-    expect(rememberedPhoneBar(storage)).toBe(false);
-    rememberPhoneBar(storage, true);
-    expect(rememberedPhoneBar(storage)).toBe(true);
-    rememberPhoneBar(storage, false);
-    expect(rememberedPhoneBar(storage)).toBe(false);
-    expect(rememberedPhoneBar(null)).toBe(false);
+    const ana = await accountHint("ana@example.test"),
+      bia = await accountHint("bia@example.test");
+    expect(rememberedPhoneBar(storage, ana)).toBe(false);
+    await rememberPhoneBar(storage, "Ana@example.test");
+    expect(rememberedPhoneBar(storage, ana)).toBe(true);
+    expect(rememberedPhoneBar(storage, bia)).toBe(false);
+    expect(rememberedPhoneBar(storage, null)).toBe(false);
+    forgetPhoneBar(storage);
+    expect(rememberedPhoneBar(storage, ana)).toBe(false);
+    // A sign-out that comes before the hash is ready.
+    await rememberPhoneBar(storage, "ana@example.test", () => false);
+    expect(rememberedPhoneBar(storage, ana)).toBe(false);
+    expect(rememberedPhoneBar(null, ana)).toBe(false);
     const blocked = {
       getItem: () => {
         throw new Error("blocked");
       },
     };
-    expect(rememberedPhoneBar(blocked)).toBe(false);
+    expect(rememberedPhoneBar(blocked, ana)).toBe(false);
   });
 });
 
@@ -95,6 +111,23 @@ describe("the second line", () => {
       kind: "normal",
       text: normal,
     });
+  });
+  test("a file of the draft that did not go says why, after what waits for you", () => {
+    const failed = failedFile(
+      [
+        { name: "a.png", phase: "ready" },
+        { name: "plan.pdf", phase: "error", error: "timeout" },
+      ],
+      t,
+    );
+    expect(failed).toBe("Arquivo não enviado. plan.pdf");
+    expect(failedFile([{ name: "a.png", phase: "uploading" }], t)).toBeNull();
+    const line = { failed, draft: "plan.pdf", normal: "3 online" };
+    expect(barLine({ ...line, waiting: false }, t)).toEqual({
+      kind: "failed",
+      text: "Arquivo não enviado. plan.pdf",
+    });
+    expect(barLine({ ...line, waiting: true }, t).kind).toBe("waiting");
   });
   test("a draft is its text, a file, a passage or a recording", () => {
     const empty = { text: " \n", quotes: 0, attachments: [], voice: false };
@@ -368,6 +401,112 @@ describe("the history of what the bar opens", () => {
     });
     expect(get(off.layer)).toBeNull();
   });
+});
+
+describe("a dialog of the composer", () => {
+  test("Back closes the dialog, then the composer", () => {
+    const { history, layout, left } = phone();
+    layout.openLayer("dialog");
+    expect(get(layout.layer)).toBeNull();
+    layout.openLayer("compose");
+    layout.openLayer("dialog");
+    expect(history.at()).toBe(2);
+    history.back();
+    expect(get(layout.layer)).toBe("compose");
+    history.back();
+    expect(get(layout.layer)).toBeNull();
+    expect(left).toEqual([]);
+  });
+  test("one that opens as another closes waits for its entry to go", () => {
+    const { history, layout } = phone();
+    layout.openLayer("compose");
+    layout.openLayer("dialog");
+    layout.layerBack();
+    layout.openLayer("dialog");
+    history.settle();
+    expect(get(layout.layer)).toBe("dialog");
+    expect(history.at()).toBe(2);
+  });
+});
+
+describe("what goes somewhere else", () => {
+  const withFile = () => {
+    const value = phone("/b/aaaaaaaaaaaa"),
+      { browser } = value.history;
+    const open = writable({ open: false });
+    const viewer = createViewerHistory({
+      href: browser.href,
+      state: browser.state,
+      history: browser.history,
+      enqueue: (callback) => callback(),
+      clock: { schedule: () => 0, cancel() {} },
+      closed: () => open.set({ open: false }),
+    });
+    value.history.listen(() => {
+      if (viewer.consumePop() === "none") value.layout.consumePop();
+    });
+    return {
+      ...value,
+      viewer: {
+        state: open,
+        openFile() {
+          viewer.open({ roomId: "aaaaaaaaaaaa", id: "0f" });
+          open.set({ open: true });
+        },
+        closeUser() {
+          open.set({ open: false });
+          viewer.closeUser();
+        },
+        deferNavigation: viewer.deferNavigation,
+      },
+    };
+  };
+  test("from a file over the composer, no entry of either stays", () => {
+    const { history, layout, viewer } = withFile();
+    layout.openLayer("compose");
+    viewer.openFile();
+    expect(history.at()).toBe(2);
+    let went = 0;
+    expect(
+      deferPast(viewer, layout, { current: () => true }, () => went++),
+    ).toBe(true);
+    history.settle();
+    expect(went).toBe(1);
+    expect(get(layout.layer)).toBeNull();
+    expect(history.at()).toBe(0);
+  });
+  test("an answer keeps the open composer; anything else closes it first", () => {
+    const { history, layout, viewer } = withFile();
+    layout.openLayer("compose");
+    const reply = { current: () => true, keepComposer: true };
+    expect(deferPast(viewer, layout, reply, () => {})).toBe(false);
+    expect(get(layout.layer)).toBe("compose");
+    expect(history.at()).toBe(1);
+    expect(deferPast(viewer, layout, { current: () => true }, () => {})).toBe(
+      true,
+    );
+    expect(get(layout.layer)).toBeNull();
+  });
+});
+
+describe("a reload with a pane over the threads list", () => {
+  for (const on of [true, false])
+    test(`the search closes to the list ${on ? "with" : "without"} the bar`, () => {
+      const first = phone("/b/room?threads=1", on);
+      first.layout.showThreads();
+      first.layout.setPane("search", { open: true, toggle: true });
+      const again = first.make();
+      // The address opens its list again; the pane is over it.
+      again.showThreads();
+      expect(again.read()).toMatchObject({
+        sheet: "doc",
+        pane: "search",
+        overThreads: true,
+      });
+      first.history.back();
+      expect(again.read().sheet).toBe("side");
+      expect(first.left).toEqual([]);
+    });
 });
 
 describe("a pane over the threads list", () => {

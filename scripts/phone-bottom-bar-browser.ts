@@ -450,6 +450,224 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(line).toHaveAttribute("data-phone-bar-line", "normal");
   });
 
+  /** The text of the next dictation, which the server gives after `wait` ms. */
+  const hears = async (text: string | null, wait: number) => {
+    await page.unroute(/\/stt(\?|$)/);
+    await page.route(/\/stt(\?|$)/, async (route) => {
+      await new Promise((done) => setTimeout(done, wait));
+      await route
+        .fulfill(
+          text === null
+            ? { status: 500, json: { error: "stt" } }
+            : { json: { ok: true, text } },
+        )
+        .catch(() => {});
+    });
+  };
+  const dictate = async () => {
+    await press(composer.locator("[data-composer-more]"));
+    await press(page.locator("[data-composer-dictate]"));
+    await page.waitForTimeout(1500);
+  };
+  await trial("closed while a dictation is finished", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    // Sent, then closed: it still goes.
+    const kept = `Confirmado (${tag})`;
+    await hears("pode publicar", 1500);
+    await press(pencil);
+    await composing();
+    await field.fill(kept);
+    await dictate();
+    await send.tap();
+    await page.goBack();
+    await resting();
+    await expect(
+      page
+        .locator("[data-chat-message]")
+        .filter({ hasText: `${kept} pode publicar` }),
+    ).toHaveCount(1);
+    await expect(line).toHaveAttribute("data-phone-bar-line", "normal");
+    await resting();
+    // Closed with nothing sent: the words go to the draft.
+    await hears("amanhã eu vejo", 800);
+    await press(pencil);
+    await composing();
+    await dictate();
+    await press(composer.locator("[data-composer-close]"));
+    await resting();
+    await expect(line).toHaveText("Rascunho: amanhã eu vejo");
+    // The text never came: what you had written stays, and the row says it.
+    await hears(null, 500);
+    await press(pencil);
+    await composing();
+    await field.fill("Já escrito");
+    await dictate();
+    await send.tap();
+    await page.goBack();
+    await resting();
+    await expect(slot.locator("[data-slot-title]")).toBeVisible();
+    await press(pencil);
+    await field.fill("");
+    await page.goBack();
+    await resting();
+    await page.unroute(/\/stt(\?|$)/);
+  });
+
+  await trial("the focus when the composer and the search close", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    const focused = (selector: string) =>
+      expect
+        .poll(() =>
+          page.evaluate(
+            (one) => !!document.activeElement?.closest(one),
+            selector,
+          ),
+        )
+        .toBe(true);
+    await press(pencil);
+    await composing();
+    await page.goBack();
+    await resting();
+    // A finger closed it: nothing has the focus, so no keyboard stays.
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.tagName),
+      "BODY",
+    );
+    await press(pencil);
+    await composing();
+    await field.press("Escape");
+    await resting();
+    await focused("[data-phone-bar-write]");
+    await press(place);
+    await press(map.locator("[data-phone-map-search]"));
+    await expect(layout).toHaveAttribute("data-pane", "search");
+    await expect(
+      page.locator("[data-room-search-field] input:visible"),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(layout).not.toHaveAttribute("data-sheet", "doc");
+    await focused("[data-phone-bar-place]");
+  });
+
+  await trial("an answer with the composer open keeps it open", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    await press(pencil);
+    await composing();
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      Reflect.set(window, "closed", seen);
+      const watch = () => {
+        const close = document.querySelector<HTMLElement>(
+          "[data-composer-close]",
+        );
+        if (!close) seen.push("closed");
+        requestAnimationFrame(watch);
+      };
+      watch();
+    });
+    const said = page
+      .locator("[data-chat-message]")
+      .filter({ hasText: "Fechamos o que entra" });
+    await said.scrollIntoViewIfNeeded();
+    const box = (await said.boundingBox())!;
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+    });
+    await page.waitForTimeout(700);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await press(page.locator("[data-sheet-reply]"));
+    await composing();
+    assert.deepEqual(
+      await page.evaluate(() => Reflect.get(window, "closed")),
+      [],
+      "the composer closed and opened again",
+    );
+    await page.goBack();
+    await resting();
+    await at(`/b/${room}?t=${thread}`);
+  });
+
+  await trial("Back closes a dialog of the composer first", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    await press(pencil);
+    await composing();
+    const poll = page.getByRole("dialog").filter({
+      has: page.locator("[data-poll-option]"),
+    });
+    const openPoll = async () => {
+      await press(composer.locator("[data-composer-more]"));
+      await press(page.getByRole("menuitem", { name: "Criar votação" }));
+      await expect(poll).toBeVisible();
+    };
+    await openPoll();
+    await page.goBack();
+    await expect(poll).toHaveCount(0);
+    await expect(field).toBeVisible();
+    await expect(bar).toBeHidden();
+    // Its own way out takes its entry too: the next Back closes the composer.
+    await openPoll();
+    await page.keyboard.press("Escape");
+    await expect(poll).toHaveCount(0);
+    await expect(field).toBeVisible();
+    await page.waitForTimeout(400);
+    await field.fill("Para depois");
+    await press(composer.locator("[data-composer-more]"));
+    await press(page.locator("[data-composer-schedule]"));
+    await press(page.locator("[data-schedule-custom]"));
+    const when = page.locator("[data-schedule-sheet]");
+    await expect(when).toBeVisible();
+    await page.goBack();
+    await expect(when).toHaveCount(0);
+    await expect(field).toHaveValue("Para depois");
+    await expect(bar).toBeHidden();
+    await field.fill("");
+    await page.goBack();
+    await resting();
+    await at(`/b/${room}?t=${thread}`);
+  });
+
+  await trial("a file that did not go, with the composer closed", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    await press(pencil);
+    await composing();
+    const files = /\/api\/books\/[^/]+\/files(\?|$)/;
+    await page.route(files, async (route) => {
+      if (route.request().method() === "GET") return route.fallback();
+      await new Promise((done) => setTimeout(done, 1500));
+      await route.fulfill({ status: 500, json: { error: "upload" } });
+    });
+    await composer.locator('input[type="file"]').setInputFiles({
+      name: "plan.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4 test"),
+    });
+    await page.goBack();
+    await resting();
+    await expect(line).toHaveAttribute("data-phone-bar-line", "failed");
+    await expect(line).toContainText("plan.pdf");
+    await shot("20-upload-failed");
+    await page.unroute(files);
+  });
+
+  await trial("a reload keeps the list under a pane", async () => {
+    await open(`/b/${room}?threads=1`);
+    await press(place);
+    await press(map.locator('[data-phone-map-place="files"]'));
+    await expect(name).toHaveText("Arquivos");
+    await page.reload();
+    await expect(place).toBeVisible();
+    await expect(layout).toHaveAttribute("data-sheet", "doc");
+    await page.goBack();
+    await expect(name).toHaveText("Threads");
+    await expect(row).toBeVisible();
+    await at(`/b/${room}?threads=1`);
+  });
+
   await trial("a double tap on send", async () => {
     await open(`/b/${room}?t=${thread}`);
     await press(pencil);
@@ -677,7 +895,33 @@ async function off() {
     width: 390,
     scheme: "light",
   });
+  const as = (email: string) =>
+    context.addCookies([
+      { name: "dev_as", value: encodeURIComponent(email), url: base },
+    ]);
   try {
+    // The person with the flag used this browser before: their bar is not the next person's, not for one frame.
+    await as(me.email);
+    await page.goto(`${base}/b/${room}?t=${thread}`);
+    await expect(page.locator("[data-phone-room-bar]")).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => localStorage.getItem("deco-phone-bar-server")),
+      )
+      .toBeTruthy();
+    await as(seed.bia);
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      Reflect.set(window, "seenBars", seen);
+      new MutationObserver(() => {
+        if (document.querySelector("[data-phone-room-bar]"))
+          seen.push(location.href);
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.route("**/api/me", async (route) => {
+      await new Promise((done) => setTimeout(done, 1500));
+      await route.continue().catch(() => {});
+    });
     await page.goto(`${base}/b/${room}?t=${thread}`);
     // A person's first room opens the welcome over the page.
     await page.getByRole("button", { name: "Pular" }).tap();
@@ -693,9 +937,16 @@ async function off() {
         "[data-phone-room-bar], [data-phone-map], [data-composer-rest], [data-composer-close]",
       ),
     ).toHaveCount(0);
-    assert.equal(
-      await page.evaluate(() => localStorage.getItem("deco-phone-bar-server")),
-      null,
+    assert.deepEqual(
+      await page.evaluate(() => Reflect.get(window, "seenBars")),
+      [],
+      "the bar of the person before showed",
+    );
+    assert(
+      !(await page.evaluate(() =>
+        localStorage.getItem("deco-phone-bar-server"),
+      )),
+      "the answer of the person before stayed",
     );
     // A pane's own entry is the only one that the page adds.
     await page.locator('[data-phone-thread-item="doc"]').tap();

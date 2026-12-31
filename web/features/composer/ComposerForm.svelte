@@ -54,6 +54,7 @@
   import OrphanDrafts from "./OrphanDrafts.svelte";
   import ChatField from "./ChatField.svelte";
   import { linkResolver } from "../rich-text/linkResolver";
+  import { dialogLayer } from "./restDialog.svelte";
   import PollCreateDialog from "./PollCreateDialog.svelte";
   import ComposerMenuItems from "./ComposerMenuItems.svelte";
   import MentionOptions from "./MentionOptions.svelte";
@@ -335,10 +336,16 @@
   };
   const detachFocus = entry.attachFocus(focusField);
   const resting = $derived(!!rest?.on);
-  // At rest nothing listens: the dictation stops, and a recording waits paused.
+  // At rest nothing listens, and nothing said is lost: a dictation ends in the draft, one that you sent goes on, and a
+  // recording waits paused.
   $effect(() => {
-    if (resting) untrack(() => field?.cancel());
+    if (resting) untrack(() => field?.rest());
   });
+  dialogLayer(
+    () => rest,
+    () => poll,
+    () => (poll = false),
+  );
   let blurTimer: ReturnType<typeof setTimeout> | undefined;
   onDestroy(() => {
     active = false;

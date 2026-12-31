@@ -384,7 +384,7 @@
       if (active) voiceIssue = issue;
     },
     ended: () => {
-      void focus(undefined, () => !covered());
+      void focus(undefined, () => !covered() && !resting);
     },
   });
   $effect(() => {
@@ -500,6 +500,15 @@
   /** Stops dictation without sending. A voice message stops and stays: pausing loses nothing. */
   export function cancel() {
     speech.cancel();
+    if (voiceView.phase === "opening") recorder?.cancel();
+    else void recorder?.pause();
+    menuOpen = false;
+    emoji = false;
+  }
+  /** The phone's composer goes to rest: the words said so far, and those still on their way, go to the draft. What you
+   *  sent while it was finished is still sent. */
+  export function rest() {
+    if (!waiting) speech.stop();
     if (voiceView.phase === "opening") recorder?.cancel();
     else void recorder?.pause();
     menuOpen = false;
@@ -635,6 +644,11 @@
       if (!snapshot || !ok()) return;
       if (currentRevision() !== snapshot.revision || value !== snapshot.text)
         return;
+      if (settles && !filled) {
+        // The phone's box can be closed by now: it says that no words came.
+        voiceIssue = "failed";
+        return;
+      }
       speech.cancel();
       if (ok() && currentRevision() === snapshot.revision) onsubmit();
     } finally {
@@ -732,7 +746,9 @@
         menuOpen = false;
     };
     const voiceEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && ok() && !covered()) speech.cancel();
+      // With the phone's bar, Escape closes the box, which ends the dictation without losing it (`rest`).
+      if (event.key === "Escape" && ok() && !covered() && !settles)
+        speech.cancel();
     };
     const visibility = () => {
       if (document.visibilityState === "visible") return;
@@ -1008,7 +1024,7 @@
         onfocus={() => (focused = true)}
         onblur={() => {
           focused = false;
-          if (!waiting) speech.cancel();
+          if (!waiting && !resting) speech.cancel();
           onblurfield?.();
         }}
       />

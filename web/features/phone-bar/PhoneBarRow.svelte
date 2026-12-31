@@ -18,6 +18,7 @@
     onwrite,
     loading,
     subtitle = false,
+    root = $bindable(null),
   }: {
     t: (text: string, vars?: Record<string, string | number>) => string;
     title: string;
@@ -34,6 +35,7 @@
     loading?: Snippet<[width?: string]>;
     /** The second line is not known yet either. */
     subtitle?: boolean;
+    root?: HTMLElement | null;
   } = $props();
   const PLACE =
     "h-14 min-w-0 flex-1 shrink justify-between gap-1 rounded-xl px-2 text-left font-normal";
@@ -51,7 +53,9 @@
           "max-w-full truncate text-xs leading-4",
           line.kind === "waiting"
             ? "font-medium text-brand-purple-text"
-            : "text-muted-foreground",
+            : line.kind === "failed"
+              ? "font-medium text-destructive-text"
+              : "text-muted-foreground",
         ]}>{line.text}</span
       >{:else if subtitle && loading}<span class="flex h-4 items-center"
         >{@render loading("w-24")}</span
@@ -63,6 +67,7 @@
   />{/snippet}
 
 <nav
+  bind:this={root}
   data-phone-room-bar
   aria-label={t("Barra da sala")}
   class="pointer-events-auto flex items-stretch gap-1 border-t border-border bg-background px-1 pt-0.5 pb-[env(safe-area-inset-bottom)] font-sans text-foreground"
