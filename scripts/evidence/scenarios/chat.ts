@@ -403,6 +403,12 @@ export default [
         if (t.phone) await t.page.touchscreen.tap(x, y);
         else await t.page.mouse.move(x, y, { steps: 3 });
       });
+      await t.step("open the other card", async () => {
+        const fold = message(t, "Escolha o que fazer.").locator(
+          '[data-message-fold-toggle][aria-expanded="false"]',
+        );
+        if (await fold.count()) await t.press(fold.first());
+      });
       await t.step("the card's button", () =>
         t.press(
           message(t, "Escolha o que fazer.")
