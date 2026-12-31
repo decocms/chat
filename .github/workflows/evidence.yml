@@ -139,7 +139,7 @@ jobs:
           retention-days: 14
 
   timing:
-    if: ${{ !inputs.only }}
+    if: ${{ !inputs.only || inputs.only == 'timing' }}
     needs: build
     strategy:
       fail-fast: false

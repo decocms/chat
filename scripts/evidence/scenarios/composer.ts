@@ -100,6 +100,8 @@ export default [
           t.press(item),
         ]);
         await chooser.setFiles(files);
+        // Away from the message that was under the menu: its hover bar comes or not by the time.
+        if (!t.phone) await t.page.mouse.move(640, 2);
       };
       const image = (name: string, color: [number, number, number]) => ({
         name,
