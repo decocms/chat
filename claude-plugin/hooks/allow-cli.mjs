@@ -10,9 +10,10 @@ const CLI = new Set(["deco-chat"]);
 const OK = new Set([...CLI, "jq", "cd"]);
 const INSTALLED = "~/.deco-chat/bin/deco-chat";
 const SUBS = new Set(["call", "listen", "status", "tools", "describe"]);
-// jq options that read a file (-f, --from-file, --slurpfile, --rawfile, -L) or take values that shift its positional
-// arguments (--arg, --argjson, --args, --jsonargs, --indent): left to ask rather than parsed.
-const JQ_ASK = /^(--from-file|--slurpfile|--rawfile|--library-path|--arg|--argjson|--args|--jsonargs|--indent)$|^-[a-zA-Z]*[fL]/;
+// The jq options approved: output and input modes, none of which takes a value. Any other (-f, -L, --rawfile,
+// --slurpfile, --argfile, --arg*, --args, --indent, `--`…) asks: some read a file, and those that take values also
+// take words starting with - (`--argfile -x -/../.env`) that the filter count below would skip.
+const JQ_FLAGS = /^-[nrjacsCMSeR]+$|^--(null-input|raw-input|slurp|compact-output|raw-output|join-output|ascii-output|sort-keys|color-output|monochrome-output|tab|exit-status|seq|stream|unbuffered)$/;
 // jq builtins that read beyond its input: the environment (env, $ENV, $ ENV) and modules from disk (include, import).
 const JQ_FILTER_ASK = /\benv\b|\binput_filename\b|\binclude\b|\bimport\b/i;
 
@@ -36,9 +37,10 @@ export function words(seg) {
 function jqFilterOnly(args) {
   let filters = 0;
   for (const a of args) {
-    // `--` ends the options: a filter after it may start with - and would skip the check below.
-    if (a === "--" || JQ_ASK.test(a)) return false;
-    if (a.startsWith("-")) continue;
+    if (a.startsWith("-")) {
+      if (!JQ_FLAGS.test(a)) return false;
+      continue;
+    }
     if (++filters > 1 || JQ_FILTER_ASK.test(a)) return false;
   }
   return true;

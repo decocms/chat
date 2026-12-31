@@ -48,6 +48,10 @@ const no = [
   // $ ENV and a filter hidden after --
   `${V} status | jq -n '$ ENV'`,
   `${V} status | jq -n -- '-0,env'`,
+  // jq options outside the approved few: --argfile reads a file, and its words starting with - skip the filter count
+  `${V} status | jq -n --argfile -x -/../.env '$ARGS.named'`,
+  `${V} status | jq -n --argfile s .env`,
+  `${V} status | jq -n --indent 2 .`,
   // globs expand after the check
   `cd /usr/bin && ${V} status | jq -n [e]nv`,
   `${V} status | jq -n e?v`,
