@@ -11,8 +11,8 @@
   }: {
     stage: Stage;
     people: readonly CallPeer[];
-    "data-call-people"?: boolean;
-    "data-call-strip"?: boolean;
+    "data-call-people"?: string;
+    "data-call-strip"?: string;
   } = $props();
 </script>
 

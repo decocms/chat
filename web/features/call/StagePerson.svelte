@@ -18,5 +18,5 @@
 {#if stage.people.length > 1}<StageStrip
     {stage}
     people={others}
-    data-call-strip
+    data-call-strip=""
   />{/if}

@@ -40,7 +40,7 @@
     <StageStrip
       {stage}
       people={stage.people}
-      data-call-people
+      data-call-people=""
     />{:else if stage.pinned}<StagePerson
       {stage}
       peer={stage.pinned}
