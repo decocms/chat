@@ -12,7 +12,7 @@ export type CalendarRange = {
 };
 
 /** What react-day-picker called a matcher: a day, a predicate, an open or closed interval, or days of the week (0 is Sunday). */
-export type CalendarMatcher =
+type CalendarMatcher =
   | DateValue
   | ((date: DateValue) => boolean)
   | { before?: DateValue; after?: DateValue }

@@ -1,7 +1,7 @@
-import { tv, type VariantProps } from "tailwind-variants";
+import { tv } from "tailwind-variants";
 
 /** Ported 1:1 from @decocms/ui `avatar.tsx`. `solid` is for people and for marks that sit alone, like an org in the rail. */
-export const AVATAR_COLORS = {
+const AVATAR_COLORS = {
   tint: [
     "bg-brand-lime-tint text-brand-green-dark dark:bg-brand/20 dark:text-brand",
     "bg-brand-purple-tint text-brand-purple-dark dark:bg-brand-purple/20 dark:text-brand-purple",
@@ -79,7 +79,6 @@ export const avatarVariants = tv(
   { twMerge: false },
 );
 
-export type AvatarVariants = VariantProps<typeof avatarVariants>;
 
 export const avatarImageVariants = tv(
   {

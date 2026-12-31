@@ -6,7 +6,7 @@
     PointerSensor,
     defaultPreset,
   } from "@dnd-kit/dom";
-  import { current, relift } from "./sortOrder";
+  import { current, relift, takePlace, type SortByPointer } from "./sortOrder";
 
   export const ROOT_GROUP = "root";
   export type SortMove = {
@@ -39,7 +39,7 @@
 </script>
 
 <script lang="ts">
-  import { onDestroy, tick, type Snippet } from "svelte";
+  import { tick, type ComponentProps, type Snippet } from "svelte";
   import { DragDropProvider } from "@dnd-kit/svelte";
   import { isSortable } from "@dnd-kit/svelte/sortable";
 
@@ -58,73 +58,71 @@
     ids: readonly string[];
     order?: string[] | null;
     onmove: (move: SortMove) => void;
-    /** The parent decides what a drag does from the pointer (the rail: a room on a room makes a folder). Then the
-     *  list neither reorders nor calls `onmove`: it reports where the pointer is, and the drop. */
-    manual?: {
-      move: (id: string, x: number, y: number) => void;
-      drop: (id: string, canceled: boolean) => void;
-    };
+    manual?: SortByPointer;
     children: Snippet;
   } = $props();
   // Made here with the sensors and plugins, so rows register with them (the provider applies its props only
   // after the rows have registered). The props below are needed too: without them, the provider's effect
   // puts dnd-kit's defaults back (keyboard sensor, Accessibility plugin).
   const manager = new DragDropManager({ sensors, plugins });
-  onDestroy(() => manager.destroy());
-</script>
+  const destroy = () => manager.destroy();
+  $effect(() => destroy);
 
-<DragDropProvider
-  {manager}
-  {sensors}
-  {plugins}
-  onDragMove={(event) => {
-    if (!manual) return;
-    const source = event.operation.source,
-      at = event.operation.position.current;
-    if (!source) return;
+  type On = ComponentProps<typeof DragDropProvider>;
+  /** The parent draws the new order, which can move the dragged row's node: show it above the page again. */
+  const liftAgain = (row: Element | undefined) =>
+    void tick().then(() => relift(row));
+  const reportMove: On["onDragMove"] = ({ operation }) => {
+    const source = operation.source,
+      at = operation.position.current;
+    if (!(manual && source)) return;
     manual.move(String(source.id), at.x, at.y);
-    const lifted = source.element;
-    void tick().then(() => relift(lifted));
-  }}
-  onDragOver={(event) => {
+    liftAgain(source.element);
+  };
+  const makeRoom: On["onDragOver"] = (event) => {
     if (manual) {
       // The parent places the row; dnd-kit must not move it too.
       event.preventDefault();
       return;
     }
-    // The dragged row takes the place of the row under it, in `ids` (the whole list). A row's sortable
-    // index counts only its group, so dnd-kit's move() helper does not fit.
+    // A row's sortable index counts only its group, so dnd-kit's move() helper does not fit.
     const { source, target } = event.operation;
     if (!source || !target || source.id === target.id) return;
-    const next = current(order, ids),
-      from = next.indexOf(String(source.id)),
-      to = next.indexOf(String(target.id));
-    if (from < 0 || to < 0) return;
-    next.splice(from, 1);
-    next.splice(to, 0, String(source.id));
+    const next = takePlace(
+      current(order, ids),
+      String(source.id),
+      String(target.id),
+    );
+    if (!next) return;
     order = next;
-    // The parent draws the new order, which can move the dragged row's node: show it above the page again.
-    const lifted = source.element;
-    void tick().then(() => relift(lifted));
-  }}
-  onDragEnd={(event) => {
+    liftAgain(source.element);
+  };
+  const drop: On["onDragEnd"] = ({ operation, canceled }) => {
+    const source = operation.source;
     if (manual) {
       order = null;
-      const source = event.operation.source;
-      if (source) manual.drop(String(source.id), event.canceled);
+      if (source) manual.drop(String(source.id), canceled);
       return;
     }
     const final = order && current(order, ids);
     order = null;
-    const source = event.operation.source;
-    if (event.canceled || !final || !isSortable(source)) return;
+    if (canceled || !final || !isSortable(source)) return;
     if (final.join("\0") === ids.join("\0")) return;
     onmove({
       id: String(source.id),
       group: String(source.group),
       order: final,
     });
-  }}
+  };
+</script>
+
+<DragDropProvider
+  {manager}
+  {sensors}
+  {plugins}
+  onDragMove={reportMove}
+  onDragOver={makeRoom}
+  onDragEnd={drop}
 >
   {@render children()}
 </DragDropProvider>

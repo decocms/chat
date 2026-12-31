@@ -64,21 +64,11 @@ export const DRAWER_OPEN_MS = 360;
 export const DRAWER_CLOSE_MS = 260;
 /** Pixels a finger moves before it is a drag and not a tap. */
 export const DRAWER_DRAG_THRESHOLD = 6;
-export const clamp = (value: number, min: number, max: number) =>
+const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 
-/** Progress (0 closed, 1 open, or the other way round) after a drag from `start` to `position` over `size` px. */
-export function drawerProgress(
-  initial: number,
-  start: number,
-  position: number,
-  size: number,
-) {
-  return size > 0 ? clamp(initial + (position - start) / size, 0, 1) : initial;
-}
-
 /** Where a drag ends: past a quarter of the size it flips, else it goes back. A tap (under the threshold) stays. */
-export function drawerEndpoint(
+function drawerEndpoint(
   initial: 0 | 1,
   start: number,
   position: number,
@@ -112,7 +102,7 @@ export function drawerEasing(progress: number) {
 }
 
 /** How far a pointer moved towards closing a drawer on that side (negative: towards opening it more). */
-export function closingDistance(side: DrawerSide, dx: number, dy: number) {
+function closingDistance(side: DrawerSide, dx: number, dy: number) {
   return side === "top"
     ? -dy
     : side === "bottom"
