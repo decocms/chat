@@ -786,6 +786,92 @@ try {
   await expect(firstPin).toBeVisible();
   assert.deepEqual(errors, []);
 
+  // The new version's row (Gimenes, 2026-12-31): a click or a tap anywhere on it updates, once; "O que há de novo" opens
+  // the notes and does not update. The keyboard stops once for each.
+  for (const phone of [false, true]) {
+    checkpoint(`${phone ? "phone" : "desktop"}/update-row`);
+    const updateContext = await browser.newContext({
+      viewport: phone
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 900 },
+      isMobile: phone,
+      hasTouch: phone,
+      reducedMotion: "reduce",
+    });
+    const at = await updateContext.newPage(),
+      failures: string[] = [];
+    at.on("pageerror", (error) => failures.push(error.name));
+    const probe = at.locator("[data-update-row-probe]"),
+      row = probe.locator('[data-view="update"]'),
+      update = row.getByRole("button", { name: "Nova versão: atualizar" }),
+      notes = row.locator("[data-release-toggle]"),
+      news = at.locator('[data-view="whats-new"]');
+    const open = (query = "") =>
+      at.goto(
+        `${base}${galleryPath}?probe=update-row${phone ? "&phone" : ""}${query}`,
+        { waitUntil: "domcontentloaded" },
+      );
+    const press = (x: number, y: number) =>
+      phone ? at.touchscreen.tap(x, y) : at.mouse.click(x, y);
+    /** The icon, the title, the empty middle, "Atualizar" and the row's corners. */
+    const everywhere = async () => {
+      const box = (await row.boundingBox())!;
+      assert(box.height >= 44, `the update row is ${box.height}px tall`);
+      const middle = box.y + box.height / 2,
+        spots = [
+          [box.x + 24, middle],
+          [box.x + 70, middle - 12],
+          [box.x + box.width - 100, middle],
+          [box.x + box.width - 40, middle],
+          [box.x + 6, box.y + 6],
+          [box.x + box.width - 6, box.y + box.height - 6],
+        ] as const;
+      for (const [index, [x, y]] of spots.entries()) {
+        await press(x, y);
+        await expect(probe).toHaveAttribute("data-updates", `${index + 1}`);
+      }
+      await expect(news).toHaveCount(0);
+    };
+    await open();
+    await expect(notes).toBeVisible();
+    assert.equal(await row.locator("button button").count(), 0);
+    await everywhere();
+    // The notes' own area, over the text and past its edges.
+    await open();
+    await expect(notes).toBeVisible();
+    const link = (await notes.boundingBox())!,
+      line = (await row.boundingBox())!;
+    for (const [x, y] of [
+      [link.x + link.width / 2, link.y + link.height / 2],
+      [link.x + link.width + 6, line.y + line.height - 2],
+    ] as const) {
+      await press(x, y);
+      await expect(news).toBeVisible();
+      await at.keyboard.press("Escape");
+      await expect(news).toHaveCount(0);
+    }
+    await expect(probe).toHaveAttribute("data-updates", "0");
+    if (!phone) {
+      await open();
+      await expect(notes).toBeVisible();
+      await at.keyboard.press("Tab");
+      await expect(update).toBeFocused();
+      await at.keyboard.press("Enter");
+      await expect(probe).toHaveAttribute("data-updates", "1");
+      await at.keyboard.press("Tab");
+      await expect(notes).toBeFocused();
+      await at.keyboard.press("Tab");
+      await expect(probe.locator("[data-agent-new]")).toBeFocused();
+    }
+    // No notes: the version under the title, and nothing but the update.
+    await open("&notes=0");
+    await expect(row).toContainText("1.11.222");
+    await expect(row.getByRole("button")).toHaveCount(1);
+    await everywhere();
+    assert.equal(failures.join(), "");
+    await updateContext.close();
+  }
+
   report.status = "passed";
 } catch (error) {
   report.status = interrupted ? "interrupted" : "failed";
