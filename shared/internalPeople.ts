@@ -21,31 +21,19 @@ export const externalEmail = (column: string) => {
   ].join(" AND ");
 };
 
-/** externalEmail for text that is not in SQL: reads the aliases, then tells for an e-mail (or any text that ends with
- *  its "@domain") if the person is external. */
-export async function externalDomains(
-  db: Pick<D1Database, "prepare">,
-): Promise<(email: string) => boolean> {
-  const { results } = await db
-    .prepare(
-      `SELECT alias FROM org_domains WHERE verified_at IS NOT NULL AND canonical IN (${lits})`,
-    )
-    .bind()
-    .all<{ alias: string }>();
-  const internal = new Set<string>([
-    ...INTERNAL_DOMAINS,
-    ...results.map((r) => r.alias),
-  ]);
-  return (email) => {
-    const at = email.indexOf("@");
-    const domain = email.slice(at + 1).toLowerCase();
-    return (
-      at >= 0 &&
-      !isTestEmail(email.toLowerCase()) &&
-      !internal.has(domain) &&
-      !INTERNAL_DOMAINS.some((d) => domain.endsWith(`.${d}`))
-    );
-  };
+/** The verified aliases of deco's own domains, for isExternal. */
+export const INTERNAL_ALIASES_SQL = `SELECT alias FROM org_domains WHERE verified_at IS NOT NULL AND canonical IN (${lits})`;
+
+/** externalEmail outside SQL, for an e-mail or any text that ends with its "@domain". */
+export function isExternal(email: string, aliases: ReadonlySet<string>) {
+  const at = email.indexOf("@");
+  const domain = email.slice(at + 1).toLowerCase();
+  return (
+    at >= 0 &&
+    !isTestEmail(email.toLowerCase()) &&
+    !aliases.has(domain) &&
+    !INTERNAL_DOMAINS.some((d) => domain === d || domain.endsWith(`.${d}`))
+  );
 }
 
 /** The `since` of a growth query: a day (YYYY-MM-DD, from 00:00 in São Paulo) or an ISO time, in ms. Missing: null.

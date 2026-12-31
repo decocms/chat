@@ -19,7 +19,7 @@ import { readD1 } from "./d1Read";
 import type { Env } from "./index";
 import { publicHost } from "./host";
 import { isTestEmail, notTestEmail } from "../shared/testPeople";
-import { externalDomains, externalEmail } from "../shared/internalPeople";
+import { externalEmail, INTERNAL_ALIASES_SQL, isExternal } from "../shared/internalPeople";
 import * as z from "zod/mini";
 import { WorkerAnalytics, WorkerDailyAnalytics, KindAnalytics, BytesAnalytics, readAnalyticsResponse, readZoneResponse, parseSpendKey, parseIssueDimensions, reportError } from "./report-analytics";
 
@@ -138,9 +138,9 @@ export async function growthMetrics(env: Env, window: InfraWindow, now = Date.no
   );
   const signups = await Promise.all(accounts.results.map(async (u) => ({ email: await personKey(u.email), created_at: u.created_at })));
   const cohort = since === null ? null : new Set(signups.filter((u) => u.created_at >= since).map((u) => u.email));
-  const external = filter.segment === "external" ? await readD1(() => externalDomains(env.DB)) : null;
+  const aliases = filter.segment === "external" ? new Set((await readD1(() => env.DB.prepare(INTERNAL_ALIASES_SQL).bind().all<{ alias: string }>())).results.map((r) => r.alias)) : null;
   /** personFilter for the people of the stored days; null: an event with no person. */
-  const keep = (key: string | null) => (!cohort || (key !== null && cohort.has(key))) && (!external || (key !== null && external(key)));
+  const keep = (key: string | null) => (!cohort || (key !== null && cohort.has(key))) && (!aliases || (key !== null && isExternal(key, aliases)));
 
   const totals = await readD1(() =>
     env.DB.prepare(
