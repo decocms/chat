@@ -10768,3 +10768,17 @@ an image somewhere else.
 - Risk: low. In forced colors, a canvas keeps the text color but no system style. A recording made before this change and one made after can have slightly different heights for the same voice.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-31 · fix/update-row-click · The whole update row is one button
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for a light "Atualizar" and for the entire update row to be clickable, mainly on a phone. The request does not choose the variant, the markup or the area of "O que há de novo".
+- Decision:
+  - One button lies under the row's content and does the update. "O que há de novo" is its sibling. "Atualizar" is only drawn, so the keyboard stops once for the update and once for the notes.
+  - "Atualizar" is the `outline` button of the design system, in light and dark. The row's hover and press color is `sidebar-accent`, as the agents' rows.
+  - On touch, a row with notes is 56 px tall (it was 48 px). The area of "O que há de novo" is 32 px tall, 12 px wider than its text on each side, and goes to the foot of the row. It is not 44 px, because it would then cover the title, and a tap on "Nova versão" must update.
+  - The update still reloads with no question of its own.
+- Other options: The `secondary` button (grey on the grey box, hard to see). A click handler on the row's `div` (no keyboard, or two stops). A 44 px area for the notes over the title, or a row of 72 px or more.
+- Risk: low. A larger area gets more accidental taps, and a reload loses the attachments and the poll that wait in a composer.
+- Undo: Revert the pull request.
+- Status: open
