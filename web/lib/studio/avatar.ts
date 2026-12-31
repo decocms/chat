@@ -18,9 +18,9 @@ const AVATAR_COLORS = {
 
 export type AvatarTone = keyof typeof AVATAR_COLORS;
 
-export const MUTED_COLOR = "bg-muted text-muted-foreground";
+const MUTED_COLOR = "bg-muted text-muted-foreground";
 
-export function getColorFromString(input: string, tone: AvatarTone): string {
+function getColorFromString(input: string, tone: AvatarTone): string {
   let hash = 0;
   for (let i = 0; i < input.length; i++) {
     hash = input.charCodeAt(i) + ((hash << 5) - hash);
@@ -79,7 +79,7 @@ export const avatarVariants = tv(
   { twMerge: false },
 );
 
-export const avatarImageVariants = tv(
+const avatarImageVariants = tv(
   {
     variants: {
       objectFit: {

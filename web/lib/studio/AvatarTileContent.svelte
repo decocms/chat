@@ -13,16 +13,7 @@
   import { cn } from "./cn";
 
   /** What is in the box of an avatar tile: the picture and, until it loads, the fallback. */
-  let {
-    url,
-    fallback,
-    objectFit = "cover",
-    muted = false,
-    tone,
-    size,
-    known,
-    attempt,
-  }: {
+  const props: {
     /** Image URL, or `icon://…` for the generic person icon. */
     url?: string;
     /** A name, shown as its initials, or any snippet. Shown until the image loads. */
@@ -41,25 +32,30 @@
   const tile = $derived(
     cn(
       "flex size-full items-center justify-center",
-      avatarColor(fallback, muted, tone),
+      avatarColor(props.fallback, props.muted ?? false, props.tone),
     ),
   );
 </script>
 
-{#if url?.startsWith("icon://")}
+{#if props.url?.startsWith("icon://")}
   <div class={tile}>
-    <Icon icon="user-01" size={ICON_SIZES[size]} />
+    <Icon icon="user-01" size={ICON_SIZES[props.size]} />
   </div>
 {:else}
-  {#if url}
-    {#key attempt}
+  {#if props.url}
+    {#key props.attempt}
       <AvatarImage
-        src={url}
+        src={props.url}
         loading="lazy"
         alt="Avatar"
-        class={avatarImageClass(objectFit)}
+        class={avatarImageClass(props.objectFit ?? "cover")}
       />
     {/key}
   {/if}
-  <AvatarTileFallback {url} {known} {fallback} {tile} />
+  <AvatarTileFallback
+    url={props.url}
+    known={props.known}
+    fallback={props.fallback}
+    {tile}
+  />
 {/if}

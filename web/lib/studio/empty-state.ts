@@ -1,7 +1,7 @@
 import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
-export const emptyStateVariants = tv(
+const emptyStateVariants = tv(
   {
     base: "flex flex-col items-center justify-center gap-4 text-center",
     variants: {
@@ -17,7 +17,7 @@ export const emptyStateVariants = tv(
   { twMerge: false },
 );
 
-export const emptyStateIconVariants = tv(
+const emptyStateIconVariants = tv(
   {
     base: "flex size-10 items-center justify-center rounded-xl [&_svg]:size-5 [&_svg]:stroke-[1.33]",
     variants: {

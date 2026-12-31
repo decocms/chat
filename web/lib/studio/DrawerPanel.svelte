@@ -1,15 +1,13 @@
 <script lang="ts">
   import { Dialog as DrawerPrimitive } from "bits-ui";
-  import { getContext, untrack } from "svelte";
+  import { getContext } from "svelte";
   import {
-    aboveKeyboard,
     DRAWER_CONTEXT,
     drawerPlaceClass,
-    startDrawerMotion,
     type DrawerContext,
-    type DrawerMotion,
     type DrawerSide,
   } from "./drawer";
+  import { followDrawer } from "./drawerMotion.svelte";
   import { selectTextOnAutoFocus } from "./overlay";
 
   /** The scrim and the panel of a drawer that is on the page, and the one engine that slides and drags them. */
@@ -35,33 +33,13 @@
 
   const drawer = getContext<DrawerContext>(DRAWER_CONTEXT);
   const close = () => drawer.close();
-  let overlay = $state.raw<HTMLElement | null>(null),
-    motion: DrawerMotion | null = null;
-
-  $effect(() => {
-    if (!(ref && overlay && surface)) return;
-    const engine = startDrawerMotion({
-      side: () => side,
-      panel: ref,
-      scrim: overlay,
-      surface,
-      request: (open) => (open ? undefined : close()),
-      presented: onpresented,
-    });
-    motion = engine;
-    untrack(() => engine.sync(drawer.open()));
-    return () => {
-      engine.dispose();
-      if (motion === engine) motion = null;
-    };
-  });
-  // A bottom drawer follows the phone's keyboard up, so its field stays in sight (Gui #9303).
-  $effect(() => {
-    if (side === "bottom" && ref) return aboveKeyboard(ref);
-  });
-  $effect(() => {
-    const open = drawer.open();
-    motion?.sync(open);
+  let overlay = $state.raw<HTMLElement | null>(null);
+  followDrawer(drawer, {
+    side: () => side,
+    panel: () => ref,
+    scrim: () => overlay,
+    surface: () => surface,
+    presented: (shown) => onpresented(shown),
   });
   function focusOnOpen(event: Event) {
     onOpenAutoFocus?.(event);

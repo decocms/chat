@@ -2,7 +2,7 @@ import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
 /** Ported 1:1 from @decocms/ui `chip.tsx`: `sm` leads with a 12px icon and reads as meta; `lg` is the app launcher pill, leading with a 26px tile. */
-export const chipVariants = tv(
+const chipVariants = tv(
   {
     base: "bg-card shadow-edge inline-flex w-fit shrink-0 items-center whitespace-nowrap rounded-full [&_svg]:pointer-events-none [&_svg]:shrink-0 [a&]:hover:bg-accent [button&]:hover:bg-accent transition-colors focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring focus-visible:outline-offset-2 [button&]:cursor-pointer [button&]:disabled:cursor-not-allowed",
     variants: {
