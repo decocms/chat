@@ -60,6 +60,8 @@ const MAX_PEOPLE = 2000;
 const MAX_ROOMS = 1000;
 /** Book calls per build: the rooms written in the window, newest first. */
 export const MAX_STATE_CALLS = 250;
+/** The people ranking ("Quem mais escreveu"): the 10 who wrote most (Gui, 2026-12-31: "com o top 10"). */
+export const TOP_WRITERS = 10;
 const STATE_CONCURRENCY = 8;
 const MAX_DONE_ROWS = 50_000;
 const SHOWN_ROOMS = 200;
@@ -402,7 +404,7 @@ export function viewOf(s: Snapshot, mine: ReadonlySet<string>, days: Period, sor
       return [...n]
         .filter(([i, k]) => k > 0 && s.people[i])
         .sort((a, b) => b[1] - a[1])
-        .slice(0, 10)
+        .slice(0, TOP_WRITERS)
         .map(([i, k]) => ({ name: s.people[i].name || s.people[i].email.split("@")[0], email: s.people[i].email, messages: k }));
     })(),
     coverage: { ...s.coverage, noState: s.rooms.filter((r) => !r.state).length },

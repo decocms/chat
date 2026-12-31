@@ -4,7 +4,7 @@
 //   bun test scripts/org-activity.test.ts
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { buildOrgSnapshot, orgActivity, OrgRefused, refreshOrgSnapshots, type StateReader, viewOf } from "../src/orgActivity";
+import { buildOrgSnapshot, orgActivity, OrgRefused, refreshOrgSnapshots, type Snapshot, type StateReader, TOP_WRITERS, viewOf } from "../src/orgActivity";
 import { ORG_ACTIVITY_SCHEMA } from "../src/orgActivity";
 
 const DAY = 86_400_000;
@@ -176,6 +176,18 @@ describe("people ranking", () => {
     // bob is in rclosed: his own view counts it
     const bob = await orgActivity(db, "bob@acme.io", { days: 7 }, opts());
     expect(bob.people.find((p) => p.email === "bob@acme.io")!.messages).toBe(10);
+  });
+  test("the ranking is the top 10 writers of the rooms the viewer sees, most first", async () => {
+    const s = await buildOrgSnapshot(seeded(), "acme.com", state, NOW);
+    const many: Snapshot = {
+      ...s,
+      people: Array.from({ length: 12 }, (_, i) => ({ email: `p${i}@acme.com`, name: null })),
+      rooms: s.rooms.map((r) => ({ ...r, w: r.id === "rmine" ? Array.from({ length: 12 }, (_, i) => [i, i + 1, i + 1] as [number, number, number]) : [] })),
+    };
+    const v = viewOf(many, new Set(["rmine"]), 7, "movement", "https://x");
+    expect(TOP_WRITERS).toBe(10);
+    expect(v.people).toHaveLength(10);
+    expect(v.people.map((p) => p.messages)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
   });
 });
 
