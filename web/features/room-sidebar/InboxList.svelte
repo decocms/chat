@@ -1,6 +1,5 @@
 <script lang="ts">
   import ListTopBar from "../list-pills/ListTopBar.svelte";
-  import HomeSearch from "../home/HomeSearch.svelte";
   import ListPills from "../list-pills/ListPills.svelte";
   import { ROOM_PILLS, ROOM_TOP_BAR, roomPillRow } from "./listHead";
   import {
@@ -288,9 +287,9 @@
   });
 
   // The search, always open in the bar (ListTopBar; "/" focuses it): words in it put the thread and message hits in
-  // the list's place.
+  // the list's place. A phone has no field here: its search is the top bar's (RoomSearch).
   let searchValue = $state(NO_SEARCH);
-  const searching = $derived(searchActive(searchValue));
+  const searching = $derived(!phone.current && searchActive(searchValue));
   // ⌘1 to ⌘8 (rowKeys.ts) open the first rows of the list as it is drawn now: the open chip's rows, in their order.
   // Not in the search results (another list).
   const digits = $derived(
@@ -534,20 +533,9 @@
       class="size-[18px] ring-2 ring-sidebar-accent"
     />{/if}{/snippet}
 <div data-sidebar-inbox class="-mx-2 flex min-h-0 min-w-0 flex-1 flex-col">
-  <!-- The top bar and the pills (version B, msg 4745). A phone draws the phone home's search field and floating +
-       (Gimenes, df22340d msg 5184): the same components, the field filtering this room's threads. -->
-  {#if phone.current}<div data-room-phone-search class="px-1 pt-2 pb-1">
-      <HomeSearch
-        room={{
-          value: searchValue.text,
-          onedit: (text) => (searchValue = { ...searchValue, text }),
-          label: vb.t("Buscar na sala"),
-          placeholder: vb.t("Buscar na sala"),
-          clear: vb.t("Limpar busca"),
-        }}
-      />
-    </div>
-    {@render action?.(true)}{:else}<ListTopBar
+  <!-- The top bar and the pills (version B, msg 4745). A phone starts at the pills, with the home's floating +: its one
+       search is the magnifier in the room's top bar (RoomHeader), which finds thread titles and messages. -->
+  {#if phone.current}{@render action?.(true)}{:else}<ListTopBar
       bind:value={searchValue}
       label={vb.t("Buscar na sala")}
       members={room.members}

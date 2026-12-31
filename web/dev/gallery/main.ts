@@ -12,6 +12,8 @@ import RowEndFixture from "./RowEndFixture.svelte";
 import InboxPagesFixture from "./InboxPagesFixture.svelte";
 import TriageFixture from "./TriageFixture.svelte";
 import ChoicesRunFixture from "./ChoicesRunFixture.svelte";
+import VoiceFixture from "./VoiceFixture.svelte";
+import UpdateRowFixture from "./UpdateRowFixture.svelte";
 
 export function mountGallery(target: Element) {
   const probe = new URLSearchParams(location.search).get("probe");
@@ -40,7 +42,11 @@ export function mountGallery(target: Element) {
                           ? TriageFixture
                           : probe === "choices-run"
                             ? ChoicesRunFixture
-                            : Gallery,
+                            : probe === "voice"
+                              ? VoiceFixture
+                              : probe === "update-row"
+                                ? UpdateRowFixture
+                                : Gallery,
     { target },
   );
   return () => unmount(instance);

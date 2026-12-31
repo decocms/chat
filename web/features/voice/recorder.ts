@@ -1,7 +1,8 @@
 import { VOICE_MAX_MS } from "../../../shared/composition";
 import type { FireCapture, FireCaptureFactory } from "../composer/fireAudio";
 import type { ClientClock } from "../../lib/client/clock";
-import { voiceLevel } from "./wave";
+import { createLiveWave } from "./liveWave";
+import { LEVEL_MS } from "./wave";
 import { finishedAudio } from "./webmDuration";
 
 /** Shorter than this, there is nothing to hear: a tap by mistake. */
@@ -52,7 +53,9 @@ export function createVoiceRecorder(options: {
     /** The sound to listen to while it is paused: the chunks as one whole file. */
     heard: Blob | undefined,
     type = "",
-    levels: number[] = [],
+    wave = createLiveWave(),
+    /** Stops the meter. It runs only while it records. */
+    deaf: (() => void) | undefined,
     before = 0,
     since: number | null = null,
     limit: unknown,
@@ -72,6 +75,8 @@ export function createVoiceRecorder(options: {
   function hold() {
     before = ms();
     since = null;
+    deaf?.();
+    deaf = undefined;
     if (limit !== undefined) options.clock.cancel(limit);
     limit = undefined;
   }
@@ -93,6 +98,20 @@ export function createVoiceRecorder(options: {
       capture?.stop();
     }, VOICE_MAX_MS - before);
   }
+  function listen() {
+    try {
+      deaf = capture?.observeLevel?.((rms) => {
+        // The bar on screen reads each frame (`hear`); this one is for when nothing draws, or draws slowly.
+        if (
+          since !== null &&
+          (!wave.levels.length || ms() - wave.at() > LEVEL_MS / 2)
+        )
+          wave.hear(rms, ms());
+      });
+    } catch {
+      // No meter in this browser: a flat line, and the sound is recorded all the same.
+    }
+  }
   function release() {
     const old = capture;
     capture = null;
@@ -105,7 +124,7 @@ export function createVoiceRecorder(options: {
     release();
     chunks = [];
     heard = undefined;
-    levels = [];
+    wave = createLiveWave();
     before = 0;
     closed = false;
     onclosed = undefined;
@@ -127,7 +146,15 @@ export function createVoiceRecorder(options: {
   return {
     view: () => view,
     ms,
-    levels: (): readonly number[] => levels,
+    levels: (): readonly number[] => wave.levels,
+    wave: () => wave,
+    /** Reads the microphone now, for the frame that is about to be drawn. */
+    hear() {
+      if (since === null) return;
+      const at = ms(),
+        rms = capture?.level?.(at - wave.at());
+      if (rms !== undefined) wave.hear(rms, at);
+    },
     async start(held = false) {
       if (!active || view.phase !== "idle") return;
       const mine = ++ticket;
@@ -177,13 +204,7 @@ export function createVoiceRecorder(options: {
       }
       run();
       show({ phase: "recording" });
-      try {
-        opened.observeLevel?.((rms) => {
-          if (since !== null) levels.push(voiceLevel(rms));
-        });
-      } catch {
-        // No meter in this browser: a flat line, and the sound is recorded all the same.
-      }
+      listen();
     },
     /** The finger let go of the lock: it goes on by itself. */
     lock() {
@@ -203,6 +224,7 @@ export function createVoiceRecorder(options: {
       capture.resume?.();
       run();
       show({ phase: "recording" });
+      listen();
     },
     /** What is recorded so far, to listen to while it is paused. */
     preview: () => heard ?? (chunks.length ? sound() : undefined),
@@ -226,7 +248,7 @@ export function createVoiceRecorder(options: {
         });
       }
       const blob = sound(),
-        result = { ms: before, levels };
+        result = { ms: before, levels: wave.levels };
       reset();
       return blob.size
         ? { ...result, blob: await finishedAudio(blob, result.ms) }
@@ -237,7 +259,7 @@ export function createVoiceRecorder(options: {
       if (view.phase !== "idle") return;
       chunks = [saved.blob];
       type = saved.blob.type;
-      levels = [...saved.levels];
+      wave = createLiveWave(saved.levels);
       before = saved.ms;
       closed = true;
       heard = saved.blob;

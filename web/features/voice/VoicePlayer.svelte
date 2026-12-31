@@ -4,7 +4,7 @@
   import IconButton from "../../lib/studio/IconButton.svelte";
   import { cn } from "../../lib/studio/utils";
   import { soloAudio } from "./solo";
-  import { BAR_STEP, resample, voiceClock } from "./wave";
+  import { BAR_STEP, fitWave, voiceClock } from "./wave";
   /** Listens to one voice message: play, the waveform with its position, and the time. In a message ("bubble") it also
    *  has the speed; in the composer ("bar") it is the recording before you send it. The sound is not read until you
    *  play it: the length and the waveform came with the message. */
@@ -52,7 +52,18 @@
   const count = $derived(
     Math.max(8, Math.floor((width - INSET * 2 + 2) / BAR_STEP)),
   );
-  const bars = $derived(width ? resample(wave, count) : []);
+  /** All the bars as one line with round ends, drawn two times: whole, and as far as the sound went. */
+  const line = $derived.by(() => {
+    const most = Math.min(height - 6, 30) - 3;
+    return width && height
+      ? fitWave(wave, count)
+          .map((level, index) => {
+            const tall = Math.max(0.01, level * most);
+            return `M${INSET + 1.5 + index * BAR_STEP} ${((height - tall) / 2).toFixed(2)}v${tall.toFixed(2)}`;
+          })
+          .join("")
+      : "";
+  });
   const head = $derived(
     INSET + (ms ? Math.min(1, pos / ms) : 0) * ((count - 1) * BAR_STEP + 3),
   );
@@ -194,20 +205,35 @@
       height={height || 1}
       class="pointer-events-none block"
     >
-      {#each bars as level, index (index)}{@const tall = Math.max(
-          3,
-          level * Math.min(height - 4, 28),
-        )}{@const x = INSET + index * BAR_STEP}<rect
-          {x}
-          y={(height - tall) / 2}
-          width="3"
-          height={tall}
-          rx="1.5"
-          class={x + 1.5 < head
-            ? "fill-foreground"
-            : "fill-muted-foreground/75"}
-        />{/each}
-      <circle cx={head} cy={height / 2} r="5.5" class="fill-foreground" />
+      <path
+        d={line}
+        fill="none"
+        stroke-width="3"
+        stroke-linecap="round"
+        class="stroke-muted-foreground/60"
+      />
+      {#if playing || pos}<svg
+          width={head}
+          height={height || 1}
+          class="overflow-hidden"
+          ><path
+            d={line}
+            fill="none"
+            stroke-width="3"
+            stroke-linecap="round"
+            class="stroke-foreground"
+          /></svg
+        ><circle
+          data-voice-head
+          cx={head}
+          cy={height / 2}
+          r="6.5"
+          stroke-width="2"
+          class={cn(
+            "fill-foreground",
+            look === "bubble" ? "stroke-secondary-hover" : "stroke-muted",
+          )}
+        />{/if}
     </svg>
   </div>{/snippet}
 
@@ -232,31 +258,35 @@
     if (address) failed = true;
   }}
 ></audio>
-{#if look === "bubble"}<div class="flex items-center gap-2">
+{#if look === "bubble"}<div
+    class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5"
+  >
     {@render play()}
-    <div class="min-w-0 flex-1">
-      {@render scrub("h-8 max-md:-mt-2 max-md:-mb-1.5 max-md:h-11")}
-      <div
-        class="flex items-center gap-1.5 text-xs text-foreground/70 tabular-nums"
-      >
-        <span data-voice-time>{voiceClock(playing || pos ? pos : ms)}</span
-        >{#if unheard}<span
-            role="img"
-            aria-label={t("Não ouvida")}
-            data-voice-unheard
-            class="size-[7px] rounded-full bg-notice"
-          ></span>{/if}{#if failed}<span role="alert" class="truncate"
-            >{t("Não deu para ouvir.")}</span
-          >{/if}
-      </div>
-    </div>
-    <button
-      type="button"
-      data-voice-speed
-      aria-label={t("Velocidade {speed}", { speed: times })}
-      class="relative h-[26px] w-11 shrink-0 cursor-pointer rounded-full border-0 bg-input p-0 text-xs font-medium text-foreground tabular-nums after:absolute after:-inset-x-0.5 after:-inset-y-2.5 after:content-[''] focus-visible:outline-2 focus-visible:outline-ring"
-      onclick={changeSpeed}>{times}</button
+    {@render scrub("h-10 focus-visible:-outline-offset-2 max-md:h-11")}
+    <div
+      class="col-start-2 flex h-5 items-center gap-1.5 text-xs text-foreground/75 tabular-nums"
     >
+      <span class="shrink-0"
+        ><span data-voice-time>{voiceClock(playing || pos ? pos : ms)}</span
+        >{#if playing || pos}<span data-voice-total
+            >{` / ${voiceClock(ms)}`}</span
+          >{/if}</span
+      >{#if unheard}<span
+          role="img"
+          aria-label={t("Não ouvida")}
+          data-voice-unheard
+          class="size-[7px] shrink-0 rounded-full bg-notice"
+        ></span>{/if}{#if failed}<span role="alert" class="truncate"
+          >{t("Não deu para ouvir.")}</span
+        >{/if}
+      <button
+        type="button"
+        data-voice-speed
+        aria-label={t("Velocidade {speed}", { speed: times })}
+        class="relative ml-auto h-5 min-w-10 shrink-0 cursor-pointer rounded-full border-0 bg-foreground/10 px-2 py-0 text-xs font-medium text-foreground tabular-nums after:absolute after:-inset-x-1 after:-top-1 after:-bottom-5 after:content-[''] focus-visible:outline-2 focus-visible:outline-ring"
+        onclick={changeSpeed}>{times}</button
+      >
+    </div>
   </div>{:else}{@render play()}{@render scrub(
     "mx-1 h-8 flex-1 max-md:h-11",
   )}<span

@@ -32,7 +32,7 @@
   import DocumentPanel from "../documents/DocumentPanel.svelte";
   import { docDecisionsOpen } from "../documents/decisionsInDoc";
   import RoomSearch from "../chat/RoomSearch.svelte";
-  import { searchPlaceholder } from "../chat/roomSearch";
+  import { epicActivity } from "../chat/roomSearch";
   import { threadTitle } from "../room-sidebar/model";
   import DocumentToolbar from "../documents/DocumentToolbar.svelte";
   import { isConversationRoom } from "../home/model";
@@ -1466,10 +1466,12 @@
       {#if $geometry.pane === "search"}<RoomSearch
           roomId={$view.sidebar.room.id}
           messages={$view.sidebar.room.messages}
-          members={$view.sidebar.room.members}
           me={$view.sidebar.room.me}
-          placeholder={searchPlaceholder($view.sidebar.room.book, services.t)}
           phone={$geometry.mobile}
+          threads={$geometry.mobile
+            ? epicActivity($view.sidebar.room)
+            : undefined}
+          onopen={$view.sidebar.onopen}
           epicTitle={(thread) =>
             threadTitle($view.sidebar.room, thread) ?? null}
           vb={{

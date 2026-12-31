@@ -7,7 +7,7 @@ export type SearchFilter = { text: string; person: string };
 export const NO_SEARCH: SearchFilter = { text: "", person: "" };
 
 /**
- * The room's search, typed in the top bar (on a phone, at the top of the Search pane) and listed in the Search pane.
+ * The room's search, typed in the top bar and listed in the Search pane.
  * It belongs to one room: another room reads it as empty, so a search does not follow you to the next room.
  */
 export const roomSearch = writable<SearchFilter & { room: string }>({
@@ -96,8 +96,8 @@ export type PaneBefore = { visible: boolean; pane: DocumentPane };
 /**
  * What the desktop pane does when the search changes. A search that lists something opens the Search pane. A search
  * that lists nothing gives the column back: the pane that was open before, or no pane. A closed pane goes back to
- * the pane it was (or the doc), so the panel toggle (⌥⌘B) never opens an empty Search pane. On a phone, the Search
- * pane holds the field, so it stays open.
+ * the pane it was (or the doc), so the panel toggle (⌥⌘B) never opens an empty Search pane. On a phone, the
+ * top bar is the search's field while its pane is open, so it stays open.
  */
 export function searchPaneStep(
   active: boolean,
@@ -122,6 +122,27 @@ export function searchPaneStep(
   return before?.visible && pane === before.pane
     ? { kind: "restore", pane }
     : { kind: "close", pane };
+}
+
+/** The room's threads for a search by title, each with the time of its last message (or its start). */
+export function epicActivity(room: {
+  epics: readonly {
+    id: string;
+    title: string;
+    last?: number | null;
+    created?: number | null;
+  }[];
+  messages: readonly { thread: string; ts: number }[];
+}) {
+  const last = new Map<string, number>();
+  for (const message of room.messages)
+    if (message.ts > (last.get(message.thread) ?? 0))
+      last.set(message.thread, message.ts);
+  return room.epics.map((epic) => ({
+    id: epic.id,
+    title: epic.title,
+    at: Math.max(last.get(epic.id) ?? 0, epic.last ?? 0, epic.created ?? 0),
+  }));
 }
 
 /** The people picker's filter (Command `filter`): every typed word in the person's name or email. */

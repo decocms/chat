@@ -16,7 +16,7 @@
    * The room's search field: the words, and a person picked from the room's members ("Filtrar por pessoa"). The
    * person shows as a chip before the words. Esc and the × clear both; Backspace in an empty field takes the person
    * out. The sidebar's search (`onclose`: rooms, DMs, the Inbox) has no clear ×, only its close × (Gimenes, 2026-12-18).
-   * A phone draws it at the top of the Search pane, with the clear × (docs/design.md).
+   * A phone draws it in the top bar (`phone`), with the clear × and 44px buttons (docs/design.md).
    */
   let {
     value,
@@ -26,6 +26,7 @@
     placeholder,
     vb,
     focus = false,
+    phone = false,
     onclose,
     hint,
     field = $bindable(null),
@@ -42,8 +43,10 @@
       name: (email: string) => string;
       avatarVersion: (email: string) => number | null | undefined;
     };
-    /** Takes the focus when it is drawn (the phone's Search pane). */
+    /** Takes the focus when it is drawn (the phone's search). */
     focus?: boolean;
+    /** A phone's top bar: 44px buttons, and the keyboard's "Buscar" only hides the keyboard. */
+    phone?: boolean;
     /** The inline sidebar closes on Esc and returns focus to its opener. */
     onclose?: () => void;
     /** A key that focuses the field (the sidebar's always-open search, "/"), shown at its end while it is empty. */
@@ -54,6 +57,9 @@
     label?: string;
     class?: string;
   } = $props();
+  /** The chip's × is small in the chip: its touch area is 44px, over the field's height. */
+  const TOUCH =
+    "relative after:absolute after:top-1/2 after:left-1/2 after:size-11 after:-translate-1/2 after:content-['']";
   let open = $state(false);
   const people = $derived(
     [...members]
@@ -82,7 +88,12 @@
     className,
   ]}
 >
-  <Icon icon="search-md" size={14} class="shrink-0" />{#if value.person}<span
+  <!-- A phone's chip takes the icon's place: the words keep their space. -->
+  {#if !(phone && value.person)}<Icon
+      icon="search-md"
+      size={phone ? 18 : 14}
+      class="shrink-0"
+    />{/if}{#if value.person}<span
       data-search-person={value.person}
       class="inline-flex h-6 max-w-32 shrink-0 items-center gap-1 rounded-full bg-background pr-0.5 pl-1 text-xs text-foreground shadow-edge"
       ><Avatar
@@ -97,7 +108,12 @@
         label={vb.t("Tirar {name} da busca", { name: personName })}
         tooltipSide="bottom"
         size="icon-xs"
-        class="size-5 rounded-full text-muted-foreground hover:text-foreground"
+        class={[
+          "size-5 rounded-full text-muted-foreground hover:text-foreground",
+          phone && TOUCH,
+        ]
+          .filter(Boolean)
+          .join(" ")}
         onclick={() => {
           onchange({ ...value, person: "" });
           field?.focus();
@@ -109,6 +125,7 @@
     autocomplete="off"
     type="text"
     inputmode="search"
+    enterkeyhint={phone ? "search" : undefined}
     value={value.text}
     placeholder={value.person ? vb.t("Buscar palavras") : placeholder}
     aria-label={label ?? placeholder}
@@ -131,6 +148,9 @@
       ) {
         event.preventDefault();
         onchange({ ...value, person: "" });
+      } else if (phone && event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        event.currentTarget.blur();
       }
     }}
   />{#if hint && !value.text && !value.person}<kbd
@@ -142,9 +162,17 @@
       label={vb.t("Limpar busca")}
       tooltipSide="bottom"
       size="icon-xs"
-      class="text-muted-foreground hover:text-foreground"
-      onclick={() => onchange(NO_SEARCH)}
-      ><Icon icon="x" size={14} /></IconButton
+      data-search-clear
+      class={[
+        "text-muted-foreground hover:text-foreground",
+        phone && "size-11 shrink-0 rounded-full",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      onclick={() => {
+        onchange(NO_SEARCH);
+        if (phone) field?.focus();
+      }}><Icon icon="x" size={phone ? 18 : 14} /></IconButton
     >{/if}<Popover bind:open>
     <PopoverTrigger>
       {#snippet child({ props })}<IconButton
@@ -153,10 +181,12 @@
           tooltipSide="bottom"
           size="icon-xs"
           data-search-people
-          class={value.person
-            ? "-mr-1.5 text-foreground hover:text-foreground"
-            : "-mr-1.5 text-muted-foreground hover:text-foreground"}
-          ><Icon icon="user-01" size={14} /></IconButton
+          class={[
+            "hover:text-foreground",
+            value.person ? "text-foreground" : "text-muted-foreground",
+            phone ? "size-11 shrink-0 rounded-full" : "-mr-1.5",
+          ].join(" ")}
+          ><Icon icon="user-01" size={phone ? 18 : 14} /></IconButton
         >{/snippet}
     </PopoverTrigger>
     <PopoverContent
@@ -176,6 +206,7 @@
             {#each people as person (person.email)}<CommandItem
                 value={`${person.name} ${person.email}`}
                 data-search-person-option={person.email}
+                class={phone ? "min-h-11" : undefined}
                 onSelect={() => pick(person.email)}
                 ><Avatar
                   subject={{

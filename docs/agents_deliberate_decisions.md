@@ -10409,7 +10409,7 @@ an image somewhere else.
   - A DM and a group do not change: a tap opens the conversation, with no foot bar. They have no threads list and no Doc.
   - A room with no threads opens on Threads too, with its empty state, and Chat is one tap away. In the prototype, Chat is off until a thread is open. Here Chat then opens the room's main chat, as before.
   - A room that you just joined, a new room and a room link in a message keep their target, the main chat. A tap on a room in a list was on Threads already (`roomHome`).
-  - Threads over a thread is the panel that Mais › Threads opened. Chat, ← and Back come back to the thread.
+  - Threads over a thread is the panel that Mais › Threads opened. Chat, ← and Back come back to the thread. (Replaced on 2026-12-31 by Gimenes, deco.chat msg 12268: Threads goes to the room, `?threads=1`, and Chat is then the room's main chat. Back and ← still come to the thread.)
   - A thread of the smart Inbox has no Threads item: the smart Inbox has no threads panel.
   - Inbox adds a history entry. It has no number, as in the prototype. The cube keeps its colour, as in the prototype, although the home's bar draws it grey when it is not open: grey and faded, it was hard to see in the light theme.
   - Mais drew two drag handles. It now has only the drawer's own.
@@ -10751,5 +10751,49 @@ an image somewhere else.
   - A Fixados pill saved before this change opens Pra você.
 - Other options: Hide the block in a room with no pins and put "Fixar um link" in the + (the + is Nova thread, not a menu). Keep the open state only for the page. Draw the closed header's icons.
 - Risk: low. A room with no pins has one more line on top of its list.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · fix/voice-wave · The live waveform is a canvas with one clock
+
+- Agent: claude-opus-5-6
+- Context: Gimenes said that the waveform stutters while you speak, and approved a mock of the recording and of the message. The bars moved with the recorded time, but a new level came from a timer of 100 ms that starts later. The strip went back almost one bar, up to 10 times a second. The mock did not choose how the app draws it.
+- Decision:
+  - The recorded time gives the level and the position of each bar (`voice/liveWave.ts`). The frame that draws also reads the microphone. The timer of 100 ms stays for when nothing draws, and it stops while the recording is paused.
+  - The live waveform is a canvas, drawn 60 times a second at most. The waveform of a message is two SVG lines, so the page's colors and zoom need no code.
+  - The levels that a message saves have the same format. Each one is now the voice of its whole 100 ms, not of 21 ms of them.
+  - A message that is not sent and has no transcript shows only the player: "Não enviada" is under the card, as before.
+  - The gallery has the voice messages in the real chat, over the real composer (`?probe=voice`), with a microphone of the page.
+- Other options: Move the strip with CSS and keep one element for each bar (each new level still changes all the bars). Start the clock when the timer starts (a pause puts them out of step again).
+- Risk: low. In forced colors, a canvas keeps the text color but no system style. A recording made before this change and one made after can have slightly different heights for the same voice.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · fix/update-row-click · The whole update row is one button
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for a light "Atualizar" and for the entire update row to be clickable, mainly on a phone. The request does not choose the variant, the markup or the area of "O que há de novo".
+- Decision:
+  - One button lies under the row's content and does the update. "O que há de novo" is its sibling. "Atualizar" is only drawn, so the keyboard stops once for the update and once for the notes.
+  - "Atualizar" is the `outline` button of the design system, in light and dark. The row's hover and press color is `sidebar-accent`, as the agents' rows.
+  - On touch, a row with notes is 56 px tall (it was 48 px). The area of "O que há de novo" is 32 px tall, 12 px wider than its text on each side, and goes to the foot of the row. It is not 44 px, because it would then cover the title, and a tap on "Nova versão" must update.
+  - The update still reloads with no question of its own.
+- Other options: The `secondary` button (grey on the grey box, hard to see). A click handler on the row's `div` (no keyboard, or two stops). A 44 px area for the notes over the title, or a row of 72 px or more.
+- Risk: low. A larger area gets more accidental taps, and a reload loses the attachments and the poll that wait in a composer.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · feat/phone-one-search · One search in a phone's room, in the bar
+
+- Agent: claude-opus-5-6
+- Context: A room's threads list on a phone had two searches: the field under the top bar (Gimenes, msg 5184, #1587) and the magnifier. Gimenes chose option A of a mock ("filtros sobem"): the field goes away and the magnifier finds threads and messages. This reverses msg 5184 for the field. The floating + stays.
+- Decision:
+  - The search is the same from the list, the chat and a thread. In a thread it already searched the whole room, so its scope does not change; it now finds titles too.
+  - It keeps the Search pane and its rows (`RoomSearch`, with the faces), not the simpler rows of the mock. The pane gets the thread titles and "Tentar de novo" from the list's results.
+  - The empty search shows one line of help, not the list under it as in the mock.
+  - The words stay when the search closes, as they did in the pane, so a result and Back do not lose them. × clears them.
+  - `overThreads` in the room layout remembers that the search opened over the list. Other panes opened from the list still close to the chat, as before.
+- Other options: The search only in the threads list (the magnifier would then do two things). A new results screen (a second copy of the pane).
+- Risk: low to medium. The list's search was visible without a tap; now it is one tap away.
 - Undo: Revert the pull request.
 - Status: open

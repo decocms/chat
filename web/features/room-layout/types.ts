@@ -6,6 +6,8 @@ export type RoomSheet = "side" | "doc";
 export type RoomLayoutState = {
   pane: DocumentPane;
   sheet: RoomSheet | null;
+  /** Phone: the search opened over the room's threads list, so closing it shows that list again, not the chat. */
+  overThreads: boolean;
   documentVisible: boolean;
   /** Desktop: the threads bar is closed (B, ◧ or ⌘\): 0 px wide, the chat takes its place. Remembered per browser. */
   sidebarCollapsed: boolean;
