@@ -208,7 +208,20 @@ await Promise.all(
     async () => {
       for (let next = waiting.shift(); next; next = waiting.shift()) {
         const [index, scenario] = next;
-        const result = await compare(scenario, index);
+        const result = await compare(scenario, index).catch(
+          (error: unknown): ScenarioResult => ({
+            profile: profile.name,
+            scenario: scenario.name,
+            covers: scenario.covers,
+            steps: [],
+            verdict: "broken",
+            brokenAt: { step: "(the harness)", error: String(error) },
+            findings: [],
+            repeats: 0,
+            restless: [],
+            seconds: 0,
+          }),
+        );
         results.push(result);
         console.log(
           `${result.verdict.padEnd(9)} ${profile.name} · ${scenario.name} (${result.steps.length} steps, ${result.repeats}×, ${result.seconds} s)`,

@@ -23,14 +23,32 @@ export type EvidenceServer = {
 
 let nextPort = 18100 + (process.pid % 400) * 10;
 
-export async function startServer(options: {
+type StartOptions = {
   /** The folder that prepare.ts wrote for one build. */
   build: string;
   /** Copied, never changed. */
   state?: string;
   /** Written here in place of a temporary copy (the seed). */
   keep?: string;
-}): Promise<EvidenceServer> {
+};
+
+// wrangler looks for free ports of its own and takes them a moment later: two that start at once can pick the same.
+let turn: Promise<unknown> = Promise.resolve();
+export function startServer(options: StartOptions): Promise<EvidenceServer> {
+  const mine = turn.then(async () => {
+    for (let left = 3; ; left--)
+      try {
+        return await startOnce(options);
+      } catch (error) {
+        if (!left || !String(error).includes("Address already in use"))
+          throw error;
+      }
+  });
+  turn = mine.catch(() => {});
+  return mine;
+}
+
+async function startOnce(options: StartOptions): Promise<EvidenceServer> {
   const state =
     options.keep ?? (await mkdtemp(join(tmpdir(), "deco-evidence-")));
   if (options.state) await cp(options.state, state, { recursive: true });
@@ -58,6 +76,8 @@ export async function startServer(options: {
       "127.0.0.1",
       "--port",
       String(port),
+      "--inspector-port",
+      String(port + 4000),
       "--persist-to",
       state,
       ...Object.entries(variables).flatMap(([key, value]) => [
