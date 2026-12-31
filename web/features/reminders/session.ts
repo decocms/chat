@@ -30,8 +30,8 @@ const defaultClock: ReminderClock = {
   schedule: (fn, ms) => setTimeout(fn, ms),
   cancel: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 };
-export const REMINDER_CONFIRMATION_TIMEOUT = 10_000;
-export const reminderFileName = (name: string) =>
+const REMINDER_CONFIRMATION_TIMEOUT = 10_000;
+const reminderFileName = (name: string) =>
   name.trim().replace(/\.md$/i, "").replace(/[\\/]/g, "-");
 
 // Upload ownership outlives a form or component: reopening the same room must not race the same file on the server.

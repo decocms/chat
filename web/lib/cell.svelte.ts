@@ -36,7 +36,6 @@ export function createCell<T>(initial: T) {
     },
   };
 }
-export type Cell<T> = ReturnType<typeof createCell<T>>;
 
 /**
  * A value made from cells and other computed values: what is drawn over the server's copy, a selection of the facts.
