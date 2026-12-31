@@ -10782,3 +10782,18 @@ an image somewhere else.
 - Risk: low. A larger area gets more accidental taps, and a reload loses the attachments and the poll that wait in a composer.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-31 · feat/phone-one-search · One search in a phone's room, in the bar
+
+- Agent: claude-opus-5-6
+- Context: A room's threads list on a phone had two searches: the field under the top bar (Gimenes, msg 5184, #1587) and the magnifier. Gimenes chose option A of a mock ("filtros sobem"): the field goes away and the magnifier finds threads and messages. This reverses msg 5184 for the field. The floating + stays.
+- Decision:
+  - The search is the same from the list, the chat and a thread. In a thread it already searched the whole room, so its scope does not change; it now finds titles too.
+  - It keeps the Search pane and its rows (`RoomSearch`, with the faces), not the simpler rows of the mock. The pane gets the thread titles and "Tentar de novo" from the list's results.
+  - The empty search shows one line of help, not the list under it as in the mock.
+  - The words stay when the search closes, as they did in the pane, so a result and Back do not lose them. × clears them.
+  - `overThreads` in the room layout remembers that the search opened over the list. Other panes opened from the list still close to the chat, as before.
+- Other options: The search only in the threads list (the magnifier would then do two things). A new results screen (a second copy of the pane).
+- Risk: low to medium. The list's search was visible without a tap; now it is one tap away.
+- Undo: Revert the pull request.
+- Status: open

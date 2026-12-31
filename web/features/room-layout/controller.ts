@@ -109,6 +109,7 @@ export function createRoomLayout(
     // A DM has no People pane: it always starts on the doc.
     pane: options.documentHidden ? "doc" : restingPane(browser.storage),
     sheet: null,
+    overThreads: false,
     // Desktop: the pane opens as you last left it (closed stays closed when you come back). A DM starts closed.
     documentVisible:
       !options.documentHidden && !documentClosedBefore(browser.storage),
@@ -139,8 +140,11 @@ export function createRoomLayout(
     current,
     changed(sheet) {
       if (!active) return;
-      const closed = value.sheet !== null && sheet === null;
-      publish({ sheet });
+      // The search closed over the threads list: the list again, as you left it (it stayed built under the search).
+      const next = sheet ?? (value.overThreads ? "side" : null);
+      const closed =
+        value.sheet !== null && sheet === null && value.sheet !== next;
+      publish({ sheet: next });
       if (closed && current()) options.onDocumentClosed();
       geometry?.sync(value);
     },
@@ -153,6 +157,10 @@ export function createRoomLayout(
     deferSheet: history.deferNavigation,
   });
   const intent = intents.run;
+  /** The page changes, or the list itself closes: what closes now does not come back to the threads list. */
+  const leaveThreads = () => {
+    if (value.overThreads) publish({ overThreads: false });
+  };
   const pane = (next: RoomLayoutState["pane"]) => {
     const changed = value.pane !== next;
     if (!value.documentVisible && !value.mobile)
@@ -210,6 +218,13 @@ export function createRoomLayout(
           value.mobile &&
           value.sheet === "doc" &&
           value.pane === next;
+        if (value.mobile && flags.open && !toggle)
+          publish({
+            overThreads:
+              next === "search" &&
+              (value.sheet === "side" ||
+                (value.sheet === "doc" && value.overThreads)),
+          });
         pane(next);
         if (value.mobile && flags.open) {
           if (toggle) history.close();
@@ -306,6 +321,7 @@ export function createRoomLayout(
     },
     closeSheet(pick = false) {
       intent(() => {
+        if (pick || value.sheet === "side") leaveThreads();
         if (pick) history.take();
         else history.close();
       });
@@ -313,10 +329,12 @@ export function createRoomLayout(
     takeSheetEntry() {
       if (!current()) return false;
       intents.invalidate();
+      leaveThreads();
       return history.take();
     },
     beforeNavigation() {
       intents.invalidate();
+      leaveThreads();
       history.beforeNavigation();
       geometry?.cancelGestures();
     },
@@ -365,14 +383,21 @@ export function createRoomLayout(
           if (active && mountRevision === ticket) publish(patch);
         },
         escaped: () => {
-          if (current()) intent(() => history.close());
+          if (current())
+            intent(() => {
+              if (value.sheet === "side") leaveThreads();
+              history.close();
+            });
         },
         mobile(mobile) {
           if (!current() || value.mobile === mobile) return;
           const wasMobile = value.mobile;
           stopPeekTimer();
           publish({ mobile, sidebarPeek: false });
-          if (!mobile && wasMobile) history.beforeNavigation();
+          if (!mobile && wasMobile) {
+            leaveThreads();
+            history.beforeNavigation();
+          }
         },
       });
       for (const [node, entry] of inputs)
@@ -396,6 +421,7 @@ export function createRoomLayout(
       publish({
         active: false,
         sheet: null,
+        overThreads: false,
         presentedSheet: null,
         closingUnconfirmed: false,
         resizing: false,
