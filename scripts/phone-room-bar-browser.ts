@@ -256,6 +256,109 @@ export async function auditPhoneRoomBar(
       await item("inbox").click();
       await expectInbox();
     });
+    await fixture.step(`phone room search, ${theme}`, async () => {
+      const open = page.locator("[data-phone-search]");
+      const field = page.locator(
+        "[data-room-bar] [data-room-search-field] input",
+      );
+      const titles = page.locator("[data-search-thread]");
+      const hits = page.locator("[data-search-hit]");
+      const pill = (id: string) => list.locator(`[data-list-pill="${id}"]`);
+      const scroller = list.locator("[data-inbox-scroll]");
+      const top = () => scroller.evaluate((node) => node.scrollTop);
+      await page.goto(`${base}/b/${room}?threads=1`);
+      await expect(row).toBeVisible();
+      await expect(list.locator("input")).toHaveCount(0);
+      await pill("all").click();
+      await expect(pill("all")).toHaveAttribute("aria-selected", "true");
+      // A low screen, so the three threads scroll.
+      await page.setViewportSize({ width: 390, height: 360 });
+      await scroller.evaluate((node) => (node.scrollTop = 40));
+      const place = await top();
+      assert(place > 0, "the list does not scroll");
+      const same = async () => {
+        await expect(field).toHaveCount(0);
+        await at(`/b/${room}?threads=1`);
+        await expect(pill("all")).toHaveAttribute("aria-selected", "true");
+        await expectBar("threads");
+        assert.equal(await top(), place, "the list moved");
+      };
+      // The browser's Back closes the search, not the list; ← too, and the focus goes back to the magnifier.
+      await open.click();
+      await expect(field).toBeFocused();
+      await expectBar("threads");
+      await page.goBack();
+      await same();
+      await open.click();
+      await expect(field).toBeFocused();
+      await back.click();
+      await same();
+      await expect(open).toBeFocused();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await open.click();
+      const small = await page.evaluate(
+        () =>
+          [
+            ...document.querySelectorAll<HTMLElement>(
+              "[data-room-bar] button:not([data-phone-back])",
+            ),
+          ]
+            .filter((button) => button.getClientRects().length)
+            .map((button) => button.getBoundingClientRect())
+            .filter((box) => box.width < 44 || box.height < 44).length,
+      );
+      assert.equal(small, 0, "a button of the search is under 44px");
+      // A title, with no accent and in capitals.
+      await field.fill("LANCAMENTO DE");
+      await expect(titles).toHaveCount(1);
+      await expect(titles).toHaveText(new RegExp(THREAD));
+      // A message of a thread, and × for the next words.
+      await page.locator("[data-search-clear]").click();
+      await expect(field).toHaveValue("");
+      await expect(field).toBeFocused();
+      await field.fill("lançamento");
+      await expect(titles).toHaveCount(1);
+      await expect(hits.filter({ hasText: MAIN })).toHaveCount(1);
+      await shot(page, "search");
+      // A person: only their messages, no titles.
+      await page.locator("[data-search-people]").click();
+      await page.locator("[data-search-person-option]").first().click();
+      await expect(page.locator("[data-search-person]")).toBeVisible();
+      await expect(titles).toHaveCount(0);
+      await expect(hits.filter({ hasText: MAIN })).toHaveCount(1);
+      await page.locator("[data-search-clear]").click();
+      await expect(page.locator("[data-search-person]")).toHaveCount(0);
+      // A title opens its thread, and Back comes to the list.
+      await field.fill("lançamento");
+      await titles.click();
+      await expect(field).toHaveCount(0);
+      await expectThread();
+      await page.goBack();
+      await at(`/b/${room}?threads=1`);
+      await expect(row).toBeVisible();
+      // A message opens where it is. From a thread the search is the same, and closes to the thread.
+      await open.click();
+      await field.fill("primeira semana");
+      await hits.filter({ hasText: FIRST }).click();
+      await expect(field).toHaveCount(0);
+      await expect(page.locator(`#m${message}`)).toBeVisible();
+      await expectBar("chat");
+      await open.click();
+      await field.fill("pesquisa com");
+      await expect(titles).toHaveCount(1);
+      await page.goBack();
+      await expect(field).toHaveCount(0);
+      await expect(page.locator(`#m${message}`)).toBeVisible();
+      await expectBar("chat");
+      // Chat from a search over the list is the room's main chat.
+      await page.goto(`${base}/b/${room}?threads=1`);
+      await expect(row).toBeVisible();
+      await open.click();
+      await item("chat").click();
+      await at(`/b/${room}`);
+      await expect(page.getByText(MAIN).first()).toBeVisible();
+      await expectBar("chat");
+    });
     await fixture.step(`phone room bar: links, ${theme}`, async () => {
       await page.goto(`${base}/b/${room}?t=${thread}#m${message}`);
       await expect(page.locator(`#m${message}`)).toBeVisible();

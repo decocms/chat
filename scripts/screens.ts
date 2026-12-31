@@ -5242,37 +5242,42 @@ try {
         clip: { x: 0, y: 0, width: 390, height: 420 },
       });
       shots.push(`phone-threads-panel-top-${scheme}-390.png`);
-      // The phone home's search field and floating + (Gimenes, df22340d msg 5184): the same components (HomeSearch,
-      // the home's + shapes), not the computer's bar. The field filters this room's threads; × clears it; the + opens
-      // Nova thread with the room fixed.
+      // The list starts at the pills: its one search is the top bar's magnifier, which finds thread titles and
+      // messages, and closes to the same list. The home's floating + opens Nova thread with the room fixed.
       assert.equal(
-        await panel.locator("[data-home-search]").count(),
-        1,
-        "threads panel: not the home's search field",
-      );
-      assert.equal(
-        await panel.locator("[data-list-top-bar]").count(),
+        await panel
+          .locator(
+            "[data-home-search], [data-list-top-bar], [data-room-search-field]",
+          )
+          .count(),
         0,
-        "threads panel: the computer's top bar shows on a phone",
+        "threads panel: a search field shows in the list",
       );
-      const search = panel.locator("[data-home-search] input");
+      await page.locator("[data-phone-search]").click();
+      const search = page.locator(
+        "[data-room-bar] [data-room-search-field] input",
+      );
       await search.fill("Figma");
-      const hit = panel.locator("[data-inbox-hit-thread]", {
-        hasText: "Ícones do design system no Figma",
-      });
-      await hit.first().waitFor();
-      await page.waitForTimeout(300);
+      await page
+        .locator("[data-search-thread]", {
+          hasText: "Ícones do design system no Figma",
+        })
+        .first()
+        .waitFor();
+      await page.waitForTimeout(700);
       await page.screenshot({
         path: join(out, `phone-threads-panel-search-${scheme}-390.png`),
       });
       shots.push(`phone-threads-panel-search-${scheme}-390.png`);
-      await panel.locator("[data-home-search-clear]").click();
-      await panel.locator("[data-list-pill]").first().waitFor();
+      await page.locator("[data-search-clear]").click();
       assert.equal(
         await search.inputValue(),
         "",
         "threads panel: × kept the words",
       );
+      await page.locator("[data-phone-back]").click();
+      await panel.locator("[data-list-pill]").first().waitFor();
+      await page.waitForTimeout(500);
       const fab = page.locator("[data-room-fab] [data-room-new-thread-open]");
       const fabBox = (await fab.boundingBox())!;
       const barBox = (await bar.boundingBox())!;
@@ -8128,14 +8133,14 @@ async function searchScreens(
     .first()
     .waitFor();
   await phone.locator("[data-phone-search]").tap();
-  await phone.locator("[data-room-search] [data-room-search-field]").waitFor();
+  await phone.locator("[data-room-bar] [data-room-search-field]").waitFor();
   await shot(phone, "search-phone-390.png");
-  await phone.locator("[data-room-search] [data-search-people]").tap();
+  await phone.locator("[data-room-bar] [data-search-people]").tap();
   await phone.locator(`[data-search-person-option="${bruno}"]`).tap();
   await settled(phone, 4);
   await shot(phone, "search-phone-person-390.png");
   await phone
-    .locator("[data-room-search] [data-room-search-field] input")
+    .locator("[data-room-bar] [data-room-search-field] input")
     .fill("deploy");
   await settled(phone, 2);
   await shot(phone, "search-phone-text-person-390.png");
@@ -8234,12 +8239,10 @@ async function searchEmptyScreens(
       .locator("[data-chat-message]", { hasText: "deploy" })
       .first()
       .waitFor();
-    const scope = phone ? "[data-room-search] " : "";
+    const scope = phone ? "[data-room-bar] " : "";
     if (phone) {
       await page.locator("[data-phone-search]").tap();
-      await page
-        .locator("[data-room-search] [data-room-search-field]")
-        .waitFor();
+      await page.locator("[data-room-bar] [data-room-search-field]").waitFor();
     }
     const field = page.locator(`${scope}[data-room-search-field] input`);
     const line = page.locator(
@@ -9182,7 +9185,7 @@ async function webhookMessageScreens(
         await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
         await page.locator("[data-phone-search]").tap();
         await page
-          .locator("[data-room-search] [data-room-search-field] input")
+          .locator("[data-room-bar] [data-room-search-field] input")
           .fill("conciliado");
         const hit = page.locator("[data-search-hit]").first();
         await (
@@ -9639,7 +9642,9 @@ async function botWakeScreens(
   ] as const)
     for (const scheme of ["light", "dark"] as const) {
       const phone = width < 768;
-      const { id: room } = await call("/api/books", { title: "Sala de testes" });
+      const { id: room } = await call("/api/books", {
+        title: "Sala de testes",
+      });
       const bot = await call(`/api/books/${room}/bots`, {
         name: "Relatório A/B",
         url: "https://bot.example.com/deco",
@@ -9823,7 +9828,7 @@ async function webhookIdentityScreens(
         await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
         await page.locator("[data-phone-search]").tap();
         await page
-          .locator("[data-room-search] [data-room-search-field] input")
+          .locator("[data-room-bar] [data-room-search-field] input")
           .fill("conciliado");
         const hit = page.locator("[data-search-hit]").first();
         await hit.waitFor();
@@ -15946,9 +15951,13 @@ async function phoneClsScreens(
       release();
       await page.waitForLoadState("networkidle");
       await page.waitForTimeout(2000);
-      // The pane shows: the phone's bar names it, with the room under it (RoomHeader's sheetPane).
+      // The pane shows: the phone's bar names it, with the room under it (RoomHeader's sheetPane), or is its search field.
       await page
-        .locator("[data-room-bar]:visible [data-phone-room]")
+        .locator(
+          pane === "search"
+            ? "[data-room-bar] [data-room-search-field]"
+            : "[data-room-bar]:visible [data-phone-room]",
+        )
         .first()
         .waitFor();
       if (scheme === "light") {
@@ -21127,7 +21136,12 @@ async function sidebarBoxScreens(
       const epic = crypto.randomUUID().slice(0, 8);
       await commands(page, id, [
         { t: "epic", title: thread.title, id: epic },
-        { t: "msg", thread: epic, text: thread.text, client_id: crypto.randomUUID() },
+        {
+          t: "msg",
+          thread: epic,
+          text: thread.text,
+          client_id: crypto.randomUUID(),
+        },
       ]);
       await page.close();
       ids.push(epic);
@@ -21155,13 +21169,25 @@ async function sidebarBoxScreens(
     ["#f472b6", "#a78bfa", "#38bdf8"],
     "purple",
     [
-      { title: "Frete grátis na Black Friday", by: caio.email, text: "Fechado em R$ 199." },
+      {
+        title: "Frete grátis na Black Friday",
+        by: caio.email,
+        text: "Fechado em R$ 199.",
+      },
       { title: "Domínio", by: me, text: "Comprei o domínio." },
-      { title: "Site novo", by: bia.email, text: "Subi a home nova no preview." },
+      {
+        title: "Site novo",
+        by: bia.email,
+        text: "Subi a home nova no preview.",
+      },
     ],
   );
   const alug = await room("Aluguéis", ["#16a34a", "#22c55e", "#facc15"], null, [
-    { title: "Contrato do galpão", by: caio.email, text: "Falta a sua assinatura." },
+    {
+      title: "Contrato do galpão",
+      by: caio.email,
+      text: "Falta a sua assinatura.",
+    },
   ]);
   await painter.close();
   const site = loja.ids[2]!;
@@ -21227,8 +21253,11 @@ async function sidebarBoxScreens(
         "the room's name is in the box",
       );
       check(
-        (await page.locator("[data-room-header] [data-place-pill]").textContent())?.trim() ===
-          loja.title,
+        (
+          await page
+            .locator("[data-room-header] [data-place-pill]")
+            .textContent()
+        )?.trim() === loja.title,
         "the top bar's pill does not name the room",
       );
       check(
@@ -21238,16 +21267,22 @@ async function sidebarBoxScreens(
         "the room's color is not the one sent with its icon",
       );
       check(
-        (await box.locator("[data-list-top-bar] [data-threads-close]").count()) === 1,
+        (await box
+          .locator("[data-list-top-bar] [data-threads-close]")
+          .count()) === 1,
         "◫ is not in the box's top row",
       );
       check(
-        (await page.locator("[data-room-header] [data-threads-toggle]").count()) === 0,
+        (await page
+          .locator("[data-room-header] [data-threads-toggle]")
+          .count()) === 0,
         "◫ is in the top bar with the box open",
       );
       const rows = await box.locator("[data-inbox-row]").count();
       check(
-        (await box.locator("[data-inbox-row] [data-row-icon=thread]").count()) === rows,
+        (await box
+          .locator("[data-inbox-row] [data-row-icon=thread]")
+          .count()) === rows,
         "a room's thread row has not the 50/50 icon",
       );
     }
@@ -21255,7 +21290,9 @@ async function sidebarBoxScreens(
     // has it in the starred rooms' folder and in an open folder.
     const railMarks = async () => {
       check(
-        (await page.locator("[data-app-navigation] [data-rail-ring]").count()) === 0,
+        (await page
+          .locator("[data-app-navigation] [data-rail-ring]")
+          .count()) === 0,
         "the rail has a ring",
       );
       return page
@@ -21289,7 +21326,9 @@ async function sidebarBoxScreens(
     await page.waitForTimeout(400);
     if (!before)
       check(
-        (await page.locator("[data-room-header] [data-threads-toggle]:visible").count()) === 1,
+        (await page
+          .locator("[data-room-header] [data-threads-toggle]:visible")
+          .count()) === 1,
         "◫ is not in the top bar with the box closed",
       );
     await shot(`sidebar-box-closed-${tag}-${scheme}-1440.png`);
@@ -21298,8 +21337,13 @@ async function sidebarBoxScreens(
     await page.mouse.move(720, 890);
     await page.waitForTimeout(400);
     // The keyboard: each ◫ goes away when it is used, and the focus goes to the other one; the box does not peek.
-    const keyed = async (where: string, closer: import("playwright").Locator) => {
-      const opener = page.locator("[data-room-header]:visible [data-threads-toggle]");
+    const keyed = async (
+      where: string,
+      closer: import("playwright").Locator,
+    ) => {
+      const opener = page.locator(
+        "[data-room-header]:visible [data-threads-toggle]",
+      );
       const focused = (control: import("playwright").Locator, what: string) =>
         control
           .and(page.locator(":focus"))
@@ -21307,15 +21351,29 @@ async function sidebarBoxScreens(
           .catch(() => check(false, `${where}: ${what}`));
       await closer.focus();
       await page.keyboard.press("Enter");
-      await focused(opener, "closing the box with the keyboard does not focus the top bar's ◫");
-      check((await page.locator("[data-threads-peek]").count()) === 0, `${where}: the closed box peeks at once`);
-      check(!(await closer.isVisible()), `${where}: Enter on the box's ◫ does not close it`);
+      await focused(
+        opener,
+        "closing the box with the keyboard does not focus the top bar's ◫",
+      );
+      check(
+        (await page.locator("[data-threads-peek]").count()) === 0,
+        `${where}: the closed box peeks at once`,
+      );
+      check(
+        !(await closer.isVisible()),
+        `${where}: Enter on the box's ◫ does not close it`,
+      );
       await page.keyboard.press("Enter");
-      await focused(closer, "opening the box with the keyboard does not focus its ◫");
+      await focused(
+        closer,
+        "opening the box with the keyboard does not focus its ◫",
+      );
     };
     if (!before) await keyed("room", box.locator("[data-threads-close]"));
     // The other room, its color from its icon in the page.
-    await page.goto(`${base}/b/${alug.id}?t=${alug.ids[0]}`, { waitUntil: "load" });
+    await page.goto(`${base}/b/${alug.id}?t=${alug.ids[0]}`, {
+      waitUntil: "load",
+    });
     await all();
     if (!before) {
       await page
@@ -21338,13 +21396,16 @@ async function sidebarBoxScreens(
         .replace(/\s+/g, " ")
         .trim();
       check(
-        (await bar.locator("[data-place-pill]").textContent())?.trim() === "Inbox" &&
+        (await bar.locator("[data-place-pill]").textContent())?.trim() ===
+          "Inbox" &&
           words.includes(loja.title) &&
           words.includes("Site novo"),
         `the Inbox's bar is not "Inbox › room › thread": ${words}`,
       );
       check(
-        (await list.locator("[data-thread-inbox-row] [data-row-icon=thread]").count()) > 0,
+        (await list
+          .locator("[data-thread-inbox-row] [data-row-icon=thread]")
+          .count()) > 0,
         "the Inbox's thread rows have not the 50/50 icon",
       );
       const marks = await railMarks();
@@ -21358,12 +21419,20 @@ async function sidebarBoxScreens(
       // ◫ closes the Inbox's box too, and gives the page its place; ⌘\\ opens it again.
       await list.locator("[data-threads-close]").click();
       await list.waitFor({ state: "hidden" });
-      const toggle = page.locator("[data-room-header]:visible [data-threads-toggle]");
-      check((await toggle.count()) === 1, "◫ is not in the Inbox's top bar with its box closed");
+      const toggle = page.locator(
+        "[data-room-header]:visible [data-threads-toggle]",
+      );
+      check(
+        (await toggle.count()) === 1,
+        "◫ is not in the Inbox's top bar with its box closed",
+      );
       await shot(`sidebar-box-inbox-closed-${tag}-${scheme}-1440.png`);
       await page.keyboard.press("ControlOrMeta+Backslash");
       await list.waitFor();
-      check((await toggle.count()) === 0, "◫ stays in the Inbox's top bar with its box open");
+      check(
+        (await toggle.count()) === 0,
+        "◫ stays in the Inbox's top bar with its box open",
+      );
       await keyed("Inbox", list.locator("[data-threads-close]"));
       // The narrowest computer window: the box, the bar and the chat do not run past it.
       await page.setViewportSize({ width: 901, height: 700 });
@@ -21382,14 +21451,21 @@ async function sidebarBoxScreens(
     const small = await phone.newPage();
     for (const [name, path, ready] of [
       ["phone-inbox", "/?inbox=1", "[data-thread-inbox-row]:visible"],
-      ["phone-threads", `/b/${loja.id}?threads=1`, "[data-room-threads-panel] [data-list-pill=all]"],
+      [
+        "phone-threads",
+        `/b/${loja.id}?threads=1`,
+        "[data-room-threads-panel] [data-list-pill=all]",
+      ],
       ["phone-room", `/b/${loja.id}?t=${site}`, "[data-chat-message]:visible"],
     ] as const) {
       await small.goto(`${base}${path}`, { waitUntil: "load" });
       await small.locator(ready).first().waitFor();
       if (name === "phone-threads") {
         await small.locator(ready).first().click();
-        await small.locator("[data-room-threads-panel] [data-inbox-row]").first().waitFor();
+        await small
+          .locator("[data-room-threads-panel] [data-inbox-row]")
+          .first()
+          .waitFor();
       }
       await small.waitForTimeout(700);
       check(
@@ -21399,7 +21475,9 @@ async function sidebarBoxScreens(
         `${name} runs past 360 px`,
       );
       check(
-        (await small.locator("[data-place-pill]:visible, [data-threads-close]:visible").count()) === 0,
+        (await small
+          .locator("[data-place-pill]:visible, [data-threads-close]:visible")
+          .count()) === 0,
         `${name} has the computer's pill or ◫`,
       );
       const file = `sidebar-box-${name}-${tag}-${scheme}-360.png`;
@@ -21636,7 +21714,9 @@ async function pinsTopScreens(
       if (width === 1440 && scheme === "light") {
         await scope.locator("[data-inbox-pinned-add]").click();
         await page.getByRole("dialog", { name: "Fixar um link" }).waitFor();
-        await page.screenshot({ path: join(out, "pins-top-empty-add-1440-light.png") });
+        await page.screenshot({
+          path: join(out, "pins-top-empty-add-1440-light.png"),
+        });
         shots.push("pins-top-empty-add-1440-light.png");
       }
       await context.close();

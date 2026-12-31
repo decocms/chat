@@ -67,6 +67,7 @@
     HEADER_ICON_BUTTON,
     HEADER_PANEL_TOGGLE_CARD,
     HEADER_PHONE_ICON,
+    HEADER_PHONE_TOUCH,
     HEADER_STATUS_WIDTH,
     HEADER_TITLE_MIN,
   } from "./shape";
@@ -89,7 +90,13 @@
   import DropdownMenuGroup from "../../lib/studio/DropdownMenuGroup.svelte";
   import DropdownMenuLabel from "../../lib/studio/DropdownMenuLabel.svelte";
   import { studioType } from "../../lib/components/type";
-  import { NO_SEARCH, roomSearch, searchPlaceholder } from "../chat/roomSearch";
+  import {
+    NO_SEARCH,
+    roomSearch,
+    searchOf,
+    searchPlaceholder,
+  } from "../chat/roomSearch";
+  import RoomSearchField from "../chat/RoomSearchField.svelte";
   import Count from "../../lib/components/Count.svelte";
   import { threadsBarShortcut } from "../app-navigation/shortcut";
   import { userCenterCount } from "../user-center/count";
@@ -446,6 +453,11 @@
   const sheetPane = $derived(
     $geometry.mobile && $geometry.sheet === "doc" ? $geometry.pane : null,
   );
+  // Phone: the search is the top bar itself (Gimenes, option A "filtros sobem"): ← closes it, and the field takes the
+  // place of the title and the buttons. The pane under it lists the threads and the messages (RoomSearch).
+  const searching = $derived(sheetPane === "search");
+  // Opened over the threads list: closing it shows the list again, so Threads stays the bar's open item.
+  const searchingThreads = $derived(searching && $geometry.overThreads);
   // Phone, a room's thread (from a room or the smart Inbox), A (Gimenes, df22340d msg 2985): the foot bar is the
   // thread's bar instead of the tabs, Chat always the main item (back to the conversation). The top
   // bar has ←, the title (the room over the thread's title), Busca and ⋮ (msg 3279).
@@ -593,17 +605,19 @@
 >
   {#key header.thread}<Snapshot value={header.thread}
       >{#snippet children(expectedThread)}<IconButton
-          label={t(
-            sheetTitle && !threadsPage
-              ? "Voltar para o chat"
-              : expectedThread === "main"
-                ? "Suas salas"
-                : "Voltar para os threads da sala",
-          ) + centerLabel}
+          label={searching
+            ? t("Fechar busca")
+            : t(
+                sheetTitle && !threadsPage
+                  ? "Voltar para o chat"
+                  : expectedThread === "main"
+                    ? "Suas salas"
+                    : "Voltar para os threads da sala",
+              ) + centerLabel}
           tooltipSide="bottom"
           data-phone-back
           size="icon"
-          class={[HEADER_PHONE_ICON, "md:hidden"].join(" ")}
+          class={[HEADER_PHONE_ICON, HEADER_PHONE_TOUCH, "md:hidden"].join(" ")}
           onclick={(event) => {
             if (!live(event)) return;
             // The threads list is the room's page on a phone: ← leaves the room, as Back does (Gui, a7a426c0).
@@ -613,20 +627,34 @@
           ><Icon
             icon="arrow-left"
             size={$geometry.mobile ? 20 : 18}
-          />{#if $geometry.mobile && centerCount}<Count
+          />{#if $geometry.mobile && centerCount && !searching}<Count
               value={centerCount}
               label={centerText}
               class="pointer-events-none absolute -top-0.5 -right-1 ring-2 ring-background"
             />{/if}</IconButton
         >{/snippet}</Snapshot
     >{/key}
+  {#if searching}<RoomSearchField
+      value={searchOf($roomSearch, header.room.id)}
+      onchange={(next) => roomSearch.set({ room: header.room.id, ...next })}
+      members={header.room.members}
+      me={header.room.me}
+      placeholder={searchLabel}
+      vb={header.vb}
+      focus
+      phone
+      class="h-11 min-w-0 flex-1 pl-3 md:hidden"
+    />{/if}
   <!-- Only the place you are in: a tap on the title opens nothing (Gimenes, df22340d msg 3135). The room's threads are
        the Threads button on the right (the room's main) and ← (a thread). In a thread the room's icon opens the room on its
        threads list (msgs 4039, 4096). -->
   <div
     data-phone-title
     use:roomMenuTrigger={soloMain || sheetTitle ? undefined : roomMenu}
-    class="flex min-w-0 flex-1 basis-0 items-center justify-start gap-2 px-1.5 py-1 text-left font-sans text-foreground md:hidden"
+    class={[
+      "min-w-0 flex-1 basis-0 items-center justify-start gap-2 px-1.5 py-1 text-left font-sans text-foreground md:hidden",
+      searching ? "hidden" : "flex",
+    ]}
   >
     {#if soloMain}<!-- The Inbox, "chat": chat's own picture. --><RoomAvatar
         title={CHANNEL_NAME}
@@ -731,7 +759,13 @@
       >{/if}
   </div>
   <!-- Desktop, one bar over chat and pane: what fills the middle (with the epic's actions), then the pane's tabs at the end. -->
-  <div class="contents md:flex md:min-w-0 md:flex-1 md:items-center md:gap-1">
+  <!-- Hidden, not gone, during the phone's search: the focus comes back to the magnifier when it closes. -->
+  <div
+    class={[
+      searching ? "hidden" : "contents",
+      "md:flex md:min-w-0 md:flex-1 md:items-center md:gap-1",
+    ]}
+  >
     <!-- ◧ only with the threads box closed: open, it is in the box's top row (Sidebar; Pamela, thread a2bc8406). -->
     {#if barClosed}<IconButton
         label={`${t("Mostrar threads")} (${threadsBarShortcut})`}
@@ -1001,16 +1035,13 @@
             if (live(event) && current()) onPane?.(item.pane);
           }}><Icon icon={item.icon} size={20} /></IconButton
         >{/each}{/if}
-    {#if $geometry.mobile}<!-- Phone: the search opens its pane in the sheet, with the field at its top. In a thread it is
-         here too, before ⋮, not in the foot bar (Gimenes, df22340d msg 3279). --><IconButton
+    {#if $geometry.mobile}<!-- Phone: the one search, of thread titles and messages; this bar turns into its field. In a thread it is here
+         too, before ⋮, not in the foot bar (Gimenes, df22340d msg 3279). --><IconButton
         label={searchLabel}
         tooltipSide="bottom"
         data-phone-search
-        aria-pressed={sheetPane === "search"}
         size="icon"
-        class={[HEADER_PHONE_ICON, "aria-pressed:bg-accent md:hidden"].join(
-          " ",
-        )}
+        class={[HEADER_PHONE_ICON, HEADER_PHONE_TOUCH, "md:hidden"].join(" ")}
         onclick={(event) => {
           if (live(event)) onPane?.("search");
         }}><Icon icon="search-md" size={20} /></IconButton
@@ -1164,10 +1195,12 @@
         data-phone-thread-item="threads"
         label={t("Threads")}
         icon="layers-two-01"
-        active={threadsOpen}
+        active={threadsOpen || searchingThreads}
         {t}
         onclick={(event) => {
-          if (live(event) && current() && !threadsOpen) header.onopenside();
+          if (!live(event) || !current()) return;
+          if (searchingThreads) layout.closeSheet();
+          else if (!threadsOpen) header.onopenside();
         }}
       />{/if}<PhoneBarItem
       data-phone-thread-item="chat"
@@ -1177,7 +1210,12 @@
       {t}
       onclick={(event) => {
         if (!live(event) || !current()) return;
-        if (threadsOpen) header.onopenside(false);
+        if (searchingThreads) {
+          // The search's own entry closes first; the chat then takes the list's place.
+          const toChat = () => header.onopenside(false);
+          layout.closeSheet();
+          if (!layout.deferNavigation(toChat)) toChat();
+        } else if (threadsOpen) header.onopenside(false);
         else if (sheetPane) layout.closeSheet();
       }}
     />{#if barDoc}<PhoneBarItem
@@ -1194,7 +1232,8 @@
       data-phone-thread-item="mais"
       label={t("Mais")}
       icon="dots-horizontal"
-      active={maisOpen || (!!sheetPane && sheetPane !== "doc")}
+      active={maisOpen ||
+        (!!sheetPane && sheetPane !== "doc" && !searchingThreads)}
       {t}
       onclick={(event) => {
         if (live(event) && current()) maisOpen = true;

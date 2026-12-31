@@ -41,6 +41,9 @@ export const HEADER_PANEL_TAB_CLOSE =
 export const PHONE_THREAD_BAR_SPACE =
   "h-[calc(3.625rem+env(safe-area-inset-bottom))]";
 export const HEADER_PHONE_ICON = "size-10 shrink-0 rounded-full";
+/** A 44px touch area around a 40px button of the phone's bar. */
+export const HEADER_PHONE_TOUCH =
+  "relative after:absolute after:-inset-0.5 after:content-['']";
 
 /** A message (chat/Message.svelte): the avatar column, then the body. */
 export const MESSAGE_ROW = "flex items-start gap-4";

@@ -785,6 +785,8 @@ const EN: Readonly<Record<string, string>> = {
   "Ninguém com esse nome": "No one with that name",
   "Tirar {name} da busca": "Remove {name} from the search",
   "Buscar palavras": "Search words",
+  "Busque por threads e mensagens, ou escolha uma pessoa.":
+    "Search threads and messages, or pick a person.",
   "Busque por palavras ou escolha uma pessoa.":
     "Search for words or pick a person.",
   Link: "Link",
