@@ -335,7 +335,7 @@ try {
     };
     try {
       await open(page, room);
-      await page.locator("[data-guide-menu]").first().click();
+      await page.locator('[data-tour="guide"]').first().click();
       await page.locator("[data-guide-feedback]").click();
       await page.locator("[data-feedback-form] textarea").fill("It is stuck");
       // Writing: the form, the card's edges and the dim all attach, once each.
