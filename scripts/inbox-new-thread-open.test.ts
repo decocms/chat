@@ -15,6 +15,7 @@ import { createRoomResources } from "../web/features/application/roomResources";
 import { createRoomScope } from "../web/features/room-scope/controller";
 import type { RoomScope } from "../web/features/room-scope/types";
 import type { RoomLayoutController } from "../web/features/room-layout/types";
+import { entryPlace } from "../web/features/navigation/back";
 import { snackbar } from "../web/features/snackbar/store";
 import {
   createAppConsent,
@@ -49,7 +50,7 @@ const message = (id: number, thread: string) => ({
 });
 
 /** The room's layout, only what the room asks of it here: which pane it opens. */
-function layoutOf(panes: string[]) {
+function layoutOf(panes: string[], more: Partial<RoomLayoutController> = {}) {
   const view = {
     pane: "people",
     sheet: null,
@@ -65,6 +66,7 @@ function layoutOf(panes: string[]) {
     deferNavigation: () => false,
     consumePop: () => false,
     takeSheetEntry: () => false,
+    ...more,
   };
   return new Proxy(known, {
     get: (own, name: string) => own[name] ?? (() => () => {}),
@@ -74,6 +76,8 @@ async function app(
   more: {
     persist?: false;
     scope?: true;
+    phone?: true;
+    layout?: Partial<RoomLayoutController>;
     href?: string;
     fetcher?: (url: string, init: RequestInit) => Promise<Response>;
   } = {},
@@ -130,7 +134,7 @@ async function app(
       logoutPost: async () => ({ ok: true }),
       logoutWarning() {},
       logoutFailure() {},
-      phone: () => false,
+      phone: () => !!more.phone,
       shellVersion: null,
       storage: null,
       clock: {
@@ -247,7 +251,7 @@ async function app(
           locale: "pt-BR",
         } as never,
         resources,
-        layout: layoutOf(panes),
+        layout: layoutOf(panes, more.layout),
         browser: {
           origin: "http://x",
           href: () => href,
@@ -324,6 +328,8 @@ async function app(
       await settle();
     },
     room: () => services.rootRoom.read(),
+    /** The address, and its place in the app's history (navigation/back.ts): a page in another's place keeps it. */
+    page: () => ({ path: href.replace("http://x", ""), at: entryPlace(entry) }),
     panes,
     /** The links of the room's messages. */
     rich: () => get(scene!.state)!.viewer.actions!,
@@ -615,6 +621,81 @@ test("Feito goes to the server after you left the thread", async () => {
   await resolveWait!("m2");
   expect(sent).toEqual(["m1", "m2"]);
   a.end();
+});
+
+// The phone's foot bar (RoomHeader): Threads and Chat (Gimenes, deco.chat msg 12268).
+test("a phone, in a thread: Threads goes to the room over the thread, and Chat is then the room's main chat", async () => {
+  const a = await app({ scope: true, phone: true });
+  await a.go({ roomId: ROOM, thread: OLD });
+  const { at } = a.page();
+  a.view().header.onopenside();
+  await settle();
+  expect(a.page()).toEqual({ path: `/b/${ROOM}?threads=1`, at: at + 1 });
+  expect(a.room().thread).toBe("main");
+  a.view().header.onopenside(false);
+  await settle();
+  // In the list's place: Back from the main chat is the thread too.
+  expect(a.page()).toEqual({ path: `/b/${ROOM}`, at: at + 1 });
+  expect(a.room().thread).toBe("main");
+  a.view().header.onopenside();
+  await settle();
+  expect(a.page()).toEqual({ path: `/b/${ROOM}?threads=1`, at: at + 1 });
+  await a.pop(`/b/${ROOM}?t=${OLD}`);
+  expect(a.room().thread).toBe(OLD);
+  a.end();
+});
+
+test("a phone, in a thread with its Doc open: Threads closes the Doc first, then goes to the room", async () => {
+  let sheet: "doc" | null = "doc",
+    closing = false,
+    then = () => {};
+  const a = await app({
+    scope: true,
+    phone: true,
+    layout: {
+      read: () =>
+        ({
+          pane: "doc",
+          sheet,
+          documentVisible: true,
+          mobile: true,
+        }) as ReturnType<RoomLayoutController["read"]>,
+      closeSheet() {
+        sheet = null;
+        closing = true;
+      },
+      // The Doc's own history entry closes with a Back that ends later.
+      deferNavigation: (callback) => closing && ((then = callback), true),
+    },
+  });
+  await a.go({ roomId: ROOM, thread: OLD });
+  const before = a.page();
+  a.view().header.onopenside();
+  await settle();
+  expect(sheet).toBeNull();
+  expect(a.page()).toEqual(before);
+  closing = false;
+  then();
+  await settle();
+  expect(a.page()).toEqual({
+    path: `/b/${ROOM}?threads=1`,
+    at: before.at + 1,
+  });
+  a.end();
+});
+
+test("a room opened by itself after one of its threads: its threads list on a phone, that thread on a computer", async () => {
+  for (const phone of [true, undefined] as const) {
+    const a = await app({ phone });
+    await a.go({ roomId: ROOM, thread: OLD });
+    await a.go("/");
+    await a.go({ roomId: ROOM });
+    expect(a.page().path).toBe(
+      phone ? `/b/${ROOM}?threads=1` : `/b/${ROOM}?t=${OLD}`,
+    );
+    expect(a.room().thread).toBe(phone ? "main" : OLD);
+    a.end();
+  }
 });
 
 // The openings of a linked server's app: here because they need the same real room scope.

@@ -10409,7 +10409,7 @@ an image somewhere else.
   - A DM and a group do not change: a tap opens the conversation, with no foot bar. They have no threads list and no Doc.
   - A room with no threads opens on Threads too, with its empty state, and Chat is one tap away. In the prototype, Chat is off until a thread is open. Here Chat then opens the room's main chat, as before.
   - A room that you just joined, a new room and a room link in a message keep their target, the main chat. A tap on a room in a list was on Threads already (`roomHome`).
-  - Threads over a thread is the panel that Mais › Threads opened. Chat, ← and Back come back to the thread.
+  - Threads over a thread is the panel that Mais › Threads opened. Chat, ← and Back come back to the thread. (Replaced on 2026-12-31 by Gimenes, deco.chat msg 12268: Threads goes to the room, `?threads=1`, and Chat is then the room's main chat. Back and ← still come to the thread.)
   - A thread of the smart Inbox has no Threads item: the smart Inbox has no threads panel.
   - Inbox adds a history entry. It has no number, as in the prototype. The cube keeps its colour, as in the prototype, although the home's bar draws it grey when it is not open: grey and faded, it was hard to see in the light theme.
   - Mais drew two drag handles. It now has only the drawer's own.
