@@ -210,13 +210,13 @@
       class={members ? "px-3" : "px-2 pt-3"}
     />{/if}{/snippet}
 {#snippet outcomes()}
-  {#each Object.entries($view.pending) as [email]}{#if $view.issues[email] !== "unconfirmed"}<p
+  {#each Object.entries($view.pending) as [email] (email)}{#if $view.issues[email] !== "unconfirmed"}<p
         role="status"
         class="m-0 px-2 break-words text-xs text-muted-foreground"
       >
         {email} · {vb.t("Aguardando confirmação…")}
       </p>{/if}{/each}
-  {#each Object.entries($view.issues) as [email, issue]}<p
+  {#each Object.entries($view.issues) as [email, issue] (email)}<p
       role="alert"
       class="m-0 px-2 whitespace-pre-wrap break-words text-xs text-destructive-text"
     >

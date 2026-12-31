@@ -273,55 +273,49 @@
     leaving = $state<Record<string, true>>({}),
     notice = $state("");
   /** Rows that left already: a later read that still lists one does not bring it back. */
-  const left = new Set<string>();
-  const removeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const left: Record<string, true> = {};
+  const removeTimers: Record<string, ReturnType<typeof setTimeout>> = {};
   function leave(id: string, why: "done" | "late" | "offline") {
     const r = closing[id];
-    if (!r || leaving[id] || left.has(id)) return;
+    if (!r || leaving[id] || left[id]) return;
     // Its kill failed (even SIGKILL left a pid): the row stays with the reason until its runner reports it killed.
     if (r.error && why !== "done") return;
-    left.add(id);
-    clearTimeout(removeTimers.get(id));
+    left[id] = true;
+    clearTimeout(removeTimers[id]);
     leaving[id] = true;
     if (why !== "done")
       notice = text(why === "late" ? "removeLate" : "removeOffline", {
         name: r.name,
         machine: name(r.machine_name),
       });
-    removeTimers.set(
-      id,
-      setTimeout(() => {
-        removeTimers.delete(id);
-        delete closing[id];
-        delete leaving[id];
-      }, LEAVE_MS),
-    );
+    removeTimers[id] = setTimeout(() => {
+      delete removeTimers[id];
+      delete closing[id];
+      delete leaving[id];
+    }, LEAVE_MS);
   }
   $effect(() => {
     const removing = data.removing ?? [];
     untrack(() => {
       for (const r of removing) {
         // A kill that failed brings its row back, also after it left (late or offline): the error must show.
-        if (r.error && left.has(r.id)) {
-          left.delete(r.id);
-          clearTimeout(removeTimers.get(r.id));
+        if (r.error && left[r.id]) {
+          delete left[r.id];
+          clearTimeout(removeTimers[r.id]);
           delete leaving[r.id];
         }
-        if (left.has(r.id)) continue;
+        if (left[r.id]) continue;
         if (!closing[r.id]) {
           // Its age by the server's clock: a client clock behind the server's does not wait longer.
           const deadline =
             Date.now() + REMOVE_WAIT - Math.max(0, r.server_now - r.removed_at);
           closing[r.id] = { ...r, deadline };
-          removeTimers.set(
-            r.id,
-            setTimeout(
-              () => leave(r.id, "late"),
-              Math.max(0, deadline - Date.now()),
-            ),
+          removeTimers[r.id] = setTimeout(
+            () => leave(r.id, "late"),
+            Math.max(0, deadline - Date.now()),
           );
         } else closing[r.id] = { ...closing[r.id], ...r };
-        if (r.error) clearTimeout(removeTimers.get(r.id));
+        if (r.error) clearTimeout(removeTimers[r.id]);
         if (!r.online) leave(r.id, "offline");
       }
       // Gone from the server's list: its runner reported it killed.
@@ -334,7 +328,7 @@
   );
   onDestroy(() => {
     active = false;
-    for (const t of removeTimers.values()) clearTimeout(t);
+    for (const t of Object.values(removeTimers)) clearTimeout(t);
     clearTimeout(copyTimer);
   });
   const ROW =
@@ -406,8 +400,7 @@
           label={[`@${p.name}`, s.label, used].filter(Boolean).join(", ")}
           title={[s.label, meta, used].filter(Boolean).join(" · ")}
           class="absolute inset-0 rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-          >{#snippet children()}{/snippet}</CardPopover
-        >
+        />
         <span class="pointer-events-none relative"
           >{@render tile(p.kind, s.tone, !p.on, picture(p))}</span
         ><span class="pointer-events-none relative grid min-w-0"

@@ -94,9 +94,9 @@
     return () => active && scope === began;
   };
   // One client id per question until the room takes its answer: a retry after an unclear failure is the same send.
-  const sendIds = new Map<number, string>();
+  const sendIds: Record<number, string> = {};
   /** The failures of this composer, each with the questions that failed. They go with it, and with their questions. */
-  const results = new Map<number, readonly number[]>();
+  let results: readonly { id: number; ids: readonly number[] }[] = [];
   const stillWaiting = (ids: readonly number[]) =>
     ids.filter((id) => waiting.some((ask) => ask.id === id));
   /** "Tentar de novo" is for `ids`, those of them that still wait then, and never for a question that came later. */
@@ -111,15 +111,13 @@
       const left = stillWaiting(ids);
       if (left.length) retry(left);
     });
-    results.set(id, ids);
+    results = [...results.filter((result) => result.id !== id), { id, ids }];
   }
   $effect(() => {
     void waiting;
-    for (const [id, ids] of results)
-      if (!stillWaiting(ids).length) {
-        results.delete(id);
-        snackbar.dismiss({ id });
-      }
+    const over = results.filter(({ ids }) => !stillWaiting(ids).length);
+    results = results.filter((result) => !over.includes(result));
+    for (const { id } of over) snackbar.dismiss({ id });
   });
   const outcome = (run: Promise<CommandOutcome>) =>
     run.catch((error: unknown) => ({
@@ -143,8 +141,7 @@
       done: number[] = [];
     let error: string | null = null;
     for (const { ask, text } of list) {
-      const id = sendIds.get(ask.id) ?? crypto.randomUUID();
-      sendIds.set(ask.id, id);
+      const id = (sendIds[ask.id] ??= crypto.randomUUID());
       const result = await outcome(
         props.request({
           t: "msg",
@@ -384,8 +381,8 @@
     void scope;
     return () => {
       settleUndo();
-      for (const id of results.keys()) snackbar.dismiss({ id });
-      results.clear();
+      for (const { id } of results) snackbar.dismiss({ id });
+      results = [];
       sending = false;
     };
   });

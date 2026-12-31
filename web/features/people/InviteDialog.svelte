@@ -564,7 +564,7 @@
                   data-invite-suggestions
                   class="absolute inset-x-0 top-full z-10 mt-1 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md"
                 >
-                  {#each options as option, index (option.email)}<!-- svelte-ignore a11y_click_events_have_key_events -->
+                  {#each options as option, index (option.email)}
                     <div
                       id={`${ids}-opt-${index}`}
                       role="option"

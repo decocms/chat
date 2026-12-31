@@ -290,7 +290,7 @@
                           ? "line-clamp-2 break-words"
                           : "truncate",
                       )}
-                      >{#each parts(row.title, $view.query) as piece}{#if piece.hit}<mark
+                      >{#each parts(row.title, $view.query) as piece, at (at)}{#if piece.hit}<mark
                             class="rounded-sm bg-brand/30 px-px text-inherit"
                             >{piece.text}</mark
                           >{:else}{piece.text}{/if}{/each}</span
