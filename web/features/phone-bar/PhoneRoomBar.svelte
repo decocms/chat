@@ -1,8 +1,6 @@
 <script lang="ts">
   import { untrack, type ComponentProps } from "svelte";
   import { readable } from "svelte/store";
-  import Button from "../../lib/studio/Button.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import { recordSettingsUsage } from "../account/api";
   import { localTimes } from "../chat/time";
@@ -20,6 +18,7 @@
   import type { ThreadHeaderProps } from "../room-sidebar/types";
   import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
   import { BAR_GUARD_MS, barLine, draftText } from "./model";
+  import PhoneBarRow from "./PhoneBarRow.svelte";
   import PhoneRoomMap from "./PhoneRoomMap.svelte";
   /**
    * The phone's one bar in a room (docs/design.md, "The phone's bottom bar"): Back, where you are (a tap opens the map),
@@ -214,70 +213,26 @@
   }}
 />
 
-<nav
-  data-phone-room-bar
-  aria-label={t("Barra da sala")}
-  class="pointer-events-auto flex items-stretch gap-1 border-t border-border bg-background px-1 pt-0.5 pb-[env(safe-area-inset-bottom)] font-sans text-foreground"
->
-  <Button
-    variant="ghost"
-    data-phone-bar-back
-    class="h-14 min-w-11 shrink-0 gap-1 rounded-xl px-2 text-sm font-medium text-muted-foreground"
-    onclick={goBack}
-    ><Icon icon="arrow-left" size={20} class="size-5" />{t("Voltar")}</Button
-  >
-  <Button
-    variant="ghost"
-    data-phone-bar-place={here}
-    aria-haspopup="dialog"
-    aria-label={[title, line.text, t("Abrir o mapa da sala")]
-      .filter(Boolean)
-      .join(". ")}
-    class="h-14 min-w-0 flex-1 shrink justify-between gap-1 rounded-xl px-2 text-left font-normal"
-    onclick={openMap}
-    ><span class="flex min-w-0 flex-col items-start"
-      ><span
-        data-phone-bar-title
-        class="max-w-full truncate text-base leading-5 font-semibold"
-        >{title}</span
-      >{#if line.text}<span
-          data-phone-bar-line={line.kind}
-          class={[
-            "max-w-full truncate text-xs leading-4",
-            line.kind === "waiting"
-              ? "font-medium text-brand-purple-text"
-              : "text-muted-foreground",
-          ]}>{line.text}</span
-        >{/if}</span
-    ><Icon
-      icon="chevron-up"
-      size={18}
-      class="size-4.5 text-muted-foreground"
-    /></Button
-  >
-  {#if write}<Button
-      variant="ghost"
-      data-phone-bar-write
-      aria-label={here === "threads"
-        ? t("Nova thread")
-        : unsent !== null
-          ? t("Continuar o rascunho")
-          : t("Escrever mensagem")}
-      class="h-14 w-14 shrink-0 rounded-xl px-0"
-      onclick={pencil}
-      ><span
-        class="relative flex size-11 items-center justify-center rounded-full bg-primary text-primary-foreground"
-        ><Icon
-          icon="pencil-01"
-          size={20}
-          class="size-5"
-        />{#if unsent !== null}<span
-            data-phone-bar-draft
-            class="absolute -top-0.5 -right-0.5 size-3 rounded-full bg-brand ring-2 ring-background"
-          ></span>{/if}</span
-      ></Button
-    >{/if}
-</nav>
+<PhoneBarRow
+  {t}
+  {title}
+  {line}
+  place={here}
+  onback={goBack}
+  onplace={openMap}
+  pencil={write
+    ? {
+        label:
+          here === "threads"
+            ? t("Nova thread")
+            : unsent !== null
+              ? t("Continuar o rascunho")
+              : t("Escrever mensagem"),
+        draft: unsent !== null,
+      }
+    : null}
+  onwrite={pencil}
+/>
 <PhoneRoomMap
   {presentation}
   {header}
