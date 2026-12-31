@@ -12,7 +12,7 @@
     roomMenuTrigger,
     type OpenRoomMenu,
   } from "../app-navigation/roomMenuTrigger";
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import { mergeProps } from "bits-ui";
   import type { ComponentProps, Snippet } from "svelte";
@@ -456,6 +456,7 @@
   // Phone: the search is the top bar itself (Gimenes, option A "filtros sobem"): ← closes it, and the field takes the
   // place of the title and the buttons. The pane under it lists the threads and the messages (RoomSearch).
   const searching = $derived(sheetPane === "search");
+  let searchButton = $state<HTMLElement | null>(null);
   // Opened over the threads list: closing it shows the list again, so Threads stays the bar's open item.
   const searchingThreads = $derived(searching && $geometry.overThreads);
   // Phone, a room's thread (from a room or the smart Inbox), A (Gimenes, df22340d msg 2985): the foot bar is the
@@ -621,8 +622,15 @@
           onclick={(event) => {
             if (!live(event)) return;
             // The threads list is the room's page on a phone: ← leaves the room, as Back does (Gui, a7a426c0).
-            if (sheetTitle && !threadsPage) layout.closeSheet();
-            else back(expectedThread);
+            if (sheetTitle && !threadsPage) {
+              const search = searching;
+              layout.closeSheet();
+              // This button is now the room's ←: the focus goes back to what opened the search.
+              if (search)
+                void tick().then(() =>
+                  searchButton?.focus({ preventScroll: true }),
+                );
+            } else back(expectedThread);
           }}
           ><Icon
             icon="arrow-left"
@@ -759,13 +767,7 @@
       >{/if}
   </div>
   <!-- Desktop, one bar over chat and pane: what fills the middle (with the epic's actions), then the pane's tabs at the end. -->
-  <!-- Hidden, not gone, during the phone's search: the focus comes back to the magnifier when it closes. -->
-  <div
-    class={[
-      searching ? "hidden" : "contents",
-      "md:flex md:min-w-0 md:flex-1 md:items-center md:gap-1",
-    ]}
-  >
+  <div class="contents md:flex md:min-w-0 md:flex-1 md:items-center md:gap-1">
     <!-- ◧ only with the threads box closed: open, it is in the box's top row (Sidebar; Pamela, thread a2bc8406). -->
     {#if barClosed}<IconButton
         label={`${t("Mostrar threads")} (${threadsBarShortcut})`}
@@ -875,7 +877,13 @@
         />{/if}
     </div>
   </div>
-  <div class="contents md:flex md:min-w-0 md:shrink md:items-center md:gap-1">
+  <!-- Hidden, not gone, during the phone's search: the focus comes back to the magnifier when it closes. -->
+  <div
+    class={[
+      searching ? "hidden" : "contents",
+      "md:flex md:min-w-0 md:shrink md:items-center md:gap-1",
+    ]}
+  >
     {#if statusEpic && !soloMain}<!-- The thread's status (A fazer … Feito) is the first of the buttons on the right, in the room
          and beside the Home's list (Gimenes msg 3102). A narrow bar keeps only its icon. Phones have no pill (#4065): ⋮ → Status (msg 3651). -->
       <div
@@ -1037,6 +1045,7 @@
         >{/each}{/if}
     {#if $geometry.mobile}<!-- Phone: the one search, of thread titles and messages; this bar turns into its field. In a thread it is here
          too, before ⋮, not in the foot bar (Gimenes, df22340d msg 3279). --><IconButton
+        bind:ref={searchButton}
         label={searchLabel}
         tooltipSide="bottom"
         data-phone-search
