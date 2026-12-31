@@ -9,6 +9,8 @@
   import { roomAvatarVersion, roomName } from "../room-scope/model";
   import InboxList from "../room-sidebar/InboxList.svelte";
   import RoomNewThread from "../room-sidebar/RoomNewThread.svelte";
+  import PinnedItems from "../pins/PinnedItems.svelte";
+  import { createPinsSession } from "../pins/session";
   import { rowAgo } from "../room-sidebar/inbox";
   /** A room's threads list as the phone's panel draws it first (RoomLayoutFrame, Sidebar), of a room that is on this
    *  phone: the picture that slides in while the room is still being built (services `pagePreview`). */
@@ -52,6 +54,8 @@
         .map((one) => one.thread),
     ),
   );
+  // The Fixados block on top, as the room's list draws it (Sidebar's `pinned`), so the picture is the page.
+  const pins = $derived(createPinsSession(room.id));
   // As the room's list is before its first read (RoomScene).
   const scopedForYou = $derived({
     ids: new Set<string>(),
@@ -80,6 +84,16 @@
         onopen={none}
         most={ROWS}
       >
+        {#snippet pinned()}<PinnedItems
+            {room}
+            session={pins}
+            send={() => false}
+            request={() =>
+              Promise.resolve({ ok: false, error: "disconnected" })}
+            onopenfile={none}
+            onopenapp={none}
+            t={vb.t}
+          />{/snippet}
         {#snippet action(fab = false)}<RoomNewThread
             {fab}
             room={room.id}

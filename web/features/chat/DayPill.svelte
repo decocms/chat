@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { ChatBridge } from "../../app/chatTypes";
+  import { coveredTop } from "../chat-viewport/surface";
   import { pillLabel } from "./model";
 
   /** The floating day pill at the top of the chat while you scroll (Pamela, a87db314 m7046: as the desktop app's,
@@ -43,7 +44,8 @@
     };
     const measure = () => {
       frame = 0;
-      const top = element.getBoundingClientRect().top;
+      // Under the glass top bar the chat's visible top is lower.
+      const top = element.getBoundingClientRect().top + coveredTop(element);
       let ts: number | undefined;
       for (const row of element.querySelectorAll<HTMLElement>(
         "[data-chat-ts]",

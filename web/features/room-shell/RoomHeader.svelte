@@ -1,5 +1,12 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
+  import PlacePill from "./PlacePill.svelte";
+  import VibeCube from "../home/VibeCube.svelte";
+  import { threadsBox } from "../room-layout/threadsBox";
+  import {
+    threadsFocusMoving,
+    toggleThreadsKeepingFocus,
+  } from "../room-layout/threadsFocus";
   import { isGroupBook } from "../room-scope/groupBook";
   import {
     roomMenuTrigger,
@@ -195,6 +202,12 @@
     !$geometry.mobile && !conversation && !list && !solo,
   );
   const barClosed = $derived(threadsBar && $geometry.sidebarCollapsed);
+  // A computer, the page beside the Inbox's list (a thread from it, the Inbox's own chat, a DM or a group): the bar
+  // names the Inbox first.
+  const inboxPlace = $derived(
+    !$geometry.mobile && (!!list || solo || conversation),
+  );
+  const listClosed = $derived(inboxPlace && $threadsBox);
   // A tap on ◧ shows the bar over the chat; a click pins it (A). The pointer's kind comes with pointerdown.
   let toggleTouch = false;
   const peekTrigger = {
@@ -211,7 +224,7 @@
       else layout.peekSidebar("now");
       return;
     }
-    layout.toggleSidebar();
+    toggleThreadsKeepingFocus(() => layout.toggleSidebar());
   }
   const peekField = () =>
     document.querySelector<HTMLElement>(
@@ -463,16 +476,15 @@
   let maisOpen = $state(false);
   // The bar's Inbox goes to the Inbox itself, wherever you came from; ← in the top bar is the history's back.
   const openInbox = () => presentation.oninbox?.();
-  // The foot bar's Threads opens the room's threads panel (msg 3364) in a room, not in the smart Inbox, a DM or a group.
+  // The foot bar's Threads goes to the room's threads list (msg 3364) in a room, not in the smart Inbox, a DM or a group.
   const roomThreads = $derived(
     !solo && !header.room.book.dm && !group && !isChatChannelId(header.room.id),
   );
   const threadsOpen = $derived($geometry.sheet === "side");
   // The main chat's threads list is the room's page on a phone (`?threads=1`, Gui a7a426c0): Chat swaps it for the
-  // main chat in place, and ← leaves the room. Over a thread it is a panel, closed as the others.
+  // main chat in place, and ← leaves the room. The bar's Threads in a thread goes there too (Gimenes, msg 12268), so Chat
+  // is always the main chat from the list.
   const threadsPage = $derived(threadsOpen && header.thread === "main");
-  const closeThreads = () =>
-    threadsPage ? header.onopenside(false) : layout.closeSheet();
   // Phone, the threads panel or a pane open (Gimenes, df22340d msg 3364): the bar names it, with the room under it, and
   // ← goes back to the chat.
   const sheetTitle = $derived(
@@ -720,8 +732,9 @@
   </div>
   <!-- Desktop, one bar over chat and pane: what fills the middle (with the epic's actions), then the pane's tabs at the end. -->
   <div class="contents md:flex md:min-w-0 md:flex-1 md:items-center md:gap-1">
-    {#if threadsBar}<IconButton
-        label={`${t(barClosed ? "Mostrar threads" : "Recolher threads")} (${threadsBarShortcut})`}
+    <!-- ◧ only with the threads box closed: open, it is in the box's top row (Sidebar; Pamela, thread a2bc8406). -->
+    {#if barClosed}<IconButton
+        label={`${t("Mostrar threads")} (${threadsBarShortcut})`}
         tooltipSide="bottom"
         size={HEADER_ICON_BUTTON}
         data-threads-toggle
@@ -736,6 +749,7 @@
           // The keyboard's focus shows the bar (not a click's).
           if (
             barClosed &&
+            !threadsFocusMoving() &&
             (event.currentTarget as HTMLElement).matches(":focus-visible")
           )
             layout.peekSidebar("now");
@@ -765,12 +779,36 @@
         onclick={(event: MouseEvent) => {
           if (live(event)) toggleThreads();
         }}><Icon icon="layout-left" size={18} /></IconButton
+      >{:else if listClosed}<!-- The Inbox's box (AppShell) closed: the same ◫, at the same place. It has no peek. --><IconButton
+        label={`${t("Mostrar threads")} (${threadsBarShortcut})`}
+        tooltipSide="bottom"
+        size={HEADER_ICON_BUTTON}
+        data-threads-toggle
+        data-closed=""
+        aria-expanded={false}
+        class="relative -ml-2 hidden shrink-0 text-muted-foreground md:inline-flex"
+        onclick={(event: MouseEvent) => {
+          if (live(event)) toggleThreadsKeepingFocus(threadsBox.toggle);
+        }}><Icon icon="layout-left" size={18} /></IconButton
       >{/if}
     <!-- ← → of the history, after ◧ (a phone has its own ← and the system's back). -->
     <HistoryButtons
       {t}
-      class={["hidden md:flex", threadsBar ? "" : "-ml-2"].join(" ")}
+      class={["hidden md:flex", barClosed || listClosed ? "" : "-ml-2"].join(
+        " ",
+      )}
     />
+    {#if inboxPlace}<!-- Beside the Inbox's list: the bar starts with the Inbox, then the room and the thread (Pamela, thread
+         a2bc8406: "Inbox › sala › thread"). --><span
+        class="ml-1 hidden min-w-0 shrink-0 items-center gap-1.5 md:flex"
+        ><PlacePill title="Inbox" tint="purple" round
+          >{#snippet icon()}<VibeCube size="xs" />{/snippet}</PlacePill
+        ><Icon
+          icon="chevron-right"
+          size={14}
+          class="shrink-0 text-subtle-foreground"
+        /></span
+      >{/if}
     <div
       data-header-title
       class={["hidden flex-1 basis-0 md:flex", HEADER_TITLE_MIN]}
@@ -796,6 +834,7 @@
           {mainDraft}
           {list}
           roomIcon={header.roomIcon}
+          roomTint={header.roomTint ?? null}
           lang={en ? "en" : "pt"}
           threads={barClosed ? peekTrigger : undefined}
           onmenu={roomMenu}
@@ -807,8 +846,9 @@
          and beside the Home's list (Gimenes msg 3102). A narrow bar keeps only its icon. Phones have no pill (#4065): ⋮ → Status (msg 3651). -->
       <div
         data-header-status
+        data-bar-slot
         class={[
-          "hidden shrink-0 items-center @max-xl/room-topbar:[--epic-status-detail:none] @max-xl/room-topbar:[--epic-status-padding:0px] md:flex",
+          "hidden shrink-0 items-center justify-end @max-xl/room-topbar:[--epic-status-detail:none] @max-xl/room-topbar:[--epic-status-padding:0px] md:flex",
           HEADER_STATUS_WIDTH,
         ]}
       >
@@ -1137,7 +1177,7 @@
       {t}
       onclick={(event) => {
         if (!live(event) || !current()) return;
-        if (threadsOpen) closeThreads();
+        if (threadsOpen) header.onopenside(false);
         else if (sheetPane) layout.closeSheet();
       }}
     />{#if barDoc}<PhoneBarItem

@@ -911,6 +911,11 @@ const EN: Readonly<Record<string, string>> = {
   Bots: "Bots",
   "Adicionar bot": "Add bot",
   "Bot instalado nesta sala": "Bot installed in this room",
+  "Pode acordar agents": "Can wake agents",
+  "Só os agents dos papéis que o bot chamar, no máximo 10 vezes por hora.":
+    "Only the agents of the roles that the bot calls, at most 10 times an hour.",
+  "Não deu para salvar se o bot acorda agents.":
+    "Couldn't save whether the bot wakes agents.",
   "Este bot recebe o que for dirigido a ele nesta sala (só mensagens públicas).":
     "This bot receives what is addressed to it in this room (public messages only).",
   "Nome do bot": "Bot name",

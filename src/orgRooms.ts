@@ -41,9 +41,10 @@ export async function openToMe(
   return !!room.org && (await orgDomain(db, email)) === room.org;
 }
 
-/** Who may load a room's picture (GET /api/books/<id>/icon): its members, and anyone the room is open to. The list of
- *  rooms open to you (orgRooms) gives each room's icon version, so a client that draws it must not be refused: the
- *  desktop's "Da sua empresa" asked for ~50 such icons once a minute each and got 403s (2026-12-21). */
+/** Who may load a room's picture (GET /api/books/<id>/icon): its members, whoever has an invite to it waiting for an
+ *  answer, and anyone the room is open to. The list of rooms open to you (orgRooms) and your invites (/api/me's
+ *  `invites`) give each room's icon version, so a client that draws it must not be refused: the desktop's "Da sua
+ *  empresa" asked for ~50 such icons once a minute each and got 403s (2026-12-21), and an invite's icon too. */
 export async function seesRoomIcon(
   db: D1Database,
   roomId: string,
@@ -51,7 +52,35 @@ export async function seesRoomIcon(
   isMember: (db: D1Database, roomId: string, email: string) => Promise<boolean>,
   myOrgs?: MyOrgs,
 ) {
-  return (await isMember(db, roomId, email)) || openToMe(db, roomId, email, myOrgs);
+  return (
+    (await isMember(db, roomId, email)) ||
+    (await invitedTo(db, roomId, email)) ||
+    openToMe(db, roomId, email, myOrgs)
+  );
+}
+
+/** You have an invite to the room that you have not declined (src/rooms.ts invitesFor lists it with its icon). */
+async function invitedTo(db: D1Database, roomId: string, email: string) {
+  return !!(await db
+    .prepare(
+      `SELECT 1 FROM invites WHERE book_id = ? AND email = ? AND declined_at IS NULL`,
+    )
+    .bind(roomId, email)
+    .first());
+}
+
+/** Who draws a room's icon from their own /api/me (books[].icon, invites[].icon): its members and the people invited
+ *  to it. A changed icon pokes them all (src/rooms.ts setRoomIcon), as a changed profile picture pokes your
+ *  roommates. */
+export async function roomIconAudience(db: D1Database, roomId: string) {
+  const r = await db
+    .prepare(
+      `SELECT email FROM members WHERE book_id = ?1
+       UNION SELECT email FROM invites WHERE book_id = ?1 AND declined_at IS NULL`,
+    )
+    .bind(roomId)
+    .all<{ email: string }>();
+  return r.results.map((x) => x.email);
 }
 
 /** Your company domain (null for a free provider) and the domain the room is open to (null = private), and the

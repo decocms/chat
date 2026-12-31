@@ -1,15 +1,14 @@
 <script lang="ts">
   import People from "../people/People.svelte";
-  import PinnedItems from "../pins/PinnedItems.svelte";
   import AgentPresenceRows from "../room-sidebar/AgentPresenceRows.svelte";
   import AgentMarks from "../room-sidebar/AgentMarks.svelte";
   import { roomAgentText } from "../agents/roomCopy";
   import type { Snippet } from "svelte";
   import type { SidebarProps } from "../../app/sidebar";
   /**
-   * On a phone the thread sheet keeps only threads and rooms: Pinned opens the
-   * Files tab and Equipe (people with their agents) closes the Claude tab. Same components and
-   * props as the desktop sidebar.
+   * Equipe (people with their agents), beside the chat or in a phone's doc sheet. The room's pinned items are no
+   * section here: they are the "Fixados" block at the top of the thread list (InboxList), on a phone too (thread
+   * 88ee3af0, m12181). Same components and props as the desktop sidebar.
    */
   let {
     part,
@@ -19,7 +18,7 @@
     onself,
     phone = false,
   }: {
-    part: "pins" | "people";
+    part: "people";
     sidebar: SidebarProps;
     /** Desktop: the pane beside the chat, laid out like a member list. */
     members?: boolean;
@@ -34,16 +33,7 @@
 </script>
 
 <div data-phone-room-section={part} class="p-2">
-  {#if part === "pins"}<PinnedItems
-      room={sidebar.room}
-      session={sidebar.pins}
-      send={sidebar.send}
-      request={sidebar.request}
-      onopenfile={sidebar.onopenpinfile}
-      onopenapp={sidebar.onopenpinapp}
-      activeApp={sidebar.activePinApp}
-      t={sidebar.vb.t}
-    />{:else}
+  {#if part === "people"}
     <!-- Equipe (members): each person's agents as one chip on the right of their row, and only "Adicionar agent" under
          yours (Pamela, mock "B" v3). The sidebar: the agents' rows under each name. -->
     {#snippet marks(email: string)}<AgentMarks

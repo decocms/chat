@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--sidebar-place] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--bot-wake] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--pins-top] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--sidebar-box] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -540,9 +540,10 @@ try {
     // The computer sleeps and comes back on its own: a grey line, no command (Pamela, thread 7320b629).
     const status = page.locator('[data-agent="a_offline"] [data-agent-status]');
     await status.waitFor();
-    if (!/computador dormindo|computer asleep/.test(await status.innerText()))
+    const said = (await status.getAttribute("title")) ?? "";
+    if (!/computador dormindo|computer asleep/.test(said))
       throw new Error(
-        `rename: the offline machine says "${await status.innerText()}", not that the computer sleeps`,
+        `rename: the offline machine says "${said}", not that the computer sleeps`,
       );
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, "rename-offline-1440.png") });
@@ -1457,7 +1458,7 @@ try {
           on: true,
           action: "install",
         },
-        a_off: { line: "desligado", on: false, action: null },
+        a_off: { line: "desativado", on: false, action: null },
       };
       for (const gone of [
         "[data-agent-fix]",
@@ -4507,6 +4508,7 @@ try {
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
   if (flag("message-app")) await messageAppScreens(browser, shots);
+  if (flag("app-card")) await appCardScreens(browser, shots);
   if (flag("doc-click")) await docClickScreens(browser, shots);
   if (flag("doc-table") || flag("doc-table-before"))
     await docTableScreens(browser, shots);
@@ -4519,6 +4521,7 @@ try {
   if (flag("bot-avatar")) await botAvatarScreens(browser, shots);
   if (flag("agent-picture")) await agentPictureScreens(browser, shots);
   if (flag("bot-existing")) await botExistingScreens(browser, shots);
+  if (flag("bot-wake")) await botWakeScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("stays")) await staysScreens(browser, shots);
   if (flag("top-bar-pills")) await topBarPillsScreens(browser, shots);
@@ -4569,12 +4572,13 @@ try {
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
   if (flag("sent-via")) await sentViaScreens(browser, shots);
   if (flag("favorites")) await favoritesScreens(browser, shots, room);
-  if (flag("sidebar-place")) await sidebarPlaceScreens(browser, shots);
+  if (flag("sidebar-box")) await sidebarBoxScreens(browser, shots);
   if (flag("pinned")) await pinnedScreens(browser, shots, room);
   if (flag("folders")) await foldersScreens(browser, shots, room);
   if (flag("quiet-rooms")) await quietRoomsScreens(browser, shots, room);
   if (flag("opened-rooms")) await openedRoomsScreens(browser, shots, room);
   if (flag("livepin")) await livePinScreens(browser, shots, room);
+  if (flag("pins-top")) await pinsTopScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
@@ -5191,11 +5195,9 @@ try {
         "threads panel: the top bar does not say Threads",
       );
       assert.equal(
-        await panel
-          .locator(`[data-inbox-row="${open}"]`)
-          .getAttribute("aria-current"),
-        "page",
-        "threads panel: the open thread is not marked",
+        await panel.locator('[aria-current="page"][data-inbox-row]').count(),
+        0,
+        "threads panel: a thread is marked in the room's list",
       );
       assert.ok(
         await panel
@@ -5808,11 +5810,10 @@ try {
           await page.waitForTimeout(500);
           assert.equal(
             await panel
-              .locator('[aria-current="page"]')
-              .filter({ hasText: "Barra de abas no celular" })
+              .locator('[aria-current="page"][data-inbox-row]')
               .count(),
-            1,
-            `${where}: the panel does not mark the thread`,
+            0,
+            `${where}: a thread is marked in the room's list`,
           );
           assert.equal(
             await bar
@@ -5830,7 +5831,7 @@ try {
           assert.equal(
             await page.locator("[data-room-threads-panel]").count(),
             0,
-            `${where}: Back does not close the threads panel`,
+            `${where}: Back does not come to the thread`,
           );
         } else {
           await bar.locator('[data-phone-thread-item="inbox"]').click();
@@ -9615,6 +9616,91 @@ async function botExistingScreens(
 }
 
 /**
+ * The switch "Pode acordar agents" of a channel bot (--bot-wake): a room with a bot, its people panel with the switch off
+ * (as the bot is added) and on, at 1440 px and 390 px, light and dark. The run fails if the switch is on for a new bot,
+ * or if it is not saved after a reload.
+ */
+async function botWakeScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const call = async (path: string, body: unknown) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`bot-wake ${path}: ${response.status}`);
+    return (await response.json()) as { id: string };
+  };
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const)
+    for (const scheme of ["light", "dark"] as const) {
+      const phone = width < 768;
+      const { id: room } = await call("/api/books", { title: "Sala de testes" });
+      const bot = await call(`/api/books/${room}/bots`, {
+        name: "Relatório A/B",
+        url: "https://bot.example.com/deco",
+      });
+      const context = await browser.newContext({
+        viewport: { width, height },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      const open = async () => {
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        const people = page.locator('[data-room-pane-button="people"]:visible');
+        // Equipe opens by itself if it was open on the last visit: a click then closes it.
+        const shown = await page
+          .locator("[data-bots]:visible")
+          .waitFor({ timeout: 4000 })
+          .then(() => true)
+          .catch(() => false);
+        if (!shown && phone) {
+          await page.locator('[data-phone-thread-item="mais"]:visible').click();
+          await page.locator('[data-phone-mais-item="people"]').click();
+        } else if (!shown && (await people.count())) await people.click();
+        else if (!shown) {
+          await page.locator("[data-side-panel-add]").click();
+          await page.locator('[data-side-panel-add-item="people"]').click();
+        }
+        const wake = page.locator("[data-bot-wake]:visible");
+        await wake.scrollIntoViewIfNeeded();
+        return wake;
+      };
+      const save = async (name: string) => {
+        await page.waitForTimeout(400);
+        const file = `${name}-${scheme}-${width}.png`;
+        await page.screenshot({ path: join(out, file) });
+        shots.push(file);
+      };
+      let wake = await open();
+      if ((await wake.getAttribute("aria-checked")) !== "false")
+        throw new Error("bot-wake: the switch is on for a new bot");
+      await save("bot-wake-off");
+      const saved = page.waitForResponse(
+        (r) => r.request().method() === "PATCH" && r.url().includes("/bots/"),
+      );
+      await wake.click();
+      await saved;
+      wake = await open();
+      if ((await wake.getAttribute("aria-checked")) !== "true")
+        throw new Error("bot-wake: the switch is not saved");
+      await save("bot-wake-on");
+      await context.close();
+      // A bot's name is one in all rooms: the next size adds it again.
+      await fetch(`${base}/api/books/${room}/bots/${bot.id}`, {
+        method: "DELETE",
+        headers: { origin: base },
+      });
+    }
+}
+
+/**
  * Who a webhook's line is, everywhere (--webhook-identity): a real hook on the local Worker posts a test line in a
  * thread, next to a message of the test email. At 1440 px and 390 px, light and dark, it saves the thread; at 1440 px
  * the inbox row and the inbox search, at 390 px the room search. Without `--before`, the run fails if the thread shows
@@ -10805,6 +10891,106 @@ async function docTableScreens(
     `100 rows scroll (frame p95 ${frames.p95.toFixed(1)} ms)`,
   );
   await phone.close();
+}
+
+/** --app-card: one card for an app in the chat (deco.chat thread 67ed84b9). An agent uploads apps/painel.html, then
+ *  calls app_open on it (nothing is posted) and again after another line: both messages show the same app card (grid icon, name, "App · who", Abrir ao lado, Expandir),
+ *  not the upload's card and a second, generic "Abrir painel" card. At 1440 px and 390 px, light and dark. The run
+ *  fails if the app_open message draws a generic card, or if its card does not open the app beside the chat.
+ *  A room app passes the embed check: run the dev server with `DECISION_API=http://127.0.0.1:8898/api/alpha/decisions`
+ *  in `.dev.vars`; this run answers it there ("no" to each question). */
+async function appCardScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectAgent(base, email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala do painel",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const decisions = Bun.serve({
+    port: Number(process.env.SCREENS_DECISIONS_PORT ?? 8898),
+    hostname: "127.0.0.1",
+    fetch: async (request) => {
+      const body = (await request.json()) as {
+        questions?: Record<string, unknown>;
+      };
+      return Response.json({
+        answers: Object.fromEntries(
+          Object.keys(body.questions ?? {}).map((key) => [key, { noul: 0 }]),
+        ),
+        usage: { cost: 0 },
+      });
+    },
+  });
+  try {
+    await tool("upload_file", {
+      room_id,
+      filename: "apps/painel.html",
+      content_type: "text/html",
+      text: "<!doctype html><html><body style='margin:0;font:14px system-ui;padding:16px;color:#888'><b>Painel</b><p>Três entregas, um bloqueio.</p></body></html>",
+      message:
+        "Painel virou um dash só: números, lista com filtros e Modo relatório.",
+    });
+  } finally {
+    decisions.stop(true);
+  }
+  const check = (ok: boolean, text: string) => {
+    if (!ok) throw new Error(`app-card: ${text}`);
+    console.log(`app-card: ok: ${text}`);
+  };
+  const openApp = (text?: string) =>
+    tool("app_open", {
+      room_id,
+      connection_id: "room",
+      tool: "painel",
+      ...(text ? { text } : {}),
+    }) as Promise<{ id?: number; opened?: boolean }>;
+  // Right after the upload: its card is there, so app_open posts nothing.
+  if (process.env.SCREENS_APP_CARD_BEFORE !== "1") {
+    const direct = await openApp();
+    check(
+      direct.opened === true && direct.id === undefined,
+      "app_open right after the upload opens the app and posts no second card",
+    );
+  }
+  await tool("post", { room_id, text: "Atualizei os números de hoje." });
+  await openApp("Abrir o painel");
+  for (const scheme of ["light", "dark"] as const) {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width > 400 ? 900 : 844 },
+        ...(width < 400 ? { isMobile: true, hasTouch: true } : {}),
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+      const chat = page.locator("[data-chat-message]");
+      await chat.locator("[data-room-app-card]").first().waitFor();
+      await page.waitForTimeout(1200);
+      if (process.env.SCREENS_APP_CARD_BEFORE !== "1")
+        check(
+          await chat
+            .locator("[data-app-open-card] [data-attachment-card]")
+            .waitFor({ timeout: 10_000 })
+            .then(
+              () => true,
+              () => false,
+            ),
+          `${scheme} ${width}: app_open draws the app card`,
+        );
+      else await page.waitForTimeout(2500);
+      // The chat column alone at 1440 px: the app opens beside it by itself after the upload.
+      const file = `app-card-${width}-${scheme}.png`;
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+      await page.close();
+    }
+  }
 }
 
 /** --message-app: an MCP app in a message (deco.chat thread c8755d21, option A). A room app (apps/vendas.html) posted
@@ -13493,8 +13679,7 @@ async function topBarPillsScreens(
         (document.activeElement as HTMLElement | null)?.blur(),
       );
       await page.locator("[role=tooltip]").waitFor({ state: "detached" });
-      // Fixados: the room's pinned items, in the list's place.
-      await page.locator("[data-sidebar-inbox] [data-list-pill=pins]").click();
+      // Fixados: the room's pinned items, the block at the top of the list (no pill).
       await page.locator("[data-sidebar-inbox] [data-inbox-pinned]").waitFor();
       await shot(page, `top-bar-pills-room-pins-1440-${scheme}.png`);
     }
@@ -20844,99 +21029,384 @@ async function foldersScreens(
   }
 }
 
-/** --sidebar-place: the sidebar's header names its place (the Inbox or a room) in that place's color, and its outline
- *  is that color (Gui, sidebar "C · topo"). At 1440 px, light and dark: the Inbox (brand purple), an orange room and a
- *  room with no color (the neutral divider). The run fails if the header does not show the place's name or the outline
- *  is not the place's color. */
-async function sidebarPlaceScreens(
+/** --sidebar-box: the threads sidebar as a box under the top bar (Pamela, deco.chat b1e9be13fb69 thread a2bc8406, mock
+ *  "sidebar-box-interativo", msg 11355). Two rooms with an icon each and no color picked: "Lançamento loja" (pink to
+ *  blue, its color sent with the upload as the web's dialog does) and "Aluguéis" (green, no color sent: the page
+ *  works it out). Each has threads opened by Ana (you), Bia and Caio. At 1440 px, light and dark: a room's thread
+ *  (the box open), the same with the box closed (◫ in the top bar), and the Inbox with a room's thread beside its
+ *  list. The run fails (not with `--before`) if the room's name shows in the box, if the top bar's pill does not name
+ *  the place in the room's color, if a thread row has not the 50/50 icon, if ◫ is not in the box's top row with the
+ *  box open or in the top bar with it closed, or if the Inbox's bar is not "Inbox › room › thread". */
+async function sidebarBoxScreens(
   browser: import("playwright").Browser,
   shots: string[],
 ) {
-  const make = async (title: string, tint: string | null) => {
+  const before = flag("before");
+  const tag = before ? "before" : "after";
+  const check = (ok: boolean, what: string) => {
+    if (!ok && !before) throw new Error(`--sidebar-box: ${what}`);
+  };
+  const me = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const domain = me.split("@")[1] ?? "";
+  // Local D1 is busy now and then while the dev server writes: try again.
+  const sql = async (command: string) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await $`bunx wrangler d1 execute chat --local --command ${command}`.quiet();
+        return;
+      } catch (error) {
+        if (attempt >= 4) throw error;
+        await new Promise((ok) => setTimeout(ok, 1500));
+      }
+    }
+  };
+  const people = [
+    ["bia", "Bia de Teste"],
+    ["caio", "Caio de Teste"],
+  ].map(([user, name]) => ({ email: `${user}@${domain}`, name: name! }));
+  for (const person of people)
+    await sql(
+      `INSERT OR IGNORE INTO users (email, name) VALUES ('${person.email}', '${person.name}')`,
+    );
+  // A gradient icon as PNG bytes, drawn by the browser.
+  const painter = await browser.newPage();
+  const png = async (stops: string[]) =>
+    Buffer.from(
+      await painter.evaluate(async (stops) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 128;
+        const context = canvas.getContext("2d")!;
+        const fill = context.createLinearGradient(0, 0, 128, 128);
+        stops.forEach((color, index) =>
+          fill.addColorStop(index / (stops.length - 1), color),
+        );
+        context.fillStyle = fill;
+        context.fillRect(0, 0, 128, 128);
+        const blob = await new Promise<Blob>((ok) =>
+          canvas.toBlob((b) => ok(b!), "image/png"),
+        );
+        return [...new Uint8Array(await blob.arrayBuffer())];
+      }, stops),
+    );
+  async function room(
+    title: string,
+    stops: string[],
+    iconTint: string | null,
+    threads: { title: string; by: string; text: string }[],
+  ) {
     const made = await fetch(`${base}/api/books`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: base },
       body: JSON.stringify({ title }),
     });
+    if (!made.ok) throw new Error(`create room: ${made.status}`);
     const { id } = (await made.json()) as { id: string };
-    if (tint) {
-      const set = await fetch(`${base}/api/books/${id}/tint`, {
-        method: "POST",
-        headers: { "content-type": "application/json", origin: base },
-        body: JSON.stringify({ tint }),
-      });
-      assert.ok(set.ok, `tint ${tint}: ${set.status}`);
-    }
-    return id;
-  };
-  const orange = await make("Lançamento loja", "orange");
-  const plain = await make("Geral", null);
-  // A token's color as the page computes it, to compare with the outline.
-  const token = (page: Page, name: string) =>
-    page.evaluate((name) => {
-      const probe = document.createElement("span");
-      probe.style.color = `var(${name})`;
-      document.body.append(probe);
-      const color = getComputedStyle(probe).color;
-      probe.remove();
-      return color;
-    }, name);
-  const outline = (page: Page, selector: string) =>
-    page.locator(selector).evaluate((element) => {
-      const style = getComputedStyle(element);
-      return style.outlineStyle === "none" || style.outlineWidth === "0px"
-        ? null
-        : style.outlineColor;
+    const icon = await fetch(`${base}/api/books/${id}/icon`, {
+      method: "POST",
+      headers: {
+        "content-type": "image/png",
+        origin: base,
+        ...(iconTint && !before ? { "x-icon-tint": iconTint } : {}),
+      },
+      body: await png(stops),
     });
+    if (!icon.ok) throw new Error(`room icon: ${icon.status}`);
+    for (const person of people)
+      await sql(
+        `INSERT OR IGNORE INTO members (book_id, email) VALUES ('${id}', '${person.email}')`,
+      );
+    const ids: string[] = [];
+    for (const thread of threads) {
+      const page = await browser.newPage();
+      await page.goto(
+        `${base}/api/dev/as?email=${encodeURIComponent(thread.by)}`,
+      );
+      await page.goto(`${base}/b/${id}`, { waitUntil: "load" });
+      const epic = crypto.randomUUID().slice(0, 8);
+      await commands(page, id, [
+        { t: "epic", title: thread.title, id: epic },
+        { t: "msg", thread: epic, text: thread.text, client_id: crypto.randomUUID() },
+      ]);
+      await page.close();
+      ids.push(epic);
+    }
+    // Back to the test person, who answers in each thread, so the Inbox lists it.
+    const back = await browser.newPage();
+    await back.goto(`${base}/api/dev/as?email=${encodeURIComponent(me)}`);
+    await back.goto(`${base}/b/${id}`, { waitUntil: "load" });
+    await commands(
+      back,
+      id,
+      ids.map((thread) => ({
+        t: "msg",
+        thread,
+        text: "Beleza, vou olhando.",
+        client_id: crypto.randomUUID(),
+      })),
+    );
+    await back.close();
+    return { id, title, ids };
+  }
+  const [bia, caio] = people as [(typeof people)[0], (typeof people)[0]];
+  const loja = await room(
+    "Lançamento loja",
+    ["#f472b6", "#a78bfa", "#38bdf8"],
+    "purple",
+    [
+      { title: "Frete grátis na Black Friday", by: caio.email, text: "Fechado em R$ 199." },
+      { title: "Domínio", by: me, text: "Comprei o domínio." },
+      { title: "Site novo", by: bia.email, text: "Subi a home nova no preview." },
+    ],
+  );
+  const alug = await room("Aluguéis", ["#16a34a", "#22c55e", "#facc15"], null, [
+    { title: "Contrato do galpão", by: caio.email, text: "Falta a sua assinatura." },
+  ]);
+  await painter.close();
+  const site = loja.ids[2]!;
+  // The rail: loja starred and in a folder with the other room; the folder is open (openFolders.ts).
+  const folder = "fcaixa00001";
+  const books = (
+    (await (await fetch(`${base}/api/me`)).json()) as {
+      books: { id: string; dm?: string | null }[];
+    }
+  ).books;
+  for (const [path, body] of [
+    [`/api/books/${loja.id}/favorite`, { favorite: true }],
+    [
+      "/api/rail",
+      {
+        items: [
+          { folder, rooms: [alug.id, loja.id] },
+          ...books
+            .filter((b) => !b.dm && b.id !== loja.id && b.id !== alug.id)
+            .map((b) => ({ room: b.id })),
+        ],
+      },
+    ],
+  ] as const) {
+    const saved = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify(body),
+    });
+    if (!saved.ok) throw new Error(`${path}: ${saved.status}`);
+  }
   for (const scheme of ["light", "dark"] as const) {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 900 },
       colorScheme: scheme,
       locale: "pt-BR",
     });
+    await context.addCookies([{ name: "vb_lang", value: "pt", url: base }]);
+    await context.addInitScript(
+      ([key, open]) => localStorage.setItem(key!, open!),
+      [`vb_rail_open:${me}`, JSON.stringify([folder])],
+    );
     const page = await context.newPage();
-    const check = async (
-      file: string,
-      sidebar: string,
-      title: string,
-      color: string | null,
-    ) => {
-      const name = page.locator(`${sidebar} [data-place-name]`);
-      await name.waitFor();
-      assert.equal((await name.textContent())?.trim(), title, `${file}: name`);
-      assert.equal(
-        await outline(page, sidebar),
-        color && (await token(page, color)),
-        `${file}: outline`,
-      );
-      await page.mouse.move(0, 0);
-      await page.waitForTimeout(600);
+    const shot = async (file: string) => {
+      await page.mouse.move(720, 890);
+      await page.waitForTimeout(700);
       await page.screenshot({ path: join(out, file) });
       shots.push(file);
     };
-    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    // A room's thread, the box open.
+    await page.goto(`${base}/b/${loja.id}?t=${site}`, { waitUntil: "load" });
+    const box = page.locator("aside[data-room-sidebar]");
+    // Todas: every thread of the room, not only the ones for you.
+    const all = async () => {
+      await box.locator("[data-list-pill=all]").click();
+      await box.locator("[data-inbox-row]").first().waitFor();
+    };
+    await all();
+    if (!before) {
+      await page.locator("[data-room-header] [data-place-pill]").waitFor();
+      check(
+        (await box.locator("[data-place-name]").count()) === 0,
+        "the room's name is in the box",
+      );
+      check(
+        (await page.locator("[data-room-header] [data-place-pill]").textContent())?.trim() ===
+          loja.title,
+        "the top bar's pill does not name the room",
+      );
+      check(
+        (await page
+          .locator("[data-room-header] [data-place-pill]")
+          .getAttribute("data-place-tint")) === "purple",
+        "the room's color is not the one sent with its icon",
+      );
+      check(
+        (await box.locator("[data-list-top-bar] [data-threads-close]").count()) === 1,
+        "◫ is not in the box's top row",
+      );
+      check(
+        (await page.locator("[data-room-header] [data-threads-toggle]").count()) === 0,
+        "◫ is in the top bar with the box open",
+      );
+      const rows = await box.locator("[data-inbox-row]").count();
+      check(
+        (await box.locator("[data-inbox-row] [data-row-icon=thread]").count()) === rows,
+        "a room's thread row has not the 50/50 icon",
+      );
+    }
+    // The rail's mark of the open place is the edge mark alone, with no ring, whole at the window's edge. The open room
+    // has it in the starred rooms' folder and in an open folder.
+    const railMarks = async () => {
+      check(
+        (await page.locator("[data-app-navigation] [data-rail-ring]").count()) === 0,
+        "the rail has a ring",
+      );
+      return page
+        .locator("[data-app-navigation] [data-rail-pill=selected]:visible")
+        .evaluateAll((all) =>
+          all.map((mark) => {
+            const box = mark.getBoundingClientRect();
+            const seen =
+              box.x >= 0 &&
+              Math.round(box.width) === 3 &&
+              Math.round(box.height) === 24;
+            const place = mark.closest("[data-pinned-folder]")
+              ? "starred"
+              : mark.closest("[data-rail-folder]")
+                ? "folder"
+                : `tour:${mark.closest("[data-tour]")?.getAttribute("data-tour")}`;
+            return seen ? place : `${place} (cut)`;
+          }),
+        );
+    };
+    if (!before) {
+      const marks = await railMarks();
+      check(
+        marks.join() === "starred,folder",
+        `the open room has no edge mark in a folder: ${marks.join(", ")}`,
+      );
+    }
+    await shot(`sidebar-box-room-${tag}-${scheme}-1440.png`);
+    // The box closed: ◫ at the start of the top bar.
+    await page.keyboard.press("ControlOrMeta+Backslash");
+    await page.waitForTimeout(400);
+    if (!before)
+      check(
+        (await page.locator("[data-room-header] [data-threads-toggle]:visible").count()) === 1,
+        "◫ is not in the top bar with the box closed",
+      );
+    await shot(`sidebar-box-closed-${tag}-${scheme}-1440.png`);
+    // ◫ in the top bar opens it again.
+    await page.locator("[data-room-header] [data-threads-toggle]").click();
+    await page.mouse.move(720, 890);
+    await page.waitForTimeout(400);
+    // The keyboard: each ◫ goes away when it is used, and the focus goes to the other one; the box does not peek.
+    const keyed = async (where: string, closer: import("playwright").Locator) => {
+      const opener = page.locator("[data-room-header]:visible [data-threads-toggle]");
+      const focused = (control: import("playwright").Locator, what: string) =>
+        control
+          .and(page.locator(":focus"))
+          .waitFor({ timeout: 20_000 })
+          .catch(() => check(false, `${where}: ${what}`));
+      await closer.focus();
+      await page.keyboard.press("Enter");
+      await focused(opener, "closing the box with the keyboard does not focus the top bar's ◫");
+      check((await page.locator("[data-threads-peek]").count()) === 0, `${where}: the closed box peeks at once`);
+      check(!(await closer.isVisible()), `${where}: Enter on the box's ◫ does not close it`);
+      await page.keyboard.press("Enter");
+      await focused(closer, "opening the box with the keyboard does not focus its ◫");
+    };
+    if (!before) await keyed("room", box.locator("[data-threads-close]"));
+    // The other room, its color from its icon in the page.
+    await page.goto(`${base}/b/${alug.id}?t=${alug.ids[0]}`, { waitUntil: "load" });
+    await all();
+    if (!before) {
+      await page
+        .locator("[data-room-header] [data-place-pill][data-place-tint=green]")
+        .waitFor({ timeout: 5000 })
+        .catch(() => check(false, "Aluguéis is not green from its icon"));
+    }
+    await shot(`sidebar-box-green-${tag}-${scheme}-1440.png`);
+    // The Inbox, a room's thread beside its list.
+    await page.goto(`${base}/`, { waitUntil: "load" });
     await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
-    await check(
-      `sidebar-place-inbox-${scheme}-1440.png`,
-      "aside[data-home-dms]",
-      "Inbox",
-      "--vb-brand-purple-light",
-    );
-    await page.goto(`${base}/b/${orange}`, { waitUntil: "networkidle" });
-    await check(
-      `sidebar-place-orange-${scheme}-1440.png`,
-      "aside[data-room-sidebar]",
-      "Lançamento loja",
-      "--vb-room-tint-orange",
-    );
-    await page.goto(`${base}/b/${plain}`, { waitUntil: "networkidle" });
-    await check(
-      `sidebar-place-plain-${scheme}-1440.png`,
-      "aside[data-room-sidebar]",
-      "Geral",
-      null,
-    );
+    const list = page.locator("[data-home-sidebar]:visible");
+    const row = list.locator(`[data-thread-inbox-row="${loja.id}/${site}"]`);
+    await row.waitFor();
+    await row.click();
+    await page.waitForTimeout(800);
+    if (!before) {
+      const bar = page.locator("[data-room-header]:visible").first();
+      const words = (await bar.locator("[data-room-bar-title]").innerText())
+        .replace(/\s+/g, " ")
+        .trim();
+      check(
+        (await bar.locator("[data-place-pill]").textContent())?.trim() === "Inbox" &&
+          words.includes(loja.title) &&
+          words.includes("Site novo"),
+        `the Inbox's bar is not "Inbox › room › thread": ${words}`,
+      );
+      check(
+        (await list.locator("[data-thread-inbox-row] [data-row-icon=thread]").count()) > 0,
+        "the Inbox's thread rows have not the 50/50 icon",
+      );
+      const marks = await railMarks();
+      check(
+        marks.length === 1 && marks[0] === "tour:inbox",
+        `the rail's mark is not only on the Inbox's cube: ${marks.join(", ")}`,
+      );
+    }
+    await shot(`sidebar-box-inbox-${tag}-${scheme}-1440.png`);
+    if (!before) {
+      // ◫ closes the Inbox's box too, and gives the page its place; ⌘\\ opens it again.
+      await list.locator("[data-threads-close]").click();
+      await list.waitFor({ state: "hidden" });
+      const toggle = page.locator("[data-room-header]:visible [data-threads-toggle]");
+      check((await toggle.count()) === 1, "◫ is not in the Inbox's top bar with its box closed");
+      await shot(`sidebar-box-inbox-closed-${tag}-${scheme}-1440.png`);
+      await page.keyboard.press("ControlOrMeta+Backslash");
+      await list.waitFor();
+      check((await toggle.count()) === 0, "◫ stays in the Inbox's top bar with its box open");
+      await keyed("Inbox", list.locator("[data-threads-close]"));
+      // The narrowest computer window: the box, the bar and the chat do not run past it.
+      await page.setViewportSize({ width: 901, height: 700 });
+      await shot(`sidebar-box-inbox-${tag}-${scheme}-901.png`);
+    }
     await context.close();
+    // A phone: its lists and its room as before, with the 50/50 icon on the rows; nothing runs past the screen.
+    const phone = await browser.newContext({
+      viewport: { width: 360, height: 740 },
+      colorScheme: scheme,
+      locale: "pt-BR",
+      hasTouch: true,
+      isMobile: true,
+    });
+    await phone.addCookies([{ name: "vb_lang", value: "pt", url: base }]);
+    const small = await phone.newPage();
+    for (const [name, path, ready] of [
+      ["phone-inbox", "/?inbox=1", "[data-thread-inbox-row]:visible"],
+      ["phone-threads", `/b/${loja.id}?threads=1`, "[data-room-threads-panel] [data-list-pill=all]"],
+      ["phone-room", `/b/${loja.id}?t=${site}`, "[data-chat-message]:visible"],
+    ] as const) {
+      await small.goto(`${base}${path}`, { waitUntil: "load" });
+      await small.locator(ready).first().waitFor();
+      if (name === "phone-threads") {
+        await small.locator(ready).first().click();
+        await small.locator("[data-room-threads-panel] [data-inbox-row]").first().waitFor();
+      }
+      await small.waitForTimeout(700);
+      check(
+        await small.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        `${name} runs past 360 px`,
+      );
+      check(
+        (await small.locator("[data-place-pill]:visible, [data-threads-close]:visible").count()) === 0,
+        `${name} has the computer's pill or ◫`,
+      );
+      const file = `sidebar-box-${name}-${tag}-${scheme}-360.png`;
+      await small.screenshot({ path: join(out, file) });
+      shots.push(file);
+    }
+    await phone.close();
   }
 }
 
@@ -21113,6 +21583,151 @@ async function favoritesScreens(
   }
 }
 
+/** The room's pinned items on top of its thread list (--pins-top; Gui, deco.chat thread 88ee3af0, m12181): two links
+ *  and a live page pinned in the test room, three threads. At 1440 px and 390 px (the threads panel), light and dark:
+ *  the "Fixados 3" block open over the threads, and at 1440 px light the block closed. The run fails if a pin is not
+ *  above the first thread, or if a Fixados pill shows. */
+async function pinsTopScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const seed = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const titles = ["Checkout: frete grátis", "Banner da home", "SEO: sitemap"];
+  for (const title of titles) {
+    const id = crypto.randomUUID().slice(0, 8);
+    await commands(seed, room, [
+      { t: "epic", title, id },
+      { t: "msg", thread: id, text: title, client_id: crypto.randomUUID() },
+    ]);
+  }
+  // No pins yet: the block starts closed, its header with a + that opens it on "Fixar um link" (Gui, thread 88ee3af0).
+  for (const scheme of ["light", "dark"] as const) {
+    for (const width of [1440, 390]) {
+      const context = await browser.newContext({
+        viewport: { width, height: width > 390 ? 900 : 844 },
+        ...(width > 390 ? {} : { isMobile: true, hasTouch: true }),
+        colorScheme: scheme,
+        locale: "pt-BR",
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      if (width === 390) {
+        await page.locator("[data-phone-thread-bar]").waitFor();
+        await phoneThreads(page);
+      }
+      const scope = page.locator("[data-sidebar-inbox]:visible");
+      const toggle = scope.locator("[data-inbox-pinned-toggle]");
+      await toggle.waitFor();
+      assert.equal(
+        await toggle.getAttribute("aria-expanded"),
+        "false",
+        `${width} ${scheme}: an empty Fixados block starts open`,
+      );
+      await scope.locator("[data-inbox-pinned-add]").waitFor();
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      const name = `pins-top-empty-${width}-${scheme}.png`;
+      await page.screenshot({ path: join(out, name) });
+      shots.push(name);
+      if (width === 1440 && scheme === "light") {
+        await scope.locator("[data-inbox-pinned-add]").click();
+        await page.getByRole("dialog", { name: "Fixar um link" }).waitFor();
+        await page.screenshot({ path: join(out, "pins-top-empty-add-1440-light.png") });
+        shots.push("pins-top-empty-add-1440-light.png");
+      }
+      await context.close();
+    }
+  }
+  await commands(seed, room, [
+    {
+      t: "pin.add",
+      kind: "link",
+      ref: "https://example.com/briefing",
+      title: "Briefing",
+    },
+    {
+      t: "pin.add",
+      kind: "link",
+      ref: "https://github.com/example/site",
+      title: "Repositório do site",
+    },
+    {
+      t: "pin.add",
+      kind: "live",
+      ref: `${base}/llms.txt`,
+      title: "Página de teste",
+    },
+  ]);
+  await seed.close();
+  const check = async (page: Page, where: string) => {
+    const scope = page.locator("[data-sidebar-inbox]:visible");
+    const pin = scope.locator("[data-inbox-pinned] [data-pin-id]").first();
+    const row = scope.locator("[data-inbox-row]").first();
+    await pin.waitFor();
+    await row.waitFor();
+    assert.ok(
+      (await pin.boundingBox())!.y < (await row.boundingBox())!.y,
+      `${where}: the pins are not above the threads`,
+    );
+    assert.equal(
+      await scope.locator("[data-list-pill=pins]").count(),
+      0,
+      `${where}: a Fixados pill shows`,
+    );
+    return scope;
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    const desk = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      colorScheme: scheme,
+      locale: "pt-BR",
+    });
+    const page = await desk.newPage();
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    const scope = await check(page, `1440 ${scheme}`);
+    await page.locator("[data-list-pill=all]:visible").click();
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, `pins-top-1440-${scheme}.png`) });
+    shots.push(`pins-top-1440-${scheme}.png`);
+    if (scheme === "light") {
+      const toggle = scope.locator("[data-inbox-pinned-toggle]");
+      await toggle.click();
+      await scope.locator("[data-inbox-pinned] [data-pin-id]").waitFor({
+        state: "detached",
+      });
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await page.screenshot({
+        path: join(out, "pins-top-closed-1440-light.png"),
+      });
+      shots.push("pins-top-closed-1440-light.png");
+      await toggle.click();
+    }
+    await desk.close();
+    const phone = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const mobile = await phone.newPage();
+    await mobile.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await mobile.locator("[data-phone-thread-bar]").waitFor();
+    await phoneThreads(mobile);
+    await check(mobile, `390 ${scheme}`);
+    await mobile.waitForTimeout(400);
+    await mobile.screenshot({ path: join(out, `pins-top-390-${scheme}.png`) });
+    shots.push(`pins-top-390-${scheme}.png`);
+    await phone.close();
+  }
+}
+
 /** A live pin opened from Fixados at 1440 px: its window is the viewport's, never clipped by the sidebar column. */
 async function livePinScreens(
   browser: import("playwright").Browser,
@@ -21131,9 +21746,6 @@ async function livePinScreens(
       title: "Página de teste",
     },
   ]);
-  const pins = page.locator("[data-room-sidebar] [data-list-pill=pins]");
-  await pins.waitFor();
-  if ((await pins.getAttribute("aria-pressed")) !== "true") await pins.click();
   await page
     .locator('[data-room-sidebar] [data-pin-kind="live"] button')
     .click();

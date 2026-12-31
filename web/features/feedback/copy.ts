@@ -1,7 +1,8 @@
-// The feedback dialog's words (FeedbackDialog.svelte), Portuguese first as the app's other copy.
+// The feedback dialog's words (FeedbackDialog.svelte), Portuguese first as the app's other copy. They thank the person
+// and promise no answer: nothing in the app sends one (Pamela, thread b4b2017f).
 const pt = {
   title: "Mandar feedback",
-  description: "Vai pra equipe do deco.chat. A resposta chega no seu chat.",
+  description: "Vai pra equipe do deco.chat.",
   kind: "Tipo",
   problem: "Problema",
   idea: "Ideia",
@@ -24,15 +25,14 @@ const pt = {
   failed: "Não deu pra enviar. Tente de novo.",
   limited: "Muitos envios agora. Tente daqui a pouco.",
   receivedTitle: "Recebemos seu feedback",
-  received:
-    "Valeu! A equipe do deco.chat lê todos e responde no seu chat quando tiver novidade.",
+  received: "Valeu! Já está com a equipe do deco.chat.",
   seeInChat: "Ver no chat",
   close: "Fechar",
   dexAlt: "O Dex pegando um aviãozinho de papel",
 } as const;
 const en: Record<keyof typeof pt, string> = {
   title: "Send feedback",
-  description: "It goes to the deco.chat team. The answer comes to your chat.",
+  description: "It goes to the deco.chat team.",
   kind: "Kind",
   problem: "Problem",
   idea: "Idea",
@@ -55,8 +55,7 @@ const en: Record<keyof typeof pt, string> = {
   failed: "Could not send it. Try again.",
   limited: "Too many sends right now. Try again in a bit.",
   receivedTitle: "We got your feedback",
-  received:
-    "Thank you! The deco.chat team reads every one and answers in your chat when there is news.",
+  received: "Thank you! It's with the deco.chat team.",
   seeInChat: "See in chat",
   close: "Close",
   dexAlt: "Dex catching a paper plane",

@@ -4,8 +4,8 @@
 
 /** GET /api/archived: your archived rooms and DMs, newest first. A DM is named after the other person (their name,
  *  else their email; ?2 for "Você"), not with the pair title its row keeps. `dm` is 1 for a DM, `group` for a group
- *  conversation (books.grp, titled like a room). */
-export const ARCHIVED_SQL = `SELECT b.id, b.folder, b.summary, b.updated_at, m.archived_at, (b.dm IS NOT NULL OR b.id GLOB 'ch*') AS dm, b.grp IS NOT NULL AS "group",
+ *  conversation (books.grp, titled like a room). `icon`: the room's picture version (null = none). */
+export const ARCHIVED_SQL = `SELECT b.id, b.folder, b.summary, b.icon, b.updated_at, m.archived_at, (b.dm IS NOT NULL OR b.id GLOB 'ch*') AS dm, b.grp IS NOT NULL AS "group",
     CASE WHEN b.dm IS NULL THEN b.title ELSE coalesce(
       (SELECT coalesce(u.name, p.email) FROM members p LEFT JOIN users u ON u.email = p.email WHERE p.book_id = b.id AND p.email != m.email),
       ?2) END AS title,

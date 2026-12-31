@@ -4,6 +4,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import {
   FEEDBACK_FILES_MAX,
+  FEEDBACK_TEXT_MAX,
   FeedbackBody,
   isFeedbackFileType,
 } from "../shared/schemas";
@@ -14,8 +15,11 @@ mock.module("cloudflare:workers", () => ({
   WorkflowEntrypoint: class {},
   env: {},
 }));
-const { feedbackRoom, feedbackText, feedbackTitle, noticeText } =
+const { feedbackMessage, feedbackRoom, feedbackTitle, noticeText } =
   await import("../src/feedback");
+const { issueCard } = await import("../src/reportCard");
+const { cardText } = await import("../shared/card");
+const { feedbackCopy } = await import("../web/features/feedback/copy");
 
 const fileId = (n: number) => n.toString(16).padStart(16, "0");
 
@@ -52,8 +56,9 @@ describe("feedback body", () => {
 });
 
 describe("feedback thread and copy", () => {
-  test("the thread carries the system line instead of the bare via", () => {
-    const text = feedbackText(
+  test("the thread opens with a card: who, the text, the system line instead of the bare via", () => {
+    const { text, card } = feedbackMessage(
+      "b1",
       {
         kind: "problem",
         text: "O checkout trava",
@@ -63,17 +68,44 @@ describe("feedback thread and copy", () => {
       },
       "a@example.test",
     );
-    expect(text).toContain("🐞 **Problema** · a@example.test");
-    expect(text).toContain("web Chrome · macOS · /b/x");
-    expect(text).not.toContain("macOS · web");
+    expect(text).toBe("🐞 Problema");
+    expect(card.elements[card.root].props).toMatchObject({
+      title: text,
+      subtitle: "a@example.test",
+    });
+    const said = cardText(card).split("\n");
+    expect(said).toContain("O checkout trava");
+    expect(said).toContain("web Chrome · macOS");
+    expect(said).toContain("/b/x");
+    expect(said).not.toContain("web");
   });
 
-  test("without the system line, the via stays", () => {
-    const text = feedbackText(
-      { kind: "idea", text: "Atalho", via: "desktop" },
+  test("without the system line, the via stays; the longest text fits whole", () => {
+    const long = "💚".repeat(FEEDBACK_TEXT_MAX / 2);
+    const { card } = feedbackMessage(
+      "b1",
+      { kind: "idea", text: long, via: "desktop" },
       "a@example.test",
     );
-    expect(text).toContain("desktop");
+    expect(cardText(card).split("\n")).toContain("desktop");
+    expect(cardText(card).match(/💚/gu)?.length).toBe(FEEDBACK_TEXT_MAX / 2);
+  });
+
+  test("an agent's report is a card, and links the message only when it has one", () => {
+    const report = {
+      kind: "missed_message",
+      what: "Pulei o pedido",
+      who: "ana",
+      model: "Claude Opus 5.6",
+      client: "Claude Code",
+    };
+    const { text, card } = issueCard("b1", report);
+    expect(text).toBe("🙈 Mensagem perdida");
+    expect(cardText(card)).toContain("Pulei o pedido");
+    expect(cardText(card)).not.toContain("#m");
+    expect(
+      cardText(issueCard("b1", { ...report, messageId: 42 }).card),
+    ).toContain("#m42");
   });
 
   test("the copy in the sender's chat counts the attachments", () => {
@@ -87,6 +119,24 @@ describe("feedback thread and copy", () => {
       noticeText({ kind: "praise", text: "amei", files: [fileId(1)] }, true),
     ).toContain("📎 1 attachment");
     expect(noticeText({ kind: "idea", text: "x" }, false)).not.toContain("📎");
+  });
+
+  test("the thanks promise no answer, in the dialog and in the sender's chat", () => {
+    const pt = feedbackCopy("pt");
+    const en = feedbackCopy("en");
+    const sent = { kind: "problem", text: "trava" } as const;
+    const said = [pt, en].flatMap((c) => [c.description, c.received]);
+    said.push(noticeText(sent, false), noticeText(sent, true));
+    for (const words of said)
+      expect(words).not.toMatch(
+        /avis|respo|novidade|lê todos|answer|repl|tell you|let you know|news|reads every/i,
+      );
+    expect(noticeText(sent, false)).toStartWith(
+      "Recebemos seu feedback (problema). Valeu!",
+    );
+    expect(noticeText(sent, true)).toStartWith(
+      "We got your feedback (problem). Thank you!",
+    );
   });
 
   test("the title names the kind", () => {

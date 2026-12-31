@@ -501,6 +501,11 @@ try {
           await expect(sheet(page)).toBeVisible();
           await look("4-custom");
           await check("[data-schedule-dialog]");
+          // The picker opens on tomorrow's month: on a month's last day, today is one month back.
+          if (!(await page.locator("[aria-current=date]").count()))
+            await press(
+              '[data-schedule-dialog] button[aria-label="Mês anterior"]',
+            );
           await press("[aria-current=date]");
           await sheet(page).locator("input[type=time]").fill("00:00");
           await look("4b-past");

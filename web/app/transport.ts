@@ -1,3 +1,4 @@
+import { iconTintHeader } from "../features/rooms/iconTint";
 import type { RoomCommand } from "../../shared/commands";
 import type { RoomEvent } from "../../shared/room";
 import type { RoomApi } from "../../shared/rpc";
@@ -133,7 +134,20 @@ export function createRoomApi(
       const response = await room.icon.$post(
         {
           param: { id },
-          header: { "content-type": image ? image.type : "application/json" },
+          header: {
+            "content-type": image ? image.type : "application/json",
+            // The icon's room color, kept on the room (rooms/iconTint.ts, thread a2bc8406).
+            ...(await iconTintHeader(
+              !image
+                ? null
+                : image.body instanceof Blob
+                  ? image.body
+                  : image.body instanceof ArrayBuffer ||
+                      ArrayBuffer.isView(image.body)
+                    ? new Blob([image.body as BlobPart], { type: image.type })
+                    : null,
+            )),
+          },
         },
         { init: { body: image ? image.body : "{}" } },
       );

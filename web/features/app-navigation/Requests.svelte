@@ -7,6 +7,7 @@
   import type { NavRowVariant } from "../../lib/components/navRow";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import { roomIconUrl } from "../../../shared/avatar";
   import { homeText, type HomeLanguage } from "../home/copy";
   import type {
     MeFriendRequest,
@@ -67,7 +68,7 @@
   type Face = { email: string; version: number | null | undefined };
   /** What stands for a request: a room (with who invited you) or a person. */
   type Cover =
-    | { kind: "room"; title: string; by: Face | null }
+    | { kind: "room"; title: string; icon: string | undefined; by: Face | null }
     | ({ kind: "person" } & Face);
   let busy = $state<string | null>(null),
     failed = $state<string | null>(null);
@@ -119,6 +120,7 @@
       ><RoomAvatar
         size={small ? "xs" : "md"}
         title={of.title}
+        icon={of.icon}
         {lang}
         surface={small ? "sidebar" : "background"}
       />{#if of.by}<Avatar
@@ -254,6 +256,7 @@
           {
             kind: "room",
             title: invite.title,
+            icon: roomIconUrl(invite.book_id, invite.icon),
             by: { email: invite.inviter, version: invite.inviter_avatar },
           },
           invite.title,
@@ -278,6 +281,7 @@
           {
             kind: "room",
             title: room.title,
+            icon: roomIconUrl(room.id, room.icon),
             by: room.opened_by
               ? { email: room.opened_by, version: null }
               : null,

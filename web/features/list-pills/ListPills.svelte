@@ -3,7 +3,7 @@
   import { cn } from "../../lib/studio/utils";
   /**
    * The row of pills under a list's top bar (version B; Gimenes, deco.chat df22340d msgs 4726, 4745): the Inbox's
-   * Pra você, DMs, Não lidas, Esperando você and Abertas, a room's Pra você, Todas, Não lidas and Fixados. Each pill is
+   * Pra você, DMs, Não lidas, Esperando você and Abertas, a room's Pra você, Todas and Não lidas. Each pill is
    * the room sidebar's filter pill (FilterChip, the chosen one filled), as wide as its label and its number, never
    * squeezed: the row scrolls sideways when it does not fit, with no scrollbar. One pill is chosen (a tablist). On a
    * phone the row is 44px high (4px above and under a 36px pill), so the pill's 44px hit area is not clipped.

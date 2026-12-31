@@ -91,7 +91,7 @@ export function createPillMemory(
     saveInbox: (pill: InboxPill) =>
       save((saved) => ({ ...saved, inbox: pill })),
     /** Pra você when you never clicked one in this room (#1623), or `pills` (the ones it has here) has not the saved
-     *  one: a phone has no Fixados. */
+     *  one (a Fixados saved before it became the list's top block). */
     room: (room: string, pills: readonly RoomPill[]): RoomPill => {
       const pill = read().rooms.find(([id]) => id === room)?.[1];
       return pill && pills.includes(pill) ? pill : "you";

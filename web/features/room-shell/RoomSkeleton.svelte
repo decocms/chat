@@ -3,7 +3,7 @@
   import InboxSkeleton from "../room-sidebar/InboxSkeleton.svelte";
   import ListTopBar from "../list-pills/ListTopBar.svelte";
   import ListPills from "../list-pills/ListPills.svelte";
-  import { roomPills } from "../list-pills/model";
+  import { ROOM_PILL_IDS } from "../list-pills/model";
   import { pillMemory } from "../list-pills/memory";
   import { NO_SEARCH } from "../chat/roomSearch";
   import {
@@ -28,6 +28,10 @@
   import PhoneBarItem from "../app-navigation/PhoneBarItem.svelte";
   import { paneIcons, paneLabel } from "../documents/paneIcons";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import PlacePill from "./PlacePill.svelte";
+  import VibeCube from "../home/VibeCube.svelte";
+  import { storedRoomTint } from "../rooms/iconTint";
+  import { threadsBox } from "../room-layout/threadsBox";
   import KeptThread from "./KeptThread.svelte";
   import SlotRow from "../composer/SlotRow.svelte";
   import { reviewRow, stoppedRow } from "../composer/slotRows";
@@ -104,6 +108,8 @@
     roomId ? $personal.me?.books.find((book) => book.id === roomId) : undefined,
   );
   const icon = $derived(room ? roomIcon(room) : undefined);
+  /** `icon` for PlacePill, whose own snippet has that name. */
+  const pictureUrl = $derived(icon ?? null);
   const me = $derived($personal.me);
   const member = $derived(
     !!me && !!room?.members?.split(",").includes(me.email),
@@ -144,6 +150,7 @@
   const documentOpen = $derived(!dm && !beside && roomDocumentOpen(browser));
   // The threads bar as the room will open it: closed (B) draws no bar, the chat takes its place.
   const threadsOpen = roomThreadsOpen(browser);
+  const closedBox = $derived(half ? $threadsBox : !threadsOpen);
   const savedPane = restingPane(
     browser ? createRoomLayoutBrowser(browser).storage : null,
   );
@@ -184,6 +191,12 @@
     ><Icon icon="plus" /></IconButton
   >{/snippet}
 
+<!-- The box's top row: + for a member, then ◫ (Sidebar's barActions). -->
+{#snippet listActions()}{#if member}{@render newThread()}{/if}<IconButton
+    size="icon"
+    label={t("Recolher threads")}><Icon icon="layout-left" /></IconButton
+  >{/snippet}
+
 {#snippet desktopIcon(icon: IconName, extra = "")}
   <span
     data-bar-slot
@@ -222,16 +235,23 @@
       "md:my-2 md:mr-2",
       !half && "md:ml-px",
       // A DM: the app shell draws the DM list and the frame around it (AppShell); this is its right half.
-      half ? "md:rounded-r-surface" : "md:rounded-surface md:shadow-edge",
+      half
+        ? "md:rounded-r-surface md:in-data-list-beside:ml-px md:in-data-list-beside:rounded-surface"
+        : "md:rounded-surface md:shadow-edge",
     ]}
   >
     <!-- Sidebar: the room's thread list as it will land (InboxList): the top bar (the search, always open, and the +)
          and the pills, drawn by the same components with the same classes and pills (room-sidebar/listHead.ts), inert,
          then the rows' skeleton. The room's name is in the central bar. -->
-    <!-- A DM's list is AppShell's, drawn beside this already (the same instance as on the Inbox). -->
+    <!-- A DM's list is AppShell's, drawn beside this already (the same instance as on the Inbox): its box keeps its place
+         under the top bar, as in RoomLayoutFrame (`data-list-space`). -->
+    {#if half}<div
+        aria-hidden="true"
+        class="hidden w-[280px] md:col-start-1 md:row-start-2 md:in-data-list-open:block"
+      ></div>{/if}
     {#if !half && threadsOpen && !picture}<aside
         aria-hidden="true"
-        class="hidden w-room-sidebar min-h-0 flex-col gap-6 overflow-hidden border-r border-border bg-sidebar p-2 text-sidebar-foreground md:row-span-2 md:flex"
+        class="hidden m-2 w-room-sidebar min-h-0 flex-col gap-6 overflow-hidden rounded-xl border border-border bg-background p-2 text-sidebar-foreground md:col-start-1 md:row-start-2 md:flex"
       >
         <div
           inert
@@ -244,13 +264,13 @@
             members={[]}
             me=""
             vb={{ t, name: (email) => email, avatarVersion: () => null }}
-            action={member ? newThread : undefined}
+            action={listActions}
             class={ROOM_TOP_BAR}
           />
           <!-- The pill the loaded list opens on (InboxList), so it does not change when the room comes. -->
           <ListPills
-            pills={roomPillRow(roomPills(true), t)}
-            active={roomId ? pillMemory.room(roomId, roomPills(true)) : "you"}
+            pills={roomPillRow(ROOM_PILL_IDS, t)}
+            active={roomId ? pillMemory.room(roomId, ROOM_PILL_IDS) : "you"}
             onpick={() => {}}
             label={t("Threads da sala")}
             class={ROOM_PILLS}
@@ -272,14 +292,15 @@
         aria-hidden="true"
         class={[
           HEADER_CONTAINER,
-          "pointer-events-none hidden min-w-0 items-center gap-1 border-b border-border pr-3 pl-5 md:col-start-2 md:row-start-1 md:flex",
+          // `isolate` and `overflow-clip`: the place's glow (PlacePill) is behind the bar's content and ends with the bar.
+          "pointer-events-none isolate hidden min-w-0 items-center gap-1 overflow-clip border-b border-border pr-3 pl-5 md:col-start-1 md:col-end-3 md:row-start-1 md:flex",
         ]}
       >
         <!-- The title in a box that may shrink under its minimum, as RoomHeader's: in a narrow bar the slots keep the bar's
            end and overlap the title, rather than running past the end (msg 3382). -->
         <div class="flex min-w-0 flex-1 basis-0 items-center gap-1">
-          <!-- ◧, as RoomHeader draws it in a room with its threads bar, so the title does not move when the room lands. -->
-          {#if !half}<span
+          <!-- ◫, as RoomHeader draws it with the threads box closed, so the title does not move when the room lands. -->
+          {#if closedBox}<span
               class="-ml-2 grid size-8 shrink-0 place-items-center text-muted-foreground"
               ><Icon icon="layout-left" size={18} /></span
             >{/if}
@@ -287,13 +308,23 @@
           <span
             class={[
               "flex shrink-0 text-muted-foreground",
-              half ? "-ml-2" : "",
+              closedBox ? "" : "-ml-2",
             ].join(" ")}
             >{#each ["arrow-left", "arrow-right"] as const as icon (icon)}<span
                 class="grid size-8 place-items-center"
                 ><Icon {icon} size={18} /></span
               >{/each}</span
           >
+          {#if half}<span
+              class="ml-1 flex min-w-0 shrink-0 items-center gap-1.5"
+              ><PlacePill title="Inbox" tint="purple" round
+                >{#snippet icon()}<VibeCube size="xs" />{/snippet}</PlacePill
+              ><Icon
+                icon="chevron-right"
+                size={14}
+                class="shrink-0 text-subtle-foreground"
+              /></span
+            >{/if}
           <div
             data-header-title
             class={["flex flex-1 basis-0 items-center", HEADER_TITLE_MIN]}
@@ -305,10 +336,17 @@
                   >{t("Seu Inbox · avisos, novidades e resumo")}</span
                 ></span
               >{:else}
-              {@render mark("size-6")}
-              <span class="flex min-w-0 items-center gap-1 pl-1">
-                {#if title}<span class="max-w-56 min-w-0 truncate font-medium"
-                    >{title}</span
+              {#if half || !title}{@render mark("size-6")}{/if}
+              <span class={["flex min-w-0 items-center gap-1", half && "pl-1"]}>
+                {#if !half && title}<PlacePill
+                    {title}
+                    tint={storedRoomTint(room?.tint, room?.icon_tint)}
+                    guess={{ icon: pictureUrl }}
+                    >{#snippet icon()}{@render mark(
+                        "size-5",
+                      )}{/snippet}</PlacePill
+                  >{:else if title}<span
+                    class="max-w-56 min-w-0 truncate font-medium">{title}</span
                   >
                 {:else}{@render line("w-24")}{/if}
                 {#if !dm && thread !== "main"}

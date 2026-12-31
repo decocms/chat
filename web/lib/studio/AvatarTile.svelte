@@ -1,10 +1,16 @@
 <script lang="ts" module>
+  import { writable } from "svelte/store";
   /** Pictures this page already showed. A tile drawn again (a sidebar remounted by a route change, a list rebuilt)
    *  shows its picture in the first frame: the primitive hides every new image until its own load event, so each
    *  remount blinked to empty (Gimenes: going from the Inbox to a DM "refreshes" the avatars). */
   const shown = new Set<string>();
   /** Tests: a picture this page has shown. */
   export const markAvatarShown = (url: string) => void shown.add(url);
+  /** Bumped when the page is back online: a picture that failed (a room icon while offline) is asked for once more.
+   *  The primitive never retries an image by itself, so it kept the marble until a reload. */
+  const retry = writable(0);
+  if (typeof window !== "undefined")
+    window.addEventListener("online", () => retry.update((n) => n + 1));
 </script>
 
 <script lang="ts">
@@ -86,6 +92,21 @@
   const known = $derived(!!url && shown.has(url));
   // Typed loosely on the way through: the primitive's prop union is too large for TypeScript to re-check after a spread.
   const passthrough = $derived<Record<string, unknown>>(rest);
+  // A failed image is drawn again (a new request) when the page comes back online; one that loaded is left alone.
+  let failed = false,
+    attempt = $state(0);
+  $effect(() => {
+    void url;
+    failed = false;
+  });
+  $effect(() =>
+    retry.subscribe(() => {
+      if (failed) {
+        failed = false;
+        attempt++;
+      }
+    }),
+  );
 </script>
 
 <AvatarRoot
@@ -94,6 +115,7 @@
   loadingStatus={known ? "loaded" : undefined}
   onLoadingStatusChange={(status) => {
     if (status === "loaded" && url) shown.add(url);
+    if (status === "error") failed = true;
   }}
   class={cn(
     avatarVariants({ shape, size }),
@@ -111,12 +133,14 @@
     </div>
   {:else}
     {#if url}
-      <AvatarImage
-        src={url}
-        loading="lazy"
-        alt="Avatar"
-        class={avatarImageVariants({ objectFit })}
-      />
+      {#key attempt}
+        <AvatarImage
+          src={url}
+          loading="lazy"
+          alt="Avatar"
+          class={avatarImageVariants({ objectFit })}
+        />
+      {/key}
     {/if}
     {#if !url || (waited && !known)}
       <AvatarFallback class={cn(tile, "rounded-none")}>

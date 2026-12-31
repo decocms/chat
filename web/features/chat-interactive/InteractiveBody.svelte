@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Room, Message } from "../../../shared/room";
+  import type { Attachment, Room, Message } from "../../../shared/room";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import { cardView, choicesOf, permissionAsk } from "./model";
   import CardView from "./CardView.svelte";
@@ -10,6 +10,9 @@
   import { briefOf } from "../../../shared/inboxBrief";
   import BroadcastTracker from "../broadcasts/BroadcastTracker.svelte";
   import { trackOf } from "../../../shared/broadcast";
+  import { appOpenCardOf } from "../../../shared/appCard";
+  import { appRouteTarget } from "../apps/model";
+  import AppCard from "../chat/AppCard.svelte";
   let {
     message,
     room,
@@ -31,6 +34,35 @@
       ? trackOf(rawCard)
       : null,
   );
+  // app_open's card: drawn as the app's card, the same as an uploaded room app (shared/appCard.ts).
+  const app = $derived.by(() => {
+    if (brief || track) return null;
+    const spec = appOpenCardOf(rawCard);
+    const target = spec ? appRouteTarget(spec.url) : null;
+    if (!spec || target?.tool === undefined) return null;
+    const inRoom = target.connection === "room";
+    const file = inRoom
+      ? (room.files || [])
+          .filter((f) => f.name === `apps/${target.tool}.html`)
+          .reduce<Attachment | undefined>(
+            (a, f) => (!a || f.ts > a.ts ? f : a),
+            undefined,
+          )
+      : undefined;
+    return {
+      target: {
+        connection: target.connection,
+        tool: target.tool,
+        ...(target.args ? { args: target.args } : {}),
+      },
+      name: spec.title,
+      // Who uploaded it (a room app, as on the upload's card), or the connection it comes from.
+      who: inRoom
+        ? vb.name(file?.author ?? message.author)
+        : spec.meta.split(" · ")[0]!,
+      fileId: file?.id,
+    };
+  });
   const choices = $derived(choicesOf(rawChoices));
   const poll = $derived(message.poll ? room.polls?.[message.poll] : undefined);
 </script>
@@ -49,7 +81,19 @@
       open={actions.inboxBrief.open}
     />{:else if rawCard && rawCard.length > 1_000_000}<pre
       data-card-fallback
-      class="max-w-full overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{rawCard}</pre>{:else if card}<CardView
+      class="max-w-full overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{rawCard}</pre>{:else if app}<div
+      data-app-open-card={app.name}
+      class="mt-2"
+    >
+      <AppCard
+        target={app.target}
+        name={app.name}
+        meta={vb.t("App · {who}", { who: app.who })}
+        fileId={app.fileId}
+        {actions}
+        {vb}
+      />
+    </div>{:else if card}<CardView
       {card}
       {message}
       {room}

@@ -4,10 +4,11 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import { cn } from "../../lib/studio/utils";
-  import { holdStyle } from "./holdStyle";
+  import { holdLevel, holdStyle } from "./holdStyle";
+  import { drawLive } from "./liveWave";
   import type { VoiceRecorder, VoiceView } from "./recorder";
   import VoicePlayer from "./VoicePlayer.svelte";
-  import { BAR_STEP, LEVEL_MS, voiceClock } from "./wave";
+  import { voiceClock } from "./wave";
   /** The composer while you record a voice message, over its row: the voice as it comes, then, paused, the recording to
    *  listen to. With the finger on the microphone it is the hold: let go to send, drag to cancel or to lock. */
   let {
@@ -31,36 +32,43 @@
     locale?: string;
   } = $props();
   let root = $state<HTMLElement | null>(null),
+    canvas = $state<HTMLCanvasElement | null>(null),
+    ring = $state<HTMLElement | null>(null),
     width = $state(0),
     height = $state(0),
-    ms = $state(0),
-    levels = $state.raw<readonly number[]>([]);
-  // The clock and the wave follow the recording, frame by frame; with reduced motion, twice a second.
+    time = $state("0:00");
+  const paint = (ms: number) => {
+    if (canvas)
+      drawLive(
+        canvas,
+        recorder.wave(),
+        ms,
+        { width, height },
+        prefersReducedMotion.current,
+      );
+  };
+  // The clock and the wave follow the recording, frame by frame (60 a second are enough); with reduced motion, twice a
+  // second. Only the canvas and the ring change at each frame: the component does not. Nothing runs when it does not record.
   $effect(() => {
-    if (view.phase !== "recording") {
-      ms = recorder.ms();
-      return;
-    }
+    if (view.phase !== "recording") return;
     let frame = 0,
       last = -1000;
     const draw = (at: number) => {
       frame = requestAnimationFrame(draw);
-      if (prefersReducedMotion.current && at - last < 500) return;
+      if (at - last < (prefersReducedMotion.current ? 500 : 10)) return;
       last = at;
-      ms = recorder.ms();
-      levels = recorder.levels().slice(-Math.ceil(width / BAR_STEP) - 2);
+      recorder.hear();
+      const ms = recorder.ms();
+      time = voiceClock(ms);
+      paint(ms);
+      if (ring) holdLevel(ring, recorder.wave().voice());
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
   });
-  const level = $derived(levels.at(-1) ?? 0);
-  /** The newest bar comes in from the right edge as its time passes. */
-  const shift = $derived(
-    prefersReducedMotion.current ? 0 : ((ms % LEVEL_MS) / LEVEL_MS) * BAR_STEP,
-  );
-  const bars = $derived.by(() => {
-    const count = width ? Math.ceil(width / BAR_STEP) + 1 : 0;
-    return Array.from({ length: count }, (_, back) => levels.at(-1 - back));
+  // While the microphone opens: the line that waits for the voice.
+  $effect(() => {
+    if (view.phase === "opening") paint(0);
   });
   const HIT =
     "max-md:after:absolute max-md:after:-inset-1.5 max-md:after:content-['']";
@@ -96,13 +104,13 @@
   });
 </script>
 
-{#snippet time()}<span
+{#snippet timer()}<span
     role="timer"
     data-voice-clock
     class="flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground tabular-nums max-md:text-[15px]"
     ><span
       class="size-2 animate-pulse rounded-full bg-destructive motion-reduce:animate-none"
-    ></span>{voiceClock(ms)}</span
+    ></span>{time}</span
   >{/snippet}
 <div
   bind:this={root}
@@ -113,9 +121,9 @@
   class="absolute inset-0 flex items-center gap-2 px-1.5 outline-none transition-opacity duration-150 starting:opacity-0 max-md:gap-3 max-md:px-3 motion-reduce:transition-none"
 >
   {#if view.held}
-    <span class="pl-1">{@render time()}</span>
+    <span class="pl-1">{@render timer()}</span>
     <span
-      use:holdStyle={{ ...drag, level }}
+      use:holdStyle={drag}
       class="mr-14 flex flex-1 translate-x-[calc(var(--hold-x)*0.6)] items-center justify-center gap-1 text-[15px] whitespace-nowrap text-muted-foreground opacity-(--hold-rest)"
       ><Icon icon="chevron-left" size={16} />{t("Deslize para cancelar")}</span
     >
@@ -129,8 +137,9 @@
       /></span
     >
     <span
+      bind:this={ring}
       aria-hidden="true"
-      use:holdStyle={{ ...drag, level }}
+      use:holdStyle={drag}
       class="pointer-events-none absolute -right-1.5 -bottom-1 isolate grid size-16 translate-x-(--hold-x) translate-y-(--hold-y) place-items-center rounded-full bg-primary text-primary-foreground shadow-lg before:absolute before:inset-0 before:-z-10 before:scale-(--hold-level) before:rounded-full before:bg-primary before:opacity-20 before:content-[''] motion-reduce:before:scale-100"
       ><Icon icon="microphone-01" size={24} /></span
     >
@@ -169,31 +178,16 @@
         ><Icon icon="microphone-01" size={16} /></IconButton
       >
     {:else}
-      {@render time()}
+      {@render timer()}
       <div
         aria-hidden="true"
         data-voice-live
         bind:clientWidth={width}
         bind:clientHeight={height}
-        class="h-8 min-w-0 flex-1 overflow-hidden mask-[linear-gradient(to_right,transparent,#000_20px)]"
+        class="h-8 min-w-0 flex-1 overflow-hidden"
       >
-        <svg width={width || 1} height={height || 1} class="block">
-          <g transform={`translate(${-shift} 0)`}>
-            {#each bars as value, back (back)}{@const tall = Math.max(
-                3,
-                (value ?? 0) * Math.min(height - 4, 28),
-              )}<rect
-                x={width - 3 - back * BAR_STEP}
-                y={(height - tall) / 2}
-                width="3"
-                height={tall}
-                rx="1.5"
-                class={value === undefined
-                  ? "fill-muted-foreground/75"
-                  : "fill-foreground"}
-              />{/each}
-          </g>
-        </svg>
+        <canvas bind:this={canvas} class="block size-full text-foreground"
+        ></canvas>
       </div>
       <IconButton
         label={t("Pausar gravação")}

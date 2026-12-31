@@ -76,6 +76,7 @@
     lang,
     onreload = () => location.reload(),
     inRoom = false,
+    inInbox = false,
     accountCurrent = false,
     onback,
     pinned,
@@ -87,6 +88,9 @@
     lang: HomeLanguage;
     onreload?: () => void;
     inRoom?: boolean;
+    /** A computer's Inbox, a thread open beside its list: the place is the Inbox, not the thread's room (Pamela,
+     *  deco.chat thread a2bc8406, mock "sidebar-box"). */
+    inInbox?: boolean;
     /** Settings is open: your face at the rail's foot reads as the current page. */
     accountCurrent?: boolean;
     /** Phones: the bar is only this back (Settings, Gimenes #4068). */
@@ -460,7 +464,8 @@
   // The smart Inbox (everyone, 2026-12-15): the cube opens it, and it is the cube's place.
   const smart = $derived(!!controller.callbacks.smartInbox);
   const atHome = $derived(
-    !$nav.roomId ||
+    inInbox ||
+      !$nav.roomId ||
       (smart && isSmartInboxId($nav.roomId)) ||
       dmIds($personal.me).has($nav.roomId) ||
       isDmId($nav.roomId) ||
@@ -642,7 +647,7 @@
                   room={tile.entry.room}
                   {lang}
                   now={$personal.now}
-                  selected={$nav.roomId === tile.entry.room.id}
+                  selected={!inInbox && $nav.roomId === tile.entry.room.id}
                   news={roomRowById.get(tile.entry.room.id)?.news ?? null}
                   waiting={roomRowById.get(tile.entry.room.id)?.red ?? 0}
                   {named}
@@ -658,9 +663,8 @@
                 {lang}
                 {named}
                 facts={$facts}
-                selected={tile.entry.rooms.some(
-                  (room) => room.id === $nav.roomId,
-                )}
+                selected={!inInbox &&
+                  tile.entry.rooms.some((room) => room.id === $nav.roomId)}
                 target={into === folder.id}
                 ontoggle={() => controller.toggleFolder(folder.id)}
                 onmenu={(trigger, point) =>
@@ -686,7 +690,7 @@
                       {room}
                       {lang}
                       now={$personal.now}
-                      selected={$nav.roomId === room.id}
+                      selected={!inInbox && $nav.roomId === room.id}
                       news={roomRowById.get(room.id)?.news ?? null}
                       waiting={roomRowById.get(room.id)?.red ?? 0}
                       {named}
