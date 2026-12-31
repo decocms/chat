@@ -48,6 +48,9 @@ function jqFilterOnly(args) {
 
 // Splits a shell command into segments (on unquoted && || ; | and newlines). Returns null when it can't vouch for it.
 export function segments(cmd) {
+  // Whitespace other than space, tab and newline: the hook would split words on it, and Git Bash deletes \r even
+  // inside quotes, joining `status\rline` into `statusline` or `'\r@file'` into `@file`.
+  if (/[^\S \t\n]/.test(cmd)) return null;
   const segs = [];
   let cur = "", q = null;
   for (let i = 0; i < cmd.length; i++) {
@@ -93,7 +96,8 @@ export function allowed(cmd) {
     // `@file` / `--data=@file`: the CLI reads that file and sends it (`@-`, stdin, is what the pipe gave it).
     if (w.some((a) => /^(--?[\w-]+=)?@(?!-$)/.test(a))) return false;
     // Running commands in a cloud sandbox is not "talking to the room": that keeps its prompt.
-    if (sub === "call" && /^['"]?sandbox_/.test(tool || "")) return false;
+    // The CLI takes the tool from the first word that is not a flag: a flag before it (`call -d '…' sandbox_exec`) asks.
+    if (sub === "call" && (!tool || tool.startsWith("-") || /^sandbox_/.test(tool))) return false;
     vb = true;
   }
   return vb;
