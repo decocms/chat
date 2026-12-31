@@ -69,8 +69,9 @@ function peopleOf(value: string | undefined): (email: string) => boolean {
   lists.set(raw, has);
   return has;
 }
-/** The phone's one bar at the bottom of a room (web/features/phone-bar): sha256 of the lower-case email, because this
- *  repository is public. Only Gimenes for now, at their own request (docs/agents_deliberate_decisions.md). */
+/** The phone's one bar at the bottom of a room (web/features/phone-bar): sha256 of the lower-case email. This keeps the
+ *  address out of the public source; it does not hide it from somebody who guesses it. For anybody whose use of the flag
+ *  must stay private, use the Worker var (docs/agents_deliberate_decisions.md). */
 const PHONE_BAR_PEOPLE: ReadonlySet<string> = new Set([
   "17e544ae26ffb24aa501f938832b3bd127c7580998cf4eaa5d775c59e32ae26a",
 ]);

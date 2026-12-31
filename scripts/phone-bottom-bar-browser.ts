@@ -331,6 +331,30 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(place);
     await press(map.locator("[data-phone-map-search]"));
     await expect(layout).toHaveAttribute("data-pane", "search");
+    // The room's one search: its field alone at the top, with the focus, and threads by title.
+    const words = page.locator("[data-room-search-field] input:visible");
+    await expect(words).toBeFocused();
+    await expect(page.locator("[data-phone-back]:visible")).toHaveCount(0);
+    await words.fill("lancamento");
+    await expect(
+      page.locator(`[data-room-search] [data-search-thread="${thread}"]`),
+    ).toBeVisible();
+    await shot("19-search");
+    await press(back);
+    await expect(name).toHaveText("Threads");
+    await expect(row).toBeVisible();
+    await press(place);
+    await press(map.locator("[data-phone-map-search]"));
+    await words.fill("lancamento");
+    await press(
+      page.locator(`[data-room-search] [data-search-thread="${thread}"]`),
+    );
+    await at(`/b/${room}?t=${thread}`);
+    await press(back);
+    await at(`/b/${room}?threads=1`);
+    await press(place);
+    await press(map.locator("[data-phone-map-search]"));
+    await expect(words).toBeFocused();
     await page.goBack();
     await expect(name).toHaveText("Threads");
     await press(place);
