@@ -5195,11 +5195,9 @@ try {
         "threads panel: the top bar does not say Threads",
       );
       assert.equal(
-        await panel
-          .locator(`[data-inbox-row="${open}"]`)
-          .getAttribute("aria-current"),
-        "page",
-        "threads panel: the open thread is not marked",
+        await panel.locator('[aria-current="page"][data-inbox-row]').count(),
+        0,
+        "threads panel: a thread is marked in the room's list",
       );
       assert.ok(
         await panel
@@ -5812,11 +5810,10 @@ try {
           await page.waitForTimeout(500);
           assert.equal(
             await panel
-              .locator('[aria-current="page"]')
-              .filter({ hasText: "Barra de abas no celular" })
+              .locator('[aria-current="page"][data-inbox-row]')
               .count(),
-            1,
-            `${where}: the panel does not mark the thread`,
+            0,
+            `${where}: a thread is marked in the room's list`,
           );
           assert.equal(
             await bar
@@ -5834,7 +5831,7 @@ try {
           assert.equal(
             await page.locator("[data-room-threads-panel]").count(),
             0,
-            `${where}: Back does not close the threads panel`,
+            `${where}: Back does not come to the thread`,
           );
         } else {
           await bar.locator('[data-phone-thread-item="inbox"]').click();
