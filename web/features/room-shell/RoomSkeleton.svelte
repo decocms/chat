@@ -3,7 +3,7 @@
   import InboxSkeleton from "../room-sidebar/InboxSkeleton.svelte";
   import ListTopBar from "../list-pills/ListTopBar.svelte";
   import ListPills from "../list-pills/ListPills.svelte";
-  import { roomPills } from "../list-pills/model";
+  import { ROOM_PILL_IDS } from "../list-pills/model";
   import { pillMemory } from "../list-pills/memory";
   import { NO_SEARCH } from "../chat/roomSearch";
   import {
@@ -269,8 +269,8 @@
           />
           <!-- The pill the loaded list opens on (InboxList), so it does not change when the room comes. -->
           <ListPills
-            pills={roomPillRow(roomPills(true), t)}
-            active={roomId ? pillMemory.room(roomId, roomPills(true)) : "you"}
+            pills={roomPillRow(ROOM_PILL_IDS, t)}
+            active={roomId ? pillMemory.room(roomId, ROOM_PILL_IDS) : "you"}
             onpick={() => {}}
             label={t("Threads da sala")}
             class={ROOM_PILLS}
