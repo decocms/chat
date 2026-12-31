@@ -288,7 +288,7 @@ export function orgConn(origin: string) {
   return Connection.parse({
     id: ORG_CONN_ID, title: "deco.chat", host: new URL(origin).host, scope: "room", owner: "", mine: false, created_at: null,
     auth: "identity", signed_in: true,
-    apps: [{ tool: ORG_TOOL.name, title: ORG_TOOL.title, description: "Atividade da empresa por sala: mensagens, threads, feitas, pendentes e pessoas.", screen: true }],
+    apps: listed([{ tool: ORG_TOOL.name, title: ORG_TOOL.title, description: "Atividade da empresa por sala: mensagens, threads, feitas, pendentes e pessoas.", screen: true }], null), chosen: false,
     tools: [{ name: ORG_TOOL.name, description: firstLine(ORG_TOOL.description), read_only: true, app: true }],
     context: {},
   });
@@ -428,6 +428,7 @@ export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void },
      *  checks membership, getConn the scope), as for its context. Unknown names are dropped. */
     // ponytail: the whole list per write, last write wins; a per-app toggle if two members race on it.
     async views(room: string, cid: string, hidden: string[]) {
+      if (cid === ORG_CONN_ID) return builtIn;
       const x = await getConn(env, room, cid, email); if (!x) return missing;
       const apps = new Set(toolsOf(x).filter(uiOf).map((t) => t.name));
       const list = [...new Set(hidden)].filter((v) => apps.has(v)), kept = JSON.stringify(list);

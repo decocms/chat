@@ -52,7 +52,8 @@ const linked = (
   created_at: 1,
   auth: "identity",
   signed_in: false,
-  apps: [{ tool, title, description, screen: true }],
+  apps: [{ tool, title, description, screen: true, shown: true }],
+  chosen: false,
   tools: [{ name: tool, description, read_only: false, app: true }],
   context: {},
 });

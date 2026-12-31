@@ -529,21 +529,23 @@
               {#each all as app (app.tool)}<li>
                   <Label
                     class="w-full cursor-pointer items-start gap-3 rounded-lg px-2 py-2 font-normal leading-normal hover:bg-muted"
-                    ><Checkbox
+                    ><!-- Bound to app.shown: the box shows what the server kept (a failed save leaves it as it was). --><Checkbox
                       class="mt-0.5"
-                      checked={app.shown}
+                      bind:checked={
+                        () => app.shown,
+                        (on) => {
+                          if (current())
+                            owner.views(
+                              item.id,
+                              all
+                                .filter((other) =>
+                                  other.tool === app.tool ? !on : !other.shown,
+                                )
+                                .map((other) => other.tool),
+                            );
+                        }
+                      }
                       disabled={busy}
-                      onCheckedChange={(on) => {
-                        if (current())
-                          owner.views(
-                            item.id,
-                            all
-                              .filter((other) =>
-                                other.tool === app.tool ? !on : !other.shown,
-                              )
-                              .map((other) => other.tool),
-                          );
-                      }}
                     /><span class="min-w-0 flex-1"
                       ><span class="block truncate text-sm font-medium"
                         >{app.title}</span
@@ -601,18 +603,18 @@
                   >{$view.more.has(item.id)
                     ? props.t("só as telas")
                     : props.t("ver todas ({n})", { n: all.length })}</Button
-                >{/if}<Button
-                variant="link"
-                class="h-auto px-0 text-xs text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current"
-                aria-pressed={choosing === item.id}
-                onclick={(event) => {
-                  if (live(event))
-                    choosing = choosing === item.id ? null : item.id;
-                }}
-                >{choosing === item.id
-                  ? props.t("Pronto")
-                  : props.t("Escolher apps")}</Button
-              >
+                >{/if}<!-- No owner = the built-in company app (src/mcpconn.ts orgConn): no list to choose. -->{#if item.owner}<Button
+                  variant="link"
+                  class="h-auto px-0 text-xs text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current"
+                  aria-pressed={choosing === item.id}
+                  onclick={(event) => {
+                    if (live(event))
+                      choosing = choosing === item.id ? null : item.id;
+                  }}
+                  >{choosing === item.id
+                    ? props.t("Pronto")
+                    : props.t("Escolher apps")}</Button
+                >{/if}
             </div>{/if}
         </section>{/each}
     {/if}

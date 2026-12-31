@@ -712,7 +712,10 @@ const linked = (id: string, title: string): Connection => ({
   created_at: 1,
   auth: "identity",
   signed_in: false,
-  apps: [{ tool: "move", title: "Move", description: "", screen: true }],
+  apps: [
+    { tool: "move", title: "Move", description: "", screen: true, shown: true },
+  ],
+  chosen: false,
   tools: [{ name: "move", description: "", read_only: false, app: true }],
   context: {},
 });
