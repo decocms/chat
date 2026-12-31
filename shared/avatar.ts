@@ -33,6 +33,19 @@ export const channelBotAvatarUrl = (
  *  draws is shown instead. The one place this URL is built. */
 export const roomIconUrl = (room: string, v: number | null | undefined) =>
   v ? `/api/books/${encodeURIComponent(room)}/icon?v=${v}` : undefined;
+/** A room's icon version from the first list that has the room: your rooms (/api/me `books`) first, then the rooms
+ *  open to your company (a room opened from "Da sua empresa" before you join it, or just joined, before /api/me
+ *  reloads). Null when no list has it. */
+export const knownRoomIcon = (
+  room: string,
+  ...lists: (readonly { id: string; icon?: number | null }[] | undefined)[]
+): number | null => {
+  for (const list of lists) {
+    const found = list?.find((entry) => entry.id === room);
+    if (found) return found.icon ?? null;
+  }
+  return null;
+};
 /** An agent's picture (src/index.ts `/api/books/:room/agent-avatar/:agent`), by its `a_…` id; the version it has in the
  *  room's roster keeps a changed one from being cached. */
 export const agentAvatarUrl = (
