@@ -22,6 +22,8 @@ import { startServer, type EvidenceServer } from "./server";
 
 /** A first difference is looked at this many times in all. */
 const REPEATS = 3;
+/** The reads and the layout shift depend on the time: a difference only in these needs more repeats to be believed. */
+const REPEATS_BY_TIME = 7;
 const MINUTE = 60_000;
 
 export type ScenarioResult = {
@@ -138,10 +140,17 @@ async function compare(
     before.push(a);
     after.push(b);
     if (first) coverage.add(b.coverage);
-  } while (
-    before.length < REPEATS &&
-    !(before.length === 1 && equalRecordings(before[0]!, after[0]!))
-  );
+  } while (again());
+  function again() {
+    if (before.length === 1) return !equalRecordings(before[0]!, after[0]!);
+    if (before.length < REPEATS) return true;
+    if (before.length >= REPEATS_BY_TIME) return false;
+    const found = compareRecordings(before, after);
+    return (
+      found.length > 0 &&
+      found.every(({ channel }) => channel === "reads" || channel === "shift")
+    );
+  }
   const findings = compareRecordings(before, after);
   const lastBefore = before[0]!.steps.at(-1),
     lastAfter = after[0]!.steps.at(-1);

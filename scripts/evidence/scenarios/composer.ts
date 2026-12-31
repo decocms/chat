@@ -97,11 +97,10 @@ export default [
         if (!(await item.count())) await plus(t);
         const [chooser] = await Promise.all([
           t.page.waitForEvent("filechooser"),
-          t.press(item),
+          // With the keyboard on a computer: the pointer would then be over a message, whose bar comes or not.
+          t.phone ? item.tap() : item.press("Enter"),
         ]);
         await chooser.setFiles(files);
-        // Away from the message that was under the menu: its hover bar comes or not by the time.
-        if (!t.phone) await t.page.mouse.move(640, 2);
       };
       const image = (name: string, color: [number, number, number]) => ({
         name,
@@ -353,6 +352,12 @@ export default [
           .getByText(/^(Sem conexão|No connection)$/)
           .first()
           .waitFor({ state: "hidden", timeout: 25_000 });
+        // "Conectado" stays for a moment.
+        await t.page.waitForTimeout(600);
+        await t.page
+          .getByText(/^(Conectado|Connected)$/)
+          .first()
+          .waitFor({ state: "hidden" });
       });
       await t.step("send it again", async () => {
         const retry = t.page.locator("[data-outgoing-retry]:visible");

@@ -98,8 +98,10 @@ const REST_MS = 400;
 const LONG_REST_MS = 1500;
 const REST_LIMIT_MS = 9000;
 const ACTION_MS = 12_000;
-/** Heartbeats and measurements: their number depends on the time, not on what the person does. */
-const NOT_COMPARED = /^\/api\/metrics\/|^\/assets\/|^\/sw\.js/;
+/** Heartbeats and measurements (settings-usage: a section was on the screen for a second): their number depends on the
+ *  time, not on what the person does. */
+const NOT_COMPARED =
+  /^\/api\/metrics\/|^\/api\/me\/settings-usage|^\/assets\/|^\/sw\.js/;
 /** `POST /api/rpc` methods that only read. */
 const RPC_READS = new Set([
   "messages.get",
@@ -124,15 +126,19 @@ export function normalizer(world: World) {
   return (text: string) => {
     let out = text;
     for (const [id, name] of names) out = out.replaceAll(id, name);
-    return out
-      .replace(
-        /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g,
-        "{id}",
-      )
-      .replace(/\b(?:dm|si|g_)?(?=[0-9a-f]*\d)[0-9a-f]{8,40}\b/g, "{id}")
-      .replace(/\b1[89]\d{11}\b/g, "{time}")
-      .replace(/\/assets\/[\w.-]+/g, "/assets/{file}")
-      .replace(/:\d+:\d+(?=\D|$)/g, "");
+    return (
+      out
+        // The length of a recording.
+        .replace(/valuemax=\d+\.\d+/g, "valuemax={fraction}")
+        .replace(
+          /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g,
+          "{id}",
+        )
+        .replace(/\b(?:dm|si|g_)?(?=[0-9a-f]*\d)[0-9a-f]{8,40}\b/g, "{id}")
+        .replace(/\b1[89]\d{11}\b/g, "{time}")
+        .replace(/\/assets\/[\w.-]+/g, "/assets/{file}")
+        .replace(/:\d+:\d+(?=\D|$)/g, "")
+    );
   };
 }
 
@@ -365,9 +371,6 @@ function describeRequest(request: Request, clean: (text: string) => string) {
       // A body that is not JSON is compared as it is.
     }
   }
-  // Sent when a section stays on the screen for a second: a part of the scenario, not of one step.
-  if (url.pathname === "/api/me/settings-usage")
-    return [{ write: false, text: `usage ${clean(body)}` }];
   const type = request.headers()["content-type"] ?? "";
   return [
     {
@@ -461,7 +464,7 @@ export async function record(options: {
     reads = new Set<string>();
   const browser = await launchBrowser(server?.port);
   let context: BrowserContext | undefined;
-  let scripts: ScriptCoverage[] = [];
+  const scripts: ScriptCoverage[] = [];
   try {
     context = await openContext(browser, profile, scenario.who ?? "ana");
     if (server) await server.clock(at);
@@ -528,8 +531,24 @@ export async function record(options: {
       messages.push(`uncaught: ${clean(`${error.name}: ${error.message}`)}`),
     );
     const cdp = await context.newCDPSession(page);
-    if (options.withCoverage)
-      await page.coverage.startJSCoverage({ resetOnNavigation: false });
+    if (options.withCoverage) {
+      await cdp.send("Profiler.enable");
+      await cdp.send("Profiler.startPreciseCoverage", {
+        callCount: true,
+        detailed: true,
+      });
+    }
+    // V8 forgets the scripts of a page that is gone, so what ran is read before each new page and at the end.
+    const collect = async () => {
+      if (!options.withCoverage) return;
+      const { result } = await cdp.send("Profiler.takePreciseCoverage");
+      for (const { url, functions } of result)
+        if (url.startsWith(`${ORIGIN}/assets/`))
+          scripts.push({
+            file: url.slice(ORIGIN.length + 1),
+            ranges: functions.flatMap((fn) => fn.ranges),
+          });
+    };
 
     let quiet = REST_MS;
     const rest = async (dayPill: boolean) => {
@@ -562,8 +581,11 @@ export async function record(options: {
       writes = entry.writes;
       messages = entry.console;
       quiet = REST_MS;
+      const address = page.url();
       try {
         await action();
+        // Another place of the app loads its lists behind.
+        if (server && page.url() !== address) quiet = LONG_REST_MS;
       } catch (error) {
         entry.error = clean(
           (error instanceof Error ? error.message : String(error))
@@ -605,9 +627,10 @@ export async function record(options: {
       },
       step,
       open: (path, name = `open ${clean(path)}`) =>
-        step(name, () => {
+        step(name, async () => {
           if (server) quiet = LONG_REST_MS;
-          return page.goto(ORIGIN + path);
+          await collect();
+          await page.goto(ORIGIN + path);
         }),
       press: async (target) => {
         await (profile.phone ? target.tap() : target.click());
@@ -631,13 +654,7 @@ export async function record(options: {
         });
       }
     }
-    if (options.withCoverage)
-      scripts = (await page.coverage.stopJSCoverage())
-        .filter(({ url }) => url.startsWith(`${ORIGIN}/assets/`))
-        .map(({ url, functions }) => ({
-          file: url.slice(ORIGIN.length + 1),
-          ranges: functions.flatMap((fn) => fn.ranges),
-        }));
+    await collect();
   } finally {
     await context?.close().catch(() => {});
     await browser.close();

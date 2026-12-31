@@ -284,7 +284,7 @@ export default [
         t.press(
           message(t, "Votei. Quem falta?")
             .getByRole("button", { name: "Clara Nunes", exact: true })
-            .last(),
+            .first(),
         ),
       );
       await t.step("Escape closes the card", () =>
