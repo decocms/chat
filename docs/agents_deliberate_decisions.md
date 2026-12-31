@@ -10781,6 +10781,22 @@ an image somewhere else.
 - Other options: The `secondary` button (grey on the grey box, hard to see). A click handler on the row's `div` (no keyboard, or two stops). A 44 px area for the notes over the title, or a row of 72 px or more.
 - Risk: low. A larger area gets more accidental taps, and a reload loses the attachments and the poll that wait in a composer.
 - Undo: Revert the pull request.
+
+### 2026-12-31 · feat/phone-bottom-bar · The phone's one bottom bar, for one person
+
+- Agent: claude-opus-5-6
+- Context: Gimenes approved a mock of one bar at the bottom of a phone's room, asked for it only on their account, and decided what the bar, the map and the composer do. The mock did not choose how the app builds it.
+- Decision:
+  - The Doc and Equipe are in the map, not in a bar (AGENTS.md rule 14). Gimenes approved this exception for the flag `phone_bar` only. Gui must be asked before the flag is on for other people.
+  - The flag's list has the hash of the email, as the repository is public. `PHONE_BOTTOM_BAR=off` turns it off without a code deploy. In local development it is on for `DEV_EMAIL` only, so one Worker shows both phones.
+  - The bar is in the smart Inbox's threads too, because they are threads of a room. The smart Inbox's main keeps the home's tabs until the home has its own change.
+  - The map, its actions and the composer have a history entry each. A reload with one open opens it again. Forward does not.
+  - The composer over a pane says in its field where the message goes, in place of a line over it.
+  - The room switcher in the map has the 12 newest conversations and the Inbox. The Inbox and Salas have the full lists.
+  - The floating + of the threads list is hidden with CSS, so that list does not change for the others.
+- Other options: A second composer in a sheet (two drafts and two slots). One history entry for all the layers (Back would close the actions and the map together).
+- Risk: medium for the people of the flag, low for the others: the composer and the room's layout have new conditions, which are off without the flag.
+- Undo: Set `PHONE_BOTTOM_BAR=off`, or revert the pull request.
 - Status: open
 
 ### 2026-12-31 · feat/phone-one-search · One search in a phone's room, in the bar
