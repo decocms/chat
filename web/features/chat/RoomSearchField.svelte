@@ -205,6 +205,7 @@
             {#each people as person (person.email)}<CommandItem
                 value={`${person.name} ${person.email}`}
                 data-search-person-option={person.email}
+                class={phone ? "min-h-11" : undefined}
                 onSelect={() => pick(person.email)}
                 ><Avatar
                   subject={{
