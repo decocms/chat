@@ -120,8 +120,14 @@ export default [
         t.page.keyboard.press("Escape"),
       );
       await t.step("open the room", () => room.click());
+      await t.step("close the welcome", async () => {
+        await t.page
+          .getByRole("dialog")
+          .getByRole("button", { name: /^(Pular|Skip)$/ })
+          .click();
+      });
       await t.step("hide the threads", () =>
-        see(t, "[data-threads-toggle]").click(),
+        t.page.keyboard.press("ControlOrMeta+Backslash"),
       );
       await t.step("walk with Tab", async () => {
         for (let i = 0; i < 6; i++) await t.page.keyboard.press("Tab");
@@ -160,7 +166,7 @@ export default [
       await t.step("type a word", async () => {
         await t.page.keyboard.type("preço");
         await t.page
-          .locator("[data-search-row]")
+          .locator("[data-search] [role=row]")
           .filter({ hasText: /preços/i })
           .first()
           .waitFor();
@@ -181,7 +187,7 @@ export default [
         await see(t, "[data-search]").waitFor();
         await t.page.keyboard.type("Loja");
         const row = t.page
-          .locator("[data-search-row]")
+          .locator("[data-search] [role=row] a")
           .filter({ hasText: /Loja virtual/ })
           .first();
         await row.waitFor();
@@ -192,13 +198,40 @@ export default [
     },
   }),
   scenario({
+    name: "search in the list",
+    only: "desktop",
+    covers: ["features/room-sidebar", "features/smart-inbox"],
+    async run(t) {
+      const box = () =>
+        t.page
+          .locator("[data-list-top-bar]:visible")
+          .getByRole("textbox")
+          .first();
+      for (const path of [`/b/${t.world.site}`, "/"]) {
+        await t.open(path);
+        await t.step(
+          `search in the list of ${path === "/" ? "the Inbox" : "the room"}`,
+          async () => {
+            await box().fill("preço");
+            await t.page.waitForTimeout(900);
+          },
+        );
+        await t.step("nothing found", async () => {
+          await box().fill("zzzzzz");
+          await t.page.waitForTimeout(900);
+        });
+        await t.step("Escape", () => t.page.keyboard.press("Escape"));
+      }
+    },
+  }),
+  scenario({
     name: "search in the room",
+    only: "phone",
     covers: ["features/chat", "features/room-shell"],
     async run(t) {
       await t.open(`/b/${t.world.site}`);
       await t.step("open the search", async () => {
-        if (t.phone) await t.press(see(t, "[data-phone-search]"));
-        else await openPane(t, "search");
+        await t.press(see(t, "[data-phone-search]"));
         await see(
           t,
           "[data-room-search-field] input, input[data-room-search-field]",
@@ -260,7 +293,18 @@ export default [
         t.page.keyboard.press("Escape"),
       );
       await t.step("invite", async () => {
-        await t.press(see(t, "[data-room-invite-button]"));
+        // Escape closed the pane too on a phone, where the button is in it.
+        const button = see(t, "[data-room-invite-button]");
+        if (!(await button.count())) {
+          if (!(await t.page.locator("[data-pane-people]:visible").count()))
+            await openPane(t, "people");
+          await t.press(
+            t.page
+              .locator("[data-pane-people]:visible")
+              .getByRole("button", { name: /Convidar|Invite/ })
+              .first(),
+          );
+        } else await t.press(button);
         await see(t, "[data-invite-dialog]").waitFor();
       });
       await t.step("a wrong email", async () => {
@@ -307,7 +351,7 @@ export default [
           await seen();
         });
       await t.step("change the name", async () => {
-        const name = t.page.locator("[data-account] input:visible").first();
+        const name = see(t, "#account-name");
         await name.fill("Ana L.");
         await t.page.keyboard.press("Enter");
         await seen();
@@ -330,7 +374,12 @@ export default [
           );
       };
       if (!t.phone) {
-        await t.step("a new room", () => see(t, "[data-new-room]").click());
+        await t.step("a new room", () =>
+          t.page
+            .getByRole("button", { name: /^(Nova sala|New room)$/ })
+            .first()
+            .click(),
+        );
         await t.step("its name", () => t.page.keyboard.type("Sala do teste"));
         await t.step("Escape closes it", () => t.page.keyboard.press("Escape"));
       } else await t.step("the sheet", create);

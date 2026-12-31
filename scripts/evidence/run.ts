@@ -144,15 +144,16 @@ async function compare(
   };
   const withPictures: ScenarioResult["findings"] = [];
   const saved = new Map<
-    number,
+    string,
     { before: string; after: string; difference?: string }
   >();
   for (const finding of findings) {
-    const a = before[0]!.steps[finding.index]?.picture,
-      b = after[0]!.steps[finding.index]?.picture;
-    if (a && b && !saved.has(finding.index)) {
-      const name = file(profile!.name, scenario.name, String(finding.index));
-      saved.set(finding.index, {
+    const a = before[finding.shown[0]]!.steps[finding.index]?.picture,
+      b = after[finding.shown[1]]!.steps[finding.index]?.picture,
+      key = [finding.index, ...finding.shown].join("-");
+    if (a && b && !saved.has(key)) {
+      const name = file(profile!.name, scenario.name, key);
+      saved.set(key, {
         before: await save(`${name}-before.png`, a),
         after: await save(`${name}-after.png`, b),
         ...(Buffer.compare(a, b)
@@ -165,7 +166,7 @@ async function compare(
           : {}),
       });
     }
-    withPictures.push({ ...finding, pictures: saved.get(finding.index) });
+    withPictures.push({ ...finding, pictures: saved.get(key) });
   }
   const kept =
     values.pictures === "all"

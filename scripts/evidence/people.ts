@@ -125,8 +125,18 @@ export function person(port: number, who: Who) {
       const call = await realPort.run(port, () =>
         connectTestAgent(ORIGIN, PEOPLE[who], client),
       );
-      const tool = (name: string, args: object) =>
-        realPort.run(port, () => call(name, args));
+      // A refused call must stop the run: the world would lack a part, on both sides, and nobody would see it.
+      const tool = async (name: string, args: object) => {
+        const answer = (await realPort.run(port, () => call(name, args))) as {
+          ok?: boolean;
+          error?: string;
+        };
+        if (answer?.ok === false || answer?.error)
+          throw new Error(
+            `${who}'s agent, ${name}: ${JSON.stringify(answer).slice(0, 400)}`,
+          );
+        return answer;
+      };
       return Object.assign(tool, {
         switchOn: (room: string) =>
           realPort.run(port, () => call.switchOn(room)),

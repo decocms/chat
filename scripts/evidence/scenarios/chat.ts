@@ -1,4 +1,14 @@
+import type { Driver } from "../driver";
 import { arrives, field, hold, message, scenario, see } from "./tools";
+
+/** The room's list opens on what waits for you; the pill shows the rest. */
+const allThreads = (t: Driver) => t.press(see(t, '[data-list-pill="all"]'));
+const confirmDelete = (t: Driver) =>
+  t.press(
+    t.page
+      .locator('[role="alertdialog"], [role="dialog"]')
+      .getByRole("button", { name: /^(Apagar|Delete)$/ }),
+  );
 
 export default [
   scenario({
@@ -117,6 +127,7 @@ export default [
         await edited.locator("[data-more-actions]").click();
         await see(t, "[data-message-menu] [data-delete-message]").click();
       });
+      await t.step("yes, delete it", () => confirmDelete(t));
       await t.step("make a thread", async () => {
         await last.hover();
         const direct = last.locator(
@@ -162,6 +173,7 @@ export default [
         );
         await t.press(see(t, "[data-sheet-delete]"));
       });
+      await t.step("yes, delete it", () => confirmDelete(t));
     },
   }),
   scenario({
@@ -180,6 +192,7 @@ export default [
         await t.step("the room's threads", () =>
           t.press(see(t, '[data-phone-thread-item="threads"]')),
         );
+      await t.step("all the threads", () => allThreads(t));
       await t.step("another thread", async () => {
         await t.press(
           t.page
@@ -207,6 +220,7 @@ export default [
         await t.step("the room's threads", () =>
           t.press(see(t, '[data-phone-thread-item="threads"]')),
         );
+      await t.step("all the threads", () => allThreads(t));
       const row = t.page
         .locator("[data-inbox-row]:visible")
         .filter({ hasText: /Rodapé/ })
@@ -242,13 +256,29 @@ export default [
         root: "c",
         elements: { c: { type: "Card", props, children }, ...more },
       });
+      const series = (type: string, title: string) => ({
+        type,
+        props: {
+          title,
+          x: "mes",
+          data: labels.map((mes, i) => ({
+            mes,
+            loja: 10 + i * 10,
+            site: 45 - i * 8,
+          })),
+          series: [
+            { field: "loja", label: "Loja" },
+            { field: "site", label: "Site" },
+          ],
+        },
+      });
       await agent("post", {
         room_id: t.world.site,
         thread: t.world.threads.footer,
         text: "Números do mês.",
         card: card(
           { title: "Vendas", subtitle: "Quatro meses" },
-          ["bar", "line", "many"],
+          ["bar", "line", "many", "lines", "columns"],
           {
             bar: {
               type: "Chart",
@@ -278,6 +308,8 @@ export default [
                 ],
               },
             },
+            lines: series("LineChart", "Linhas"),
+            columns: series("BarChart", "Colunas"),
           },
         ),
       });
@@ -314,10 +346,16 @@ export default [
         `/b/${t.world.site}?t=${t.world.threads.footer}`,
         "a thread with cards",
       );
-      await t.step("the charts", () =>
+      await t.step("open the long card", async () => {
+        const fold = t.page
+          .locator('[data-message-fold-toggle][aria-expanded="false"]:visible')
+          .first();
+        if (await fold.count()) await t.press(fold);
+      });
+      await t.step("the charts with series", () =>
         message(t, "Números do mês.")
-          .locator("[data-card-series-chart], [data-card-chart]")
-          .first()
+          .locator("[data-card-series-chart]")
+          .last()
           .scrollIntoViewIfNeeded(),
       );
       await t.step("a value in the chart", async () => {

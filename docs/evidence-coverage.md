@@ -1,0 +1,604 @@
+# What proves each feature
+
+This list has each feature that a person can see in `web/`. It says what covers it on a desktop and on a phone. Before a refactor, find your folders here and look for **none**.
+
+- A name in backticks is a scenario of the before-and-after check (`docs/evidence.md`).
+- "(seen)" means that the script shows the feature but does not operate it.
+- A file name is a script that CI runs on each pull request. It checks its own cases, not the whole feature.
+- **none** means that no automatic check covers it. Check it by hand and say so in the pull request.
+
+Of 324 features, 171 have a check on a desktop, 167 on a phone, and 126 have none.
+
+## `features/account`
+
+| Feature                                        | Desktop           | Phone             |
+| ---------------------------------------------- | ----------------- | ----------------- |
+| Settings page opens with its sections          | `settings`        | `settings`        |
+| Change your name and photo                     | `settings`        | `settings`        |
+| How you sign in: other emails and friends list | `settings` (seen) | `settings` (seen) |
+| Connected AI clients list, disconnect one      | `settings` (seen) | `settings` (seen) |
+| Approve everything switch                      | `settings` (seen) | `settings` (seen) |
+| Notification level                             | `settings` (seen) | `settings` (seen) |
+| Theme choice (system, light, dark)             | `settings` (seen) | `settings` (seen) |
+| Language choice                                | `settings` (seen) | `settings` (seen) |
+| Device lock with Face ID / passkey             | **none**          | **none**          |
+| Sign out                                       | **none**          | **none**          |
+
+## `features/agents`
+
+| Feature                                           | Desktop                                   | Phone                                               |
+| ------------------------------------------------- | ----------------------------------------- | --------------------------------------------------- |
+| Your agents list at the foot of the room sidebar  | `agents` (seen), presence-line-browser.ts | `agents` (seen), presence-line-browser.ts           |
+| List loading skeleton keeps every row in place    | **none**                                  | room-layout-browser.ts                              |
+| Agent status word and week-usage gauge in the row | `agents at the foot` (seen)               | `agents at the foot` (seen), room-layout-browser.ts |
+| Turn an agent on or off in this room              | **none**                                  | **none**                                            |
+| Remove an agent                                   | **none**                                  | room-layout-browser.ts                              |
+| Edit an agent: name, picture, folder              | **none**                                  | **none**                                            |
+| Add an agent from one of your computers           | `agents`                                  | `agents`, room-layout-browser.ts                    |
+| Add an agent by prompt, with the tutorial film    | `agents` (seen)                           | `agents` (seen), room-layout-browser.ts             |
+| Agent start stages and what to do when it fails   | `resume an agent` (seen)                  | `resume an agent` (seen)                            |
+| Agent queue and 'always approve' rules            | **none**                                  | **none**                                            |
+| Setup instructions card in a room with no agent   | room-layout-browser.ts                    | room-layout-browser.ts                              |
+| Agent notices over the chat                       | **none**                                  | **none**                                            |
+
+## `features/application`
+
+| Feature                                                      | Desktop                                              | Phone                                                |
+| ------------------------------------------------------------ | ---------------------------------------------------- | ---------------------------------------------------- |
+| The app shell: rail beside the content, no page overflow     | application-profiles.ts                              | application-profiles.ts                              |
+| Landing at / on a computer: your smart Inbox beside its list | `inbox`, application-browser.ts                      | **none**                                             |
+| Inbox thread list (Pra você)                                 | `inbox`, design-system-inbox-browser.ts              | `inbox`, design-system-inbox-browser.ts              |
+| Open a thread from the Inbox                                 | `inbox`, refs-chips-browser.ts                       | `inbox`, design-system-inbox-browser.ts              |
+| A thread open beside the Inbox list                          | `inbox`, refs-chips-browser.ts                       | **none**                                             |
+| Inbox loads more pages as you scroll, 'Mostrar mais'         | `inbox pages` (seen), design-system-inbox-browser.ts | `inbox pages` (seen), design-system-inbox-browser.ts |
+| Inbox could not load, 'Tentar de novo'                       | design-system-inbox-browser.ts                       | design-system-inbox-browser.ts                       |
+| Inbox zero ('Tudo em dia')                                   | **none**                                             | **none**                                             |
+| Room invites on top of the Inbox                             | `inbox` (seen)                                       | `inbox` (seen)                                       |
+| Keys 1 to 8 open the first rows                              | design-system-inbox-browser.ts                       | **none**                                             |
+| Starred rooms on the rail with their threads on hover        | **none**                                             | **none**                                             |
+| Phone start with nothing saved draws no computer layout      | **none**                                             | phone-slide-browser.ts                               |
+| Page theme and language follow what you chose                | application-profiles.ts                              | application-profiles.ts                              |
+
+## `features/app-navigation`
+
+| Feature                                                                      | Desktop                                       | Phone                             |
+| ---------------------------------------------------------------------------- | --------------------------------------------- | --------------------------------- |
+| Rail with your rooms, click opens one                                        | `rail`, application-browser.ts                | **none**                          |
+| Rail's cube opens the Inbox, also by keyboard                                | application-browser.ts                        | **none**                          |
+| Search dialog opens and closes (Cmd+K)                                       | `search`, application-profiles.ts             | `search`, application-profiles.ts |
+| Search dialog finds rooms, threads, messages, pasted links and recent places | `search`                                      | `search`                          |
+| Direct messages list                                                         | `conversations`                               | `conversations`                   |
+| DM with something new on the rail                                            | **none**                                      | **none**                          |
+| Start a DM or a group (the +)                                                | `new things` (seen)                           | `new things` (seen)               |
+| New thread launcher: pick the room, write, send                              | `new things` (seen), voice-message-browser.ts | `new things` (seen)               |
+| Create a room: name, color, icon, private, organization                      | `new things`                                  | `new things`                      |
+| Edit a room: name, color, icon                                               | **none**                                      | **none**                          |
+| Leave, archive or delete a room                                              | **none**                                      | **none**                          |
+| Room menu                                                                    | `rail`                                        | **none**                          |
+| Folders on the rail: make, rename, color, reorder                            | **none**                                      | **none**                          |
+| Quiet rooms folded into 'Outras salas'                                       | **none**                                      | **none**                          |
+| Star a room and the Favoritos list                                           | **none**                                      | **none**                          |
+| Accept a room invite or a message request                                    | `requests`                                    | `requests`                        |
+| Company rooms: find and join                                                 | **none**                                      | **none**                          |
+| Settings page sidebar and your face on the rail                              | **none**                                      | **none**                          |
+| Guide menu: onboarding again, news, feedback                                 | **none**                                      | **none**                          |
+
+## `features/apps`
+
+| Feature                                                    | Desktop                    | Phone                     |
+| ---------------------------------------------------------- | -------------------------- | ------------------------- |
+| Apps panel: list of connected apps and room apps           | studio-session-browser.ts  | studio-session-browser.ts |
+| Open an app from the panel's list                          | studio-session-browser.ts  | studio-session-browser.ts |
+| 'Allow this app' question before it runs                   | studio-session-browser.ts  | studio-session-browser.ts |
+| Agent-opened app runs, its tool error does not replay      | direct-mcp-browser.ts      | **none**                  |
+| App loses its rights after it navigates away               | inline-app-open-browser.ts | **none**                  |
+| App bar: reload, pin, put in the doc, new tab, full screen | **none**                   | **none**                  |
+| Share a room app, private or public link                   | **none**                   | **none**                  |
+| Connect an app by its address                              | **none**                   | **none**                  |
+| Room apps uploaded as HTML (apps/name.html)                | app-navigation-probe.ts    | **none**                  |
+
+## `features/auth`
+
+| Feature                                                       | Desktop                                   | Phone                                     |
+| ------------------------------------------------------------- | ----------------------------------------- | ----------------------------------------- |
+| Sign-in page                                                  | `other pages` (seen)                      | `other pages` (seen)                      |
+| Sign-in error                                                 | **none**                                  | **none**                                  |
+| Consent page: an AI client asks to connect to your account    | **none**                                  | **none**                                  |
+| Page of a room you are not in: ask to enter, answer an invite | `other pages` (seen), schedule-browser.ts | `other pages` (seen), schedule-browser.ts |
+| Sign-out page                                                 | `other pages` (seen)                      | `other pages` (seen)                      |
+| CLI sign-in done page                                         | **none**                                  | **none**                                  |
+| App connection failed page                                    | **none**                                  | **none**                                  |
+
+## `features/broadcasts`
+
+| Feature                                                | Desktop  | Phone    |
+| ------------------------------------------------------ | -------- | -------- |
+| Write a broadcast: who gets it, message, due day, send | **none** | **none** |
+| Receive a broadcast and mark it done                   | **none** | **none** |
+| Tracking card for the sender: remind, close            | **none** | **none** |
+| See every person's answer                              | **none** | **none** |
+
+## `features/call`
+
+| Feature                                                      | Desktop                         | Phone                           |
+| ------------------------------------------------------------ | ------------------------------- | ------------------------------- |
+| Start or join a call                                         | `call with three people` (seen) | `call with three people` (seen) |
+| Call stage: tiles, screen share, people                      | `call with three people` (seen) | `call with three people` (seen) |
+| Microphone, camera, share and leave controls                 | `call with three people` (seen) | `call with three people` (seen) |
+| Choose microphone and speakers, noise removal, hear yourself | **none**                        | **none**                        |
+| Camera preview with blur and mirror                          | **none**                        | **none**                        |
+| Incoming call card: answer or refuse                         | **none**                        | **none**                        |
+| Call panel that follows you to other rooms                   | **none**                        | **none**                        |
+| Recording consent in a DM's call                             | **none**                        | **none**                        |
+| Hold music while you are alone                               | `call alone` (seen)             | `call alone` (seen)             |
+
+## `features/chat`
+
+| Feature                                                      | Desktop                                              | Phone                                                |
+| ------------------------------------------------------------ | ---------------------------------------------------- | ---------------------------------------------------- |
+| Message list: text, author, time                             | `room`, application-browser.ts                       | `room`, application-profiles.ts                      |
+| A message you send shows at once, then as sent               | `composer draft`, composer-paste-browser.ts          | `composer draft`, composer-paste-browser.ts          |
+| Message not sent: 'Tentar de novo' or 'Apagar'               | voice-message-browser.ts                             | **none**                                             |
+| Unread line over the first new message                       | `room` (seen), thread-first-frame-browser.ts         | `room` (seen), thread-first-frame-browser.ts         |
+| Button to the newest message, with its count                 | `room` (seen), `room`, thread-first-frame-browser.ts | `room` (seen), `room`, thread-first-frame-browser.ts |
+| Button to the next mention of you                            | **none**                                             | **none**                                             |
+| Older messages load above without moving the page            | phone-slide-browser.ts                               | phone-slide-browser.ts                               |
+| Reply to a message (quote)                                   | `message actions`                                    | `message sheet`                                      |
+| React with an emoji                                          | `message actions`, presence-line-browser.ts          | `message sheet`                                      |
+| Hover bar and ⋯ menu of a message                            | `message actions`                                    | **none**                                             |
+| Long-press sheet of a message on a phone                     | **none**                                             | `message sheet`                                      |
+| Copy a message's text or link                                | **none**                                             | **none**                                             |
+| Edit your message in place                                   | `message actions`, refs-chips-browser.ts             | **none**                                             |
+| Delete your message, message history                         | `message actions`                                    | `message sheet`                                      |
+| Start a thread from a message                                | `message actions`                                    | **none**                                             |
+| Long message folds and opens                                 | **none**                                             | studio-session-browser.ts                            |
+| Who has seen it: faces under the last message, list on hover | presence-line-browser.ts                             | presence-line-browser.ts                             |
+| Agent is working on it / stopped notice under a message      | presence-line-browser.ts                             | presence-line-browser.ts                             |
+| File, image, video and audio cards in a message              | `composer attachments`, voice-message-browser.ts     | `composer attachments`, composer-slot-browser.ts     |
+| App card in a message                                        | **none**                                             | **none**                                             |
+| System lines grouped in one line                             | `system lines` (seen)                                | `system lines` (seen)                                |
+| Trace of a question your Claude asked                        | **none**                                             | **none**                                             |
+| Call line in the chat, with join or answer                   | **none**                                             | **none**                                             |
+| Floating day label while you scroll                          | **none**                                             | **none**                                             |
+| Search in the room: words, a person, results                 | `search in the room`                                 | `search in the room`, phone-room-bar-browser.ts      |
+| Row tinted when someone mentions you                         | **none**                                             | **none**                                             |
+| Source of a message ('via Decochat Web')                     | composer-paste-browser.ts                            | composer-paste-browser.ts                            |
+
+## `features/chat-interactive`
+
+| Feature                                          | Desktop                        | Phone                     |
+| ------------------------------------------------ | ------------------------------ | ------------------------- |
+| Choices in a message: pick one, or 'Outro'       | `choices in a run` (seen)      | `choices in a run` (seen) |
+| Card from an agent: fields, buttons, inputs      | `cards`, doc-answer-browser.ts | `cards`                   |
+| Permission request in a message: approve or deny | **none**                       | **none**                  |
+| Poll: vote, see who voted, close it              | `poll`                         | `poll`                    |
+| Charts, tables and numbers in a card             | `cards`                        | `cards`                   |
+| Answer not sent, try again                       | `agent question`               | `agent question`          |
+
+## `features/chat-viewport`
+
+| Feature                                                         | Desktop                        | Phone                          |
+| --------------------------------------------------------------- | ------------------------------ | ------------------------------ |
+| Reading position stays while others write                       | `room`, application-browser.ts | `room`, phone-slide-browser.ts |
+| Your own send, or a scroll to the end, shows the newest message | application-browser.ts         | **none**                       |
+| A thread opens at its first unread message, in the first frame  | thread-first-frame-browser.ts  | thread-first-frame-browser.ts  |
+| A link to a message goes to it and lights it                    | message-link-browser.ts        | message-link-browser.ts        |
+
+## `features/composer`
+
+| Feature                                                       | Desktop                                          | Phone                                            |
+| ------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------ |
+| Write and send a message                                      | `composer draft`, application-browser.ts         | `composer draft`, composer-paste-browser.ts      |
+| Enter sends on a computer, makes a new line on a phone        | `composer draft`, presence-line-browser.ts       | `composer draft`                                 |
+| Drafts are kept per room and thread                           | `composer draft`, application-browser.ts         | `composer draft`, application-browser.ts         |
+| Attach a file with the + menu's picker                        | `composer attachments`, voice-message-browser.ts | `composer attachments`                           |
+| Too many files, or a file too big                             | composer-slot-browser.ts                         | composer-slot-browser.ts                         |
+| Paste an image or text                                        | composer-paste-browser.ts                        | **none**                                         |
+| Drag and drop a file over the room                            | composer-paste-browser.ts                        | **none**                                         |
+| @ list: agents, by name or by their person                    | `composer suggestions`, refs-chips-browser.ts    | `composer suggestions`                           |
+| @ list: people, @room and inviting                            | `composer suggestions`                           | `composer suggestions`                           |
+| Mention drawn as a chip inside the box                        | `composer suggestions`, refs-chips-browser.ts    | `composer suggestions`                           |
+| + menu                                                        | `composer attachments`, voice-message-browser.ts | `composer attachments`, voice-message-browser.ts |
+| Emoji picker and :shortcode: suggestions                      | `composer suggestions`, `emoji picker`           | `composer suggestions`, `emoji picker`           |
+| Reply line over the box                                       | `message actions`                                | `message sheet`                                  |
+| Quote from the doc                                            | **none**                                         | **none**                                         |
+| Your Claude's question or permission: open, answer, close     | `agent question`, composer-slot-browser.ts       | `agent question`, composer-slot-browser.ts       |
+| Several requests at once, review and send all                 | composer-slot-browser.ts                         | composer-slot-browser.ts                         |
+| 'Always approve' as an answer                                 | **none**                                         | **none**                                         |
+| What waits for you over the box: message, review, stuck agent | `composer slot` (seen), composer-slot-browser.ts | `composer slot` (seen), composer-slot-browser.ts |
+| Connection lost and back                                      | `offline`, composer-slot-browser.ts              | `offline`, composer-slot-browser.ts              |
+| Undo after 'Feito'                                            | composer-slot-browser.ts                         | composer-slot-browser.ts                         |
+| Dictate text                                                  | voice-message-browser.ts                         | dictation-browser.ts                             |
+| 'Ana is typing' line                                          | **none**                                         | **none**                                         |
+| Create a poll                                                 | `poll`                                           | `poll`                                           |
+| Long text goes as a .md file                                  | **none**                                         | **none**                                         |
+| Drafts of deleted threads: copy or discard                    | **none**                                         | **none**                                         |
+
+## `features/decisions`
+
+| Feature                                       | Desktop                 | Phone                   |
+| --------------------------------------------- | ----------------------- | ----------------------- |
+| Decision log opens in the doc pane            | application-profiles.ts | application-profiles.ts |
+| Decision rows: who, when, jump to the message | **none**                | **none**                |
+| Delete a decision, with confirmation          | **none**                | **none**                |
+
+## `features/deferred-view`
+
+| Feature                                      | Desktop  | Phone    |
+| -------------------------------------------- | -------- | -------- |
+| Screen that could not load, 'Tentar de novo' | **none** | **none** |
+
+## `features/documents`
+
+| Feature                                       | Desktop                                 | Phone                                      |
+| --------------------------------------------- | --------------------------------------- | ------------------------------------------ |
+| Read the room's or thread's doc               | `tasks and doc`, doc-answer-browser.ts  | `tasks and doc`, phone-room-bar-browser.ts |
+| Edit the doc, two people at once              | `tasks and doc`, application-browser.ts | `tasks and doc`                            |
+| Doc opened for you by your agent              | doc-answer-browser.ts                   | **none**                                   |
+| Copy the doc                                  | **none**                                | **none**                                   |
+| Doc versions: see an old one, restore         | **none**                                | **none**                                   |
+| Unsaved edit is kept and recovered            | **none**                                | **none**                                   |
+| Card inside the doc, read-only                | doc-answer-browser.ts                   | **none**                                   |
+| App inside the doc: ask, cancel, reopen, size | inline-app-open-browser.ts              | **none**                                   |
+| Diagrams and images in the doc                | **none**                                | **none**                                   |
+| Quote the doc in your reply                   | **none**                                | **none**                                   |
+
+## `features/download`
+
+| Feature                                | Desktop  | Phone    |
+| -------------------------------------- | -------- | -------- |
+| Download page for the desktop app      | **none** | **none** |
+| 'Open room links in the app?' question | **none** | **none** |
+
+## `features/feedback`
+
+| Feature                    | Desktop  | Phone    |
+| -------------------------- | -------- | -------- |
+| Send feedback with prints  | **none** | **none** |
+| News of the newest version | **none** | **none** |
+
+## `features/files`
+
+| Feature                   | Desktop                         | Phone                           |
+| ------------------------- | ------------------------------- | ------------------------------- |
+| Files list of the room    | `files`, application-browser.ts | `files`, application-browser.ts |
+| Open a file from the list | `files`, application-browser.ts | `files`, application-browser.ts |
+| Upload a file in the pane | **none**                        | **none**                        |
+| Folders and version count | **none**                        | **none**                        |
+
+## `features/file-viewer`
+
+| Feature                                      | Desktop                         | Phone                           |
+| -------------------------------------------- | ------------------------------- | ------------------------------- |
+| File in full screen, close, Back and Forward | `files`, application-browser.ts | `files`, application-browser.ts |
+| Image viewer with zoom and next image        | `composer attachments` (seen)   | `composer attachments` (seen)   |
+| File beside the chat                         | **none**                        | **none**                        |
+| Rendered or source view of a Markdown file   | `files` (seen)                  | `files` (seen)                  |
+| Pick an older version of a file              | **none**                        | **none**                        |
+| Files of a thread in one row                 | **none**                        | **none**                        |
+
+## `features/forward`
+
+| Feature                          | Desktop                  | Phone    |
+| -------------------------------- | ------------------------ | -------- |
+| Pick messages to forward or copy | `message actions` (seen) | **none** |
+| Choose where to forward          | `message actions` (seen) | **none** |
+
+## `features/home`
+
+| Feature                                        | Desktop  | Phone                                   |
+| ---------------------------------------------- | -------- | --------------------------------------- |
+| Phone bar: Inbox, Salas, DMs, Você             | **none** | `phone tabs`, phone-room-bar-browser.ts |
+| Phone rooms list, tap opens the room's threads | **none** | `phone tabs`, phone-room-bar-browser.ts |
+| Phone DMs list                                 | **none** | `phone tabs`                            |
+| Phone Você tab: notices, agents, settings      | **none** | `phone tabs`                            |
+| Phone home's sticky bar with its list pills    | **none** | application-profiles.ts                 |
+| Phone home search, in place                    | **none** | `phone tabs`                            |
+| Floating + on the phone home                   | **none** | `phone tabs`                            |
+| Home loading skeleton                          | **none** | **none**                                |
+| Archived rooms and DMs, restore                | **none** | **none**                                |
+| First steps with no room: create or connect    | **none** | **none**                                |
+
+## `features/hooks`
+
+| Feature                                                | Desktop  | Phone    |
+| ------------------------------------------------------ | -------- | -------- |
+| Webhooks of a thread: make, name, picture, URL, revoke | **none** | **none** |
+| Bots of a room: add, picture, wake agents, remove      | **none** | **none** |
+| BOT tag by a webhook's name                            | **none** | **none** |
+
+## `features/link-preview`
+
+| Feature             | Desktop  | Phone    |
+| ------------------- | -------- | -------- |
+| Card of a post on X | **none** | **none** |
+
+## `features/list-pills`
+
+| Feature                                            | Desktop                                 | Phone                                   |
+| -------------------------------------------------- | --------------------------------------- | --------------------------------------- |
+| Pills that filter a list                           | `inbox`, design-system-inbox-browser.ts | `inbox`, design-system-inbox-browser.ts |
+| The chosen pill stays after a reload, one per room | design-system-inbox-browser.ts          | design-system-inbox-browser.ts          |
+| Search field and + on top of a list                | **none**                                | `search` (seen)                         |
+
+## `features/navigation`
+
+| Feature                                                | Desktop                         | Phone                           |
+| ------------------------------------------------------ | ------------------------------- | ------------------------------- |
+| Phone pages slide, with a picture of the next page     | **none**                        | phone-slide-browser.ts          |
+| Browser Back and Forward between rooms, threads, files | `inbox`, application-browser.ts | `inbox`, application-browser.ts |
+| ← → buttons in the installed app                       | **none**                        | **none**                        |
+
+## `features/notifications`
+
+| Feature                                               | Desktop  | Phone    |
+| ----------------------------------------------------- | -------- | -------- |
+| Turn on notifications and sound for this device       | **none** | **none** |
+| Offer to turn on notifications                        | **none** | **none** |
+| Tab title, icon dot and app badge with what is unread | **none** | **none** |
+
+## `features/onboarding`
+
+| Feature                                            | Desktop  | Phone    |
+| -------------------------------------------------- | -------- | -------- |
+| First steps: your name and @                       | **none** | **none** |
+| First steps: join your company's rooms or make one | **none** | **none** |
+| Tour of the app                                    | **none** | **none** |
+
+## `features/people`
+
+| Feature                                       | Desktop  | Phone                              |
+| --------------------------------------------- | -------- | ---------------------------------- |
+| People in the room, online or not             | `people` | `people`, presence-line-browser.ts |
+| Invite people by email or link                | `people` | `people`                           |
+| Pending invites: copy, send again, cancel     | **none** | **none**                           |
+| Someone asks to enter: accept or refuse       | **none** | **none**                           |
+| Remove a person from the room                 | **none** | **none**                           |
+| Open the room to your company or organization | **none** | **none**                           |
+| Private room: type its name to invite         | **none** | **none**                           |
+
+## `features/pins`
+
+| Feature                                           | Desktop  | Phone                  |
+| ------------------------------------------------- | -------- | ---------------------- |
+| Pinned items on top of the threads, fold and open | **none** | room-layout-browser.ts |
+| Pin a link                                        | **none** | **none**               |
+| Open, rename or unpin an item                     | **none** | **none**               |
+| Live page pinned in the room                      | **none** | **none**               |
+
+## `features/profile`
+
+| Feature                              | Desktop                                | Phone                                  |
+| ------------------------------------ | -------------------------------------- | -------------------------------------- |
+| Person's card from an avatar or name | `people`, refs-chips-browser.ts        | `people`, refs-chips-browser.ts        |
+| Agent's card: owner, status, usage   | `agents` (seen), refs-chips-browser.ts | `agents` (seen), refs-chips-browser.ts |
+| Send a message from a person's card  | **none**                               | refs-chips-browser.ts                  |
+| Bot's card                           | **none**                               | refs-chips-browser.ts                  |
+| Profile page of a person             | **none**                               | **none**                               |
+| Page of an agent                     | **none**                               | **none**                               |
+| Your title and public page switch    | **none**                               | **none**                               |
+
+## `features/pwa`
+
+| Feature              | Desktop  | Phone    |
+| -------------------- | -------- | -------- |
+| App offer on Android | **none** | **none** |
+
+## `features/reminders`
+
+| Feature                                     | Desktop                 | Phone                   |
+| ------------------------------------------- | ----------------------- | ----------------------- |
+| Reminders list                              | application-profiles.ts | application-profiles.ts |
+| Create, edit, turn off or delete a reminder | **none**                | **none**                |
+
+## `features/rich-text`
+
+| Feature                                       | Desktop                                | Phone                                  |
+| --------------------------------------------- | -------------------------------------- | -------------------------------------- |
+| Bold, lists, links and code in a message      | `room` (seen), application-profiles.ts | `room` (seen), application-profiles.ts |
+| Copy a code block                             | **none**                               | **none**                               |
+| Agent mention as a chip, with its name now    | `room` (seen), refs-chips-browser.ts   | `room` (seen), refs-chips-browser.ts   |
+| Person mention as a chip                      | `room` (seen)                          | `room` (seen)                          |
+| Link to a room, thread or message as one line | **none**                               | **none**                               |
+| Link in a message that opens an app           | studio-session-browser.ts              | studio-session-browser.ts              |
+| Doc table as cards on a phone                 | **none**                               | **none**                               |
+
+## `features/room-cache`
+
+| Feature                                            | Desktop                                         | Phone                                           |
+| -------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------- |
+| Rooms saved on the device open without the network | `offline` (seen), room-cache-upgrade-browser.ts | `offline` (seen), thread-first-frame-browser.ts |
+
+## `features/room-layout`
+
+| Feature                                                | Desktop                                                     | Phone                                       |
+| ------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------- |
+| Chat, sidebar and document side by side                | `room layout` (seen), `side panel`, application-profiles.ts | **none**                                    |
+| Change the width of the document pane                  | room-layout-browser.ts                                      | **none**                                    |
+| On a phone a pane takes the chat's place, Back returns | **none**                                                    | `phone room bar`, room-layout-browser.ts    |
+| Escape order: form, dialog, then the pane              | **none**                                                    | room-layout-browser.ts                      |
+| Chat and composer keep room on a short screen          | **none**                                                    | application-profiles.ts                     |
+| Threads bar: close, peek and pin                       | **none**                                                    | **none**                                    |
+| Threads list as a phone page                           | **none**                                                    | `phone room bar`, phone-room-bar-browser.ts |
+
+## `features/rooms`
+
+| Feature                                           | Desktop                 | Phone                   |
+| ------------------------------------------------- | ----------------------- | ----------------------- |
+| Room's picture with its number and news dot       | `rail` (seen)           | **none**                |
+| Suggestion to give a new room an icon             | application-profiles.ts | application-profiles.ts |
+| Choose a room icon: ideas, upload, ask your agent | **none**                | **none**                |
+| Green mark of a call on a room                    | **none**                | **none**                |
+
+## `features/room-shell`
+
+| Feature                                                 | Desktop                                | Phone                                       |
+| ------------------------------------------------------- | -------------------------------------- | ------------------------------------------- |
+| Top bar names the room and the thread                   | `room` (seen), application-profiles.ts | `room` (seen), application-profiles.ts      |
+| Rename a thread in the bar                              | **none**                               | `thread menu`                               |
+| Phone bar in a room: Inbox, Threads, Chat, Doc, Mais    | phone-room-bar-browser.ts              | `phone room bar`, phone-room-bar-browser.ts |
+| Phone 'Mais' sheet with the other panes                 | **none**                               | `phone room bar`, phone-room-bar-browser.ts |
+| Phone ← and title                                       | **none**                               | `phone room bar`, phone-room-bar-browser.ts |
+| Phone ⋮: copy link, status, rename, delete, call        | **none**                               | `phone room bar`, composer-slot-browser.ts  |
+| Side panel with tabs: open, switch, close               | `side panel`, application-profiles.ts  | **none**                                    |
+| Side panel full screen and hidden-tabs menu             | **none**                               | **none**                                    |
+| Line that says a reply came while a pane hides the chat | **none**                               | **none**                                    |
+| Room loading skeleton with nothing moving               | **none**                               | **none**                                    |
+| No access, stalled or gone: says so and tries again     | application-browser.ts                 | application-browser.ts                      |
+| Archived room: read only, restore                       | **none**                               | **none**                                    |
+| Private room mark and call button in the bar            | **none**                               | **none**                                    |
+
+## `features/room-sidebar`
+
+| Feature                                           | Desktop                                               | Phone                                                 |
+| ------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------- |
+| Room's thread list, click opens a thread          | `thread`, application-browser.ts                      | `thread`, phone-room-bar-browser.ts                   |
+| One mark at a row's end: @, number, tasks or ✓    | `ends of rows` (seen), design-system-inbox-browser.ts | `ends of rows` (seen), design-system-inbox-browser.ts |
+| Row says why it waits on you                      | design-system-inbox-browser.ts                        | room-layout-browser.ts                                |
+| Thread row menu: link, rename, read, done, delete | `thread menu`, design-system-inbox-browser.ts         | `thread menu`, design-system-inbox-browser.ts         |
+| Rename a thread in a dialog                       | `thread menu`                                         | `thread menu`                                         |
+| Change a thread's status                          | **none**                                              | **none**                                              |
+| Search in the sidebar                             | **none**                                              | **none**                                              |
+| Thread cards under a message                      | `room` (seen)                                         | `room` (seen)                                         |
+| New thread button of a room                       | voice-message-browser.ts                              | **none**                                              |
+| Copy the room's or thread's link, open webhooks   | composer-slot-browser.ts                              | **none**                                              |
+| Team: a person's agents in one chip               | **none**                                              | **none**                                              |
+| Thread suggested by the chat                      | **none**                                              | **none**                                              |
+
+## `features/sandboxes`
+
+| Feature                                  | Desktop  | Phone    |
+| ---------------------------------------- | -------- | -------- |
+| Cloud agents: keys, room, start and stop | **none** | **none** |
+| Terminal of a cloud agent                | **none** | **none** |
+
+## `features/schedule`
+
+| Feature                                              | Desktop                                                         | Phone                                                           |
+| ---------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------- |
+| Schedule a message at a ready-made time              | `scheduled message`, schedule-browser.ts                        | `scheduled message`, schedule-browser.ts                        |
+| Choose the day and hour                              | `scheduled message`, `date and time field`, schedule-browser.ts | `scheduled message`, `date and time field`, schedule-browser.ts |
+| Scheduled list: edit, change time, cancel, send now  | `scheduled message`, schedule-browser.ts                        | `scheduled message`, schedule-browser.ts                        |
+| It goes at its time with the page closed             | schedule-browser.ts                                             | **none**                                                        |
+| Scheduled message not sent because you left the room | schedule-browser.ts                                             | schedule-browser.ts                                             |
+
+## `features/smart-inbox`
+
+| Feature                                               | Desktop                         | Phone                    |
+| ----------------------------------------------------- | ------------------------------- | ------------------------ |
+| Day summary from chat: needs you, looks done, stopped | **none**                        | **none**                 |
+| Conclude, snooze or dismiss from the summary          | **none**                        | **none**                 |
+| Triage, one item at a time, with keys                 | `triage` (seen)                 | `triage` (seen)          |
+| Reply inside the triage                               | **none**                        | **none**                 |
+| Undo for 5 seconds                                    | **none**                        | **none**                 |
+| Sidebar of the Inbox: pills, search, DMs              | `inbox`, application-browser.ts | **none**                 |
+| 'Turn on your agent' in the composer's place          | composer-slot-browser.ts        | composer-slot-browser.ts |
+| Your agents and the week's usage                      | **none**                        | **none**                 |
+| chat pinned on top of the list                        | **none**                        | **none**                 |
+
+## `features/snackbar`
+
+| Feature                       | Desktop                                           | Phone                                             |
+| ----------------------------- | ------------------------------------------------- | ------------------------------------------------- |
+| Notices of errors and results | `agent question` (seen), composer-slot-browser.ts | `agent question` (seen), composer-slot-browser.ts |
+
+## `features/state`
+
+| Feature                                | Desktop                                       | Phone                                         |
+| -------------------------------------- | --------------------------------------------- | --------------------------------------------- |
+| One count and one read mark everywhere | `room` (seen), design-system-inbox-browser.ts | `room` (seen), design-system-inbox-browser.ts |
+
+## `features/tasks`
+
+| Feature                                       | Desktop                     | Phone                       |
+| --------------------------------------------- | --------------------------- | --------------------------- |
+| Tasks of a thread: add, check, rename, delete | `tasks and doc`             | `tasks and doc`             |
+| Owner and due day of a task                   | **none**                    | **none**                    |
+| Who is doing a task now                       | `a task in progress` (seen) | `a task in progress` (seen) |
+
+## `features/user-center`
+
+| Feature                                          | Desktop                                     | Phone                                       |
+| ------------------------------------------------ | ------------------------------------------- | ------------------------------------------- |
+| New version row: update, or read what's new      | `update row` (seen), room-layout-browser.ts | `update row` (seen), room-layout-browser.ts |
+| 'What's new' dialog                              | room-layout-browser.ts                      | room-layout-browser.ts                      |
+| Notices box: offers and questions of your agents | **none**                                    | **none**                                    |
+| Offer of the desktop app                         | **none**                                    | **none**                                    |
+
+## `features/voice`
+
+| Feature                                               | Desktop                                      | Phone                                        |
+| ----------------------------------------------------- | -------------------------------------------- | -------------------------------------------- |
+| Record a voice message, pause, listen, send           | `voice message`, voice-message-browser.ts    | `voice message`, voice-message-browser.ts    |
+| Hold to record: let go sends, left cancels, up locks  | **none**                                     | voice-message-browser.ts                     |
+| Listen to a voice message, speed, transcript          | `voice bar` (seen), voice-message-browser.ts | `voice bar` (seen), voice-message-browser.ts |
+| No microphone, failed upload, leaving while recording | voice-message-browser.ts                     | **none**                                     |
+
+## `features/waits`
+
+| Feature                                        | Desktop                                       | Phone                                         |
+| ---------------------------------------------- | --------------------------------------------- | --------------------------------------------- |
+| Red number, @ or dot on rooms, threads and DMs | `room` (seen), design-system-inbox-browser.ts | `room` (seen), design-system-inbox-browser.ts |
+
+## `features/welcome`
+
+| Feature                               | Desktop  | Phone    |
+| ------------------------------------- | -------- | -------- |
+| Welcome conversation for a new person | **none** | **none** |
+| Pick your AI and copy its prompt      | **none** | **none** |
+| 'Your room is ready' dialog           | **none** | **none** |
+| Welcome row in the Inbox              | **none** | **none** |
+
+## `lib/studio`
+
+| Feature                                                                    | Desktop                                     | Phone                                      |
+| -------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------ |
+| Buttons, badges, cards, fields, checkbox, switch, radio, select, tabs      | `story …` (seen), design-system-browser.ts  | `story …` (seen), design-system-browser.ts |
+| Dialog: focus stays in, Escape closes, page does not scroll                | `story …` (seen), design-system-browser.ts  | `story …` (seen)                           |
+| Sheet from the side                                                        | `story …` (seen)                            | `story …` (seen), design-system-browser.ts |
+| Drawer from the bottom on a phone                                          | `story …` (seen)                            | `story …` (seen), refs-chips-browser.ts    |
+| Dropdown menu, popover, tooltip                                            | `story …` (seen), composer-paste-browser.ts | `story …` (seen)                           |
+| Alert dialog to confirm                                                    | `story …` (seen)                            | `story …` (seen), room-layout-browser.ts   |
+| Icons and spinner                                                          | `story …` (seen)                            | `story …` (seen)                           |
+| Parts that only the stories use (table, sidebar, pagination, accordion...) | `story …` (seen)                            | `story …` (seen)                           |
+
+## `lib/components`
+
+| Feature                                | Desktop                                    | Phone                                      |
+| -------------------------------------- | ------------------------------------------ | ------------------------------------------ |
+| Avatar of a person, an agent or a room | `gallery` (seen), refs-chips-browser.ts    | `gallery` (seen)                           |
+| Stack of faces with +N                 | `gallery` (seen)                           | `gallery` (seen)                           |
+| Confirm dialog                         | **none**                                   | room-layout-browser.ts                     |
+| Empty, loading and error blocks        | `gallery` (seen), design-system-browser.ts | `gallery` (seen), design-system-browser.ts |
+| Field with label, hint and error       | `gallery` (seen), design-system-browser.ts | `gallery` (seen), design-system-browser.ts |
+| Hover card and tap tooltip             | `gallery` (seen)                           | `gallery` (seen)                           |
+| Picture picker with drop               | **none**                                   | **none**                                   |
+| List you sort by dragging              | **none**                                   | **none**                                   |
+
+## `lib/ui`
+
+| Feature | Desktop                 | Phone                   |
+| ------- | ----------------------- | ----------------------- |
+| Heading | application-profiles.ts | application-profiles.ts |
+
+## `web/app-document`
+
+| Feature                                            | Desktop                 | Phone    |
+| -------------------------------------------------- | ----------------------- | -------- |
+| Frame that keeps an app's page apart from the chat | app-document-browser.ts | **none** |
+
+## `web/service-worker`
+
+| Feature                                     | Desktop  | Phone    |
+| ------------------------------------------- | -------- | -------- |
+| System notification, click opens the thread | **none** | **none** |
+| Dot on the installed app's icon             | **none** | **none** |
+
+## `web/dev`
+
+| Feature                        | Desktop                                             | Phone                                               |
+| ------------------------------ | --------------------------------------------------- | --------------------------------------------------- |
+| Component gallery page         | `gallery fixtures` (seen), design-system-browser.ts | `gallery fixtures` (seen), design-system-browser.ts |
+| Fixtures that CI opens         | `gallery fixtures` (seen), room-layout-browser.ts   | `gallery fixtures` (seen), room-layout-browser.ts   |
+| Fixtures that CI does not open | **none**                                            | **none**                                            |
+| Studio stories                 | **none**                                            | **none**                                            |

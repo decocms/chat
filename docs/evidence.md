@@ -1,0 +1,82 @@
+# Before and after
+
+This check compares two builds of the web app: the base and the head. It runs the same scripts on both and reports each difference. Use it for a large refactor that must not change the screens. It runs on demand in GitHub CI. No pull request waits for it.
+
+## Run it
+
+1. Push the branch.
+2. Start the run: `gh workflow run ci.yml -R decocms/chat --ref main -f evidence_head=<branch>`
+3. Open the run. The summary page has the result. The artifact `evidence-report` has `evidence.html`, one page with the pictures.
+4. Put the link of the run and the summary in the pull request.
+
+The run is green only when all the scripts are complete, stable and equal. The base is the commit where the branch left `main`.
+
+| Input                   | Use                                                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------------------------------- |
+| `evidence_base`         | Compare with another branch or commit                                                                |
+| `evidence_only`         | Run only the scenarios that have this text in the name. The report then says that it is not complete |
+| `evidence_pictures=all` | Keep the picture of each step, not only of the differences                                           |
+| `evidence_seed`         | Put a known fault in the head, to prove that the check can fail                                      |
+
+## What it compares
+
+Each scenario runs in four profiles: desktop light, desktop dark, phone light and phone dark. The desktop is 1280 × 800. The phone is 390 × 844 with touch. Light uses Portuguese, dark uses English.
+
+After each step the check compares:
+
+- The picture of the screen, pixel by pixel.
+- The accessible tree: role, name and state.
+- The element that has the focus.
+- The network requests and the socket messages.
+- The console errors.
+- The layout shift.
+
+The check also compares the size of the JavaScript and CSS, the time of common interactions, and the nodes and listeners that stay after them.
+
+Each scenario gets a new local Worker and a new browser. The data, the clock, the time zone, the random numbers and the fonts are the same on both sides. Animations use reduced motion.
+
+## Read the result
+
+| Result    | Meaning                                                                        |
+| --------- | ------------------------------------------------------------------------------ |
+| equal     | All the steps are the same on both sides                                       |
+| different | No repeat of the head agrees with a repeat of the base                         |
+| unstable  | The same build does not agree with itself. This proves nothing                 |
+| broken    | The script stops at the same step on both sides. The later steps prove nothing |
+
+The report also lists the changed lines that ran, for the phone and for the desktop. A changed line that did not run has no evidence. Add a scenario for it, or say it in the pull request.
+
+A difference can be correct. If you want the change, say so in the pull request, next to the picture.
+
+## Proof that it can fail
+
+`scripts/evidence/regressions.ts` has the known faults. Each run with `evidence_seed` must be red, except that `slow` must be red in the timing part:
+
+| `evidence_seed` | Fault                                       |
+| --------------- | ------------------------------------------- |
+| `shift`         | An element moves 2 px                       |
+| `label`         | An `aria-label` is lost                     |
+| `focus`         | The focus does not come back after a dialog |
+| `handler`       | An event handler does not run               |
+| `constant`      | A reactive value does not change            |
+| `slow`          | An interaction does more work               |
+
+If you change the comparison, run `main` against `main` two times and run each fault again.
+
+## Not covered
+
+- Safari, Firefox and real phones. The browser is Chromium. There is no phone keyboard, notch or haptic feedback.
+- The movement of animations. Only the state after the movement is compared.
+- Real calls, microphones, cameras, push notifications, the service worker and the desktop app.
+- Real agents, Google sign-in, email and other outside services.
+- Work that a Durable Object alarm does later, such as a scheduled message. The Worker clock is in the future.
+- Slow networks, very long rooms and hours of use.
+
+`docs/evidence-coverage.md` lists each feature and what covers it.
+
+## Add a scenario
+
+1. Add it to a file in `scripts/evidence/scenarios/`. Use `t.step(name, action)` for each step that the check must record.
+2. Give a step an end that you can see, such as `arrives(t, text)`. Do not use a fixed wait.
+3. Run it alone against `main`: `-f evidence_head=main -f evidence_only=<name>`. It must be equal.
+4. Update `docs/evidence-coverage.md`.

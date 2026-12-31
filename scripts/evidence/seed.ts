@@ -140,8 +140,10 @@ export async function seed(build: string, state: string) {
     // Yesterday: threads, a doc, files.
     await at(DAY + 2 * HOUR);
     const agent = await ana.agent();
-    await agent("read_room", { room_id: site });
+    // The first call makes the agent known; it is off in each room until its person turns it on.
+    await agent("read_room", { room_id: site }).catch(() => {});
     await agent.switchOn(site);
+    await agent("read_room", { room_id: site });
     await agent("update_doc", { room_id: site, markdown: PLAN });
     const plan = await ana.say(
       site,
@@ -226,7 +228,8 @@ export async function seed(build: string, state: string) {
       room_id: site,
       name: "resumo-diario",
       text: "Todo dia às 9h: escreva o resumo de ontem.",
-    });
+      // No model answers here, so the reminder is saved but never says when it runs.
+    }).catch(() => {});
     await agent("log_decision", {
       room_id: site,
       text: "O plano anual custa R$ 990.",

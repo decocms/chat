@@ -24,6 +24,8 @@ export type Finding = {
   before: string;
   after: string;
   pixels?: PixelDifference;
+  /** The first two repeats that differ: what the report shows. */
+  shown: [before: number, after: number];
 };
 
 const outcome = (step: StepRecord) => step.error ?? "done";
@@ -67,13 +69,16 @@ export function compareRecordings(
     a: T[],
     b: T[],
     equal: (x: T, y: T) => boolean,
-  ): Finding["verdict"] | null => {
-    if (a.every((x) => b.every((y) => equal(x, y)))) return null;
-    // No repeat of the head ever looked like a repeat of the base.
-    return a.some((x) => b.some((y) => equal(x, y))) ? "unstable" : "different";
+  ): Pick<Finding, "verdict" | "shown"> | null => {
+    let shown: Finding["shown"] | undefined,
+      agree = false;
+    for (const [i, x] of a.entries())
+      for (const [j, y] of b.entries())
+        if (equal(x, y)) agree = true;
+        else shown ??= [i, j];
+    // Different: no repeat of the head ever looked like a repeat of the base.
+    return shown ? { verdict: agree ? "unstable" : "different", shown } : null;
   };
-  const first = before[0]!,
-    last = after[0]!;
   const steps = Math.min(
     ...before.map((r) => r.steps.length),
     ...after.map((r) => r.steps.length),
@@ -82,33 +87,38 @@ export function compareRecordings(
     for (const channel of CHANNELS) {
       const a = before.map((r) => r.steps[index]!),
         b = after.map((r) => r.steps[index]!),
-        verdict = judge(a, b, (x, y) => same(x, y, channel));
-      if (!verdict) continue;
+        judged = judge(a, b, (x, y) => same(x, y, channel));
+      if (!judged) continue;
+      const was = a[judged.shown[0]]!,
+        is = b[judged.shown[1]]!;
       const pixels =
-        channel === "pixels" && a[0]!.picture && b[0]!.picture
-          ? comparePixels(a[0]!.picture, b[0]!.picture)
+        channel === "pixels" && was.picture && is.picture
+          ? comparePixels(was.picture, is.picture)
           : null;
       findings.push({
-        step: a[0]!.name,
+        step: was.name,
         index,
         channel,
-        verdict,
-        before: text(a[0]!, channel),
-        after: text(b[0]!, channel),
+        ...judged,
+        before: text(was, channel),
+        after: text(is, channel),
         ...(pixels ? { pixels } : {}),
       });
     }
   const names = (r: Recording) => r.steps.map((step) => step.name).join("\n");
   const order = judge(before, after, (x, y) => names(x) === names(y));
-  if (order)
+  if (order) {
+    const first = before[order.shown[0]]!,
+      last = after[order.shown[1]]!;
     findings.push({
       step: "(all)",
       index: steps - 1,
       channel: "steps",
-      verdict: order,
+      ...order,
       before: `${first.steps.length} steps, the last: ${first.steps.at(-1)?.name}`,
       after: `${last.steps.length} steps, the last: ${last.steps.at(-1)?.name}`,
     });
+  }
   const reads = judge(
     before,
     after,
@@ -119,9 +129,9 @@ export function compareRecordings(
       step: "(all)",
       index: steps - 1,
       channel: "reads",
-      verdict: reads,
-      before: first.reads.join("\n"),
-      after: last.reads.join("\n"),
+      ...reads,
+      before: before[reads.shown[0]]!.reads.join("\n"),
+      after: after[reads.shown[1]]!.reads.join("\n"),
     });
   return findings;
 }

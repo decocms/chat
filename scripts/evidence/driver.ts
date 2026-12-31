@@ -88,7 +88,10 @@ export type Driver = {
   press(target: Locator): Promise<void>;
 };
 
-const REST_MS = 250;
+/** No change, request or frame for this long: the page rests. A new page and another person's action take longer,
+ *  because the page and the server do more after the first answer (a read mark, a list that loads behind). */
+const REST_MS = 400;
+const LONG_REST_MS = 1500;
 const REST_LIMIT_MS = 9000;
 const ACTION_MS = 12_000;
 /** Heartbeats and measurements: their number depends on the time, not on what the person does. */
@@ -328,31 +331,51 @@ function describeFocus() {
 function describeRequest(request: Request, clean: (text: string) => string) {
   const url = new URL(request.url());
   if (url.origin !== ORIGIN)
-    return { write: false, text: `outside ${url.host}${url.pathname}` };
-  if (NOT_COMPARED.test(url.pathname)) return null;
+    return [{ write: false, text: `outside ${url.host}${url.pathname}` }];
+  if (NOT_COMPARED.test(url.pathname)) return [];
   const path = clean(url.pathname + url.search),
     body = request.postData() ?? "";
-  if (request.method() === "GET") return { write: false, text: `GET ${path}` };
+  if (request.method() === "GET")
+    return [{ write: false, text: `GET ${path}` }];
   if (url.pathname === "/api/rpc") {
     try {
-      const call = JSON.parse(body) as { method?: string };
-      if (call.method && RPC_READS.has(call.method))
-        return { write: false, text: `rpc ${call.method}` };
+      // Which calls share a request depends on the time, so each call counts alone.
+      return (
+        [JSON.parse(body)].flat() as {
+          method: string;
+          params?: { command?: { t?: string } };
+        }[]
+      ).map(({ method, params }) => {
+        const command = params?.command?.t ?? "";
+        return RPC_READS.has(method)
+          ? { write: false, text: `rpc ${method}` }
+          : command.startsWith("typing.")
+            ? { write: false, text: `rpc ${command}` }
+            : {
+                write: true,
+                text: `rpc ${method} ${clean(JSON.stringify(params))}`,
+              };
+      });
     } catch {
       // A body that is not JSON is compared as it is.
     }
   }
+  // Sent when a section stays on the screen for a second: a part of the scenario, not of one step.
+  if (url.pathname === "/api/me/settings-usage")
+    return [{ write: false, text: `usage ${clean(body)}` }];
   const type = request.headers()["content-type"] ?? "";
-  return {
-    write: true,
-    text: `${request.method()} ${path} ${
-      /json|text|urlencoded/.test(type)
-        ? clean(body)
-            // JSON-RPC ids count the calls of the tab, reads too.
-            .replace(/"id":(?:\d+|"r-\d+")/, '"id":0')
-        : `(${body.length ? type : "empty"})`
-    }`,
-  };
+  return [
+    {
+      write: true,
+      text: `${request.method()} ${path} ${
+        /json|text|urlencoded/.test(type)
+          ? clean(body)
+              // JSON-RPC ids count the calls of the tab, reads too.
+              .replace(/"id":(?:\d+|"r-\d+")/, '"id":0')
+          : `(${body.length ? type : "empty"})`
+      }`,
+    },
+  ];
 }
 
 /** A browser for one build. Both builds have the same address in it. */
@@ -364,6 +387,9 @@ export function launchBrowser(port?: number) {
         ? [`--host-resolver-rules=MAP 127.0.0.1:8797 127.0.0.1:${port}`]
         : []),
       "--disable-gpu",
+      // Each frame is drawn whole and by one thread, so a rounded corner has the same pixels in each run.
+      "--disable-partial-raster",
+      "--num-raster-threads=1",
       "--disable-lcd-text",
       "--font-render-hinting=none",
       "--force-color-profile=srgb",
@@ -464,10 +490,9 @@ export async function record(options: {
         return;
       waiting++;
       lastRequest = performance.now();
-      const described = describeRequest(request, clean);
-      if (!described) return;
-      if (described.write) writes.push(described.text);
-      else reads.add(described.text);
+      for (const { write, text } of describeRequest(request, clean))
+        if (write) writes.push(text);
+        else reads.add(text);
     });
     const finished = () => {
       waiting = Math.max(0, waiting - 1);
@@ -486,7 +511,9 @@ export async function record(options: {
       if (
         (message.type() === "error" || message.type() === "warning") &&
         // The responses above say this, with the method.
-        !message.text().startsWith("Failed to load resource")
+        !message.text().startsWith("Failed to load resource") &&
+        // The software GPU of the runner speaks of its own speed.
+        !message.text().includes("GL Driver Message")
       )
         messages.push(
           `${message.type()}: ${clean(message.text()).slice(0, 400)}`,
@@ -499,13 +526,14 @@ export async function record(options: {
     if (options.withCoverage)
       await page.coverage.startJSCoverage({ resetOnNavigation: false });
 
+    let quiet = REST_MS;
     const rest = async () => {
       const until = performance.now() + REST_LIMIT_MS;
       while (performance.now() < until) {
         if (
           waiting === 0 &&
-          performance.now() - lastRequest > REST_MS &&
-          (await page.evaluate(pageRests, REST_MS).catch(() => false))
+          performance.now() - lastRequest > quiet &&
+          (await page.evaluate(pageRests, quiet).catch(() => false))
         )
           return false;
         await Bun.sleep(40);
@@ -526,6 +554,7 @@ export async function record(options: {
       steps.push(entry);
       writes = entry.writes;
       messages = entry.console;
+      quiet = REST_MS;
       try {
         await action();
       } catch (error) {
@@ -564,11 +593,15 @@ export async function record(options: {
       world,
       as: (who) => {
         if (!server) throw new Error("A gallery scenario has no people");
+        quiet = LONG_REST_MS;
         return person(server.port, who);
       },
       step,
       open: (path, name = `open ${clean(path)}`) =>
-        step(name, () => page.goto(ORIGIN + path)),
+        step(name, () => {
+          if (server) quiet = LONG_REST_MS;
+          return page.goto(ORIGIN + path);
+        }),
       press: async (target) => {
         await (profile.phone ? target.tap() : target.click());
       },

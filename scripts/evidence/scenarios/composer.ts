@@ -65,12 +65,13 @@ export default [
       await t.step("# with a name", () => type("Loj"));
       await t.step("pick the room", () => t.press(options(t).first()));
       await t.step(": opens the emoji", async () => {
-        await type(" :fest");
+        await type(" :hea");
         await options(t).first().waitFor();
       });
       await t.step("another emoji word", async () => {
-        for (let i = 0; i < 4; i++) await t.page.keyboard.press("Backspace");
-        await type("cor");
+        for (let i = 0; i < 3; i++) await t.page.keyboard.press("Backspace");
+        await type("roc");
+        await options(t).first().waitFor();
       });
       await t.step("pick the emoji", () => t.press(options(t).first()));
       await t.step("Escape closes the list", async () => {
@@ -93,9 +94,11 @@ export default [
         ...files: { name: string; mimeType: string; buffer: Buffer }[]
       ) => {
         await plus(t);
-        const chooser = t.page.waitForEvent("filechooser");
-        await t.press(menuItem(t, "Anexar arquivo", "Attach"));
-        await (await chooser).setFiles(files);
+        const [chooser] = await Promise.all([
+          t.page.waitForEvent("filechooser"),
+          t.press(menuItem(t, "Anexar arquivo", "Attach")),
+        ]);
+        await chooser.setFiles(files);
       };
       const image = (name: string, color: [number, number, number]) => ({
         name,
@@ -114,7 +117,12 @@ export default [
           count,
         );
       await t.step("the + menu", () => plus(t));
-      await t.step("close the menu", () => t.page.keyboard.press("Escape"));
+      // A phone has no Escape key: there a tap outside closes the menu.
+      await t.step("close the menu", () =>
+        t.phone
+          ? t.page.touchscreen.tap(330, 110)
+          : t.page.keyboard.press("Escape"),
+      );
       await t.step("add a picture and a text", async () => {
         await attach(image("azul.png", [60, 90, 200]), {
           name: "lista.txt",
@@ -211,7 +219,7 @@ export default [
       });
       await t.step("pick", async () => {
         await see(t, "[data-emoji-picker] input").fill("festa");
-        await t.press(see(t, "[data-emoji-pick]"));
+        await t.press(see(t, "[data-emoji-picker] [data-emoji]"));
       });
     },
   }),
@@ -280,6 +288,15 @@ export default [
     ],
     async run(t) {
       const { site, threads } = t.world;
+      const agent = await t.as("ana").agent();
+      await agent("read_room", { room_id: site });
+      await agent("post", {
+        room_id: site,
+        thread: threads.search,
+        text: "❓ Seu Claude pergunta · **Texto**\nQual texto fica na busca vazia?",
+        choices: ["Nada encontrado", "Tente outra palavra", "Nenhum texto"],
+        model: "Claude",
+      });
       await t.open(`/b/${site}?t=${threads.search}`, "a question that waits");
       await t.step("open the question", async () => {
         const option = t.page.locator("[data-ask-option]:visible");
@@ -327,12 +344,18 @@ export default [
       });
       await t.step("the connection comes back", async () => {
         await context.setOffline(false);
+        await t.page
+          .getByText(/^(Sem conexão|No connection)$/)
+          .first()
+          .waitFor({ state: "hidden", timeout: 25_000 });
+      });
+      await t.step("send it again", async () => {
+        const retry = t.page.locator("[data-outgoing-retry]:visible");
+        if (await retry.count()) await t.press(retry.first());
         await t.page.waitForFunction(
           () =>
             !document.querySelector("[data-outgoing]") &&
             /Escrita sem conexão/.test(document.body.innerText),
-          undefined,
-          { timeout: 25_000 },
         );
       });
     },
