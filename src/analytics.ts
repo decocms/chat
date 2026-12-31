@@ -154,7 +154,7 @@ const num = (v: unknown) => Number(v) || 0;
 const WEEK_MS = 7 * DAY_MS;
 
 const BRT = 3 * 3600_000; // São Paulo, no DST since 2019
-export const RETENTION_WEEKS = 10;
+const RETENTION_WEEKS = 10;
 
 export type ActiveDay = { user: string; d: number; ts: number };
 
@@ -182,15 +182,20 @@ export async function activeDays(env: Pick<Env, "DB">, since: number, end: numbe
 
 /** Week-over-week return plus signup cohorts (last 6 weeks): % of each cohort active 1–4 weeks after signing up.
  *  person: SQL over a column that keeps only some people (src/reports.ts personFilter); everyone by default.
- *  active: activeDays from RETENTION_WEEKS ago or earlier, when the caller already read it. */
-export async function retention(env: Pick<Env, "DB">, person: (column: string) => string = () => "1", now = Date.now(), active?: ActiveDay[]) {
+ *  known: the active days of the last 6 weeks or more and the accounts of the last 6 weeks, when the caller has them
+ *  (the same `user` and `email` for one person, not always an e-mail). */
+export async function retention(env: Pick<Env, "DB">, person: (column: string) => string = () => "1", now = Date.now(), known?: { active: ActiveDay[]; signups: { email: string; created_at: number }[] }) {
   const since = now - RETENTION_WEEKS * WEEK_MS;
-  const signups = await readD1(() =>
-    env.DB.prepare(`SELECT email, created_at FROM users WHERE created_at >= ? AND ${person("email")}`).bind(now - 6 * WEEK_MS).all<{ email: string; created_at: number }>(),
-  );
+  const signups =
+    known?.signups ??
+    (
+      await readD1(() =>
+        env.DB.prepare(`SELECT email, created_at FROM users WHERE created_at >= ? AND ${person("email")}`).bind(now - 6 * WEEK_MS).all<{ email: string; created_at: number }>(),
+      )
+    ).results;
   // A person's UTC day counts once, at its first event.
   const firsts = new Map<string, { user: string; ts: number }>();
-  for (const { user, ts } of active ?? (await activeDays(env, since, now + 1, person))) {
+  for (const { user, ts } of known?.active ?? (await activeDays(env, since, now + 1, person))) {
     const key = `${Math.floor(ts / DAY_MS)}|${user}`;
     const first = firsts.get(key);
     if (!first || ts < first.ts) firsts.set(key, { user, ts });
@@ -202,7 +207,7 @@ export async function retention(env: Pick<Env, "DB">, person: (column: string) =
   const back = [...lastWeek].filter((u) => thisWeek.has(u)).length;
   const cohorts = Array.from({ length: 6 }, (_, i) => {
     const start = now - (6 - i) * WEEK_MS;
-    const members = signups.results.filter((u) => u.created_at >= start && u.created_at < start + WEEK_MS).map((u) => u.email);
+    const members = signups.filter((u) => u.created_at >= start && u.created_at < start + WEEK_MS).map((u) => u.email);
     const weeks = [1, 2, 3, 4].map((w) => {
       const from = start + w * WEEK_MS;
       if (from >= now) return null; // that week hasn't happened yet

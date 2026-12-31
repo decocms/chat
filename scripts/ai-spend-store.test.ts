@@ -216,6 +216,54 @@ describe("sharedReport", () => {
     });
   });
 
+  test("nothing stored and a slow holder: the others wait or fail, and never compute at the same time", async () => {
+    const raw = seeded();
+    const db = d1(raw);
+    // An isolate holds the lease and is still working.
+    raw.run(`INSERT INTO report_state (k, lease) VALUES ('slow', ?)`, [
+      Date.now() + 60_000,
+    ]);
+    let runs = 0;
+    const ask = () =>
+      sharedReport(
+        db,
+        "slow",
+        async () => ++runs,
+        () => 600_000,
+        { sleep: () => Promise.resolve() },
+      );
+    await expect(ask()).rejects.toThrow("still being computed");
+    expect(runs).toBe(0);
+    // It is gone: its lease ends, and one of the others computes.
+    raw.run(`UPDATE report_state SET lease = ?`, [Date.now() - 1]);
+    expect(await Promise.all([ask(), ask(), ask()])).toEqual([1, 1, 1]);
+  });
+
+  test("a holder that fails: one of the calls that wait computes", async () => {
+    const db = d1(seeded());
+    let runs = 0;
+    const compute = async () => {
+      await new Promise((r) => setTimeout(r, 5));
+      if (++runs === 1) throw new Error("boom");
+      return runs;
+    };
+    const got = await Promise.allSettled(
+      Array.from({ length: 5 }, () =>
+        sharedReport(db, "k", compute, () => 600_000, {
+          sleep: () => new Promise((r) => setTimeout(r, 3)),
+        }),
+      ),
+    );
+    expect(got.map((g) => g.status).sort()).toEqual([
+      "fulfilled",
+      "fulfilled",
+      "fulfilled",
+      "fulfilled",
+      "rejected",
+    ]);
+    expect(runs).toBe(2);
+  });
+
   test("a failed recompute frees the lease", async () => {
     const db = d1(seeded());
     await expect(

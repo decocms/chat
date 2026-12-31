@@ -132,7 +132,8 @@ function ledger(days: string[]) {
 
 // One report per window and isolate at a time: concurrent calls (the app's deco_chat_costs and its page both go through
 // GET /api/metrics/costs, its only caller) await the same promise, so a cold cache costs one D1 read, not one per call.
-// The first call's waitUntil keeps the read alive if that request ends; a joiner waits at most JOIN_MS, then reads alone.
+// The first call's waitUntil keeps the read alive if that request ends; a joiner waits at most JOIN_MS, then asks
+// sharedReport, which waits for the isolate that computes and fails after WAIT_MS (src/aiSpendStore.ts).
 const inflight = new Map<InfraWindow, Promise<CostsReport>>();
 const JOIN_MS = 25_000;
 
