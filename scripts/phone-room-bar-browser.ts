@@ -328,6 +328,18 @@ export async function auditPhoneRoomBar(
       await expect(hits.filter({ hasText: MAIN })).toHaveCount(1);
       await page.locator("[data-search-clear]").click();
       await expect(page.locator("[data-search-person]")).toHaveCount(0);
+      // The server's search failed: the search says so, and "Tentar de novo" asks again.
+      const server = `**/api/books/${room}/search**`;
+      await page.route(server, (route) => route.abort());
+      await field.fill("próximas entregas");
+      const failed = page.locator("[data-search-error]");
+      await expect(failed).toBeVisible();
+      await page.unroute(server);
+      await failed.locator("button").click();
+      await expect(failed).toHaveCount(0);
+      await expect(hits.filter({ hasText: "próximas entregas" })).toHaveCount(
+        1,
+      );
       // A title opens its thread, and Back comes to the list.
       await field.fill("lançamento");
       await titles.click();

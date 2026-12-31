@@ -88,11 +88,12 @@
     className,
   ]}
 >
-  <Icon
-    icon="search-md"
-    size={phone ? 18 : 14}
-    class="shrink-0"
-  />{#if value.person}<span
+  <!-- A phone's chip takes the icon's place: the words keep their space. -->
+  {#if !(phone && value.person)}<Icon
+      icon="search-md"
+      size={phone ? 18 : 14}
+      class="shrink-0"
+    />{/if}{#if value.person}<span
       data-search-person={value.person}
       class="inline-flex h-6 max-w-32 shrink-0 items-center gap-1 rounded-full bg-background pr-0.5 pl-1 text-xs text-foreground shadow-edge"
       ><Avatar
