@@ -1,4 +1,5 @@
 import { VOICE_WAVE } from "../../../shared/composition";
+import type { Voice } from "../../../shared/room";
 
 /** A recording has one level of the voice for each part of this many ms. */
 export const LEVEL_MS = 100;
@@ -69,3 +70,34 @@ export function voiceClock(ms: number): string {
   const seconds = Math.floor(ms / 1000 + 1e-6);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
+
+/** The levels that came with a message, from 0 to 1. */
+export const messageWave = (voice: Voice): number[] =>
+  voice.wave.map((level) => level / 100);
+
+/** The waveform's side space: the playhead at an end is whole. */
+export const INSET = 6;
+/** How many bars fit in a player's waveform. */
+const barsIn = (width: number) =>
+  Math.max(8, Math.floor((width - INSET * 2 + 2) / BAR_STEP));
+/** All the bars as one line with round ends, for an SVG path of this size. */
+export function waveLine(
+  wave: readonly number[],
+  width: number,
+  height: number,
+): string {
+  if (!width || !height) return "";
+  const most = Math.min(height - 6, 30) - 3;
+  return fitWave(wave, barsIn(width))
+    .map((level, index) => {
+      const tall = Math.max(0.01, level * most);
+      return `M${INSET + 1.5 + index * BAR_STEP} ${((height - tall) / 2).toFixed(2)}v${tall.toFixed(2)}`;
+    })
+    .join("");
+}
+/** Where the playhead is, in px, for a part (0 to 1) of the sound. */
+export const waveHead = (width: number, part: number) =>
+  INSET + part * ((barsIn(width) - 1) * BAR_STEP + 3);
+/** The part of the sound (0 to 1, or outside it) under a pointer. */
+export const wavePart = (x: number, box: DOMRect) =>
+  (x - box.left - INSET) / Math.max(1, box.width - INSET * 2);
