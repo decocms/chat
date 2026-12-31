@@ -10745,10 +10745,26 @@ an image somewhere else.
   - The block is in `InboxList`, so a computer and a phone draw the same block. `PhoneRoomSection` loses its unused `pins` part.
   - The block shows also in a room with no pins ("Fixados" with no number, then "Fixar um link"), so "Fixar um link" stays one click away in every room.
   - "Fixar um link" moves from the top of `PinnedItems` to its end, as in Pamela's mock.
-  - This browser keeps the rooms where you closed the block (localStorage `vb:room-pins-closed`, the newest 300), as the mock says ("lembra aberto/fechado por sala").
+  - This browser keeps the choice made in each room (localStorage `vb:room-pins-open`, room → open, the newest 300), as the mock says ("lembra aberto/fechado por sala"); with no choice the block is open when the room has pins and closed when it has none (Gui: "se o pinned esta vazio ele pode vir fechado default"). The earlier `vb:room-pins-closed` (live for about an hour) is not read: a room closed then opens again once.
+  - Closed, the header has a + (`data-inbox-pinned-add`): links are pinned only from the block's add row, so an empty room, closed by default, would otherwise need two clicks to pin. The + opens the block and presses that row, which owns the dialog.
   - A closed block shows only its header with the number. The mock's small icons of the pins in a closed header are not done.
   - A Fixados pill saved before this change opens Pra você.
 - Other options: Hide the block in a room with no pins and put "Fixar um link" in the + (the + is Nova thread, not a menu). Keep the open state only for the page. Draw the closed header's icons.
 - Risk: low. A room with no pins has one more line on top of its list.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · fix/voice-wave · The live waveform is a canvas with one clock
+
+- Agent: claude-opus-5-6
+- Context: Gimenes said that the waveform stutters while you speak, and approved a mock of the recording and of the message. The bars moved with the recorded time, but a new level came from a timer of 100 ms that starts later. The strip went back almost one bar, up to 10 times a second. The mock did not choose how the app draws it.
+- Decision:
+  - The recorded time gives the level and the position of each bar (`voice/liveWave.ts`). The frame that draws also reads the microphone. The timer of 100 ms stays for when nothing draws, and it stops while the recording is paused.
+  - The live waveform is a canvas, drawn 60 times a second at most. The waveform of a message is two SVG lines, so the page's colors and zoom need no code.
+  - The levels that a message saves have the same format. Each one is now the voice of its whole 100 ms, not of 21 ms of them.
+  - A message that is not sent and has no transcript shows only the player: "Não enviada" is under the card, as before.
+  - The gallery has the voice messages in the real chat, over the real composer (`?probe=voice`), with a microphone of the page.
+- Other options: Move the strip with CSS and keep one element for each bar (each new level still changes all the bars). Start the clock when the timer starts (a pause puts them out of step again).
+- Risk: low. In forced colors, a canvas keeps the text color but no system style. A recording made before this change and one made after can have slightly different heights for the same voice.
 - Undo: Revert the pull request.
 - Status: open

@@ -41,7 +41,7 @@
     type SearchFilter,
   } from "../chat/roomSearch";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
-  import { MediaQuery, SvelteSet } from "svelte/reactivity";
+  import { MediaQuery, SvelteMap } from "svelte/reactivity";
   import {
     DIGIT_ROWS,
     INBOX_ROW_HEIGHT,
@@ -210,34 +210,46 @@
   });
   // The room's pinned items on top of the list, under every pill, on a computer and a phone (Gui, deco.chat b1e9be13fb69
   // thread 88ee3af0, m12181: B as Pamela made it, m12117): a "Fixados N" block on the list's own background, that its
-  // header opens and closes, with a thin line before the threads while it is open. It starts open; this browser keeps
-  // the rooms where you closed it (localStorage, like the rail's folders).
-  const PINS_CLOSED = "vb:room-pins-closed";
-  const closedPins = new SvelteSet<string>(
+  // header opens and closes, with a thin line before the threads while it is open. It starts open, or closed in a room
+  // with no pins (Gui, same thread: "se o pinned esta vazio ele pode vir fechado default"); this browser keeps the
+  // choice you made per room (localStorage, like the rail's folders), and that wins.
+  const PINS_OPEN = "vb:room-pins-open";
+  const pinsChoice = new SvelteMap<string, boolean>(
     (() => {
       try {
-        const list: unknown = JSON.parse(
-          localStorage.getItem(PINS_CLOSED) ?? "[]",
+        const saved: unknown = JSON.parse(
+          localStorage.getItem(PINS_OPEN) ?? "{}",
         );
-        return Array.isArray(list) ? list.map(String) : [];
+        return saved && typeof saved === "object"
+          ? Object.entries(saved).map(([id, v]) => [id, v === true] as const)
+          : [];
       } catch {
         return [];
       }
     })(),
   );
-  const pinsOpen = $derived(!closedPins.has(room.id));
-  function togglePins() {
-    if (pinsOpen) closedPins.add(room.id);
-    else closedPins.delete(room.id);
+  const pinsOpen = $derived(
+    pinsChoice.get(room.id) ?? Boolean(room.pins?.length),
+  );
+  function setPins(open: boolean) {
+    pinsChoice.delete(room.id);
+    pinsChoice.set(room.id, open);
     try {
-      // ponytail: the newest 300 closed rooms; open is the default, so a dropped room only opens again.
+      // ponytail: the newest 300 rooms with a choice; a dropped room goes back to the default (open with pins).
       localStorage.setItem(
-        PINS_CLOSED,
-        JSON.stringify([...closedPins].slice(-300)),
+        PINS_OPEN,
+        JSON.stringify(Object.fromEntries([...pinsChoice].slice(-300))),
       );
     } catch {
       /* Disabled storage: the block stays as it is for this page. */
     }
+  }
+  // Closed, the header keeps a + so "Fixar um link" is one click away (in an empty room it starts closed): it opens the
+  // block and presses its add row, which owns the dialog.
+  async function addPin() {
+    setPins(true);
+    await tick();
+    scroller?.querySelector<HTMLButtonElement>("[data-pin-add]")?.click();
   }
   // "Pra você" with nothing in it: the room's open threads, and who posted in them last (openThreads).
   const open = $derived(
@@ -564,19 +576,29 @@
         data-open={pinsOpen || undefined}
         class="flex shrink-0 flex-col"
       >
-        <button
-          type="button"
-          data-inbox-pinned-toggle
-          aria-expanded={pinsOpen}
-          class="flex h-8 w-full shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-3 text-left font-sans text-[13px] leading-5 text-muted-foreground outline-none transition-colors hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-          onclick={togglePins}
-          ><Icon
-            icon={pinsOpen ? "chevron-down" : "chevron-right"}
-            size={14}
-          /><span>{vb.t("Fixados")}</span>{#if room.pins?.length}<span
-              class="tabular-nums">{room.pins.length}</span
-            >{/if}</button
-        >
+        <div class="flex shrink-0 items-center pr-1.5">
+          <button
+            type="button"
+            data-inbox-pinned-toggle
+            aria-expanded={pinsOpen}
+            class="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-3 text-left font-sans text-[13px] leading-5 text-muted-foreground outline-none transition-colors hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+            onclick={() => setPins(!pinsOpen)}
+            ><Icon
+              icon={pinsOpen ? "chevron-down" : "chevron-right"}
+              size={14}
+            /><span>{vb.t("Fixados")}</span>{#if room.pins?.length}<span
+                class="tabular-nums">{room.pins.length}</span
+              >{/if}</button
+          >
+          {#if !pinsOpen}<button
+              type="button"
+              data-inbox-pinned-add
+              aria-label={vb.t("Fixar um link")}
+              title={vb.t("Fixar um link")}
+              class="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-muted-foreground outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+              onclick={addPin}><Icon icon="plus" size={14} /></button
+            >{/if}
+        </div>
         {#if pinsOpen}{@render pinned()}
           <div class="mx-3 my-1 h-px shrink-0 bg-border"></div>{/if}
       </div>{/if}

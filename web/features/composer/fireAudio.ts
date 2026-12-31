@@ -7,7 +7,10 @@ export type FireCapture = {
     ended: () => void,
     failed: () => void,
   ): void;
+  /** The microphone's level each 100 ms, of the sound of those 100 ms. */
   observeLevel?(sample: (rms: number) => void, failed?: () => void): () => void;
+  /** The level of the last `ms` of sound, now. Undefined while nothing observes the level. */
+  level?(ms: number): number | undefined;
   /** Stops taking sound without ending the recording; answers once the sound so far was given to `chunk`. */
   pause?(): Promise<void>;
   resume?(): void;
@@ -24,7 +27,8 @@ type AudioRecorder = Pick<
 >;
 type AudioLevels = {
   resume(): Promise<boolean>;
-  sample(): number;
+  /** The RMS of the last `ms` of sound. */
+  sample(ms: number): number;
   close(): Promise<void>;
 };
 /** Explicit browser effects. The generic stream/timer preserve actual
@@ -45,6 +49,7 @@ export function createFireCaptureFactory<Stream extends AudioStream, Timer>(
   let levels: AudioLevels | null = null,
     timer: Timer | undefined;
   const captures = new Set<FireCapture>();
+  const LEVEL_EVERY = 100;
   const observers = new Set<{
     sample(value: number): void;
     failed(): void;
@@ -172,7 +177,7 @@ export function createFireCaptureFactory<Stream extends AudioStream, Timer>(
                 return;
               let value: number;
               try {
-                value = source.sample();
+                value = source.sample(LEVEL_EVERY);
               } catch {
                 failObservers(ticket);
                 return;
@@ -181,13 +186,21 @@ export function createFireCaptureFactory<Stream extends AudioStream, Timer>(
                 if (ticket !== epoch) break;
                 if (item.active) item.sample(value);
               }
-            }, 100);
+            }, LEVEL_EVERY);
           },
           () => {
             if (current() && observer.active) failObservers(ticket);
           },
         );
         return remove;
+      },
+      level(ms) {
+        if (!current() || !levels || timer === undefined) return;
+        try {
+          return levels.sample(ms);
+        } catch {
+          return;
+        }
       },
       async pause() {
         if (current()) await recorder.pause?.();
@@ -297,8 +310,8 @@ export function browserFireCapture(
       try {
         const analyser = context.createAnalyser(),
           source = context.createMediaStreamSource(stream),
-          values = new Float32Array(1024);
-        analyser.fftSize = 2048;
+          // 170 ms at 48 kHz: more than the 100 ms between two reads.
+          values = new Float32Array((analyser.fftSize = 8192));
         source.connect(analyser);
         let closed = false;
         return {
@@ -307,11 +320,17 @@ export function browserFireCapture(
             if (context.state === "suspended") await context.resume();
             return !closed && context.state === "running";
           },
-          sample() {
+          sample(ms) {
             analyser.getFloatTimeDomainData(values);
+            // The newest sound is at the end.
+            const size = Math.min(
+              values.length,
+              Math.max(128, Math.round((ms / 1000) * context.sampleRate)),
+            );
             let sum = 0;
-            for (const value of values) sum += value * value;
-            return Math.sqrt(sum / values.length);
+            for (let i = values.length - size; i < values.length; i++)
+              sum += values[i]! * values[i]!;
+            return Math.sqrt(sum / size);
           },
           async close() {
             if (closed) return;
