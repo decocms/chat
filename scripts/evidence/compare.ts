@@ -15,7 +15,11 @@ export const CHANNELS = [
 export type Channel = (typeof CHANNELS)[number];
 /** Layout-shift scores under this apart are the same: the score depends on when a frame falls. */
 export const SHIFT_TOLERANCE = 0.02;
+/** The time alone moves the shift between repeats of one build, so only a difference in every repeat counts. */
+const steady = (channel: Finding["channel"], judged: Judged | null) =>
+  judged?.verdict === "unstable" && channel === "shift" ? null : judged;
 
+type Judged = Pick<Finding, "verdict" | "shown">;
 export type Finding = {
   step: string;
   index: number;
@@ -69,7 +73,7 @@ export function compareRecordings(
     a: T[],
     b: T[],
     equal: (x: T, y: T) => boolean,
-  ): Pick<Finding, "verdict" | "shown"> | null => {
+  ): Judged | null => {
     let shown: Finding["shown"] | undefined,
       agree = false;
     for (const [i, x] of a.entries())
@@ -87,7 +91,10 @@ export function compareRecordings(
     for (const channel of CHANNELS) {
       const a = before.map((r) => r.steps[index]!),
         b = after.map((r) => r.steps[index]!),
-        judged = judge(a, b, (x, y) => same(x, y, channel));
+        judged = steady(
+          channel,
+          judge(a, b, (x, y) => same(x, y, channel)),
+        );
       if (!judged) continue;
       const was = a[judged.shown[0]]!,
         is = b[judged.shown[1]]!;
@@ -119,19 +126,23 @@ export function compareRecordings(
       after: `${last.steps.length} steps, the last: ${last.steps.at(-1)?.name}`,
     });
   }
-  const reads = judge(
-    before,
-    after,
-    (x, y) => x.reads.join("\n") === y.reads.join("\n"),
-  );
-  if (reads)
+  // A read that some repeats do and others do not is a background one. One that a whole side never does is a change.
+  const always = (side: Recording[]) =>
+      side[0]!.reads.filter((read) =>
+        side.every(({ reads }) => reads.includes(read)),
+      ),
+    ever = (side: Recording[]) => new Set(side.flatMap(({ reads }) => reads)),
+    lost = always(before).filter((read) => !ever(after).has(read)),
+    gained = always(after).filter((read) => !ever(before).has(read));
+  if (lost.length || gained.length)
     findings.push({
       step: "(all)",
       index: steps - 1,
       channel: "reads",
-      ...reads,
-      before: before[reads.shown[0]]!.reads.join("\n"),
-      after: after[reads.shown[1]]!.reads.join("\n"),
+      verdict: "different",
+      shown: [0, 0],
+      before: lost.join("\n"),
+      after: gained.join("\n"),
     });
   return findings;
 }

@@ -93,10 +93,11 @@ export default [
       const attach = async (
         ...files: { name: string; mimeType: string; buffer: Buffer }[]
       ) => {
-        await plus(t);
+        const item = menuItem(t, "Anexar arquivo", "Attach");
+        if (!(await item.count())) await plus(t);
         const [chooser] = await Promise.all([
           t.page.waitForEvent("filechooser"),
-          t.press(menuItem(t, "Anexar arquivo", "Attach")),
+          t.press(item),
         ]);
         await chooser.setFiles(files);
       };
@@ -117,11 +118,9 @@ export default [
           count,
         );
       await t.step("the + menu", () => plus(t));
-      // A phone has no Escape key: there a tap outside closes the menu.
+      // A phone has no Escape key: there a second tap on + closes the menu.
       await t.step("close the menu", () =>
-        t.phone
-          ? t.page.touchscreen.tap(330, 110)
-          : t.page.keyboard.press("Escape"),
+        t.phone ? plus(t) : t.page.keyboard.press("Escape"),
       );
       await t.step("add a picture and a text", async () => {
         await attach(image("azul.png", [60, 90, 200]), {
@@ -172,7 +171,10 @@ export default [
         await poll.locator('[data-vote-voters="0"]').waitFor();
       });
       await t.step("change the vote", async () => {
-        await t.press(poll.locator('[data-vote="0"]'));
+        // At the left: the faces of the voters are over the middle of a narrow row.
+        const option = poll.locator('[data-vote="0"]'),
+          position = { x: 12, y: 12 };
+        await (t.phone ? option.tap({ position }) : option.click({ position }));
         await poll.locator('[data-vote="0"][aria-pressed="true"]').waitFor();
       });
       await t.step("open the new poll", async () => {
@@ -231,10 +233,12 @@ export default [
       // The wave and the time follow the fake microphone: their pictures are not compared.
       const mask = [t.page.locator("[data-voice-bar]")];
       await t.step(
-        "record",
+        "record one second, then pause",
         async () => {
           await t.press(see(t, "[data-voice-record]"));
           await see(t, "[data-voice-bar]").waitFor();
+          await t.page.getByText("0:01").first().waitFor();
+          await t.press(see(t, "[data-voice-pause]"));
         },
         { mask },
       );

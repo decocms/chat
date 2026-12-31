@@ -82,7 +82,11 @@ export type Driver = {
   step(
     name: string,
     action: () => Promise<unknown>,
-    options?: { mask?: Locator[] },
+    options?: {
+      mask?: Locator[];
+      /** Records the pill with the day, which leaves 5 seconds after a scroll. The other steps wait for that. */
+      dayPill?: boolean;
+    },
   ): Promise<void>;
   /** A tap on a phone, a click on a computer. */
   press(target: Locator): Promise<void>;
@@ -283,13 +287,14 @@ export function preparePage({ at, seed }: { at: number; seed: number }) {
 }
 
 /** True when nothing moves, loads or changes. */
-function pageRests(quiet: number) {
+function pageRests({ quiet, dayPill }: { quiet: number; dayPill: boolean }) {
   const { changed } = (window as unknown as { __evidence: { changed: number } })
     .__evidence;
   return (
     document.readyState === "complete" &&
     performance.now() - changed > quiet &&
     document.fonts.status === "loaded" &&
+    (dayPill || !document.querySelector("[data-day-pill-label][data-shown]")) &&
     [...document.images].every(
       (image) => image.complete || image.loading === "lazy",
     ) &&
@@ -527,13 +532,15 @@ export async function record(options: {
       await page.coverage.startJSCoverage({ resetOnNavigation: false });
 
     let quiet = REST_MS;
-    const rest = async () => {
+    const rest = async (dayPill: boolean) => {
       const until = performance.now() + REST_LIMIT_MS;
       while (performance.now() < until) {
         if (
           waiting === 0 &&
           performance.now() - lastRequest > quiet &&
-          (await page.evaluate(pageRests, quiet).catch(() => false))
+          (await page
+            .evaluate(pageRests, { quiet, dayPill })
+            .catch(() => false))
         )
           return false;
         await Bun.sleep(40);
@@ -565,7 +572,7 @@ export async function record(options: {
             .split("\nCall log:")[0]!,
         ).slice(0, 600);
       }
-      entry.restless = await rest();
+      entry.restless = await rest(extra?.dayPill ?? false);
       entry.picture = await page.screenshot({
         animations: "disabled",
         caret: "hide",

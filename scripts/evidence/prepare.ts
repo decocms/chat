@@ -2,7 +2,15 @@
 // system's stories, and the Worker with the run's clock. The checkout's own files stay as they are.
 //
 //   bun scripts/evidence/prepare.ts <checkout> <build folder> [--seed <name>]
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { $ } from "bun";
 import { gzipSync } from "node:zlib";
@@ -15,7 +23,8 @@ export type BuildInfo = {
   sizes: { scripts: number; first: number; styles: number };
 };
 
-/** `first`: the entry and what it imports at once. A lazy part that moved into the first load shows here. */
+/** `first`: the entry, the app that it opens (`features/application/mount`, the largest `mount` chunk) and what these
+ *  two import at once. A lazy part that moved into the first load shows here. */
 async function measure(dist: string): Promise<BuildInfo["sizes"]> {
   const folder = join(dist, "assets"),
     files = await readdir(folder),
@@ -40,6 +49,17 @@ async function measure(dist: string): Promise<BuildInfo["sizes"]> {
   )?.[1];
   if (!entry) throw new Error("The built page has no entry script");
   await visit(entry);
+  const sizes = await Promise.all(
+    files
+      .filter((name) => /^mount-[\w-]+\.js$/.test(name))
+      .map(async (name) => ({
+        name,
+        size: (await stat(join(folder, name))).size,
+      })),
+  );
+  const app = sizes.sort((a, b) => b.size - a.size)[0];
+  if (!app) throw new Error("The build has no mount chunk of the app");
+  await visit(app.name);
   return {
     scripts: await packed(files.filter((name) => name.endsWith(".js"))),
     first: await packed([...first]),

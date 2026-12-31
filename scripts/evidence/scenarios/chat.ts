@@ -24,10 +24,14 @@ export default [
     async run(t) {
       await t.open(`/b/${t.world.site}`);
       const list = see(t, "[data-chat-timeline]");
-      await t.step("scroll up", async () => {
-        await list.hover();
-        await t.page.mouse.wheel(0, -2500);
-      });
+      await t.step(
+        "scroll up",
+        async () => {
+          await list.hover();
+          await t.page.mouse.wheel(0, -2500);
+        },
+        { dayPill: true },
+      );
       await t.step("the newest message", () =>
         t.press(see(t, "[data-chat-latest]")),
       );
@@ -254,6 +258,13 @@ export default [
       const labels = ["Set", "Out", "Nov", "Dez"];
       const card = (props: object, children: string[], more: object) => ({
         root: "c",
+        state: {
+          rows: labels.map((mes, i) => ({
+            mes,
+            loja: 10 + i * 10,
+            site: 45 - i * 8,
+          })),
+        },
         elements: { c: { type: "Card", props, children }, ...more },
       });
       const series = (type: string, title: string) => ({
@@ -261,11 +272,7 @@ export default [
         props: {
           title,
           x: "mes",
-          data: labels.map((mes, i) => ({
-            mes,
-            loja: 10 + i * 10,
-            site: 45 - i * 8,
-          })),
+          data: { $state: "/rows" },
           series: [
             { field: "loja", label: "Loja" },
             { field: "site", label: "Site" },
@@ -372,7 +379,7 @@ export default [
       await t.step("the card's button", () =>
         t.press(
           message(t, "Escolha o que fazer.")
-            .locator("[data-card-action]")
+            .locator("[data-card-answer]")
             .first(),
         ),
       );
