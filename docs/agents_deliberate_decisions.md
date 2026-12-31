@@ -10781,6 +10781,7 @@ an image somewhere else.
 - Other options: The `secondary` button (grey on the grey box, hard to see). A click handler on the row's `div` (no keyboard, or two stops). A 44 px area for the notes over the title, or a row of 72 px or more.
 - Risk: low. A larger area gets more accidental taps, and a reload loses the attachments and the poll that wait in a composer.
 - Undo: Revert the pull request.
+- Status: open
 
 ### 2026-12-31 · feat/phone-bottom-bar · The phone's one bottom bar, for one person
 

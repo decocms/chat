@@ -531,6 +531,59 @@ async function run(width: number, scheme: "light" | "dark") {
   });
 
   await trial("somebody types while you read", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    const them = await phone(seed.bia, { width: 390, scheme: "light" });
+    try {
+      await them.page.goto(`${base}/b/${room}?t=${thread}`);
+      await them.page.getByRole("button", { name: "Pular" }).tap();
+      const theirs = them.page
+        .locator("[data-room-composer] [data-composer] textarea")
+        .first();
+      await theirs.tap();
+      await theirs.pressSequentially("Estou escrevendo a resposta", {
+        delay: 60,
+      });
+      const typing = page.locator("[data-typing-indicator]:visible");
+      await expect(typing).toContainText("Bia");
+      await resting();
+      const [over, foot] = [
+        (await typing.boundingBox())!,
+        (await bar.boundingBox())!,
+      ];
+      assert(over.y + over.height <= foot.y + 1, "the line is over the bar");
+      await shot("16-typing");
+    } finally {
+      await them.context.close();
+    }
+  });
+
+  await trial("the forward selection takes the composer's place", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    const held = page
+      .locator("[data-chat-message]")
+      .filter({ hasText: "Fechamos o que entra" });
+    await held.scrollIntoViewIfNeeded();
+    const box = (await held.boundingBox())!;
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+    });
+    await page.waitForTimeout(700);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await press(page.locator("[data-sheet-forward]"));
+    await expect(
+      page.locator("[data-forward-bar] [role=toolbar]"),
+    ).toBeVisible();
+    await expect(pencil).toHaveCount(0);
+    await expect(field).toBeHidden();
+    await shot("17-forward");
+  });
+
+  await trial("a group and a DM", async () => {
     await open(`/b/${group}`);
     await expect(name).toBeVisible();
     await resting();
@@ -631,7 +684,7 @@ async function off() {
       "data-sheet",
       "doc",
     );
-    await page.screenshot({ path: `${output}/16-flag-off.png` });
+    await page.screenshot({ path: `${output}/18-flag-off.png` });
   } catch (error) {
     broken.push(`flag off: ${String(error).split("\n").slice(0, 8).join(" ")}`);
     await page.screenshot({ path: `${output}/broken-off.png` }).catch(() => {});
