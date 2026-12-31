@@ -19,6 +19,7 @@ const { feedbackMessage, feedbackRoom, feedbackTitle, noticeText } =
   await import("../src/feedback");
 const { issueCard } = await import("../src/reportCard");
 const { cardText } = await import("../shared/card");
+const { feedbackCopy } = await import("../web/features/feedback/copy");
 
 const fileId = (n: number) => n.toString(16).padStart(16, "0");
 
@@ -118,6 +119,24 @@ describe("feedback thread and copy", () => {
       noticeText({ kind: "praise", text: "amei", files: [fileId(1)] }, true),
     ).toContain("📎 1 attachment");
     expect(noticeText({ kind: "idea", text: "x" }, false)).not.toContain("📎");
+  });
+
+  test("the thanks promise no answer, in the dialog and in the sender's chat", () => {
+    const pt = feedbackCopy("pt");
+    const en = feedbackCopy("en");
+    const sent = { kind: "problem", text: "trava" } as const;
+    const said = [pt, en].flatMap((c) => [c.description, c.received]);
+    said.push(noticeText(sent, false), noticeText(sent, true));
+    for (const words of said)
+      expect(words).not.toMatch(
+        /avis|respo|novidade|lê todos|answer|repl|tell you|let you know|news|reads every/i,
+      );
+    expect(noticeText(sent, false)).toStartWith(
+      "Recebemos seu feedback (problema). Valeu!",
+    );
+    expect(noticeText(sent, true)).toStartWith(
+      "We got your feedback (problem). Thank you!",
+    );
   });
 
   test("the title names the kind", () => {
