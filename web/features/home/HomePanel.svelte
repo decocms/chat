@@ -102,13 +102,14 @@
     oninbox,
     away = false,
   }: HomeBridge = $props();
+  const account = $derived(personal.state);
   const pwaView = $derived(pwa.state);
   // The phone's user center: how many rows it has (the bar's avatar shows the number).
   const centerCount = $derived(
     userCenterCount({
-      update: personal.state.current.updateAvailable,
+      update: account.current.updateAvailable,
       pwa: $pwaView,
-      me: personal.state.current.me,
+      me: account.current.me,
     }),
   );
   const mobile = new MediaQuery(MOBILE_QUERY);
@@ -118,17 +119,17 @@
   // "Salas da empresa · Ver todas (N)", the sheet that was the top bar's 2×2 button.
   const CARDS = 2;
   const companyOn = $derived(
-    !!personal.state.current.me &&
+    !!account.current.me &&
       !!(
-        corporateDomain(personal.state.current.me.email) ||
+        corporateDomain(account.current.me.email) ||
         (ORGS_PREVIEW && $orgs?.list.length)
       ),
   );
   const companyCards = $derived.by(() => {
     if (!companyOn) return [];
     const taken =
-      (personal.state.current.me?.invites?.length ?? 0) +
-      (personal.state.current.me?.requests.length ?? 0);
+      (account.current.me?.invites?.length ?? 0) +
+      (account.current.me?.requests.length ?? 0);
     return [...($company ?? [])]
       .sort((a, b) => Number(b.new) - Number(a.new))
       .slice(0, Math.max(0, CARDS - taken));
@@ -207,7 +208,7 @@
   // The rooms where a thread unread for you mentions you: their rows get the "@" badge in Todas.
   const mentionRooms = $derived(mentionedRooms(threadRows));
   // The desk home: what waits on you as a hand of cards, most important in the middle.
-  const waits = $derived(byImportance(personal.state.current.me?.waits ?? []));
+  const waits = $derived(byImportance(account.current.me?.waits ?? []));
   // An installed app's window shows the title only when it starts with the app name (tabTitle).
   const installed = new MediaQuery(INSTALLED_QUERY, false);
   // The tab's icon carries a red dot while the title shows "(n)".
@@ -270,7 +271,7 @@
   // Two rows at most; past that the last icon opens search, which lists all.
   const GRID = 8;
   const gridRooms = $derived(
-    orderedRooms(roomsOnly(personal.state.current.me?.books ?? [])),
+    orderedRooms(roomsOnly(account.current.me?.books ?? [])),
   );
   const gridShown = $derived(
     gridRooms.length > GRID ? gridRooms.slice(0, GRID - 1) : gridRooms,
@@ -372,7 +373,7 @@
     const poll = () => {
       if (!mounted) return;
       // Not while a phone keeps this list under another page: a person with no agent would ask in every room.
-      if (!away && !personal.state.current.agents?.agents.length)
+      if (!away && !account.current.agents?.agents.length)
         void personal.refreshAgents();
       agentTimer = setTimeout(poll, 15_000);
     };
@@ -450,11 +451,11 @@
   >{#if !away}<title>{tabTitle("", waiting, installed.current)}</title
     >{/if}</svelte:head
 >
-{#if mobile.current && ((!personal.state.current.me && !personal.state.current.error) || threadsLoading)}
+{#if mobile.current && ((!account.current.me && !account.current.error) || threadsLoading)}
   <!-- A phone while your account loads, and on Threads until the list's first page too: the search, rows and + where
        the home draws them (Gimenes msg 3437). The one skeleton of a load: the list draws no second one (msg 4121). -->
   <HomeSkeleton label={text("loading")} {lang} chats />
-{:else if mobile.current && personal.state.current.me && roomRows(personal.facts.current, "all").length}
+{:else if mobile.current && account.current.me && roomRows(personal.facts.current, "all").length}
   <!-- A phone: the home is the list of conversations, like a chat app (Gimenes #3800).
        Someone with no conversation yet gets the desk below, with its way in.
        Like WhatsApp's chats screen: its own bar ("Conversas" / "Chats" and you; no inbox, Gimenes #4144),
@@ -522,7 +523,7 @@
       >
         <UserCenter phone
           ><UpdateRow
-            show={!!personal.state.current.updateAvailable}
+            show={!!account.current.updateAvailable}
             {lang}
           /><InstallCard owner={pwa} {lang} row /><NotifyOffer
             owner={pwa}
@@ -535,8 +536,8 @@
             limit={CARDS}
             company={companyCards}
             {oncompany}
-            invites={personal.state.current.me.invites ?? []}
-            requests={personal.state.current.me.requests}
+            invites={account.current.me.invites ?? []}
+            requests={account.current.me.requests}
             {lang}
             {onjoin}
             {onanswer}
@@ -563,7 +564,7 @@
       class={[HOME_FAB, smartTab ? HOME_FAB_OVER_TABS : HOME_FAB_ALONE]}
     >
       <NewMessage
-        me={personal.state.current.me}
+        me={account.current.me}
         {lang}
         sheet
         {onconnect}
@@ -581,16 +582,13 @@
             aria-label={text("newMessage")}
             class={HOME_FAB_BUTTON}><Icon icon="plus" class="size-6" /></Button
           >{/snippet}</NewMessage
-      >{#if !smartTab}<AccountRow
-          me={personal.state.current.me}
-          row={false}
-        />{/if}
+      >{#if !smartTab}<AccountRow me={account.current.me} row={false} />{/if}
     </div>
     {#if search && found}<HomeSearchResults
         {search}
-        me={personal.state.current.me}
+        me={account.current.me}
         facts={personal.facts.current}
-        now={personal.state.current.now}
+        now={account.current.now}
         {lang}
         {ago}
         onmenu={onroommenu}
@@ -603,9 +601,9 @@
           : smartTab === "rooms"
             ? "rooms"
             : "all"}
-        me={personal.state.current.me}
+        me={account.current.me}
         facts={personal.facts.current}
-        now={personal.state.current.now}
+        now={account.current.now}
         {lang}
         {ago}
         {onnavigate}
@@ -621,25 +619,25 @@
         <!-- ChatPinned pulls itself out to a sidebar's edges (-mx-4 on a phone): px-4 lines it up with the rows. -->
         {#if oninbox}<div class="px-4">
             <ChatPinned
-              me={personal.state.current.me}
+              me={account.current.me}
               facts={personal.facts.current}
               selected={false}
               {lang}
-              now={personal.state.current.now}
+              now={account.current.now}
               onopen={oninbox}
             />
           </div>{/if}
         <ThreadInbox
           rows={threadRows}
-          me={personal.state.current.me.email}
+          me={account.current.me.email}
           loading={!$inboxView?.loaded && !$inboxView?.error}
           holding={$inboxView?.phase === "loading"}
           t={appText}
           {ago}
           name={(email) => email.split("@")[0] ?? email}
           avatarVersion={(email) =>
-            personVersion(personal.state.current.me ?? null, email)}
-          roomIcon={roomIconById(personal.state.current.me)}
+            personVersion(account.current.me ?? null, email)}
+          roomIcon={roomIconById(account.current.me)}
           {lang}
           onopen={(row) => onnavigate(inboxTarget(row))}
           {...inboxFoot(inbox, $inboxView)}
@@ -686,8 +684,8 @@
           aria-hidden="true"
           class="size-[200px] max-md:size-[112px]"
         ></canvas>
-        {#if personal.state.current.me}{@const first =
-            personal.state.current.me.name?.split(" ")[0]}<Heading
+        {#if account.current.me}{@const first =
+            account.current.me.name?.split(" ")[0]}<Heading
             level={1}
             class="m-0 mt-1 text-center text-4xl font-medium tracking-tight text-balance tabular-nums max-md:text-[28px] max-md:leading-9"
             >{#if waits.length}{headline}{:else}<!-- Nothing waits: a greeting, and that nothing waits. -->
@@ -698,32 +696,32 @@
               ><span class="block text-muted-foreground"
                 >{text("deskNone")}</span
               >{/if}</Heading
-          >{:else if personal.state.current.error}<Heading
+          >{:else if account.current.error}<Heading
             level={1}
             class="m-0 mt-1 text-center text-3xl font-medium tracking-tight text-balance"
             >{text("deskLoadFailed")}</Heading
           >
           <!-- A known issue gets its sentence; a raw server code stays out of the way. -->
-          {#if homeIssueKnown(lang, personal.state.current.error)}<p
+          {#if homeIssueKnown(lang, account.current.error)}<p
               class="m-0 mt-2 text-muted-foreground"
               role="alert"
             >
-              {homeIssueKnown(lang, personal.state.current.error)}
+              {homeIssueKnown(lang, account.current.error)}
             </p>{/if}
           <Button
             class="mt-5"
             variant="outline"
-            disabled={personal.state.current.loading}
-            aria-busy={personal.state.current.loading || undefined}
+            disabled={account.current.loading}
+            aria-busy={account.current.loading || undefined}
             onclick={(event) => {
               if (event.currentTarget.isConnected) void personal.refresh();
             }}
-            >{#if personal.state.current.loading}<Spinner
-                size="xs"
-              />{/if}{text("retry")}</Button
+            >{#if account.current.loading}<Spinner size="xs" />{/if}{text(
+              "retry",
+            )}</Button
           >{:else}<HomeSkeleton label={text("loading")} {lang} />{/if}
       </section>
-      {#if personal.state.current.me}{@const me = personal.state.current.me}
+      {#if account.current.me}{@const me = account.current.me}
         <div
           data-home-actions
           class="relative z-30 mt-7 flex w-full max-w-[640px] flex-col items-center gap-3"
@@ -745,20 +743,20 @@
                 {text("deskFirstRoomHelp")}
               </p>
             </div>{/if}
-          {#if personal.state.current.agents && !personal.state.current.agents.agents.length}{@render connectAgent()}{/if}
-          {#if personal.state.current.loading}<p
+          {#if account.current.agents && !account.current.agents.agents.length}{@render connectAgent()}{/if}
+          {#if account.current.loading}<p
               role="status"
               class="m-0 text-xs text-muted-foreground"
             >
               {text("refreshing")}
             </p>{/if}
-          {#if personal.state.current.error}<p
+          {#if account.current.error}<p
               role="alert"
               class="m-0 text-xs break-words text-destructive-text"
             >
               {homeIssue(
                 lang,
-                personal.state.current.error,
+                account.current.error,
                 "Não deu para atualizar.",
               )}
               <button
@@ -777,7 +775,7 @@
                 {room}
                 {lang}
                 size="xl"
-                now={personal.state.current.now}
+                now={account.current.now}
                 news={roomRow(personal.facts.current, room.id)?.news ?? null}
                 waiting={roomRow(personal.facts.current, room.id)?.red ?? 0}
                 {onnavigate}
