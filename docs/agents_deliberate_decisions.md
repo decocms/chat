@@ -10804,6 +10804,7 @@ an image somewhere else.
 - Context: Gimenes chose to make Svelte Doctor a blocking check with all of its rules, and to fix the old findings in later pull requests. Gimenes made this choice after seeing that the tool has many false positives. We satisfy each rule anyway, also where the code is correct. Gimenes did not say how the check lets the old findings pass until then.
 - Decision:
   - A new development dependency: `svelte-doctor` 0.4.4, exact version, with its optional dependency knip. Its `check` command makes no network request and starts no process with the options that we use. It writes a history next to what it scans, so the check scans a copy in a temporary folder and gives it no token.
+  - The version goes up to 1.10.230. The CLI does not change, but the release gate counts `bun.lock` as a file that ships.
   - The record is a count for each file and rule, in one JSON file for each feature or lib folder, so that two fixes in different folders do not conflict. The tool's own baseline has the line in each fingerprint, so an edit above an old finding makes it new.
   - A count below its record also fails, as in the guidelines check. A person who removes a finding must also commit the lower record.
   - A record cannot go up: the check compares the records with the base branch. A renamed file keeps its counts. Code moved into a new file does not.
