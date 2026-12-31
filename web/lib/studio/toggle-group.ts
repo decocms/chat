@@ -1,6 +1,6 @@
 import { getContext, setContext } from "svelte";
 import { cn } from "./cn";
-import { toggleVariants, type ToggleVariants } from "./toggle";
+import { toggleClass, type ToggleVariants } from "./toggle";
 
 const KEY = Symbol("studio-toggle-group");
 
@@ -19,10 +19,13 @@ export const toggleItemClass = (
   size: ToggleVariants["size"],
   className?: string,
 ) =>
-  cn(
-    toggleVariants({ variant, size }),
-    "relative z-10 min-w-0 flex-1 shrink-0 rounded-none first:rounded-l-full last:rounded-r-full focus:z-10 focus-visible:z-10 data-[icon-only]:aspect-square data-[icon-only]:px-0",
-    "data-[state=on]:[anchor-name:--studio-toggle-active] data-[variant=segmented]:flex-none data-[variant=segmented]:rounded-full supports-[anchor-scope:--a]:in-data-sliding:data-[state=on]:bg-transparent supports-[anchor-scope:--a]:in-data-sliding:data-[state=on]:shadow-none",
-    "data-[variant=outline]:border-hairline data-[variant=outline]:shadow-none data-[variant=outline]:not-first:border-l",
-    className,
+  toggleClass(
+    variant,
+    size,
+    cn(
+      "relative z-10 min-w-0 flex-1 shrink-0 rounded-none first:rounded-l-full last:rounded-r-full focus:z-10 focus-visible:z-10 data-[icon-only]:aspect-square data-[icon-only]:px-0",
+      "data-[state=on]:[anchor-name:--studio-toggle-active] data-[variant=segmented]:flex-none data-[variant=segmented]:rounded-full supports-[anchor-scope:--a]:in-data-sliding:data-[state=on]:bg-transparent supports-[anchor-scope:--a]:in-data-sliding:data-[state=on]:shadow-none",
+      "data-[variant=outline]:border-hairline data-[variant=outline]:shadow-none data-[variant=outline]:not-first:border-l",
+      className,
+    ),
   );
