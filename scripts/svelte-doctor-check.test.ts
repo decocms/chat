@@ -40,7 +40,7 @@ describe("records", () => {
       finding("web/main.ts", "x"),
     ];
     const files = recordFiles(count(found));
-    expect([...recordFiles(count(found.toReversed()))]).toEqual([...files]);
+    expect([...recordFiles(count([...found].reverse()))]).toEqual([...files]);
     expect([...files.keys()]).toEqual(["features/chat.json", "root.json"]);
     expect(files.get("features/chat.json")).toBe(
       `{\n  "${A}": {\n    "x": 1,\n    "z": 2\n  },\n  "${B}": {\n    "y": 1\n  }\n}\n`,
