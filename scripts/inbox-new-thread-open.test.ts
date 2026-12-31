@@ -60,6 +60,7 @@ function layoutOf(panes: string[], more: Partial<RoomLayoutController> = {}) {
   };
   const known: Record<string, unknown> = {
     state: writable(view),
+    layer: writable(null),
     read: () => view,
     setPane: (pane: string, how?: { open?: boolean }) =>
       void (how?.open && panes.push(pane)),

@@ -238,13 +238,6 @@
   // The thread's other waits on you (waits/doneAction.ts). A delivered thread no longer asks to be marked done here: an
   // open thread of yours (e) is in the Inbox's "Pra fazer" only (Gimenes, 04/12, D2).
   const waits = $derived(props.hidden ? [] : (props.waits ?? []));
-  // The phone's bar says "Esperando você" while the slot has something of yours, never longer.
-  const waitsForYou = $derived(asks.length > 0 || waits.length > 0);
-  $effect(() => {
-    const now = waitsForYou;
-    untrack(() => props.rest?.onwaiting?.(now));
-    return () => untrack(() => props.rest?.onwaiting?.(false));
-  });
   /** Responder: a reply to the message that waits, else a message in the thread; sending it resolves the wait. */
   function reply(wait: DoneWait) {
     const id = Number(wait.ref.slice(1));
@@ -534,6 +527,14 @@
       ...(scheduleNeed ? [scheduleNeed] : []),
     ];
   });
+  // The phone's bar says "Esperando você" while a row here waits for you, never longer. Your own message that waits for
+  // its time does not.
+  const waitsForYou = $derived(needs.length > (scheduleNeed ? 1 : 0));
+  $effect(() => {
+    const now = waitsForYou;
+    untrack(() => props.rest?.onwaiting?.(now));
+  });
+  onDestroy(() => props.rest?.onwaiting?.(false));
 </script>
 
 <svelte:window {onpagehide} />

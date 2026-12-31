@@ -208,7 +208,13 @@
     byKey = false;
     void tick().then(() => {
       const focused = document.activeElement;
-      if (current() && (!focused || focused === document.body))
+      if (
+        current() &&
+        (!focused ||
+          focused === document.body ||
+          // Voltar closed the search: it is still there, but it does not open it again.
+          focused.closest("[data-phone-bar-back]"))
+      )
         root?.querySelector<HTMLElement>(to)?.focus({ preventScroll: true });
     });
   });

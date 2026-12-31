@@ -469,16 +469,21 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(page.locator("[data-composer-dictate]"));
     await page.waitForTimeout(1500);
   };
+  /** The stop button, then send while the text is still on its way. */
+  const sendDictation = async () => {
+    await composer.locator("[data-composer-dictate-stop]").tap();
+    await send.tap();
+  };
   await trial("closed while a dictation is finished", async () => {
     await open(`/b/${room}?t=${thread}`);
     // Sent, then closed: it still goes.
     const kept = `Confirmado (${tag})`;
-    await hears("pode publicar", 1500);
+    await hears("pode publicar", 3000);
     await press(pencil);
     await composing();
     await field.fill(kept);
     await dictate();
-    await send.tap();
+    await sendDictation();
     await page.goBack();
     await resting();
     await expect(
@@ -496,16 +501,18 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(composer.locator("[data-composer-close]"));
     await resting();
     await expect(line).toHaveText("Rascunho: amanhã eu vejo");
+    await expect(field).toBeHidden();
     // The text never came: what you had written stays, and the row says it.
-    await hears(null, 500);
+    await hears(null, 3000);
     await press(pencil);
     await composing();
     await field.fill("Já escrito");
     await dictate();
-    await send.tap();
+    await sendDictation();
     await page.goBack();
     await resting();
     await expect(slot.locator("[data-slot-title]")).toBeVisible();
+    await expect(line).toHaveText("Rascunho: Já escrito");
     await press(pencil);
     await field.fill("");
     await page.goBack();
@@ -544,7 +551,9 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(
       page.locator("[data-room-search-field] input:visible"),
     ).toBeFocused();
-    await page.keyboard.press("Escape");
+    // Escape in the field clears it (RoomSearchField); Voltar closes the search.
+    await back.focus();
+    await page.keyboard.press("Enter");
     await expect(layout).not.toHaveAttribute("data-sheet", "doc");
     await focused("[data-phone-bar-place]");
   });
@@ -555,7 +564,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await composing();
     await page.evaluate(() => {
       const seen: string[] = [];
-      Reflect.set(window, "closed", seen);
+      Reflect.set(window, "composerClosed", seen);
       const watch = () => {
         const close = document.querySelector<HTMLElement>(
           "[data-composer-close]",
@@ -567,7 +576,8 @@ async function run(width: number, scheme: "light" | "dark") {
     });
     const said = page
       .locator("[data-chat-message]")
-      .filter({ hasText: "Fechamos o que entra" });
+      .filter({ hasText: "Fechamos o que entra" })
+      .first();
     await said.scrollIntoViewIfNeeded();
     const box = (await said.boundingBox())!;
     const cdp = await context.newCDPSession(page);
@@ -583,7 +593,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(page.locator("[data-sheet-reply]"));
     await composing();
     assert.deepEqual(
-      await page.evaluate(() => Reflect.get(window, "closed")),
+      await page.evaluate(() => Reflect.get(window, "composerClosed")),
       [],
       "the composer closed and opened again",
     );
@@ -803,7 +813,8 @@ async function run(width: number, scheme: "light" | "dark") {
     await open(`/b/${room}?t=${thread}`);
     const held = page
       .locator("[data-chat-message]")
-      .filter({ hasText: "Fechamos o que entra" });
+      .filter({ hasText: "Fechamos o que entra" })
+      .first();
     await held.scrollIntoViewIfNeeded();
     const box = (await held.boundingBox())!;
     const cdp = await context.newCDPSession(page);
@@ -942,12 +953,12 @@ async function off() {
       [],
       "the bar of the person before showed",
     );
-    assert(
-      !(await page.evaluate(() =>
-        localStorage.getItem("deco-phone-bar-server"),
-      )),
-      "the answer of the person before stayed",
-    );
+    // Their own answer takes the other one away.
+    await expect
+      .poll(() =>
+        page.evaluate(() => localStorage.getItem("deco-phone-bar-server")),
+      )
+      .toBe("");
     // A pane's own entry is the only one that the page adds.
     await page.locator('[data-phone-thread-item="doc"]').tap();
     await expect(page.locator("[data-room-layout]")).toHaveAttribute(

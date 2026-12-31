@@ -644,9 +644,10 @@
       if (!snapshot || !ok()) return;
       if (currentRevision() !== snapshot.revision || value !== snapshot.text)
         return;
-      if (settles && !filled) {
-        // The phone's box can be closed by now: it says that no words came.
-        voiceIssue = "failed";
+      if (settles && (voiceIssue || snapshot.late || !filled)) {
+        // The words did not come. The phone's box can be closed by now: the rest stays in the draft, and the row over
+        // the bar says why.
+        voiceIssue ||= "failed";
         return;
       }
       speech.cancel();
