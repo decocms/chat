@@ -10671,3 +10671,18 @@ an image somewhere else.
 - Risk: low. A person who is removed from `users` can stay in the answer until the list is computed again or cleared.
 - Undo: Revert the commit, and clear the `report_state` row `external_people`.
 - Status: open
+
+### 2026-12-30 · fix/growth-cheap · The growth report stores each finished day
+
+- Agent: claude-opus-5-6
+- Context: `growthMetrics` read the events of 10 weeks for each window, segment and `since`, in several passes. D1 answered 500 in the same minutes.
+- Decision:
+  - One pass over the events of a São Paulo day gives its facts, for every window, segment and `since`. A finished day is stored in `report_state` (`src/growthDays.ts`) and is not read again. The open day is read again after 10 minutes. The numbers do not change.
+  - A day is finished 1 hour after its end (`ROLLUP_GRACE`), as in the AI spend rollup.
+  - The stored days have no e-mail: a person is a part of a hash and the domain. The hash is not a secret; it only prevents a second copy of the e-mails. The cron deletes the days that the report does not need.
+  - The first fill reads one day at a time, with a wait of 200 ms, and stores each day at once. A fill that stops goes on from there.
+  - `sharedReport`: the holder of a lease renews it while it works. With nothing stored, the other isolates wait for 60 seconds and then fail. Before, each one computed alone after 20 seconds. This is also for the costs, AI spend and external people reports.
+- Other options: Only a longer cache (each miss is as heavy as before). A lookup by the user index for the external segment (it still reads the events again for each `since`, and does not help "all"). A new table or index (a migration).
+- Risk: medium. If the events of a finished day are changed by hand, the stored day must be deleted. A report that takes more than 60 seconds and has no stored result answers 500 to the isolates that wait.
+- Undo: Revert the commit, and delete the `report_state` rows `growth_day_*` and `growth_open_*`.
+- Status: open

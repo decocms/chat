@@ -13,12 +13,13 @@ import { SEND_ALERT, SEND_EVENT, newestSends, sendAlert, sendHealth, sendHours }
 import { fitDims } from "./track";
 import { ROUTER, sharedReport, spendRows } from "./aiSpendStore";
 import { rumLine } from "./rum";
-import { activeDays, retention, RETENTION_WEEKS } from "./analytics";
+import { retention, type ActiveDay } from "./analytics";
+import { dayOf, growthDays, GROWTH_EVENTS, personKey } from "./growthDays";
 import { readD1 } from "./d1Read";
 import type { Env } from "./index";
 import { publicHost } from "./host";
 import { isTestEmail, notTestEmail } from "../shared/testPeople";
-import { externalEmail } from "../shared/internalPeople";
+import { externalDomains, externalEmail } from "../shared/internalPeople";
 import * as z from "zod/mini";
 import { WorkerAnalytics, WorkerDailyAnalytics, KindAnalytics, BytesAnalytics, readAnalyticsResponse, readZoneResponse, parseSpendKey, parseIssueDimensions, reportError } from "./report-analytics";
 
@@ -114,8 +115,6 @@ export function personFilter(column: string, filter: GrowthFilter = {}) {
   return parts.length ? `(${parts.join(" AND ")})` : "1";
 }
 
-const GROWTH_EVENTS = ["pageview", "login", "signup", "book_created", "agent_connected", "invite_sent", "message"] as const;
-
 /**
  * The growth app's numbers (apps/growth.html, deco_chat_growth): per São Paulo day for 2 × window days, the window's
  * funnel, totals, retention and sources. Counts only: no e-mail leaves this function. Test people are left out.
@@ -124,100 +123,104 @@ const GROWTH_EVENTS = ["pageview", "login", "signup", "book_created", "agent_con
  */
 export async function growthMetrics(env: Env, window: InfraWindow, now = Date.now(), filter: GrowthFilter = {}): Promise<GrowthMetrics> {
   const P = (column: string) => personFilter(column, filter);
-  const PU = P("user");
   const end = yesterday(now).end + DAY; // the end of today
   const from = end - 2 * window * DAY, start = end - window * DAY;
-  const bucket = `CAST((ts - ${BRT}) / ${DAY} AS INTEGER)`;
-  // dims is parsed only when valid, as in src/externalPeople.ts: one bad row must not fail the whole read.
-  const dim = (key: string) => `CASE WHEN json_valid(dims) THEN json_extract(dims, '$.${key}') END`;
-  // One read after the other, each one read again if D1 is busy: all at once, they were enough to overload D1, and one
-  // failed read loses the whole report.
-  const events = await readD1(() =>
-    env.DB.prepare(
-      `SELECT ${bucket} AS d, name, count(*) AS n, count(DISTINCT coalesce(nullif(visitor, ''), user)) AS v FROM events
-       WHERE name IN (${GROWTH_EVENTS.map(() => "?").join(",")}) AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY d, name`,
-    )
-      .bind(...GROWTH_EVENTS, from, end)
-      .all<{ d: number; name: string; n: number; v: number }>(),
+  const first = dayOf(from), firstOfWindow = dayOf(start);
+  // The events come from the stored days (src/growthDays.ts): the retention needs 6 weeks, whatever the window.
+  const facts = await growthDays(env, Math.min(first, dayOf(now - 6 * 7 * DAY) - 1), now);
+  // The accounts of the cohorts and of `since`, one read.
+  const cohorts = now - 6 * 7 * DAY;
+  const since = filter.since != null && Number.isFinite(filter.since) ? Math.floor(filter.since) : null;
+  const accounts = await readD1(() =>
+    env.DB.prepare(`SELECT email, created_at FROM users WHERE created_at >= ?`)
+      .bind(Math.min(cohorts, since ?? cohorts))
+      .all<{ email: string; created_at: number }>(),
   );
-  // The funnel counts people, not events: one person makes many rooms.
-  const people = await readD1(() =>
-    env.DB.prepare(
-      `SELECT name, count(DISTINCT user) AS n FROM events
-       WHERE name IN ('login', 'signup', 'book_created', 'agent_connected') AND user != '' AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY name`,
-    )
-      .bind(start, end)
-      .all<{ name: string; n: number }>(),
-  );
-  const agentMsgs = await readD1(() =>
-    env.DB.prepare(
-      `SELECT ${bucket} AS d, count(*) AS n FROM events
-       WHERE name = 'message' AND ${dim("agent")} = 1 AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY d`,
-    )
-      .bind(from, end)
-      .all<{ d: number; n: number }>(),
-  );
+  const signups = await Promise.all(accounts.results.map(async (u) => ({ email: await personKey(u.email), created_at: u.created_at })));
+  const cohort = since === null ? null : new Set(signups.filter((u) => u.created_at >= since).map((u) => u.email));
+  const external = filter.segment === "external" ? await readD1(() => externalDomains(env.DB)) : null;
+  /** personFilter for the people of the stored days; null: an event with no person. */
+  const keep = (key: string | null) => (!cohort || (key !== null && cohort.has(key))) && (!external || (key !== null && external(key)));
+
   const totals = await readD1(() =>
     env.DB.prepare(
       `SELECT
          (SELECT count(*) FROM users WHERE ${notTestEmail("email")} AND ${P("email")}) AS people,
          (SELECT count(*) FROM books WHERE dm IS NULL AND ${P("owner")}) AS rooms,
          (SELECT count(DISTINCT email) FROM agents WHERE seen_at >= ?1 AND ${notTestEmail("email")} AND ${P("email")}) AS agent_people,
-         (SELECT count(DISTINCT email) FROM machines WHERE kind IN ('app', 'herdr', 'herdr-app') AND seen_at >= ?1 AND ${notTestEmail("email")} AND ${P("email")}) AS app_people,
-         (SELECT count(DISTINCT email) FROM machines WHERE kind = 'cli' AND seen_at >= ?1 AND ${notTestEmail("email")} AND ${P("email")}) AS cli_people`,
+         m.app_people, m.cli_people
+       FROM (SELECT count(DISTINCT CASE WHEN kind IN ('app', 'herdr', 'herdr-app') THEN email END) AS app_people,
+           count(DISTINCT CASE WHEN kind = 'cli' THEN email END) AS cli_people
+         FROM machines WHERE seen_at >= ?1 AND ${notTestEmail("email")} AND ${P("email")}) m`,
     )
       .bind(now - 7 * DAY)
       .first<{ people: number; rooms: number; agent_people: number; app_people: number; cli_people: number }>(),
   );
-  const rawRefs = await readD1(() =>
-    env.DB.prepare(
-      `SELECT ${dim("ref")} AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND ${PU} GROUP BY k ORDER BY v DESC LIMIT 200`,
-    )
-      .bind(start, end)
-      .all<{ k: string | null; v: number }>(),
-  );
-  const utm = await readD1(() =>
-    env.DB.prepare(
-      `SELECT ${dim("utm")} AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND ${dim("utm")} IS NOT NULL AND ${PU} GROUP BY k ORDER BY v DESC LIMIT 10`,
-    )
-      .bind(start, end)
-      .all<{ k: string | null; v: number }>(),
-  );
-  // One read of every event for the active people of each day and for the retention: 10 weeks cover 2 × 30 days.
-  const seen = await activeDays(env, now - RETENTION_WEEKS * 7 * DAY, end, P);
-  const active = new Map<number, Set<string>>();
-  for (const { user, d, ts } of seen) {
-    if (ts < from || isTestEmail(user)) continue;
-    const users = active.get(d);
-    if (users) users.add(user);
-    else active.set(d, new Set([user]));
+  type Name = (typeof GROWTH_EVENTS)[number];
+  const byDay = new Map<number, { n: Partial<Record<Name, number>>; who: Partial<Record<Name, Set<string>>>; agent: number; active: Set<string> }>();
+  const people: Partial<Record<Name, Set<string>>> = {};
+  const refsBy = new Map<string | number | null, Set<string>>(), utmBy = new Map<string | number | null, Set<string>>();
+  const add = <K, V>(map: Map<K, Set<V>>, key: K, value: V | null) => {
+    const set = map.get(key) ?? new Set<V>();
+    if (value !== null) set.add(value);
+    map.set(key, set);
+  };
+  const seen: ActiveDay[] = [];
+  for (const f of facts) {
+    const kept = f.users.map(keep), test = f.users.map(isTestEmail), nobody = keep(null);
+    const day = { n: {}, who: {}, agent: 0, active: new Set() } as NonNullable<ReturnType<typeof byDay.get>>;
+    byDay.set(f.d, day);
+    for (const [u, ts] of f.active) {
+      if (!kept[u]) continue;
+      seen.push({ user: f.users[u]!, d: f.d, ts });
+      if (!test[u]) day.active.add(f.users[u]!);
+    }
+    for (const [e, u, v, ref, utm, n, agent] of f.rows) {
+      if (!(u < 0 ? nobody : kept[u])) continue;
+      const name = GROWTH_EVENTS[e]!;
+      const user = f.users[u] ?? null, visitor = f.visitors[v] ?? null;
+      if (name === "pageview" && f.d >= firstOfWindow) {
+        add(refsBy, f.texts[ref] ?? null, visitor);
+        if (utm >= 0) add(utmBy, f.texts[utm]!, visitor);
+      }
+      if (u >= 0 && test[u]) continue;
+      day.n[name] = (day.n[name] ?? 0) + n;
+      if (name === "message") day.agent += agent;
+      const who = visitor || user;
+      if (who !== null) (day.who[name] ??= new Set()).add(who);
+      if (user && f.d >= firstOfWindow) (people[name] ??= new Set()).add(user);
+    }
   }
-  const ret = await retention(env, P, now, seen);
-  const first = Math.floor((from - BRT) / DAY);
+  /** The largest groups. For the same v, the order that D1 gave to ORDER BY v DESC: the last k first, NULL at the end. */
+  const most = (by: typeof refsBy, limit: number) =>
+    [...by]
+      .map(([k, set]) => ({ k, v: set.size }))
+      .sort((a, b) => b.v - a.v || (a.k === b.k ? 0 : b.k === null || (a.k !== null && a.k > b.k) ? -1 : 1))
+      .slice(0, limit)
+      .filter((x): x is { k: string; v: number } => typeof x.k === "string" && x.k.length > 0);
+  const ret = await retention(env, P, now, { active: seen, signups: signups.filter((u) => u.created_at >= cohorts && keep(u.email)) });
   const days = Array.from({ length: 2 * window }, (_, i) => {
     const d = first + i;
-    const ev = (name: string) => events.results.find((e) => e.d === d && e.name === name);
+    const x = byDay.get(d);
+    const n = (name: Name) => x?.n[name] ?? 0;
     return {
       day: new Date(d * DAY).toISOString().slice(0, 10),
-      visitors: ev("pageview")?.v ?? 0,
-      pageviews: ev("pageview")?.n ?? 0,
-      logins: ev("login")?.v ?? 0,
-      signups: ev("signup")?.n ?? 0,
-      rooms: ev("book_created")?.n ?? 0,
-      agents_connected: ev("agent_connected")?.n ?? 0,
-      active: active.get(d)?.size ?? 0,
-      messages: ev("message")?.n ?? 0,
-      agent_messages: agentMsgs.results.find((a) => a.d === d)?.n ?? 0,
-      invites: ev("invite_sent")?.n ?? 0,
+      visitors: x?.who.pageview?.size ?? 0,
+      pageviews: n("pageview"),
+      logins: x?.who.login?.size ?? 0,
+      signups: n("signup"),
+      rooms: n("book_created"),
+      agents_connected: n("agent_connected"),
+      active: x?.active.size ?? 0,
+      messages: n("message"),
+      agent_messages: x?.agent ?? 0,
+      invites: n("invite_sent"),
     };
   });
   const recent = days.slice(window);
   // Visitors: the sum of each day's visitors (the visitor id changes every day, so a window has no distinct count).
   const visitors = recent.reduce((n, x) => n + x.visitors, 0);
-  const refs = externalRefs(
-    rawRefs.results.filter((x): x is { k: string; v: number } => typeof x.k === "string" && x.k.length > 0),
-    publicHost(env),
-  );
+  const refs = externalRefs(most(refsBy, 200), publicHost(env));
   return {
     window,
     segment: filter.segment ?? "all",
@@ -232,19 +235,19 @@ export async function growthMetrics(env: Env, window: InfraWindow, now = Date.no
     },
     funnel: FUNNEL.map(([k]) => ({
       step: k,
-      n: k === "pageview" ? visitors : (people.results.find((p) => p.name === k)?.n ?? 0),
+      n: k === "pageview" ? visitors : (people[k]?.size ?? 0),
     })),
     retention: { last_week: ret.lastWeek, this_week: ret.thisWeek, back: ret.back, rate: ret.rate, cohorts: ret.cohorts },
     sources: refs.map((r) => ({ host: r.k, visitors: r.v })),
-    utm: utm.results.filter((x): x is { k: string; v: number } => typeof x.k === "string" && x.k.length > 0).map((x) => ({ source: x.k, visitors: x.v })),
+    utm: most(utmBy, 10).map((x) => ({ source: x.k, visitors: x.v })),
     generated_at: new Date(now).toISOString(),
   };
 }
 
-// The growth app read ~10 scans of events (60 days of every event for a 30-day window, 10 weeks for retention) at once,
-// on every open. With D1 "overloaded" (2026-12-21/22) one of them failed and the route answered 500. Like the costs and
-// AI spend reports, the result is stored in D1 for 10 minutes per window, segment and since, recomputed by one isolate
-// at a time (sharedReport), and a stale result is served at once while it is recomputed.
+// The events come from the stored days (src/growthDays.ts), and the result is stored too, for 10 minutes per window,
+// segment and since, computed by one isolate at a time (sharedReport). A stale result is served at once while it is
+// computed again. Before the stored days, each computation read every event of 10 weeks, and D1 answered "overloaded"
+// (2026-12-21, 22, 28 and 30).
 // The first call's waitUntil keeps the read alive if that request ends; a joiner waits at most JOIN_MS, then reads alone
 // (as costsReport, src/costs.ts).
 const growthInflight = new Map<string, Promise<GrowthMetrics>>();
