@@ -66,6 +66,7 @@ import {
   writeDictationTone,
 } from "./dictation-browser";
 import { auditAppNavigation } from "./app-navigation-probe";
+import { auditPhoneRoomBar } from "./phone-room-bar-browser";
 import {
   auditApplicationLifecycle,
   type ApplicationSockets,
@@ -1288,6 +1289,9 @@ try {
   await independentAudit("fire-gesture", async () => {
     report.dictation = await auditDictation(profileFixture);
   });
+  await independentAudit("phone-room-bar", () =>
+    auditPhoneRoomBar(profileFixture, agent),
+  );
   await independentAudit("profiles", async () => {
     report.profileAudit = await auditApplicationProfiles(profileFixture);
   });

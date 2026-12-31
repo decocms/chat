@@ -1,22 +1,22 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
+  import AgentAddRow from "./AgentAddRow.svelte";
   import AgentFootSkeleton from "./AgentFootSkeleton.svelte";
+  import AgentLogo from "./AgentLogo.svelte";
+  import Skeleton from "../../lib/studio/Skeleton.svelte";
   import {
     FOOT_FACE,
+    FOOT_HEAD,
     FOOT_ROW,
     FOOT_SUB,
     FOOT_TEXT,
     FOOT_TITLE,
+    sawRows,
   } from "./footShape";
   import { onDestroy, untrack, type Snippet } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import Button from "../../lib/studio/Button.svelte";
-  import Collapsible from "../../lib/studio/Collapsible.svelte";
-  import CollapsibleContent from "../../lib/studio/CollapsibleContent.svelte";
-  import CollapsibleTrigger from "../../lib/studio/CollapsibleTrigger.svelte";
   import Popover from "../../lib/studio/Popover.svelte";
   import PopoverContent from "../../lib/studio/PopoverContent.svelte";
-  import PopoverTrigger from "../../lib/studio/PopoverTrigger.svelte";
   import Drawer from "../../lib/studio/Drawer.svelte";
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import { cn } from "../../lib/studio/utils";
@@ -31,6 +31,7 @@
     type FootState,
   } from "./model";
   import AgentRows from "./AgentRows.svelte";
+  import { agentAvatarUrl } from "../../../shared/avatar";
   import { agentStage } from "../../../shared/agentStage";
   import {
     agentStatus as statusOf,
@@ -44,15 +45,15 @@
   import { agentStopped, stoppedAgents } from "../chat/stopped";
   import AgentAddWizard from "./AgentAddWizard.svelte";
   import { KIND_NAME, openingClient } from "./wizard";
-  import { agentMark as AGENT_MARK_OF } from "../../lib/components/agent";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import type { AgentsResult } from "../../../shared/schemas";
   /**
-   * "Seus agents" at the foot of the room's sidebar, in one row: are they answering here. On a computer the row opens
-   * a card above it (a popover, as the desktop app); on a phone it opens in place (an accordion): your agents in this room, each with its switch, and "Adicionar agent", which opens the
-   * wizard (AgentAddWizard). With none yet, the row says so and has one button, "Conectar" (no accordion). The pencil of
-   * each agent of yours opens the same dialog to edit it (its picture and name, and the room's repo folder when it
-   * runs on this computer).
+   * "Seus agents" at the foot of the room's sidebar (Gimenes, thread 0d4fa0f9 msgs 10918, 11141): your agents in this
+   * room, always in view, each with its switch, and "Adicionar agent" always the last row, which opens the dialog
+   * (AgentAddWizard). With many agents the rows scroll and that row stays. The same boxes while they load
+   * (AgentFootSkeleton), so a change of room moves nothing. The pencil of each agent opens the same dialog to edit it.
+   * A phone has no sidebar: `faces` is the room's top bar button, your agents' marks, which opens the same list in a
+   * sheet. The smart Inbox keeps one row that opens its own dialog (`onsummary`).
    */
   let {
     owner,
@@ -65,6 +66,7 @@
     inline = false,
     onsummary,
     connect = false,
+    faces = false,
     mine = $bindable(false),
     anchor = null,
     room = "",
@@ -78,13 +80,15 @@
     ago?: (ts: number) => string;
     /** The wizard is a bottom drawer on a phone. */
     phone?: boolean;
-    /** The Equipe pane, under your name: the list always open, no summary row, and "Adicionar agent" at its end. */
+    /** Inside "Seus agents" of the smart Inbox: the list with no title of its own. */
     inline?: boolean;
-    /** The smart Inbox: the row opens "Seus agents" (SmartAgents), not the accordion. */
+    /** The smart Inbox: one row that opens "Seus agents" (SmartAgents), in place of the list. */
     onsummary?: () => void;
     /** Equipe, under your name: only a quiet "Adicionar agent" row that opens the wizard. Your agents are marks on your
      *  row, and their switches stay in "Seus agents" at the foot of the sidebar (Pamela, mock v3). */
     connect?: boolean;
+    /** The phone's top bar: your agents' marks; a tap opens them in a sheet, or the dialog when you have none. */
+    faces?: boolean;
     /** With `connect`: your agents with their switches here, open (Equipe: a click on your row, Pamela, mock v4). A
      *  popover anchored to `anchor`, a bottom sheet on a phone. The same rows and switches as the sidebar's foot. */
     mine?: boolean;
@@ -199,8 +203,7 @@
     }
   });
   /** The agent just added in the wizard: it grows into the list. Its status line says how it opens. */
-  let open = $state(false),
-    adding = $state(false),
+  let adding = $state(false),
     /** The agent whose pencil opened the dialog (edit), or null (add). */
     editing = $state<string | null>(null),
     fresh = $state<string | null>(null),
@@ -211,7 +214,15 @@
   const lead = $derived(
     rows.find((row) => row.listening) ?? rows.find((row) => row.on) ?? null,
   );
-  const mark2 = $derived(AGENT_MARK_OF(lead?.kind));
+  /** The phone's button: the first two of your agents here. */
+  const marks = $derived(
+    (data?.mine ?? []).slice(0, 2).map((p) => ({
+      id: p.id,
+      kind: p.kind,
+      on: p.on,
+      url: p.avatar ? agentAvatarUrl(owner.roomId, p.id, p.avatar) : undefined,
+    })),
+  );
   /** The row reads like yours under it: "Agent" (or "Agents"), and how it is under that. */
   const rowTitle = $derived(
     rows.length > 1 || live.length > 1
@@ -250,6 +261,10 @@
       });
     return agentStatusSummary(lang, agentStatusCounts(statuses)) ?? summary;
   });
+  $effect(() => {
+    if (data)
+      sawRows(owner.roomId, (data.mine?.length ?? 0) + sandboxes.length);
+  });
   function startAdd() {
     editing = null;
     mine = false;
@@ -265,27 +280,20 @@
   });
 </script>
 
-{#snippet face()}{#if empty}<span
+{#snippet face()}<span class="relative shrink-0"
+    ><Avatar
+      subject={{ kind: "agent", via: lead?.kind }}
+      size="sm"
+      spin={foot === "working"}
+      class={cn(FOOT_FACE, "text-sm")}
+    /><span
       aria-hidden="true"
-      data-avatar="agent"
       class={cn(
-        FOOT_FACE,
-        "flex items-center justify-center border-[1.5px] border-dashed border-muted-foreground text-sm text-muted-foreground",
-      )}>{mark2}</span
-    >{:else}<span class="relative shrink-0"
-      ><Avatar
-        subject={{ kind: "agent", via: lead?.kind }}
-        size="sm"
-        spin={foot === "working"}
-        class={cn(FOOT_FACE, "text-sm")}
-      /><span
-        aria-hidden="true"
-        class={cn(
-          "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
-          needs ? "bg-destructive" : DOT[foot],
-        )}
-      ></span></span
-    >{/if}<span class={FOOT_TEXT}
+        "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
+        needs ? "bg-destructive" : DOT[foot],
+      )}
+    ></span></span
+  ><span class={FOOT_TEXT}
     ><span data-foot-title class={FOOT_TITLE}>{rowTitle}</span><span
       data-foot-sub
       title={rowSub}
@@ -297,18 +305,16 @@
     ></span
   >{/snippet}
 
-{#snippet addRow(label: string)}<button
-    type="button"
-    data-agent-new
-    class="flex h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent pr-2 pl-2.5 text-left font-sans text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-    onclick={startAdd}
-    ><span
-      class={cn(
-        FOOT_FACE,
-        "flex items-center justify-center border-[1.5px] border-dashed border-muted-foreground/60",
-      )}><Icon icon="plus" class="size-4" /></span
-    >{label}</button
-  >{/snippet}
+{#snippet agentRows()}{#if !empty && data}<AgentRows
+      {owner}
+      {data}
+      {lang}
+      {fresh}
+      {phone}
+      {ago}
+      onretry={(id) => void owner.restart(id)}
+      onedit={startEdit}
+    />{/if}{/snippet}
 {#snippet mineBody()}<div data-agent-mine class="grid gap-2">
     <div class="grid gap-0.5 px-1">
       <h3 class="m-0 text-sm font-semibold">
@@ -318,19 +324,40 @@
         {room ? `#${room} · ` : ""}{text("mineHere")}
       </p>
     </div>
-    <div class="grid grid-cols-[minmax(0,1fr)] gap-px">
-      {#if !empty}<AgentRows
-          {owner}
-          data={data!}
-          {lang}
-          {fresh}
-          {phone}
-          onretry={(id) => void owner.restart(id)}
-          onedit={startEdit}
-        />{/if}{@render addRow(text("connectAgent"))}
+    <div class="grid grid-cols-[minmax(0,1fr)]">
+      {@render agentRows()}<AgentAddRow {lang} onclick={startAdd} />
     </div>
   </div>{/snippet}
-{#if connect}{#if data}<button
+{#snippet mineSheet()}<Drawer bind:open={mine}
+    ><DrawerContent
+      side="bottom"
+      closeLabel={text("close")}
+      class="gap-3 overflow-y-auto px-4 pt-1 pb-4 font-sans text-foreground"
+      >{@render mineBody()}</DrawerContent
+    ></Drawer
+  >{/snippet}
+{#if faces}<button
+    type="button"
+    data-agent-foot="faces"
+    aria-haspopup="dialog"
+    aria-busy={!data}
+    aria-label={data && empty
+      ? text("connectAgent")
+      : L("Seus agents", "Your agents")}
+    class="flex h-11 min-w-11 shrink-0 cursor-pointer items-center justify-end rounded-xl border-0 bg-transparent px-2 text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+    onclick={() => {
+      if (!data) return;
+      if (empty) startAdd();
+      else mine = true;
+    }}
+    >{#if !data}<Skeleton class="size-6 rounded-md" />{:else if empty}<span
+        class="flex size-6 items-center justify-center rounded-md border border-dashed border-muted-foreground/60 text-muted-foreground"
+        ><Icon icon="plus" class="size-3.5" /></span
+      >{:else}{#each marks as p, i (p.id)}<span
+          class={cn("rounded-md ring-2 ring-background", i > 0 && "-ml-1.5")}
+          ><AgentLogo kind={p.kind} url={p.url} size="sm" dim={!p.on} /></span
+        >{/each}{/if}</button
+  >{@render mineSheet()}{:else if connect}{#if data}<button
       type="button"
       data-agent-new
       data-agent-foot="connect"
@@ -341,14 +368,7 @@
         class="flex size-5 shrink-0 items-center justify-center rounded-md border border-dashed border-muted-foreground/60"
         ><Icon icon="plus" class="size-3.5" /></span
       >{text("connectAgent")}</button
-    >{#if phone}<Drawer bind:open={mine}
-        ><DrawerContent
-          side="bottom"
-          closeLabel={text("close")}
-          class="gap-3 overflow-y-auto px-4 pt-1 pb-4 font-sans text-foreground"
-          >{@render mineBody()}</DrawerContent
-        ></Drawer
-      >{:else}<Popover bind:open={mine}
+    >{#if phone}{@render mineSheet()}{:else}<Popover bind:open={mine}
         >{#if mine}<PopoverContent
             customAnchor={anchor ?? undefined}
             side="left"
@@ -358,38 +378,11 @@
             >{@render mineBody()}</PopoverContent
           >{/if}</Popover
       >{/if}{/if}{:else if !data}<AgentFootSkeleton
-    title={L("Seus agents", "Your agents")}
-  />{:else if inline}
-  <div
-    data-agent-foot="team"
-    data-agent-status={foot}
-    class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-px"
-  >
-    {#if !empty}<AgentRows
-        {owner}
-        {data}
-        {lang}
-        {fresh}
-        {phone}
-        onretry={(id) => void owner.restart(id)}
-        onedit={startEdit}
-      />{/if}{@render addRow(text("connectAgent"))}
-  </div>
-{:else if empty}
-  <!-- No agent yet: no accordion, one way in ("Conectar", the wizard). -->
-  <div
-    data-agent-foot="setup"
-    data-agent-status={foot}
-    class="flex min-w-0 animate-in items-center gap-1 duration-150 fade-in motion-reduce:animate-none"
-  >
-    <div class={cn(FOOT_ROW, "flex-1")}>
-      {@render face()}
-    </div>
-    <Button size="xs" data-agent-connect onclick={startAdd}
-      >{text("connectShort")}</Button
-    >
-  </div>
-{:else if onsummary}
+    {lang}
+    room={owner.roomId}
+    summary={!!onsummary}
+    head={!inline}
+  />{:else if onsummary && !empty}
   <div
     data-agent-foot="here"
     data-agent-status={foot}
@@ -410,105 +403,19 @@
       /></button
     >
   </div>
-{:else if !phone}
-  <!-- A computer: the row stays one row, and your agents open in a card of their own above it (a popover), as the
-       desktop app has them. Inline under the row they read as a second agent in the room (Pamela, m6941). -->
-  <Popover bind:open>
-    <div
-      data-agent-foot="here"
-      data-agent-status={foot}
-      data-agent-open={open}
-      class="grid min-w-0 animate-in grid-cols-[minmax(0,1fr)] duration-150 fade-in motion-reduce:animate-none"
-    >
-      <PopoverTrigger>
-        {#snippet child({ props })}<button
-            {...props}
-            type="button"
-            data-agent-summary
-            class={cn(
-              FOOT_ROW,
-              "cursor-pointer rounded-lg border-0 bg-transparent text-left hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-sidebar-accent",
-            )}
-            >{@render face()}<Icon
-              icon="chevron-selector-vertical"
-              class="size-4 shrink-0 text-muted-foreground"
-            /></button
-          >{/snippet}
-      </PopoverTrigger>
-    </div>
-    <PopoverContent
-      side="top"
-      align="start"
-      sideOffset={8}
-      data-agent-panel
-      aria-label={text("mineTitle")}
-      class="grid w-(--bits-popover-anchor-width) max-w-[calc(100vw-16px)] min-w-64 gap-1 p-1.5 font-sans text-foreground"
-    >
-      <p class="m-0 px-2.5 pt-1 text-xs text-muted-foreground">
-        {text("mineTitle")}
-      </p>
-      <div
-        class="grid max-h-[min(28rem,50dvh)] grid-cols-[minmax(0,1fr)] gap-px overflow-y-auto"
-      >
-        <AgentRows
-          {owner}
-          {data}
-          {lang}
-          {fresh}
-          {phone}
-          onretry={(id) => void owner.restart(id)}
-          onedit={startEdit}
-        />
-        {@render addRow(text("agentAdd"))}
-      </div>
-    </PopoverContent>
-  </Popover>
 {:else}
-  <Collapsible bind:open>
-    <div
-      data-agent-foot="here"
-      data-agent-status={foot}
-      data-agent-open={open}
-      class="grid min-w-0 animate-in grid-cols-[minmax(0,1fr)] gap-0.5 duration-150 fade-in motion-reduce:animate-none"
-    >
-      <div class="flex min-w-0 items-center gap-1">
-        <CollapsibleTrigger>
-          {#snippet child({ props })}<button
-              {...props}
-              type="button"
-              data-agent-summary
-              class={cn(
-                FOOT_ROW,
-                "group flex-1 cursor-pointer rounded-lg border-0 bg-transparent text-left hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring",
-              )}
-              >{@render face()}<Icon
-                icon="chevron-up"
-                class="size-4 shrink-0 text-muted-foreground transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] group-data-[state=open]:rotate-180 motion-reduce:transition-none"
-              /></button
-            >{/snippet}
-        </CollapsibleTrigger>
-      </div>
-      <CollapsibleContent
-        data-agent-panel
-        class="transition-opacity duration-200 data-[state=closed]:opacity-0 motion-reduce:transition-none"
-      >
-        <div
-          class="grid max-h-[min(28rem,50dvh)] grid-cols-[minmax(0,1fr)] gap-px overflow-y-auto pb-1"
-        >
-          <AgentRows
-            {owner}
-            {data}
-            {lang}
-            {fresh}
-            {phone}
-            onretry={(id) => void owner.restart(id)}
-            onedit={startEdit}
-          />
-          {@render addRow(text("agentAdd"))}
-        </div>
-      </CollapsibleContent>
+  <div
+    data-agent-foot={inline ? "team" : "here"}
+    data-agent-status={foot}
+    class="grid min-w-0 animate-in grid-cols-[minmax(0,1fr)] duration-150 fade-in motion-reduce:animate-none"
+  >
+    {#if !inline}<p class={FOOT_HEAD}>{L("Seus agents", "Your agents")}</p>{/if}
+    <!-- Four agents, then they scroll: the threads over them keep their room, and "Adicionar agent" stays in view. -->
+    <div class={cn("min-w-0", !inline && "max-h-55 overflow-y-auto")}>
+      {@render agentRows()}
     </div>
-  </Collapsible>
+    <AgentAddRow {lang} onclick={startAdd} />
+  </div>
 {/if}
 {#if data}
   <AgentAddWizard
@@ -522,8 +429,9 @@
     {ago}
     {queuePanel}
     onadded={(name) => {
-      open = true;
       fresh = name;
+      // The phone's list is in a sheet: it opens on the new agent.
+      if (faces || (connect && phone)) mine = true;
     }}
   />
 {/if}

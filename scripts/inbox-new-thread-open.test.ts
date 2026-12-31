@@ -7,6 +7,7 @@ import type { ApplicationRoomIntent } from "../web/features/application/types";
 import type { RoomTarget } from "../web/features/home/model";
 import type { Room } from "../shared/room";
 import type { ContentRpcClient } from "../shared/contentRpc";
+import { STUDIO_SESSION_HEADER, type Connection } from "../shared/schemas";
 import type { RoomCache } from "../web/features/room-cache/store";
 import { get, writable } from "svelte/store";
 import { createApplicationServices } from "../web/features/application/services";
@@ -14,7 +15,13 @@ import { createRoomResources } from "../web/features/application/roomResources";
 import { createRoomScope } from "../web/features/room-scope/controller";
 import type { RoomScope } from "../web/features/room-scope/types";
 import type { RoomLayoutController } from "../web/features/room-layout/types";
+import { entryPlace } from "../web/features/navigation/back";
 import { snackbar } from "../web/features/snackbar/store";
+import {
+  createAppConsent,
+  questionBeforeOpening,
+} from "../web/features/apps/consent";
+import { createRoomAppTools } from "../web/features/apps/tools";
 
 const ME = "ana@example.com",
   ROOM = "aaaaaaaaaaaa",
@@ -43,7 +50,7 @@ const message = (id: number, thread: string) => ({
 });
 
 /** The room's layout, only what the room asks of it here: which pane it opens. */
-function layoutOf(panes: string[]) {
+function layoutOf(panes: string[], more: Partial<RoomLayoutController> = {}) {
   const view = {
     pane: "people",
     sheet: null,
@@ -59,13 +66,23 @@ function layoutOf(panes: string[]) {
     deferNavigation: () => false,
     consumePop: () => false,
     takeSheetEntry: () => false,
+    ...more,
   };
   return new Proxy(known, {
     get: (own, name: string) => own[name] ?? (() => () => {}),
   }) as unknown as RoomLayoutController;
 }
-async function app(more: { persist?: false; scope?: true } = {}) {
-  let href = "http://x/",
+async function app(
+  more: {
+    persist?: false;
+    scope?: true;
+    phone?: true;
+    layout?: Partial<RoomLayoutController>;
+    href?: string;
+    fetcher?: (url: string, init: RequestInit) => Promise<Response>;
+  } = {},
+) {
+  let href = more.href ?? "http://x/",
     entry: unknown = null,
     online = true,
     popped = () => {},
@@ -117,7 +134,7 @@ async function app(more: { persist?: false; scope?: true } = {}) {
       logoutPost: async () => ({ ok: true }),
       logoutWarning() {},
       logoutFailure() {},
-      phone: () => false,
+      phone: () => !!more.phone,
       shellVersion: null,
       storage: null,
       clock: {
@@ -234,14 +251,16 @@ async function app(more: { persist?: false; scope?: true } = {}) {
           locale: "pt-BR",
         } as never,
         resources,
-        layout: layoutOf(panes),
+        layout: layoutOf(panes, more.layout),
         browser: {
           origin: "http://x",
           href: () => href,
           historyState: () => entry,
           history: { pushState() {}, replaceState() {}, back() {} },
           storage: null,
-          fetcher: async () => new Response("{}", { status: 503 }),
+          fetcher: async (url, init = {}) =>
+            more.fetcher?.(String(url), init) ??
+            new Response("{}", { status: 503 }),
           iosStandalone: false,
           phone: () => false,
           visible: () => true,
@@ -309,6 +328,8 @@ async function app(more: { persist?: false; scope?: true } = {}) {
       await settle();
     },
     room: () => services.rootRoom.read(),
+    /** The address, and its place in the app's history (navigation/back.ts): a page in another's place keeps it. */
+    page: () => ({ path: href.replace("http://x", ""), at: entryPlace(entry) }),
     panes,
     /** The links of the room's messages. */
     rich: () => get(scene!.state)!.viewer.actions!,
@@ -600,4 +621,239 @@ test("Feito goes to the server after you left the thread", async () => {
   await resolveWait!("m2");
   expect(sent).toEqual(["m1", "m2"]);
   a.end();
+});
+
+// The phone's foot bar (RoomHeader): Threads and Chat (Gimenes, deco.chat msg 12268).
+test("a phone, in a thread: Threads goes to the room over the thread, and Chat is then the room's main chat", async () => {
+  const a = await app({ scope: true, phone: true });
+  await a.go({ roomId: ROOM, thread: OLD });
+  const { at } = a.page();
+  a.view().header.onopenside();
+  await settle();
+  expect(a.page()).toEqual({ path: `/b/${ROOM}?threads=1`, at: at + 1 });
+  expect(a.room().thread).toBe("main");
+  a.view().header.onopenside(false);
+  await settle();
+  // In the list's place: Back from the main chat is the thread too.
+  expect(a.page()).toEqual({ path: `/b/${ROOM}`, at: at + 1 });
+  expect(a.room().thread).toBe("main");
+  a.view().header.onopenside();
+  await settle();
+  expect(a.page()).toEqual({ path: `/b/${ROOM}?threads=1`, at: at + 1 });
+  await a.pop(`/b/${ROOM}?t=${OLD}`);
+  expect(a.room().thread).toBe(OLD);
+  a.end();
+});
+
+test("a phone, in a thread with its Doc open: Threads closes the Doc first, then goes to the room", async () => {
+  let sheet: "doc" | null = "doc",
+    closing = false,
+    then = () => {};
+  const a = await app({
+    scope: true,
+    phone: true,
+    layout: {
+      read: () =>
+        ({
+          pane: "doc",
+          sheet,
+          documentVisible: true,
+          mobile: true,
+        }) as ReturnType<RoomLayoutController["read"]>,
+      closeSheet() {
+        sheet = null;
+        closing = true;
+      },
+      // The Doc's own history entry closes with a Back that ends later.
+      deferNavigation: (callback) => closing && ((then = callback), true),
+    },
+  });
+  await a.go({ roomId: ROOM, thread: OLD });
+  const before = a.page();
+  a.view().header.onopenside();
+  await settle();
+  expect(sheet).toBeNull();
+  expect(a.page()).toEqual(before);
+  closing = false;
+  then();
+  await settle();
+  expect(a.page()).toEqual({
+    path: `/b/${ROOM}?threads=1`,
+    at: before.at + 1,
+  });
+  a.end();
+});
+
+test("a room opened by itself after one of its threads: its threads list on a phone, that thread on a computer", async () => {
+  for (const phone of [true, undefined] as const) {
+    const a = await app({ phone });
+    await a.go({ roomId: ROOM, thread: OLD });
+    await a.go("/");
+    await a.go({ roomId: ROOM });
+    expect(a.page().path).toBe(
+      phone ? `/b/${ROOM}?threads=1` : `/b/${ROOM}?t=${OLD}`,
+    );
+    expect(a.room().thread).toBe(phone ? "main" : OLD);
+    a.end();
+  }
+});
+
+// The openings of a linked server's app: here because they need the same real room scope.
+const BOARD = "b".repeat(12),
+  OTHER = "c".repeat(12);
+/** A linked server as the room's list shows it. */
+const linked = (id: string, title: string): Connection => ({
+  id,
+  title,
+  host: `${title.toLowerCase()}.example.test`,
+  scope: "room",
+  owner: "bia@example.com",
+  mine: false,
+  created_at: 1,
+  auth: "identity",
+  signed_in: false,
+  apps: [{ tool: "move", title: "Move", description: "", screen: true }],
+  tools: [{ name: "move", description: "", read_only: false, app: true }],
+  context: {},
+});
+const board = { ...linked(BOARD, "Board"), studio_session: true };
+const t = (text: string, vars: Record<string, string | number> = {}) =>
+  text.replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name]));
+
+test("an app whose calls carry the Studio session asks first, but not from the room's list or a pin", async () => {
+  const sent: { path: string; session: boolean }[] = [];
+  const tool = { name: "move", title: "Move" };
+  const a = await app({
+    scope: true,
+    // Someone sent this address: the page loads on it.
+    href: `http://x/b/${ROOM}#app:${BOARD}/move?id=1`,
+    fetcher: async (url, init) => {
+      sent.push({
+        path: url.split("/connections")[1]!,
+        session: new Headers(init.headers).has(STUDIO_SESSION_HEADER),
+      });
+      return Response.json({
+        ...(url.includes("/ui") ? { html: "x", tool } : {}),
+        ...(url.endsWith("/call") ? { result: {} } : {}),
+        ok: true,
+        connection: url.endsWith("/refresh") ? board : null,
+        connections: [board, linked(OTHER, "Other")],
+      });
+    },
+  });
+  /** What the app's frame asks before its first request (AppFrame.svelte). */
+  const asked = () => {
+    const opened = get(a.view().apps.owner.state),
+      { target, chosen, requireOpeningConsent: always } = opened,
+      connection = opened.connections!.find((c) => c.id === target!.connection);
+    return questionBeforeOpening(t, target!, connection, { always, chosen });
+  };
+  const question = {
+    what: "usar move em Board (board.example.test)",
+    detail:
+      'Abrir este app pode executar ferramentas na sua conta.\n{"id":"1"}',
+  };
+  expect(asked()).toEqual(question);
+  // Only the room's list was read: nothing went to a server.
+  expect(new Set(sent.map(({ path }) => path))).toEqual(new Set([""]));
+
+  const args = { id: "1" };
+  const openings: [(connection: string) => unknown, string[]][] = [
+    // An address, followed inside the app.
+    [
+      (connection) =>
+        a.go({ roomId: ROOM, app: { connection, tool: "move", args } }),
+      [BOARD],
+    ],
+    // A card or an app in a message.
+    [
+      (connection) =>
+        a.view().chat!.actions.openApp!({ connection, tool: "move", args }),
+      [BOARD],
+    ],
+    // "Abrir no painel Apps" in a document.
+    [
+      (connection) =>
+        a.view().document.props.openApp!({ connection, tool: "move", args }),
+      [BOARD],
+    ],
+    // An agent's app_open: every server, as before.
+    [
+      (connection) => a.live({ t: "openApp", ref: `${connection}/move?id=1` }),
+      [BOARD, OTHER],
+    ],
+    // A pin.
+    [
+      (connectionId) =>
+        a.view().sidebar.onopenpinapp({ connectionId, tool: "move", args }),
+      [],
+    ],
+  ];
+  for (const [open, asks] of openings)
+    for (const connection of [BOARD, OTHER]) {
+      a.view().apps.owner.back();
+      await open(connection);
+      await settle();
+      expect(get(a.view().apps.owner.state).target).toEqual({
+        connection,
+        tool: "move",
+        args,
+      });
+      expect(asked() !== null).toBe(asks.includes(connection));
+    }
+
+  // The requests that may carry it say so: the person's own act, and what they chose or allowed.
+  sent.length = 0;
+  const { api } = a.view().apps,
+    signal = new AbortController().signal;
+  await api.call(BOARD, "move", {}, signal, true);
+  await api.ui(BOARD, "move", signal, true);
+  await api.refresh(BOARD, signal);
+  await api.create("https://board.example.test/mcp", "room", signal);
+  await api.ui(OTHER, "move", signal, false);
+  expect(sent).toEqual([
+    { path: `/${BOARD}/call`, session: true },
+    { path: `/${BOARD}/ui?tool=move`, session: true },
+    { path: `/${BOARD}/refresh`, session: true },
+    { path: "", session: true },
+    { path: `/${OTHER}/ui?tool=move`, session: false },
+  ]);
+  await api.call(OTHER, "move", {}, signal, false);
+  expect(sent.at(-1)).toEqual({ path: `/${OTHER}/call`, session: false });
+  a.end();
+});
+
+test("a room app's question names the server's host, and says when its text was cut", async () => {
+  const consent = createAppConsent(() => true),
+    calls: unknown[][] = [];
+  const tool = createRoomAppTools({
+    room: () => ({ me: ME, members: [ME] }) as unknown as Room,
+    current: () => true,
+    ask: consent.ask,
+    connections: async () => [board],
+    call: async (...call: unknown[]) => {
+      calls.push(call);
+      return { content: [] };
+    },
+    t,
+  } as unknown as Parameters<typeof createRoomAppTools>[0]);
+  for (const text of ["short", "long".repeat(200)]) {
+    const args = { text };
+    const done = tool("deco_chat_call_connection", {
+      connection_id: BOARD,
+      tool: "move",
+      arguments: args,
+    });
+    await settle();
+    const question = get(consent.question)!;
+    expect(question).toEqual({
+      what: "usar move em Board (board.example.test)",
+      detail: JSON.stringify(args).slice(0, 600),
+      cut: text !== "short",
+    });
+    expect(calls).toEqual([]);
+    consent.choose(question, true);
+    await done;
+    expect(calls.splice(0)).toEqual([[BOARD, "move", args, true]]);
+  }
 });

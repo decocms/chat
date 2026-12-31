@@ -46,7 +46,10 @@
     "MODEL_JUDGE": "~typesafe/jev-latest",
     // MCP tool `metrics` (src/reports.ts) works only in these rooms; the daily posts are reminders/*.md there.
     "METRICS_ROOMS": "c635b3ffbf93,f94aedb83899,b1e9be13fb69",
-    "ISSUES_ROOM": "f94aedb83899",
+    "ISSUES_ROOM": "b1e9be13fb69",
+    // "Mandar feedback" (src/feedback.ts) opens its threads in "deco.chat unified", for now (Gimenes, deco.chat
+    // b1e9be13fb69 thread b4b2017f, msg 11534). Before: 3f54a56ab206, "Feedback do deco.chat".
+    "FEEDBACK_ROOM": "b1e9be13fb69",
     // Not read since Dec 2026: no room pauses (src/agentRun.ts), so no room needs an exception. A human may remove it.
     "AGENT_STREAK_OFF": "8517909cec03",
     "CF_ACCOUNT_ID": "c95fc4cec7fc52453228d9db170c372c",
@@ -59,7 +62,7 @@
     "STUDIO_ORIGIN": "https://studio.decocms.com"
   },
   // The catch-up e-mail (src/digest.ts) at 8h and 18h São Paulo (11h and 21h UTC). Previews get no cron.
-  "triggers": { "crons": ["0 11,21 * * *"] },
+  "triggers": { "crons": ["0 11,21 * * *", "*/10 * * * *"] },
   "observability": { "enabled": true },
   // Worker Previews (one per branch) inherit nothing from above. They get their own D1, KV and R2, so a branch never
   // touches production data, and each Preview gets its own Durable Object storage. No routes, no cron.
@@ -86,7 +89,7 @@
       "MODEL_FAST": "anthropic/claude-haiku-5.5",
       "MODEL_JUDGE": "~typesafe/jev-latest",
       "METRICS_ROOMS": "c635b3ffbf93,f94aedb83899,b1e9be13fb69",
-      "ISSUES_ROOM": "f94aedb83899",
+      "ISSUES_ROOM": "b1e9be13fb69",
       "AGENT_STREAK_OFF": "8517909cec03",
       "CF_ACCOUNT_ID": "c95fc4cec7fc52453228d9db170c372c",
       "PUBLIC_ORIGIN": "https://chat.decocms.com",

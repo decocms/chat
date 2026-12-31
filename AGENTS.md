@@ -26,7 +26,7 @@ This file contains only the global rules. Read the specific document before you 
    - deco.chat signs only the identity and the room (`X-Deco-Chat-Identity`).
    - Do not add token storage. Do not add server-side calls into the tools of a person.
    - Exception (approved for now): the freestyle.sh API key and the Claude token for cloud sandboxes. Do not add more exceptions.
-   - Exception (approved by Viktor, 2026-12-18): the deco organizations of a person (`src/studioOrgs.ts`). At sign-in, deco.chat keeps the person's deco Studio access token and refresh token, sealed with the vault key (AES-GCM): in the session cookie for a browser, and in `OAUTH_KV` next to the grant (`studio-grant:<gid>`) for a native app. Nothing goes to D1. It uses them only for `GET /api/_me/organizations`, no other Studio call. Do not add more exceptions.
+   - Exception (approved by Viktor, 2026-12-18): the deco organizations of a person (`src/studioOrgs.ts`). At sign-in, deco.chat keeps the person's deco Studio access token and refresh token, sealed with the vault key (AES-GCM): in the session cookie for a browser, and in `OAUTH_KV` next to the grant (`studio-grant:<gid>`) for a native app. Nothing goes to D1. It uses them for two things only. The first is `GET /api/_me/organizations`. The second (approved by Viktor, 2026-12-29) is a person's own calls, never an agent's, to a linked MCP server on Studio's exact origin that takes Studio's login. The person must choose the app in the room's list or in a pin, or allow it when the page asks. Do not add more exceptions.
    - Exception (approved by Jonas, 2026-12-09): the signing secret of a channel bot (`src/channelBot.ts`), sealed like the webhook token; the bot's bearer token stays hash-only. Do not add more exceptions.
 2. Use Cloudflare features when they help: Durable Objects, D1, R2, KV, Workers AI, Email, Rate Limits.
 3. Keep one room in one `Book` Durable Object.
@@ -47,6 +47,10 @@ This file contains only the global rules. Read the specific document before you 
     - Put the scores before and after your change in the "Router bench" part of the pull request (copy the workflow's comment).
     - Every case must pass, and a score must not go down. If a case fails or a score goes down, stop and ask a human.
     - A new router action or a new rule gets new bench cases, both cases that it must catch and cases that it must not catch.
+16. **deco.chat never knows about a specific MCP app, deco Editor included** (Gimenes, deco.chat room c520c345ecef, msg 5600, 2026-12-28). deco.chat is a generic host of MCP apps.
+    - Do not add an allowlist, a reserved address, a special case or a text for one app.
+    - If an app needs a change in the host, make a change that helps every MCP app.
+    - If only one app needs it, make the change in that app or in the sites that it opens.
 
 ## Procedure for a change
 

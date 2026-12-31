@@ -31,6 +31,8 @@ export function createAppsSession(
     target: AppTarget | null;
     frameRevision: number;
     requireOpeningConsent: boolean;
+    /** The person clicked it on the room's list of apps or on a pin. */
+    chosen: boolean;
     more: ReadonlySet<string>;
   }>({
     room: null,
@@ -46,6 +48,7 @@ export function createAppsSession(
     target: null,
     frameRevision: 0,
     requireOpeningConsent: false,
+    chosen: false,
     more: new Set(),
   });
   const reads = createAuthOwner(clock),
@@ -262,7 +265,10 @@ export function createAppsSession(
       state.update((s) => ({ ...s, unconfirmed: false, error: "" }));
       load();
     },
-    open(target: AppTarget, options?: { requireOpeningConsent?: boolean }) {
+    open(
+      target: AppTarget,
+      options?: { requireOpeningConsent?: boolean; chosen?: boolean },
+    ) {
       if (!current()) return;
       const value = get(state);
       if (!value.room) return;
@@ -274,6 +280,7 @@ export function createAppsSession(
         requireOpeningConsent:
           target.connection !== "room" &&
           options?.requireOpeningConsent === true,
+        chosen: options?.chosen === true,
         frameRevision: s.frameRevision + 1,
       }));
       if (!known) load("open");
@@ -321,6 +328,7 @@ export function createAppsSession(
         target: null,
         frameRevision: 0,
         requireOpeningConsent: false,
+        chosen: false,
         more: new Set(),
       });
     },

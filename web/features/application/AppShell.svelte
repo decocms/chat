@@ -1,6 +1,8 @@
 <script lang="ts">
   import { prefersReducedMotion } from "svelte/motion";
   import { railNames } from "../app-navigation/railNames";
+  import { isThreadsBoxShortcut, threadsBox } from "../room-layout/threadsBox";
+  import { toggleThreadsKeepingFocus } from "../room-layout/threadsFocus";
   import AgentFootSkeleton from "../agents/AgentFootSkeleton.svelte";
   import { dmFoot } from "./dmFoot";
   import { onMount, onDestroy, untrack } from "svelte";
@@ -20,6 +22,7 @@
   import RoomSkeleton from "../room-shell/RoomSkeleton.svelte";
   import ThreadsPreview from "../room-shell/ThreadsPreview.svelte";
   import { watchKeyboard } from "../app-navigation/keyboard";
+  import { historyStep } from "../navigation/historyKeys";
   import DmNav from "../app-navigation/DmNav.svelte";
   import PaneLoading from "../../lib/components/PaneLoading.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
@@ -563,7 +566,7 @@
     } catch {
       /* No storage: the tab resets on the next load. */
     }
-    if ($application.route.kind !== "home") services.actions.home();
+    if ($application.route.kind !== "home") services.actions.upHome();
     else scrollTo({ top: 0 });
   }
   // Phones: Settings has only a back in its bar (Gimenes #4068). It returns to the page you came
@@ -731,6 +734,37 @@
         ? welcomeReveal
         : "all",
   );
+  // A computer, the Inbox's list (or a DM's) beside the page, as usual: the page lays itself over the list's column too, so
+  // its top bar runs over the list's box (RoomLayoutFrame `data-list-space`; Pamela, deco.chat thread a2bc8406, mock
+  // "sidebar-box"). Not in the welcome's first run, while the list slides in.
+  const listBeside = $derived(
+    !phone.current &&
+      !settings &&
+      (homeInbox || dmRoute) &&
+      reveal === "all" &&
+      !welcomeShown &&
+      !welcomeFirstRun,
+  );
+  // ◫ closes that box and gives its place to the page; the top bar's ◫ (RoomHeader) opens it again. A page with no top bar
+  // (the Inbox did not open) keeps the list.
+  const listClosed = $derived(
+    listBeside &&
+      $threadsBox &&
+      smartLanding !== "failed" &&
+      $homeInboxModuleView.phase !== "error",
+  );
+  $effect(() => {
+    if (listBeside) threadsBox.sync();
+  });
+  function listBoxKey(event: KeyboardEvent) {
+    if (!listBeside || event.defaultPrevented || !isThreadsBoxShortcut(event))
+      return;
+    event.preventDefault();
+    toggleThreadsKeepingFocus(threadsBox.toggle);
+  }
+  // The Inbox's list as a box under the top bar (the room's threads box, RoomLayoutFrame).
+  const LIST_BOX =
+    "md:mt-[calc(var(--spacing-room-header)+1rem)] md:mb-4 md:ml-2 md:rounded-xl md:border md:border-border md:bg-background md:p-2";
   // A phone's first run: the conversation alone, without the top bar, the DMs under it or the tabs.
   const phoneWelcome = $derived(phone.current && welcomeShown);
   // The welcome's end (web/features/welcome/landing.ts): it turns into the room you made or picked, and the app comes in
@@ -858,12 +892,22 @@
       event.preventDefault();
       if (!get(newThreadTarget)) openNewThread({ mode: "inbox" });
     };
+    // ⌘[ / ⌘] on a Mac: the history's Back and Forward (Alt+← / Alt+→ stay the browser's).
+    const historyKey = (event: KeyboardEvent) => {
+      const step = current() ? historyStep(event, macKeys) : null;
+      if (!step) return;
+      event.preventDefault();
+      if (step < 0) history.back();
+      else history.forward();
+    };
     document.addEventListener("keydown", newThreadKey);
+    document.addEventListener("keydown", historyKey);
     services.start();
     return () => {
       stopTheme();
       stopNavigation();
       document.removeEventListener("keydown", newThreadKey);
+      document.removeEventListener("keydown", historyKey);
     };
   });
   onDestroy(() => {
@@ -909,7 +953,12 @@
 {/snippet}
 
 <!-- The room the Inbox opened, beside its list (HomeDesk): the same room view as a room route. -->
-<svelte:window onkeydown={smartKeys} />
+<svelte:window
+  onkeydown={(event) => {
+    smartKeys(event);
+    listBoxKey(event);
+  }}
+/>
 <!-- Beside the Inbox's list with no thread open, on a computer: the smart Inbox opening (`/` lands there), or why it
   could not open, with a retry. No old landing (HomeNotice). -->
 {#snippet smartLandingView()}{#if smartLanding === "failed"}<div
@@ -995,6 +1044,7 @@
     {#if $personal.me}<AppNavigation
         controller={services.navigation}
         inRoom={roomPage}
+        inInbox={listBeside}
         accountCurrent={settings}
         away={reveal === 0 || phoneWelcome}
         onback={settings ? settingsBack : undefined}
@@ -1005,6 +1055,7 @@
         >{#snippet pinned()}<PinnedRooms
             {services}
             {ago}
+            inInbox={listBeside}
           />{/snippet}</AppNavigation
       >{:else if homeInbox}<!-- A phone's Inbox while your account loads: the bar's row (56px), so the list does not move
            down when the bar lands (Gimenes, df22340d msg 3296). -->
@@ -1029,10 +1080,17 @@
         class={[
           phoneWelcome && "max-md:hidden",
           settings || dmRoute ? "hidden md:flex" : "",
+          listClosed && "md:hidden!",
           // Nor under the phone's Threads (HomeInbox, `/?inbox`): the DMs are the foot bar's DMs (smartTab), and under the list they
           // jumped down when it loaded (Gimenes, df22340d msg 3296).
           "max-md:group-has-[[data-home-phone-inbox]]/shell:hidden",
-          "max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overscroll-contain md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2",
+          "max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:flex md:min-h-0 md:flex-col md:overscroll-contain",
+          // The settings: a column with its divider. The Inbox's list: a box under the top bar, as a room's threads
+          // (Pamela, deco.chat thread a2bc8406, mock "sidebar-box"); the page beside it lays its top bar over this
+          // column (`data-list-beside`).
+          settings
+            ? "md:my-2 md:ml-px md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2"
+            : LIST_BOX,
           // The settings' sections scroll with the aside; the home's lists scroll themselves (SmartSidebar), one scroll
           // each, with the user center pinned under them.
           settings
@@ -1053,6 +1111,9 @@
             mode={smartMode}
             t={services.t}
             onpick={pickSmart}
+            onclose={listBeside
+              ? () => toggleThreadsKeepingFocus(threadsBox.toggle)
+              : undefined}
             counts={smartCounts}
             top={welcome && $welcomeView ? welcomeTop : undefined}
             search={inboxSearch}
@@ -1148,9 +1209,8 @@
                   data-document-pane="agents"
                 >
                   <AgentFootSkeleton
-                    title={services.language === "en"
-                      ? "Your agents"
-                      : "Seus agents"}
+                    lang={services.language === "en" ? "en" : "pt"}
+                    summary={!dmRoute}
                   />
                 </div>{/if}
             </div>{/if}</UserCenter
@@ -1162,7 +1222,11 @@
       never shows an older sidebar than the one that lands (Pamela, deco.chat thread 88c30e5a). -->
       <aside
         data-home-dms-loading
-        class="hidden md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overflow-hidden md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2"
+        class={[
+          "hidden md:col-start-2 md:row-start-1 md:flex md:min-h-0 md:flex-col md:overflow-hidden",
+          LIST_BOX,
+          listClosed && "md:hidden!",
+        ]}
       >
         <div inert class="flex min-h-0 flex-1 flex-col">
           <SmartSidebar mode={smartMode} t={services.t} onpick={() => {}}
@@ -1190,16 +1254,25 @@
       </div>{/snippet}
     <div
       data-application-route
+      data-list-beside={listBeside ? "" : undefined}
+      data-list-open={listBeside && !listClosed ? "" : undefined}
       class={roomPage
         ? [
             "col-start-1 row-start-1 h-full min-h-0 min-w-0 overflow-hidden",
-            dmRoute ? "md:col-start-3" : "md:col-start-2",
+            dmRoute
+              ? listBeside
+                ? "md:col-start-2 md:col-end-4"
+                : "md:col-start-3"
+              : "md:col-start-2",
             // The smart Inbox's foot bar (PhoneTabs) under the room.
             phoneTabs && "pb-[calc(3.625rem+env(safe-area-inset-bottom))]",
           ]
         : homeInbox && !phone.current
           ? // The Inbox's list and what it opened, full height: each draws its part of the home's frame (HomeDesk).
-            "col-start-1 row-start-2 min-w-0 md:relative md:col-start-3 md:row-start-1 md:min-h-0 md:overflow-hidden"
+            [
+              "col-start-1 row-start-2 min-w-0 md:relative md:row-start-1 md:min-h-0 md:overflow-hidden",
+              listBeside ? "md:col-start-2 md:col-end-4" : "md:col-start-3",
+            ]
           : [
               "col-start-1 row-start-2 min-w-0 md:row-start-1 md:my-2 md:mr-2 md:min-h-0 md:overflow-y-auto md:overscroll-contain",
               paged
@@ -1310,7 +1383,10 @@
           data-room-root
           class="h-full min-h-0 min-w-0 overflow-hidden"
         >
-          {@render roomSnippet({ services })}
+          {@render roomSnippet({
+            services,
+            oninbox: () => pickPhone("inbox"),
+          })}
         </div>{/if}
     </div>
   {/if}

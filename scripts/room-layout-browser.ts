@@ -404,22 +404,12 @@ try {
     waitUntil: "domcontentloaded",
   });
   const foot = page.locator("[data-agent-foot-probe]");
-  // The closed accordion keeps its rows in the DOM, hidden: measure only the open part.
-  // On a computer your agents open in a card above the row (a popover, portaled out of the foot): its faces are
-  // their own column.
-  const panel = page.locator("[data-agent-panel]");
-  const faces = (where: typeof foot = foot) =>
-    where.evaluate((root) =>
-      [
-        ...root.querySelectorAll(
-          root.matches("[data-agent-panel]")
-            ? '[data-avatar="agent"]'
-            : '[data-agent-foot]:not([data-agent-open="false"]) [data-avatar="agent"], [data-agent-summary] [data-avatar="agent"]',
-        ),
-      ].map((face) => {
+  const faces = () =>
+    foot.evaluate((root) =>
+      [...root.querySelectorAll('[data-avatar="agent"]')].map((face) => {
         const box = face.getBoundingClientRect();
         const row = face.closest(
-          "[data-agent-summary], [data-agent], [data-agent-sandbox], [data-agent-foot]",
+          "[data-agent-skeleton], [data-agent], [data-agent-sandbox]",
         )!;
         const line = row.getBoundingClientRect();
         return {
@@ -432,6 +422,19 @@ try {
         };
       }),
     );
+  // "Adicionar agent" is always the last row, in one place while the list loads, lands, grows and shrinks (Gimenes,
+  // thread 0d4fa0f9 msg 11141): its box on every frame.
+  await foot.evaluate((root) => {
+    const seen = new Set<string>();
+    Object.assign(window, { addSpots: seen });
+    const look = () => {
+      const row = root.querySelector("[data-agent-foot] > button:last-child");
+      const box = row?.getBoundingClientRect();
+      seen.add(box ? `${box.x},${box.y},${box.height}` : "none");
+      requestAnimationFrame(look);
+    };
+    look();
+  });
   const sameFaces = (list: Awaited<ReturnType<typeof faces>>) => {
     const [first] = list;
     assert(first, "Your agents shows a face");
@@ -450,26 +453,93 @@ try {
   const loadingFaces = await faces();
   assert.equal(loadingFaces.length, 1);
   const skeletonFace = sameFaces(loadingFaces);
-  await foot.getByRole("button", { name: "Load agents", exact: true }).click();
-  await expect(foot.locator("[data-agent-summary]")).toBeVisible();
-  const summaryFace = sameFaces(await faces());
-  for (const key of ["width", "height", "x", "centerY"] as const)
-    assert(
-      Math.abs(summaryFace[key] - skeletonFace[key]) < 0.5,
-      `skeleton face ${key} ${skeletonFace[key]} vs loaded ${summaryFace[key]}`,
-    );
-  await foot.locator("[data-agent-summary]").click();
-  await expect(panel.locator("[data-agent-sandbox]")).toBeVisible();
-  await expect
-    .poll(
-      async () =>
-        // The card scales in from 95%: wait for its faces' full size.
-        (await faces(panel)).filter((face) => face.width === 32).length,
-    )
-    .toBe(4);
-  const loadedFaces = await faces(panel);
+  await page.getByRole("button", { name: "Load agents", exact: true }).click();
+  await expect(foot.locator("[data-agent-sandbox]")).toBeVisible();
+  const loadedFaces = await faces();
   assert.equal(loadedFaces.length, 4, JSON.stringify(loadedFaces));
   sameFaces(loadedFaces);
+  // The one loading row was the last row of the list.
+  const lastFace = loadedFaces.at(-1)!;
+  for (const key of ["width", "height", "x", "centerY"] as const)
+    assert(
+      Math.abs(lastFace[key] - skeletonFace[key]) < 0.5,
+      `skeleton face ${key} ${skeletonFace[key]} vs loaded ${lastFace[key]}`,
+    );
+  await page.getByRole("button", { name: "Arrive", exact: true }).click();
+  await expect(foot.locator("[data-agent]")).toHaveCount(4);
+  // Each agent's status beside its name, the week in its gauge, and the switch over the gauge with the mouse on its row
+  // (Gimenes, thread 0d4fa0f9 msgs 11528, 11545, 11569, 11579).
+  const claude = foot.locator('[data-agent="claude"]');
+  await expect(claude.locator("[data-agent-status]")).toHaveText("working");
+  await expect(
+    foot.locator('[data-agent="opencode"] [data-agent-status]'),
+  ).toHaveText("disabled");
+  await expect(claude.locator('[data-agent-gauge="low"]')).toHaveAccessibleName(
+    /32%/,
+  );
+  await expect(
+    foot.locator('[data-agent="codex"] [data-agent-gauge="full"]'),
+  ).toHaveAccessibleName(/94%/);
+  const over = claude.locator("span:has(> [role=switch])");
+  await expect(over).toHaveCSS("opacity", "0");
+  await claude.hover();
+  await expect(over).toHaveCSS("opacity", "1");
+  await expect(claude.locator("[data-agent-gauge]")).toHaveCSS("opacity", "0");
+  // Edit and remove stay on the switch's line (msg 11657).
+  const middles = await claude
+    .locator("[data-agent-edit], [data-agent-remove], [role=switch]")
+    .evaluateAll((els) =>
+      els.map((e) => {
+        const r = e.getBoundingClientRect();
+        return Math.round(r.top + r.height / 2);
+      }),
+    );
+  assert.equal(middles.length, 3);
+  assert.equal(new Set(middles).size, 1, `not aligned: ${middles.join()}`);
+  // The trash shows with the mouse over its row.
+  await foot.locator("[data-agent]").first().hover();
+  await foot.locator("[data-agent-remove]").first().click();
+  await expect(foot.locator("[data-agent]")).toHaveCount(3);
+  // A second visit loads with as many rows as the room had.
+  await page.getByRole("button", { name: "Unload", exact: true }).click();
+  await expect(foot.locator("[data-agent-skeleton]")).toHaveCount(4);
+  await page.getByRole("button", { name: "Load agents", exact: true }).click();
+  await expect(foot.locator("[data-agent-sandbox]")).toBeVisible();
+  // The dialog: a click opens your computers, the other way keeps its button in place, and a name in use (409) takes
+  // the next one.
+  const dialog = page.locator("[data-agent-wizard]");
+  await foot.locator("[data-agent-new]").click();
+  await expect(dialog.locator("[data-agent-bring]")).toHaveCount(4);
+  const wayAt = async () => {
+    const box = (await dialog.locator("[data-agent-way]").boundingBox())!;
+    return [box.x, box.y];
+  };
+  // The dialog scales in: wait for its full size.
+  await page.waitForTimeout(500);
+  const wayBefore = await wayAt();
+  await dialog.locator("[data-agent-way]").click();
+  // The page has reduced motion: the film is its last picture, still. With motion it types the prompt and connects.
+  await expect(dialog.locator('[data-agent-tutorial="done"]')).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(dialog.locator('[data-agent-tutorial="done"]')).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(dialog.locator('[data-agent-tutorial="typing"]')).toBeVisible();
+  await expect(dialog.locator('[data-agent-tutorial="done"]')).toBeVisible({
+    timeout: 15_000,
+  });
+  assert.deepEqual(await wayAt(), wayBefore, "the way button moved");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await dialog.locator("[data-agent-way]").click();
+  await dialog.locator('[data-agent-bring="codex"]').first().click();
+  await expect(dialog).toHaveCount(0);
+  await expect(foot.locator("[data-agent]")).toHaveCount(4);
+  const spots = await page.evaluate(() => [
+    ...(window as unknown as { addSpots: Set<string> }).addSpots,
+  ]);
+  assert.equal(spots.length, 1, `Adicionar agent moved: ${spots.join(" | ")}`);
+  // A click on the row opens the agent's card.
+  await foot.locator('[data-agent="codex"] [data-card-trigger]').click();
+  await expect(page.locator('[data-agent-card="codex"]')).toBeVisible();
   report.agentFaces = { loading: loadingFaces, loaded: loadedFaces };
 
   // A thread row's one end slot (RowEnd): a red @, else the red number, else the tasks, else a done thread's ✓. The
@@ -669,6 +739,51 @@ try {
   await expect(retry).toBeVisible();
   await settled();
   assert.equal(await reads(), 2);
+  // A room's pinned items are on top of its thread list, under every pill (Gui, deco.chat b1e9be13fb69 thread 88ee3af0,
+  // m12181): a "Fixados N" block that its header closes and opens. There is no Fixados pill.
+  checkpoint("desktop/pinned-on-top");
+  await openPages("list=room&pins=3&unread=all");
+  const block = pages.locator("[data-inbox-pinned]");
+  const firstPin = block.locator("[data-pin-id]").first();
+  const firstThread = pages.locator("[data-inbox-row]").first();
+  await expect(firstPin).toBeVisible();
+  await expect(firstThread).toBeVisible();
+  await expect(pages.getByRole("tab", { name: /^Fixados/ })).toHaveCount(0);
+  const toggle = block.locator("[data-inbox-pinned-toggle]");
+  await expect(toggle).toHaveText(/Fixados\s*3/);
+  for (const pill of ["Pra você", "Todas", "Não lidas"]) {
+    await pages.getByRole("tab", { name: new RegExp(`^${pill}`) }).click();
+    await expect(firstPin).toBeVisible();
+    const pin = (await firstPin.boundingBox())!;
+    const threads = pages.locator("[data-inbox-row]");
+    if (await threads.count())
+      assert(
+        pin.y < (await threads.first().boundingBox())!.y,
+        `${pill}: the pinned items are above the threads`,
+      );
+  }
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(block.locator("[data-pin-id]")).toHaveCount(0);
+  await toggle.click();
+  await expect(firstPin).toBeVisible();
+  // A room with no pins starts closed ("se o pinned esta vazio ele pode vir fechado default", same thread), its header
+  // still there with a + that opens it and presses "Fixar um link"; a choice made in the room wins over the default.
+  checkpoint("desktop/pinned-empty-closed");
+  await tab.evaluate(() => localStorage.removeItem("vb:room-pins-open"));
+  await openPages("list=room&pins=0&unread=all");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(block.locator("[data-pins]")).toHaveCount(0);
+  await block.locator("[data-inbox-pinned-add]").click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(pages.locator("[data-pin-added]")).toHaveCount(1);
+  await openPages("list=room&pins=0&unread=all");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await toggle.click();
+  await openPages("list=room&pins=3&unread=all");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(firstPin).toBeVisible();
   assert.deepEqual(errors, []);
 
   report.status = "passed";

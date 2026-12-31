@@ -98,7 +98,7 @@
       opened = target;
     if (!wanted || !opened) return;
     appFocusRequest.set(null);
-    if (opened.connection === "room" && opened.tool === wanted && current())
+    if (`${opened.connection}/${opened.tool}` === wanted && current())
       untrack(() => expand(true));
   });
 </script>
@@ -517,6 +517,10 @@
                   if (live(event)) owner.signout(item.id);
                 }}>{props.t("Sair")}</Button
               >
+            </p>{:else if item.studio_session}<p
+              class="m-0 text-xs text-muted-foreground"
+            >
+              {props.t("Os apps daqui usam a sua conta do deco Studio.")}
             </p>{/if}
           {#if choosing === item.id}<ul
               data-connection-views={item.id}
@@ -559,7 +563,10 @@
                     class="h-auto w-full justify-start gap-3 whitespace-normal rounded-lg px-2 py-2 text-left"
                     onclick={(event) => {
                       if (live(event))
-                        owner.open({ connection: item.id, tool: app.tool });
+                        owner.open(
+                          { connection: item.id, tool: app.tool },
+                          { chosen: true },
+                        );
                     }}
                     ><span
                       aria-hidden="true"

@@ -15,6 +15,7 @@ import {
   type WebSocketRoute,
 } from "@playwright/test";
 import { encodeCall } from "../shared/jsonRpc";
+import type { ReplicaRow } from "../shared/replica/storage";
 
 const expect = baseExpect.configure({ timeout: 30_000 });
 const base = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8797";
@@ -61,12 +62,12 @@ type Frame = {
   first: number | null;
   last: number | null;
   rows: number;
-  /** The unread line: its number and its top from the chat's top. */
+  /** The unread line: its number and its top from the chat's visible top. */
   unread: number | null;
   line: number | null;
   /** The messages do not fill the chat: they are at its foot, and a new one goes under them. */
   short: boolean;
-  /** The foot of each message in view, from the chat's top. */
+  /** The foot of each message in view, from the chat's visible top. */
   feet: Record<string, number>;
   /** The ↓ button. */
   down: boolean;
@@ -109,7 +110,13 @@ const recorder = () => {
     };
     if (!chat) return none;
     // A page that slides moves as a whole: every place is from the chat's own top.
-    const box = chat.getBoundingClientRect(),
+    // On a computer the glass top bar covers the chat's top (`scroll-padding-top`, RoomLayoutFrame): the places are from
+    // the bar's foot, where the messages start to be seen. A move on the screen still changes them.
+    const { top, bottom } = chat.getBoundingClientRect(),
+      box = {
+        top: top + (parseFloat(getComputedStyle(chat).scrollPaddingTop) || 0),
+        bottom,
+      },
       rows = [...chat.querySelectorAll<HTMLElement>("[data-chat-row]")],
       first = rows.find(
         (row) => row.getBoundingClientRect().bottom > box.top + 1,
@@ -175,6 +182,7 @@ try {
   ])
     await post("/api/me", { name }, email);
   const { id: room } = await post("/api/books", { title: "Projeto Aurora" });
+  assert(room, "the test room was created");
   await post(`/api/books/${room}/members`, { email: BRUNO });
   await post(`/api/books/${room}/invite`, { yes: true }, BRUNO);
   const say = async (
@@ -278,7 +286,7 @@ try {
       /** Where Ana is while the messages come, and how she goes in. */
       away: (id: string) => Promise<unknown>;
       enter: (id: string) => Promise<unknown>;
-      ready?: (id: string) => Promise<unknown>;
+      ready?: (id: string, newest: number) => Promise<unknown>;
       /** More came than the room's first answer has. */
       gap?: boolean;
       /** This device never had the thread open. */
@@ -336,11 +344,55 @@ try {
         );
         await page.goto("about:blank");
       },
-      ready: async (id) => {
+      ready: async (id, newest) => {
         await page.goto(base);
         await inbox();
         await expect(row(id)).toBeVisible();
-        await page.waitForTimeout(2_000);
+        // The Inbox row can appear before resync has brought the messages back. Wait for the saved room before testing
+        // what it draws when the person opens the thread and network responses are delayed.
+        await expect
+          .poll(
+            () =>
+              page.evaluate(
+                ({ room, thread, newest }) =>
+                  new Promise<boolean>((resolve) => {
+                    const request = indexedDB.open("deco-room-cache");
+                    request.onupgradeneeded = () =>
+                      request.transaction?.abort();
+                    request.onerror = () => resolve(false);
+                    request.onsuccess = () => {
+                      const db = request.result;
+                      if (!db.objectStoreNames.contains("rooms")) {
+                        db.close();
+                        return resolve(false);
+                      }
+                      const tx = db.transaction("rooms");
+                      const saved = tx.objectStore("rooms").get(room);
+                      tx.oncomplete = () => {
+                        db.close();
+                        const row = saved.result as ReplicaRow | undefined;
+                        resolve(
+                          row?.room.messages.some(
+                            (message) =>
+                              message.thread === thread &&
+                              message.id === newest,
+                          ) ?? false,
+                        );
+                      };
+                      tx.onabort = () => {
+                        db.close();
+                        resolve(false);
+                      };
+                    };
+                  }),
+                { room, thread: id, newest },
+              ),
+            {
+              message:
+                "resync saves the newest message before opening the thread",
+            },
+          )
+          .toBe(true);
       },
       enter: (id) => press(row(id)),
     });
@@ -473,7 +525,7 @@ try {
       const newest = answer.messages.at(-1)!.id,
         oldest = newest - one.unread + 1;
       if (!one.soon) await page.waitForTimeout(2_000);
-      await one.ready?.(id);
+      await one.ready?.(id, newest);
       if (!one.soon) await page.waitForTimeout(500);
       late = true;
       shots = [];

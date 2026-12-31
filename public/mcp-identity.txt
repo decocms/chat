@@ -1,6 +1,6 @@
 # Verify X-Deco-Chat-Identity (MCP servers that deco.chat calls)
 
-deco.chat sends no tokens to MCP servers. Every call to a connected server carries a header that says who calls:
+deco.chat sends no tokens to MCP servers, except to one that the person signed in to, or that takes deco Studio's login on Studio's origin. Every call to a connected server carries a header that says who calls:
 
 ```
 X-Deco-Chat-Identity: <JWT>

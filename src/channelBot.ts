@@ -24,11 +24,14 @@ import {
   isDmId,
   isSmartInboxId,
 } from "../shared/dm";
+import { ROLE_NAME } from "../shared/roles";
+import { HOOK_MENTION_ROLES_MAX } from "../shared/webhookBot";
 import * as z from "zod/mini";
 import type { Context } from "hono";
 import { ClientIdSchema } from "../shared/commands";
 import {
   BotAckBody,
+  BotImageMeta,
   BotPostBody,
   BotThreadBody,
   type Bot,
@@ -52,7 +55,7 @@ import {
 import { namesRoom, type NamesDb } from "./refsNames";
 import { agentClashes, type NamesRoom } from "../shared/refs";
 import { mentionWho } from "../shared/mention";
-import { bookStub } from "./rooms";
+import { bookStub, rolloutRpc, storeFile } from "./rooms";
 import { RequestBytesError, requestBytes } from "./requestBytes";
 import { findSecret } from "./secrets";
 import { checkUrl } from "./reader";
@@ -60,12 +63,16 @@ import { seal, unseal } from "./sandbox";
 import { deliver } from "./channelOut";
 import { publicOrigin } from "./host";
 import { track } from "./track";
+import { imageMagic } from "./botImage";
+import { CodedError } from "../shared/errorCodes";
 import type { Ctx, Env } from "./index";
 
 export const BOT_ID = /^[0-9a-f]{16}$/;
 const MAX_PER_ROOM = 10;
 const NAME_MAX = 40;
 const MAX_BODY = 16 * 1024;
+/** Largest image a bot posts: a screenshot of a page needs far less than the room's 10 MB. */
+const MAX_BOT_IMAGE = 5 * 1024 * 1024;
 
 export type BotRec = {
   hash: string;
@@ -252,6 +259,14 @@ export function botOps(env: Env, email: string) {
       // Who made each one, by display name (the bot's card, Gimenes msg 12290): users.name, else their @handle.
       const by = [...new Set(bots.map((b) => b.created_by))];
       const names = new Map<string, string | null>();
+      const wakes = bots.length
+        ? await rolloutRpc("botsThatWake", room, () =>
+            bookStub(env, room).botsThatWake(
+              room,
+              bots.map((b) => channelBotEmail(b.id)),
+            ),
+          )
+        : undefined;
       if (by.length) {
         const { results: users } = await env.DB.prepare(
           `SELECT email, name, handle FROM users WHERE email IN (${by.map(() => "?").join(",")})`,
@@ -265,6 +280,7 @@ export function botOps(env: Env, email: string) {
         bots: bots.map((b) => ({
           ...b,
           created_by_name: names.get(b.created_by) ?? null,
+          wake: !!wakes?.includes(channelBotEmail(b.id)),
         })),
       };
     },
@@ -430,6 +446,11 @@ export function botOps(env: Env, email: string) {
         );
         return { error: "bot not found", status: 404 };
       }
+      // It wakes no agent here until a member says so, also when it was in this room before.
+      if (body.bot_id)
+        await rolloutRpc("setBotWake", room, () =>
+          bookStub(env, room).setBotWake(room, seat.email, false),
+        );
       await track(env, "channel_bot_installed", {
         user: email,
         dims: { book: room, new: !body.bot_id },
@@ -492,6 +513,23 @@ export function botOps(env: Env, email: string) {
         dims: { book: room, what: "secret" },
       });
       return { ...out(room, seat, next, id), signing_secret: secret };
+    },
+    /** Lets the bot wake, in this room, the agents of the roles that its posts mention (Book.botMentionPost), or stops
+     *  it. Any member, like a webhook's `wake`; the bot itself never sets it. */
+    async setWake(
+      room: string,
+      id: string,
+      on: boolean,
+    ): Promise<Bot | BotFail> {
+      const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
+      const rec = seat ? await getBot(env, id) : null;
+      if (!seat || !rec) return { error: "bot not found", status: 404 };
+      await bookStub(env, room).setBotWake(room, channelBotEmail(id), on);
+      await track(env, "channel_bot_wake", {
+        user: email,
+        dims: { book: room, on },
+      });
+      return { ...out(room, seat, rec, id), wake: on };
     },
     /** Switch a paused bot on again in this room. */
     async resume(room: string, id: string): Promise<Bot | BotFail> {
@@ -632,8 +670,10 @@ export function botOps(env: Env, email: string) {
  *  Public: the token is the key. The bot answers as itself, in a room where it has a live seat, through the same
  *  Book.agentPost as any agent's. Not quiet: its line is unread and push like any line, and counts as an
  *  agent's in a loop of agents (src/agentRun.ts). It may @mention people like any line. It wakes no agent (Book.wakePlan: a final empty wake for every
- *  seat, whoever it names) and sends no event to a bot (src/channelOut.ts), so a mention of an agent or a bot is only
- *  text: a loop between a bot and an agent has no first step. */
+ *  seat, whoever it names) and sends no event to a bot (src/channelOut.ts), so a mention of an agent or a bot in the
+ *  text is only text. One exception, on purpose: `mention` (role names) wakes the agents of those roles when a member
+ *  allows it for this bot in this room (`setWake`), at most HOOK_WAKE_PER_HOUR times an hour and never in a loop of
+ *  agents (Book.botMentionPost). */
 /** The bot behind the Bearer token and its live seat in `room`, or nulls. Unknown bot, wrong token, no live seat in this
  *  room (never installed, uninstalled, a DM) and a rotated key: one answer, so nobody learns which. The seat is read from
  *  D1, so an uninstall cuts at once, KV or not. */
@@ -754,13 +794,14 @@ function postAsBot(
   thread: string,
   replyTo: number | undefined,
   clientId: string | undefined,
+  fileIds: string[] = [],
 ) {
   return stub.agentPost(
     room,
     channelBotEmail(id),
     text,
     thread,
-    [],
+    fileIds,
     "",
     false,
     false,
@@ -965,10 +1006,18 @@ export async function botPostRoute(c: Context<Ctx>) {
   }
   const body = BotPostBody.safeParse(json);
   const shape =
-    'body: {"text": string, "thread"?: string, "reply_to"?: number, "client_id"?: string}';
+    'body: {"text": string, "thread"?: string, "reply_to"?: number, "client_id"?: string, "mention"?: string[]}';
   // raw-text: the bot's own input, before it is stored (linkText runs in agentPost)
   if (!body.success || !body.data.text.trim()) return fail(shape, 400);
-  const { text, thread, reply_to, client_id } = body.data;
+  const { text, thread, reply_to, client_id, mention = [] } = body.data;
+  if (
+    mention.length > HOOK_MENTION_ROLES_MAX ||
+    mention.some((r) => !ROLE_NAME.test(r))
+  )
+    return fail(
+      `mention: at most ${HOOK_MENTION_ROLES_MAX} role names (lowercase letters, digits, _ and -)`,
+      400,
+    );
   const clientId = client_id ?? c.req.header("idempotency-key");
   if (clientId !== undefined && !z.safeParse(ClientIdSchema, clientId).success)
     return fail("client_id: 8 to 64 characters of A-Z a-z 0-9 _ -", 400);
@@ -982,16 +1031,28 @@ export async function botPostRoute(c: Context<Ctx>) {
   // It answers public lines only: a reply to a private line, a line for one person or a line that is not in the room is a 404.
   if (reply_to !== undefined && !(await stub.publicLine(room, reply_to)))
     return fail("reply_to: not found", 404);
-  const posted = await postAsBot(
-    stub,
-    room,
-    id,
-    seat,
-    text,
-    thread ?? "",
-    reply_to,
-    clientId,
-  );
+  // A line with roles always has a key: when botMentionPost fails (a room that still runs the code from before it), the
+  // plain post below never writes the line twice.
+  const key = clientId ?? (mention.length ? crypto.randomUUID() : undefined);
+  const mentioned = mention.length
+    ? await rolloutRpc(
+        "botMentionPost",
+        room,
+        async () =>
+          await stub.botMentionPost(room, channelBotEmail(id), {
+            text,
+            thread: thread ?? "",
+            mention,
+            agentName: seat.name,
+            agentId: seat.agent_id,
+            replyTo: reply_to,
+            clientKey: `bot:${id}:${key}`,
+          }),
+      )
+    : undefined;
+  const posted =
+    mentioned ??
+    (await postAsBot(stub, room, id, seat, text, thread ?? "", reply_to, key));
 
   if (!posted.ok) {
     if (posted.error?.startsWith("unknown thread"))
@@ -1004,13 +1065,27 @@ export async function botPostRoute(c: Context<Ctx>) {
     );
   }
   c.executionCtx.waitUntil(
-    track(c.env, "channel_bot_posted", { dims: { book: room } }),
+    track(c.env, "channel_bot_posted", {
+      dims: {
+        book: room,
+        ...(mentioned?.ok ? { woke: !!mentioned.woke } : {}),
+      },
+    }),
   );
   return c.json(
     {
       ok: true,
       id: posted.id,
       ...("repeat" in posted ? { repeat: true } : {}),
+      ...(mentioned?.ok
+        ? {
+            ...(mentioned.woke === undefined ? {} : { woke: mentioned.woke }),
+            mentioned: mentioned.mentioned,
+            ...(mentioned.unknown_mentions.length
+              ? { unknown_mentions: mentioned.unknown_mentions }
+              : {}),
+          }
+        : {}),
     },
     200,
     headers,
@@ -1027,4 +1102,181 @@ export async function botAvatar(env: Env, room: string, id: string) {
     .bind(room, channelBotEmail(id))
     .first();
   return seat ? env.FILES.get(avatarKey(id)) : null;
+}
+
+/**
+ * A channel bot posts an image (a screenshot, a chart): `POST /bot/<id>/rooms/<room>/image` with the same
+ * `Authorization`, seat check and `AGENT_LIMIT` key as its post, and a `multipart/form-data` body: `file` (PNG, JPEG or
+ * WebP, at most 5 MB, the bytes must match the type) and an optional `meta` field, the JSON
+ * `{text?, thread?, reply_to?, client_id?}` of a post (`text` is the caption, it may be empty). The file is stored as
+ * the bot's (`storeFile`: the room's size limit and `UPLOAD_LIMIT`) and posted as one line with it, the way an agent's
+ * upload is (src/index.ts `/api/upload/:token`). A retry with the same `client_id` answers the first line before any
+ * file is stored.
+ */
+export async function botImageRoute(c: Context<Ctx>) {
+  const headers = {
+    "referrer-policy": "no-referrer",
+    "cache-control": "no-store",
+  };
+  const fail = (
+    error: string,
+    status: 400 | 404 | 409 | 410 | 413 | 415 | 422 | 429,
+    extra: Record<string, string> = {},
+  ) => c.json({ error }, status, { ...headers, ...extra });
+  const id = c.req.param("id") ?? "";
+  const room = c.req.param("room") ?? "";
+  const { rec, seat } = await botSeat(c, id, room);
+  if (!rec || !seat) return fail("not found", 404);
+  if (!(await c.env.AGENT_LIMIT.limit({ key: `bot:${id}` })).success)
+    return fail("rate limited", 429, { "retry-after": "60" });
+  const shape =
+    'multipart/form-data: "file" (PNG, JPEG or WebP, at most 5 MB) and "meta"?: {"text"?: string, "thread"?: string, "reply_to"?: number, "client_id"?: string}';
+  // Read with a bound first (a chunked body has no Content-Length), then parsed from the bytes in hand.
+  let raw: ArrayBuffer;
+  try {
+    raw = await requestBytes(c.req.raw, MAX_BOT_IMAGE + MAX_BODY);
+  } catch (e) {
+    if (e instanceof RequestBytesError)
+      return e.reason === "limit"
+        ? fail(`body over ${MAX_BOT_IMAGE + MAX_BODY} bytes`, 413)
+        : fail(shape, 400);
+    throw e;
+  }
+  let form: FormData;
+  try {
+    form = await new Response(raw, {
+      headers: { "content-type": c.req.header("content-type") ?? "" },
+    }).formData();
+  } catch {
+    return fail(shape, 400);
+  }
+  const file = form.get("file");
+  if (!(file instanceof File)) return fail(shape, 400);
+  if (!file.size || file.size > MAX_BOT_IMAGE)
+    return fail(`file: 1 to ${MAX_BOT_IMAGE} bytes`, 413);
+  const metaRaw = form.get("meta") ?? "{}";
+  if (typeof metaRaw !== "string" || metaRaw.length > MAX_BODY)
+    return fail(shape, 400);
+  let metaJson: unknown;
+  try {
+    metaJson = JSON.parse(metaRaw);
+  } catch {
+    return fail(shape, 400);
+  }
+  const meta = BotImageMeta.safeParse(metaJson);
+  if (!meta.success) return fail(shape, 400);
+  const { thread, reply_to } = meta.data;
+  // The usual retry header, for a client that sends no client_id in meta.
+  const client_id = meta.data.client_id ?? c.req.header("idempotency-key");
+  // raw-text: the bot's own caption, before it is stored (linkText runs in agentPost)
+  const text = meta.data.text ?? "";
+  if (
+    client_id !== undefined &&
+    !z.safeParse(ClientIdSchema, client_id).success
+  )
+    return fail("client_id: 8 to 64 characters of A-Z a-z 0-9 _ -", 400);
+  const secret = findSecret(text);
+  if (secret)
+    return fail(
+      `blocked: looks like a secret (${secret}). Never post secrets in a room.`,
+      422,
+    );
+  const stub = bookStub(c.env, room);
+  if (reply_to !== undefined && !(await stub.publicLine(room, reply_to)))
+    return fail("reply_to: not found", 404);
+  const email = channelBotEmail(id);
+  const clientKey = client_id ? `bot:${id}:${client_id}` : undefined;
+  // A retry of a line already in the room: its answer, before a second copy of the file is stored.
+  if (clientKey) {
+    const repeat = await stub.agentRepeatLinked(room, email, clientKey, text);
+    if (repeat)
+      return repeat.ok
+        ? c.json({ ok: true, id: repeat.id, repeat: true }, 200, headers)
+        : fail(repeat.error, 409);
+  }
+  // A thread that is gone: refused before the file is stored, after the repeat check (a retry of a line already posted there still gets its answer) (agentPost would refuse the line after).
+  if (thread && thread !== "main" && !(await stub.threadExists(room, thread)))
+    return fail("this thread no longer exists", 410);
+  const bytes = await file.arrayBuffer();
+  const type = imageMagic(
+    new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)),
+  );
+  if (!type || type !== file.type)
+    return fail(
+      "file: only PNG, JPEG or WebP, and its type must match its bytes",
+      415,
+    );
+  let stored: Awaited<ReturnType<typeof storeFile>>;
+  try {
+    stored = await storeFile(
+      c.env,
+      room,
+      email,
+      type,
+      bytes,
+      file.name,
+      undefined,
+      true,
+      false,
+    );
+  } catch (e) {
+    if (e instanceof CodedError) {
+      if (e.code === "file_too_big") return fail(e.message, 413);
+      if (e.code === "rate_limited")
+        return fail(e.message, 429, { "retry-after": "60" });
+      return fail(e.message, 409);
+    }
+    throw e;
+  }
+  // The file reaches the tabs after its line, posted or not (storeFile announce=false), as an agent's upload does.
+  const announce = (msg?: { id: number; thread: string }) =>
+    rolloutRpc("announceFiles", room, () =>
+      stub.announceFiles(room, [stored.id], msg),
+    );
+  let posted: Awaited<ReturnType<typeof postAsBot>>;
+  try {
+    posted = await postAsBot(
+      stub,
+      room,
+      id,
+      seat,
+      text,
+      thread ?? "",
+      reply_to,
+      client_id,
+      [stored.id],
+    );
+  } catch (error) {
+    await announce();
+    throw error;
+  }
+  const ok =
+    posted.ok === true && "id" in posted && typeof posted.id === "number";
+  // With reply_to and no thread, agentPost picks the thread (the replied line's, or one opened from it): no hint then,
+  // and the app finds the line by the file it carries (web/features/apps/uploadMessage.ts).
+  const known = thread || (reply_to === undefined ? "main" : undefined);
+  await announce(
+    ok && known ? { id: posted.id as number, thread: known } : undefined,
+  );
+  if (!posted.ok) {
+    const error = "error" in posted ? posted.error : undefined;
+    if (error?.startsWith("unknown thread"))
+      return fail("this thread no longer exists", 410);
+    if (error === THREAD_KILLED)
+      return fail("this thread was killed by a person in the room", 410);
+    return fail(error ?? "not posted", 409);
+  }
+  c.executionCtx.waitUntil(
+    track(c.env, "channel_bot_posted", { dims: { book: room, image: true } }),
+  );
+  return c.json(
+    {
+      ok: true,
+      id: "id" in posted ? posted.id : undefined,
+      ...("repeat" in posted ? { repeat: true } : {}),
+      file: { name: stored.name, size: stored.size },
+    },
+    200,
+    headers,
+  );
 }

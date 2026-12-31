@@ -6,7 +6,15 @@ import { expect, mock, test } from "bun:test";
 import { createHash } from "node:crypto";
 
 mock.module("cloudflare:workers", () => ({
-  DurableObject: class {},
+  // One module for every file of a `bun test` run: the room tests need its ctx.
+  DurableObject: class {
+    ctx: unknown;
+    env: unknown;
+    constructor(ctx: unknown, env: unknown) {
+      this.ctx = ctx;
+      this.env = env;
+    }
+  },
   WorkerEntrypoint: class {},
   WorkflowEntrypoint: class {},
   env: {},

@@ -1,9 +1,10 @@
 #!/bin/sh
 # "This computer" in one line: curl -fsSL https://chat.decocms.com/setup.sh | sh
 # Everything a computer needs so "✻ Ligar Claude" in a room opens a Claude Code here, each step skipped when it's done:
-# the deco-chat CLI, the deco-chat plugin in Claude Code, herdr (herdr.dev), the login, and the deco.chat menu bar app
-# (decocms/chat-desktop, docs/app.md; it ships herdr-core, runs `deco-chat watch`, and starts at login). The runner opens each agent
-# in a herdr-core terminal with no window (owner, Dec 2026: herdr-core only; the old herdr plugin is removed).
+# the deco-chat CLI, the deco-chat plugin in Claude Code, the login, and the deco.chat menu bar app
+# (decocms/chat-desktop, docs/app.md; it runs `deco-chat watch`, and starts at login). The runner opens each agent in a
+# terminal with no window: herdr's (the hc on PATH), else its own (cli/terminalHost.ts). This script does not install
+# herdr (Gimenes, Dec 2026); one that is here stays, without the old deco.chat plugin.
 # DECO_CHAT_NO_TRAY=1 skips the app.
 # No sudo anywhere. Claude Code or Codex: when neither is here, step 2 installs Claude Code with Anthropic's own installer
 # (https://claude.ai/install.sh, into ~/.local/bin); DECO_CHAT_NO_CLAUDE=1 skips that. The plugin's hooks need Node.js
@@ -23,7 +24,7 @@ LOCAL="$HOME/.local/bin"
 PATH_BEFORE="$PATH"
 export PATH="$HOME/.deco-chat/bin:$LOCAL:$PATH"
 # The CLI command: deco-chat. On macOS with the
-# app: the app's binary (the new app's, unpacked in step 1, until step 6 puts it in place and links it).
+# app: the app's binary (the new app's, unpacked in step 1, until step 5 puts it in place and links it).
 APP_CLI=""
 vb() { if [ -n "$APP_CLI" ]; then echo "$APP_CLI"; else command -v deco-chat 2>/dev/null; fi; }
 step() { printf '\n\033[1m%s\033[0m\n' "$1"; }
@@ -119,7 +120,7 @@ one_cli() {
   hash -r 2>/dev/null || true
 }
 
-# macOS: the new app, unpacked here; step 6 stops the old one and puts this one in its place. That place is where the
+# macOS: the new app, unpacked here; step 5 stops the old one and puts this one in its place. That place is where the
 # app already is: ~/Applications (this script), or /Applications (the .dmg from the download page). "Instalar
 # atualização" names the app that runs in DECO_CHAT_APP. Before, an app in /Applications got a second copy in
 # ~/Applications: two icons in the Dock, the old app kept running and offered the same update again (Thales, 2026-12-03).
@@ -152,12 +153,12 @@ tray_mac_fetch() {
 }
 
 if [ -n "$MAC_APP" ]; then
-  step "1/6 deco.chat app and its deco-chat CLI"
+  step "1/5 deco.chat app and its deco-chat CLI"
   tray_latest
   tray_mac_fetch "$URL"
   echo "ok: deco.chat $VERSION (its deco-chat is the CLI on this Mac)"
 elif [ -n "$(vb)" ]; then
-  step "1/6 deco-chat CLI"
+  step "1/5 deco-chat CLI"
   V=$(cli_version)
   if older "$V" "$MIN_CLI"; then
     echo "deco-chat $V at $(vb) is too old (it talks to the old server, which is gone): updating"
@@ -170,9 +171,9 @@ elif [ -n "$(vb)" ]; then
     older "$V" "$MIN_CLI" && fail "deco-chat at $(vb) is still $V. Remove it, then run this line again."
   fi
   echo "ok: $(vb) $V"
-else step "1/6 deco-chat CLI"; curl -fsSL "$ORIGIN/install.sh" | sh; fi
+else step "1/5 deco-chat CLI"; curl -fsSL "$ORIGIN/install.sh" | sh; fi
 
-step "2/6 Your agent (Claude Code or Codex) and deco-chat in it"
+step "2/5 Your agent (Claude Code or Codex) and deco-chat in it"
 CLI_HOME="${DECO_CHAT_HOME:-$HOME/.deco-chat}"
 claude_plugin() {
   claude plugin marketplace add decocms/chat >/dev/null 2>&1 || true
@@ -252,22 +253,16 @@ if command -v claude >/dev/null 2>&1 || command -v codex >/dev/null 2>&1; then
   fi
 fi
 
-step "3/6 herdr (where your Claudes open, herdr.dev)"
-if command -v herdr >/dev/null 2>&1; then echo "ok: $(command -v herdr)"
-# Optional: herdr.dev down must not stop the login and the app.
-elif curl -fsSL https://herdr.dev/install.sh | sh && command -v herdr >/dev/null 2>&1; then echo "ok: $(command -v herdr)"
-else echo "warning: herdr didn't install (https://herdr.dev). The rest goes on; to add it later: curl -fsSL https://herdr.dev/install.sh | sh"; fi
-
-step "4/6 herdr-core (the terminals your agents run in)"
+step "3/5 The terminals your agents run in"
 # The deco.chat plugin in herdr ran a second kind of runner in a herdr tab. Since 1.10.10 only `deco-chat watch` (the
-# app, or deco-chat.service) runs the runner, in herdr-core: the plugin is removed.
+# app, or deco-chat.service) runs the runner: the plugin is removed.
 for p in deco-chat; do
   if herdr plugin list --plugin "$p" 2>/dev/null | grep -q "^- $p "; then herdr plugin uninstall "$p" >/dev/null 2>&1 || true; fi
 done
 if command -v hc >/dev/null 2>&1; then echo "ok: $(command -v hc)"
-else echo "the deco.chat app ships herdr-core (hc). Without the app, install herdr-core from https://herdr.dev"; fi
+else echo "ok: the deco.chat app hosts them itself. Without the app (deco-chat watch), they need Bun: curl -fsSL https://bun.sh/install | bash"; fi
 
-step "5/6 Connect this computer"
+step "4/5 Connect this computer"
 SESSION="$CLI_HOME/session.json"
 # A session made for another server (before CLI 1.7.0) is no connection here: set aside, log in again.
 if [ -f "$SESSION" ] && grep -q "\"origin\": *\"$ORIGIN\"" "$SESSION"; then echo "ok: already connected"
@@ -372,7 +367,7 @@ UNIT
   else echo "ok: no tray on this desktop, so deco-chat.service runs \`deco-chat watch\` (starts at login)"; fi
 }
 
-step "6/6 deco.chat app (menu bar)"
+step "5/5 deco.chat app (menu bar)"
 if [ -n "${DECO_CHAT_NO_TRAY:-}" ]; then echo "skipped (DECO_CHAT_NO_TRAY)"
 elif [ -z "$ASSET" ]; then echo "skipped: no app for $(uname -s) $(uname -m) yet"
 elif [ -n "$MAC_APP" ]; then tray_mac
@@ -386,7 +381,8 @@ if [ -n "$TRAY" ]; then
   elif [ "$TRAY" = menu ]; then printf '\n\033[1mDone.\033[0m The deco.chat app is in the menu bar: it keeps your agents running, with no window.\n'
   else printf '\n\033[1mDone.\033[0m deco-chat.service keeps your agents running, with no window.\n'; fi
   printf 'In any room, add an agent for this computer in "Seus agents": it opens here, in the room'"'"'s folder.\n'
-  printf 'To see them: hc ls (hc attach <terminal>), or the Herdr app.\n\n'
+  if command -v hc >/dev/null 2>&1; then printf 'To see them: hc ls (hc attach <terminal>), or the Herdr app.\n'; fi
+  printf '\n'
   exit 0
 fi
 printf '\n\033[1mDone.\033[0m Run the runner and leave it running: deco-chat watch\n'

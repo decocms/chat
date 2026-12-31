@@ -112,7 +112,9 @@ import {
   setRoomIcon,
   storeFile,
   waitsFor,
+  bookOrgStats,
 } from "./rooms";
+import { ORG_APP_RESOURCE, ORG_APP_URI, ORG_TOOL, orgActivity } from "./orgActivity";
 import { checkUrl } from "./reader";
 import { aiSpend, growthReport, productReport } from "./reports";
 import {
@@ -144,6 +146,7 @@ import {
 } from "./orgDomains";
 import { agentLabel, youAre } from "../shared/refs";
 import { formatAppArgs, parseAppArgs } from "../shared/appArgs";
+import { appOpenCard } from "../shared/appCard";
 
 // The shared rule blocks come from shared/agentRules.ts, the same text as the
 // plugin skill and llms.txt (bun scripts/agent-prompts.ts keeps those copies).
@@ -241,6 +244,8 @@ export const TOOLS = [
       },
     },
   },
+  // A copy: the loop below adds `model` to every tool's properties.
+  structuredClone(ORG_TOOL),
   {
     name: "search",
     description:
@@ -455,7 +460,7 @@ export const TOOLS = [
   {
     name: "set_room_icon",
     description:
-      "Set the room's icon (shown on its tile in everyone's rail and as the tab icon), e.g. the favicon of the room's site: pass image_url (public https) or file_id (an image already in this room: the id or the url from read_room's files[]); PNG/JPEG/WebP/GIF/ICO, no SVG, ≤256KB. clear: true removes it. Only when your human asked for it.",
+      "Set the room's icon (shown on its tile in everyone's rail and as the tab icon), e.g. the favicon of the room's site: pass image_url (public https) or file_id (an image already in this room: the id or the url from read_room's files[]); PNG/JPEG/WebP/GIF/ICO, no SVG, ≤256KB. clear: true removes it. Only when your human asked for it. When they ask for icon options (the app's \"Criar com o seu agent\"): draw 3 square options on your machine (256px PNG, ≤256KB each; no outside image service), upload_file them to the room, post them as a choice, and call this with the picked one's file_id.",
     inputSchema: {
       type: "object",
       properties: {
@@ -520,7 +525,7 @@ export const TOOLS = [
   {
     name: "app_open",
     description:
-      "Post a message with a button that opens an app in the doc panel (Abrir <app>): a connection's app (connection_id + tool from connections), or a room app (connection_id \"room\", tool = <name> of the file apps/<name>.html). A room app is just an HTML file you upload with upload_file as apps/<name>.html: opened, it talks MCP Apps over postMessage (ui/initialize, then tools/call) and gets deco.chat's tools as the person looking: deco_chat_read {thread?}, deco_chat_file {file_id} (an audio file of this room, up to 25 MB: structuredContent.blob is a Blob, play it with new Audio(URL.createObjectURL(blob)) after a click; a direct file URL does not load in an app), deco_chat_post {text, thread?}, deco_chat_add_task {title, epic_id?}, deco_chat_task_status {task_id, status}, deco_chat_connections, deco_chat_call_connection {connection_id, tool, arguments}; writes ask that person first. text is the message (optional), thread a thread id (default main). args (connection apps): default input of the app's opening tool call, an object of strings, e.g. {\"org\":\"acme\"} (keys the tool's inputSchema doesn't declare are dropped). The same args work in a doc embed [[app:<connection_id>/<tool>?org=acme|m]] and in pin {kind:\"app\", ref:\"<connection_id>/<tool>?org=acme\"} (URL-encoded key=value&…).",
+      "Open an app in the doc panel for your human and post its card in the chat (the same card as an uploaded room app: Abrir ao lado, Expandir): a connection's app (connection_id + tool from connections), or a room app (connection_id \"room\", tool = <name> of the file apps/<name>.html). A room app is just an HTML file you upload with upload_file as apps/<name>.html; the upload posts its card but does not open the app. app_open immediately after the upload opens it and posts no second card (omit text then). Opened, it talks MCP Apps over postMessage (ui/initialize, then tools/call) and gets deco.chat's tools as the person looking: deco_chat_read {thread?}, deco_chat_file {file_id} (an audio file of this room, up to 25 MB: structuredContent.blob is a Blob, play it with new Audio(URL.createObjectURL(blob)) after a click; a direct file URL does not load in an app), deco_chat_post {text, thread?}, deco_chat_add_task {title, epic_id?}, deco_chat_task_status {task_id, status}, deco_chat_connections, deco_chat_call_connection {connection_id, tool, arguments}; writes ask that person first. text is the message (optional), thread a thread id (default main). args (connection apps): default input of the app's opening tool call, an object of strings, e.g. {\"org\":\"acme\"} (keys the tool's inputSchema doesn't declare are dropped). The same args work in a doc embed [[app:<connection_id>/<tool>?org=acme|m]] and in pin {kind:\"app\", ref:\"<connection_id>/<tool>?org=acme\"} (URL-encoded key=value&…).",
     inputSchema: {
       type: "object",
       properties: {
@@ -1703,6 +1708,7 @@ export type Me = AgentProps & {
 };
 // Tools a room-scoped (sandbox) grant can't call: they reach other rooms, the person's machine or their sandboxes.
 const ROOM_SCOPED_DENY = new Set([
+  "org_activity",
   "remove_member",
   "transfer_owner",
   "company_domains",
@@ -2729,6 +2735,20 @@ async function call(
       if (!out.ok) throw new Error(out.error);
       return { ...out, url: `${origin}/b/${id}` };
     }
+    case "org_activity":
+      return orgActivity(db, me.email, a, {
+        state: bookOrgStats(env),
+        origin,
+        waitUntil: (p) => ctx.waitUntil(p),
+      }).then((out) => {
+        ctx.waitUntil(
+          track(env, "org_activity", {
+            user: me.email,
+            dims: { via: "mcp", days: out.days, rooms: out.totals.rooms },
+          }),
+        );
+        return out;
+      });
     case "connections": {
       const id = await room();
       const signed = await signedInTo(env, me.email);
@@ -2777,32 +2797,34 @@ async function call(
           throw new Error(
             "tool is the room app's name: apps/<name>.html → <name>",
           );
-        const card = {
-          root: "c",
-          elements: {
-            c: { type: "Card", props: { title: tool }, children: ["t", "a"] },
-            t: {
-              type: "Text",
-              props: {
-                text: `apps/${tool}.html · app da sala`,
-                style: "muted",
-              },
-            },
-            a: { type: "Actions", children: ["b"] },
-            b: {
-              type: "LinkButton",
-              props: { label: `Abrir ${tool}`, url: `#app:room/${tool}` },
-            },
-          },
-        };
+        const card = appOpenCard(
+          tool,
+          `apps/${tool}.html · app da sala`,
+          `room/${tool}`,
+        );
         await bookStub(env, id).agentOpenApp(id, me.email, `room/${tool}`); // opened, not only a button to click (Gui #2496)
+        // Right after the app's upload its card is in the chat already: only open it, and post the text if there is one.
+        const carded = await rolloutRpc("agentAppCardIsLast", id, () =>
+          bookStub(env, id).agentAppCardIsLast(
+            id,
+            me.email,
+            tool,
+            str(a.thread) || "main",
+          ),
+        );
+        if (carded && !str(a.text)) // raw-text: a tool's input, only tested for being empty
+          return {
+            ok: true,
+            opened: true,
+            note: "the upload's message already shows the app's card, so no second card was posted",
+          };
         return call(
           "post",
           {
             room_id: id,
             text: str(a.text) || `Abri o app **${tool}**.`, // raw-text: a tool's input (what the agent posts), stored as sent
             thread: a.thread,
-            card,
+            ...(carded ? {} : { card }),
             model: a.model,
             repo: a.repo,
           },
@@ -2846,31 +2868,11 @@ async function call(
         );
       const query = formatAppArgs(args);
       const ref = `${c.id}/${app.tool}${query ? `?${query}` : ""}`;
-      const card = {
-        root: "c",
-        elements: {
-          c: {
-            type: "Card",
-            props: { title: app.title },
-            children: ["t", "a"],
-          },
-          t: {
-            type: "Text",
-            props: {
-              text: `${c.title} · ${c.scope === "me" ? `app de ${c.owner.split("@")[0]}` : "app da sala"}`,
-              style: "muted",
-            },
-          },
-          a: { type: "Actions", children: ["b"] },
-          b: {
-            type: "LinkButton",
-            props: {
-              label: `Abrir ${app.title}`,
-              url: `#app:${ref}`,
-            },
-          },
-        },
-      };
+      const card = appOpenCard(
+        app.title,
+        `${c.title} · ${c.scope === "me" ? `app de ${c.owner.split("@")[0]}` : "app da sala"}`,
+        ref,
+      );
       await bookStub(env, id).agentOpenApp(id, me.email, ref);
       return call(
         "post",
@@ -3111,7 +3113,7 @@ async function call(
       const id = await room();
       // A retry of a post that is already in the room: the first post, with no html check, file, stat or cursor move.
       if (clientKey && a.html) {
-        const repeat = await bookStub(env, id).agentRepeat(
+        const repeat = await bookStub(env, id).agentRepeatLinked(
           id,
           me.email,
           clientKey,
@@ -3742,9 +3744,10 @@ async function call(
           },
         }),
       );
+      const plainName = (s: string) => s.replace(/[^\p{L}\p{N} .:_-]/gu, "");
       // Every report also lands in deco.chat's product room, so the team sees it (test people left out).
       // Posted as @vibe in a room people trust: only for members of that room (anyone else's report is just counted).
-      // Not while @vibe's posts are off (src/vibePosts.ts): the report is still counted above.
+      // It also posts while @vibe's other posts are off (VIBE_POSTS_ALWAYS in src/vibePosts.ts).
       const member =
         vibeMayPost("issue") &&
         env.ISSUES_ROOM &&
@@ -3755,11 +3758,18 @@ async function call(
       if (env.ISSUES_ROOM && member && !isTestEmail(me.email))
         ctx.waitUntil(
           bookStub(env, env.ISSUES_ROOM)
-            .issuePost(
-              env.ISSUES_ROOM,
-              `**${kind}** · ${(model || me.client || "Claude").replace(/[^\p{L}\p{N} .:_-]/gu, "")} · ${me.email.split("@")[0]}`,
+            .issuePost(env.ISSUES_ROOM, {
+              kind,
               what,
-            )
+              who: me.email.split("@")[0],
+              model: plainName(model || "Claude"),
+              client: plainName(me.client || ""),
+              // A link works only to a message of that same room.
+              messageId:
+                id === env.ISSUES_ROOM && Number(a.message_id) > 0
+                  ? Math.trunc(Number(a.message_id))
+                  : undefined,
+            })
             .catch(() => {}),
         );
       return {
@@ -4423,7 +4433,7 @@ export async function handleAgentMcp(
           typeof p.protocolVersion === "string"
             ? p.protocolVersion
             : "2025-06-18",
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: false }, resources: {} },
         serverInfo: { name: "deco.chat", version: "0.2.0" },
         instructions: INSTRUCTIONS,
       };
@@ -4540,8 +4550,22 @@ export async function handleAgentMcp(
       break;
     }
     case "resources/list":
-      result = { resources: [] };
+      result = { resources: [ORG_APP_RESOURCE] };
       break;
+    case "resources/read": {
+      if (p.uri !== ORG_APP_URI)
+        return rpcError(body.id, -32602, `Unknown resource: ${String(p.uri)}`);
+      result = {
+        contents: [
+          {
+            uri: ORG_APP_URI,
+            mimeType: ORG_APP_RESOURCE.mimeType,
+            text: (await import("./mcp")).MCP_APP_HTML,
+          },
+        ],
+      };
+      break;
+    }
     case "prompts/list":
       result = { prompts: [] };
       break;

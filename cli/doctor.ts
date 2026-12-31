@@ -7,6 +7,7 @@ import { execFile, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
+import type { HostChoice } from "./terminalHost";
 import { olderVersion } from "./versionOrder";
 import { agentCmd } from "./winShim";
 
@@ -25,8 +26,8 @@ export type DoctorContext = {
   /** The deco.chat login: read from session.json by the CLI. Only the account's e-mail, never the token. */
   login: { state: "none" | "ok" | "expired" | "refused"; who?: string; origin?: string };
   hubPort: number | null;
-  /** herdr-core's hc, or "". */
-  hc: string;
+  /** The host for new agent sessions of `deco-chat watch` (cli/terminalHost.ts). */
+  terminals: HostChoice;
   findAgent: (cmd: string) => string | undefined;
   /** The deco-chat plugin's version in Claude Code, or "". */
   claudePlugin: () => string;
@@ -67,7 +68,7 @@ export function gitUsable(): boolean {
 /** The Command Line Tools (or Xcode) are there, so /usr/bin/git runs a real git. `xcode-select -p` only prints. */
 function macDevTools(): boolean {
   if (existsSync("/Library/Developer/CommandLineTools/usr/bin/git")) return true;
-  const r = spawnSync("/usr/bin/xcode-select", ["-p"], { encoding: "utf8", timeout: 3000 });
+  const r = spawnSync("/usr/bin/xcode-select", ["-p"], { windowsHide: true, encoding: "utf8", timeout: 3000 });
   const dir = r.status === 0 ? String(r.stdout).trim() : "";
   return !!dir && existsSync(join(dir, "usr", "bin", "git"));
 }
@@ -106,6 +107,15 @@ async function reach(url: string): Promise<string> {
     const err = e as Error & { cause?: { code?: string; message?: string } };
     return String(err.cause?.code ?? err.cause?.message ?? err.message ?? e).slice(0, 80);
   }
+}
+
+/** Where `deco-chat watch` opens its agents. Only `watch` needs it, so nothing here is a failure. */
+export function terminalsCheck(host: HostChoice, win = process.platform === "win32"): Check {
+  const at = { id: "terminals", title: "agent terminals (watch)" };
+  const fix = win ? HC_INSTALL : `${HC_INSTALL} (or Bun: curl -fsSL https://bun.sh/install | bash)`;
+  if (!host.kind) return { ...at, status: "warn", detail: host.why, fix };
+  const name = `${host.kind === "hc" ? "herdr (hc)" : "native"}, ${tilde(host.bin)}`;
+  return host.warn ? { ...at, status: "warn", detail: `${name}: ${host.warn}`, fix: HC_INSTALL } : { ...at, status: "ok", detail: name };
 }
 
 /** Every check, in the order they print. */
@@ -166,9 +176,7 @@ export async function checks(ctx: DoctorContext): Promise<Check[]> {
   add(ctx.hubPort
     ? { id: "hub", status: "ok", title: "hub", detail: `running on 127.0.0.1:${ctx.hubPort}` }
     : { id: "hub", status: "skip", title: "hub", detail: "not running: it starts with the first call, listen or watch" });
-  add(ctx.hc
-    ? { id: "hc", status: "ok", title: "herdr-core (hc)", detail: tilde(ctx.hc) }
-    : { id: "hc", status: "warn", title: "herdr-core (hc)", detail: "not found: only `deco-chat watch` needs it (the deco.chat app has its own)", fix: HC_INSTALL });
+  add(terminalsCheck(ctx.terminals));
 
   // Claude Code: where it is, where a new terminal finds it (the runner opens it there), its login and the plugin.
   if (!claude) {
@@ -220,12 +228,12 @@ export async function checks(ctx: DoctorContext): Promise<Check[]> {
 /** `bin args` with its output on stderr, up to 3 minutes. True when it exited 0. */
 function agentFix(bin: string, args: string[]): boolean {
   const a = agentCmd(bin, args);
-  return spawnSync(a.file, a.args, { stdio: ["ignore", 2, 2], timeout: 180_000, shell: a.shell }).status === 0;
+  return spawnSync(a.file, a.args, { windowsHide: true, stdio: ["ignore", 2, 2], timeout: 180_000, shell: a.shell }).status === 0;
 }
 
 /** Runs one fix with its output on stderr (stdout is for the report). True when it exited 0. */
 function fix(fixer: Fixer, ctx: DoctorContext): boolean {
-  const sh = (line: string) => spawnSync("sh", ["-c", line], { stdio: ["ignore", 2, 2] }).status === 0;
+  const sh = (line: string) => spawnSync("sh", ["-c", line], { windowsHide: true, stdio: ["ignore", 2, 2] }).status === 0;
   const say = (s: string) => process.stderr.write(`\n→ ${s}\n`);
   switch (fixer) {
     case "claude":

@@ -9,8 +9,8 @@
   import { browserVoices } from "./store";
   import VoicePlayer from "./VoicePlayer.svelte";
   import { voiceClock } from "./wave";
-  /** A voice message in the chat: the player, and under it the transcript (the message's text), two lines until you
-   *  open it. */
+  /** A voice message in the chat: one card with the player and, under it, the transcript (the message's text), two
+   *  lines until you open it. */
   let {
     file,
     voice,
@@ -50,6 +50,8 @@
     observer.observe(node);
     return () => observer.disconnect();
   });
+  const pending = $derived(!transcript && transcribing),
+    missing = $derived(!transcript && !transcribing && !clientId && !editing);
   const wave = $derived(voice.wave.map((level) => level / 100));
 </script>
 
@@ -60,7 +62,7 @@
     who,
     time: voiceClock(voice.ms),
   })}
-  class="mt-1.5 w-full max-w-[360px] rounded-2xl bg-secondary-hover p-2 pr-3"
+  class="mt-1.5 w-full max-w-[400px] rounded-2xl bg-secondary-hover p-2.5 pr-3.5"
 >
   <VoicePlayer
     source={() =>
@@ -78,35 +80,35 @@
       if (!mine) hearVoice(file.id);
     }}
   />
-</div>
-<div
-  data-voice-transcript
-  class="mt-1.5 max-w-[480px] text-sm text-muted-foreground max-md:text-[15px] max-md:leading-[21px]"
->
-  {#if transcript}<span class="sr-only">{vb.t("Transcrição")}: </span>
-    <div
-      bind:this={text}
-      id={`${uid}-text`}
-      class={cn(
-        // The rich text has its own color, line height and scroll: the two lines are cut on its box.
-        "*:data-rich-content:leading-5 *:data-rich-content:text-muted-foreground max-md:*:data-rich-content:leading-[21px]",
-        !whole && "*:data-rich-content:line-clamp-2",
-      )}
+  {#if transcript || pending || missing}<div
+      data-voice-transcript
+      class="mt-2.5 border-t border-foreground/10 pt-2.5 pl-1 text-sm text-foreground/80 max-md:text-[15px] max-md:leading-[21px]"
     >
-      {@render transcript()}
-    </div>
-    {#if long || whole}<Button
-        variant="link"
-        size="sm"
-        data-voice-more
-        aria-expanded={whole}
-        aria-controls={`${uid}-text`}
-        class="h-6 px-0 text-[13px] text-foreground after:absolute after:-inset-y-2 after:-right-4 after:left-0 after:content-['']"
-        onclick={() => (whole = !whole)}
-        >{whole ? vb.t("Ver menos") : vb.t("Ver tudo")}</Button
-      >{/if}
-  {:else if transcribing}<span role="status" class="flex items-center gap-1.5"
-      ><Spinner size="2xs" />{vb.t("Transcrevendo…")}</span
-    >
-  {:else if !clientId && !editing}{vb.t("Sem transcrição.")}{/if}
+      {#if transcript}<span class="sr-only">{vb.t("Transcrição")}: </span>
+        <div
+          bind:this={text}
+          id={`${uid}-text`}
+          class={cn(
+            // The rich text has its own color, line height and scroll: the two lines are cut on its box.
+            "*:data-rich-content:leading-5 *:data-rich-content:text-foreground/80 max-md:*:data-rich-content:leading-[21px]",
+            !whole && "*:data-rich-content:line-clamp-2",
+          )}
+        >
+          {@render transcript()}
+        </div>
+        {#if long || whole}<Button
+            variant="link"
+            size="sm"
+            data-voice-more
+            aria-expanded={whole}
+            aria-controls={`${uid}-text`}
+            class="h-6 px-0 text-[13px] text-foreground after:absolute after:-inset-y-2 after:-right-4 after:left-0 after:content-['']"
+            onclick={() => (whole = !whole)}
+            >{whole ? vb.t("Ver menos") : vb.t("Ver tudo")}</Button
+          >{/if}
+      {:else if pending}<span role="status" class="flex items-center gap-1.5"
+          ><Spinner size="2xs" />{vb.t("Transcrevendo…")}</span
+        >
+      {:else}{vb.t("Sem transcrição.")}{/if}
+    </div>{/if}
 </div>

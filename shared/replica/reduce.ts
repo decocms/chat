@@ -254,6 +254,9 @@ export function reduceRoom(
       return { ...s, docNotes: event.notes };
     case "briefs":
       return { ...s, briefs: event.briefs };
+    // Not a part of the room's copy: your scheduled messages have their own store (web/features/schedule/store.ts).
+    case "scheduled":
+      return s;
     case "approveRules":
       return { ...s, approveRules: event.rules };
     case "doc": {
@@ -335,7 +338,11 @@ export function reduceRoom(
     case "pins":
       return { ...s, pins: event.pins };
     case "receipts":
-      return { ...s, receipts: event.receipts };
+      return {
+        ...s,
+        receipts: event.receipts,
+        ...(event.seen ? { seen: event.seen } : {}),
+      };
     case "older": {
       const all = new Map(s.messages.map((m) => [m.id, m]));
       event.messages.forEach((m) => {

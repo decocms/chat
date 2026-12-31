@@ -57,6 +57,7 @@ export function createDirectMcp(options: {
     name: string,
     args: unknown,
     signal: AbortSignal,
+    studio?: boolean,
   ): Promise<{ result: unknown }>;
   fetcher: FetchLike;
   clock?: ClientClock;
@@ -253,6 +254,7 @@ export function createDirectMcp(options: {
       name: string,
       args: unknown,
       signal: AbortSignal,
+      studio?: boolean,
     ): Promise<{ result: unknown }> {
       if (!active || !options.current() || signal.aborted)
         throw new DirectCancelled();
@@ -279,12 +281,18 @@ export function createDirectMcp(options: {
         operationSignal = AbortSignal.any([signal, owned.controller.signal]);
       const proxy = async () => {
         check(owned, operationSignal);
-        const result = await options.proxy(cid, name, args, operationSignal);
+        const result = await options.proxy(
+          cid,
+          name,
+          args,
+          operationSignal,
+          studio,
+        );
         check(owned, operationSignal);
         return result;
       };
       if (owned.mode === "proxy") return proxy();
-      if (connection.signed_in) {
+      if (connection.signed_in || studio) {
         mode(owned, "proxy");
         return proxy();
       }

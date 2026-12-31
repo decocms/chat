@@ -317,6 +317,13 @@ try {
               args: [],
               output: resolve(reportDirectory, "phone-slide"),
             },
+            // An address that opens an app with the person's deco Studio account asks first.
+            {
+              name: "question before the deco Studio account",
+              script: "scripts/studio-session-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "studio-session"),
+            },
           ]
         : [
             {
@@ -359,6 +366,13 @@ try {
               script: "scripts/voice-message-browser.ts",
               args: [],
               output: resolve(reportDirectory, "voice-message"),
+            },
+            // "Programar envio": the times, the list, the alarm with the page closed, and someone who lost the room.
+            {
+              name: "scheduled messages",
+              script: "scripts/schedule-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "schedule"),
             },
           ];
   let failed = false;

@@ -23,7 +23,11 @@
   // chat's summary of the day in the Inbox, with test data and a port that answers at once, for the triage's
   // screenshots and design review (`dev/gallery.html?probe=triage&theme=dark&lang=en`): the frame as the app draws
   // it (rail, sidebar, the "chat" conversation), so "Triar agora" opens the focus mode over it. `?state=` starts the
-  // summary somewhere else: `end` ("Tudo em dia"), `endline` (it, once seen: one line), `partial` (stopped midway).
+  // summary somewhere else: `end` ("Tudo em dia"), `endline` (it, once seen: one line), `continue` (left midway:
+  // "Continuar triagem"). `?dismissed=1`: what you dismissed today ("N dispensadas · ver"). `?arrive=1`: the summary
+  // built again after your first action has a new answer in the first thread and one new thread (the continuous queue).
+  // `?arrive=batch`: built again as the triage opens, with a newer line in a "parece concluída" thread and a new ask in
+  // a "parada" one (what "Concluir todas" and "Dispensar N paradas" settled). `?undo=fail`: "Desfazer" is refused.
   const params = new URL(location.href).searchParams;
   const language = params.get("lang") === "en" ? "en" : "pt";
   document.documentElement.dataset.theme =
@@ -31,7 +35,9 @@
   const t = createApplicationCopy(language);
   const now = Date.now(),
     min = 60_000;
-  const brief: InboxBrief = {
+  // The gallery starts clean: the app keeps what you did today on this device (brief.ts saveBriefLocal).
+  localStorage.removeItem("vb.smartBrief");
+  let brief = $state<InboxBrief>({
     v: 1,
     day: "2026-12-22",
     at: now - 30 * min,
@@ -182,7 +188,81 @@
         why: "read",
       },
     ],
-  };
+    ...(params.get("dismissed") === "1"
+      ? {
+          dismissed: [
+            {
+              key: "r3/t12",
+              book: "r3",
+              room: "Time",
+              thread: "t12",
+              title: "Pauta da reunião de sexta",
+              since: now - 50 * min,
+            },
+            {
+              key: "r2/t13",
+              book: "r2",
+              room: "Loja",
+              thread: "t13",
+              title: "Banner da semana do frete",
+              since: now - 2 * 60 * min,
+            },
+          ],
+        }
+      : {}),
+  });
+  /** ?arrive=1: the summary built again (POST /api/smart-inbox/brief) after your first action: the triage asks once
+   *  as it opens, then after each action. */
+  let refreshes = 0;
+  function arriveBatch() {
+    if (++refreshes !== 1) return;
+    brief = {
+      ...brief,
+      at: Date.now(),
+      needs: brief.needs.map((n) =>
+        n.key === "r2/t7" ? { ...n, refs: [...n.refs, "m92"] } : n,
+      ),
+      done: brief.done.map((d) =>
+        d.key === "r2/t3" ? { ...d, since: Date.now() } : d,
+      ),
+      sweep: brief.sweep?.filter((s) => s.key !== "r2/t7"),
+    };
+  }
+  function arrive() {
+    if (params.get("arrive") === "batch") return arriveBatch();
+    if (params.get("arrive") !== "1" || ++refreshes !== 2) return;
+    const [first, ...rest] = brief.needs;
+    brief = {
+      ...brief,
+      at: Date.now(),
+      needs: [
+        ...(first
+          ? [
+              {
+                ...first,
+                refs: [...first.refs, "m90"],
+                who: "Bia Souza",
+                line: "Fechei com o time: Pix primeiro. Pode confirmar?",
+              },
+            ]
+          : []),
+        ...rest,
+        {
+          key: "r2/t14",
+          book: "r2",
+          room: "Loja",
+          thread: "t14",
+          title: "Cupom de Natal expirou antes",
+          since: Date.now() - 2 * min,
+          verb: "reply",
+          who: "Caio Reis",
+          line: "O cupom parou ontem às 18h. Estendo até domingo?",
+          refs: ["m91"],
+        },
+      ],
+      total: { ...brief.total, needs: brief.total.needs + 1 },
+    };
+  }
   const EMPTY = {
     summary: null,
     summary_ts: null,
@@ -338,10 +418,17 @@
     icon: () => null,
     open: () => {},
     done: saved,
-    reopen: saved,
-    snooze: saved,
+    reopen: () =>
+      params.get("undo") === "fail" ? Promise.resolve(false) : saved(),
+    snooze: (_row, _until, undo) =>
+      undo && params.get("undo") === "fail" ? Promise.resolve(false) : saved(),
     keep: saved,
     dismiss: saved,
+    undismiss: () => Promise.resolve(params.get("undo") !== "fail"),
+    refresh: () => {
+      arrive();
+      return Promise.resolve();
+    },
     remind: ok,
     // What POST /api/smart-inbox/triage answers (Book.triagePeek), test data; ?peek=0 shows the triage without it.
     peek: (rows) =>
@@ -440,8 +527,8 @@
     },
   } as unknown as ChatBridge;
   // ?state=: the summary after a triage, as the app keeps it (brief.ts BriefLocal) under its message.
-  const state = params.get("state");
-  if (state === "end" || state === "endline" || state === "partial") {
+  const startAt = params.get("state");
+  if (startAt === "end" || startAt === "endline" || startAt === "continue") {
     const keys = [
       "r1/t1",
       "r1/t2",
@@ -451,6 +538,9 @@
       "r2/t3",
       "r2/t4",
       "r1/t8",
+      "r2/t9",
+      "r3/t10",
+      "r1/t11",
     ];
     const did: Receipt["did"][] = [
       "done",
@@ -461,8 +551,11 @@
       "done",
       "done",
       "kept",
+      "reminded",
+      "snoozed",
+      "done",
     ];
-    const upto = state === "partial" ? 3 : keys.length;
+    const upto = startAt === "continue" ? 3 : keys.length;
     const receipts: Receipt[] = keys
       .slice(0, upto)
       .map((key, i) => ({ key, title: key, did: did[i]! }));
@@ -470,9 +563,8 @@
       gone: keys.slice(0, upto),
       receipts,
       triage: null,
-      end: true,
-      last: { keys, started: now - 4 * min, took: 4 },
-      ...(state === "endline" ? { endSeen: true } : {}),
+      end: startAt !== "continue",
+      ...(startAt === "endline" ? { endSeen: true } : {}),
     });
   }
   const rows = [
@@ -512,8 +604,9 @@
       >
         <span class="font-medium">chat</span>
       </header>
-      <div class="flex min-h-0 flex-1 flex-col justify-end overflow-y-auto">
-        <div class="mx-auto flex w-full max-w-190 gap-3 px-4 py-4">
+      <!-- mt-auto, not justify-end: a summary taller than a phone still scrolls to its top. -->
+      <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div class="mx-auto mt-auto flex w-full max-w-190 gap-3 px-4 py-4">
           <AvatarTile fallback="chat" shape="circle" size="sm" />
           <div class="min-w-0 flex-1">
             <div class="text-xs leading-5 text-muted-foreground">

@@ -19,6 +19,7 @@ import {
   ConnectionError,
   ConnectionIdentityResult,
   OkResult,
+  STUDIO_SESSION_HEADER,
 } from "../../../shared/schemas";
 export class AppsFailure extends Error {
   constructor(
@@ -128,7 +129,10 @@ async function readAudio(
   }
   return { type, size, blob: new Blob(chunks, { type }) };
 }
-/** Every request shape is inferred from the existing authenticated Hono routes. */
+/** The person chose this call or allowed it, so it may carry their deco Studio session. */
+const allowed = { headers: { [STUDIO_SESSION_HEADER]: "1" } };
+/** Every request shape is inferred from the existing authenticated Hono routes. `studio`: the connection's
+ *  studio_session, as it was when the person chose the call or allowed it. */
 export function createAppsApi(roomId: string, fetcher?: FetchLike) {
   const connections = client("/", fetcher).api.books[":id"].connections;
   const id = encodeURIComponent(roomId),
@@ -146,7 +150,10 @@ export function createAppsApi(roomId: string, fetcher?: FetchLike) {
         .then((value) => read(value, ConnectionsResult)),
     create: (url: string, scope: "me" | "room", signal: AbortSignal) =>
       connections
-        .$post({ param: { id }, json: { url, scope } }, { init: { signal } })
+        .$post(
+          { param: { id }, json: { url, scope } },
+          { ...allowed, init: { signal } },
+        )
         .then((value) => read(value, CreateConnectionResult)),
     remove: (cid: string, signal: AbortSignal) =>
       connections[":cid"]
@@ -154,7 +161,7 @@ export function createAppsApi(roomId: string, fetcher?: FetchLike) {
         .then((value) => read(value, OkResult)),
     refresh: (cid: string, signal: AbortSignal) =>
       connections[":cid"].refresh
-        .$post({ param: param(cid) }, { init: { signal } })
+        .$post({ param: param(cid) }, { ...allowed, init: { signal } })
         .then((value) => read(value, RefreshConnectionResult)),
     views: (cid: string, hidden: string[], signal: AbortSignal) =>
       connections[":cid"].views
@@ -164,18 +171,24 @@ export function createAppsApi(roomId: string, fetcher?: FetchLike) {
       connections[":cid"].signout
         .$post({ param: param(cid) }, { init: { signal } })
         .then((value) => read(value, OkResult)),
-    ui: (cid: string, tool: string, signal: AbortSignal) =>
+    ui: (cid: string, tool: string, signal: AbortSignal, studio = false) =>
       connections[":cid"].ui
         .$get(
           { param: param(cid), query: { tool } },
-          { init: { signal, cache: "no-store" } },
+          { ...(studio && allowed), init: { signal, cache: "no-store" } },
         )
         .then((value) => read(value, ConnectionUiResult)),
-    call: (cid: string, name: string, args: unknown, signal: AbortSignal) =>
+    call: (
+      cid: string,
+      name: string,
+      args: unknown,
+      signal: AbortSignal,
+      studio = false,
+    ) =>
       connections[":cid"].call
         .$post(
           { param: param(cid), json: { name, arguments: args } },
-          { init: { signal } },
+          { ...(studio && allowed), init: { signal } },
         )
         .then((value) => read(value, ConnectionCallResult)),
     context: (cid: string, tool: string, text: string, signal: AbortSignal) =>

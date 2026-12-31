@@ -49,6 +49,8 @@ export type SidebarProps = {
   presence?: import("../features/room-sidebar/model").Presence;
   /** Desktop, the threads bar peeking over the chat (B): the pin in its top bar keeps it open (A). */
   onpin?: () => void;
+  /** Desktop, the threads bar open: ◫ in its top row closes it (Pamela, deco.chat thread a2bc8406). */
+  onclosebar?: () => void;
   onrenameroom?: () => void;
   /** The room's call while one is on: a row under the room's name. */
   call?: import("svelte").Snippet;
