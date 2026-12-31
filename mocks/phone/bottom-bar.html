@@ -12,13 +12,13 @@
 :root{color-scheme:light;
 --bg:#fefdfb;--fg:#0a0a09;--card:#fffffd;--pop:#fffffd;--muted:#f5f4f2;--mfg:#676664;--sfg:#a4a3a1;--accent:#f5f4f2;--border:#edecea;--hair:#0000000f;--input:#e4e3e1;--ring:#0a0a09;
 --primary:#0a0a09;--pfg:#fff;--destr:#df2225;--dtext:#df2225;--warn:#c56e00;--warntext:#9a5600;--link:#216bf2;--side:#faf9f7;--saccent:#edecea;--brand:#d0ec1a;--bfg:#07401a;--mention:#6a58d6;--mbg:#a595ff26;
---claude:#d97757;--claudet:#a84a25;--codex:#111;--codexfg:#fff;--codext:#111;--scrim:#0000002e;--glass:#fffffdf2;
+--claude:#d97757;--claudet:#a84a25;--codex:#111;--codexfg:#fff;--codext:#111;--scrim:#0000002e;--glass:#fffffd;
 --edge:0 0 0 1px #0000001c,0 1px 2px 0 #0000000d;--raise:0 0 0 1px #0000001c,0 1px 2px 0 #0000000d,0 8px 28px 0 #0000001c;
 --ease:cubic-bezier(.215,.61,.355,1)}
 :root[data-theme=dark]{color-scheme:dark;
 --bg:oklch(17.5% 0 0);--fg:oklch(96% 0 0);--card:oklch(21% 0 0);--pop:oklch(22% 0 0);--muted:oklch(23% 0 0);--mfg:oklch(68% 0 0);--sfg:oklch(50% 0 0);--accent:oklch(26% 0 0);--border:oklch(26% 0 0);--hair:#ffffff1a;--input:oklch(28% 0 0);--ring:oklch(82% 0 0);
 --primary:oklch(82% 0 0);--pfg:oklch(14% 0 0);--destr:oklch(62% .22 27);--dtext:#f2524f;--warn:oklch(65% .15 70);--warntext:oklch(76% .14 70);--link:#739eff;--side:oklch(15.5% 0 0);--saccent:oklch(23% 0 0);--mention:#a595ff;--mbg:#a595ff2b;
---claude:#e07f55;--claudet:#e9916b;--codex:#ececec;--codexfg:#111;--codext:#ececec;--scrim:#0008;--glass:oklch(23% 0 0/.96);
+--claude:#e07f55;--claudet:#e9916b;--codex:#ececec;--codexfg:#111;--codext:#ececec;--scrim:#0008;--glass:oklch(22% 0 0);
 --edge:0 0 0 1px oklch(30% 0 0),0 2px 2px 0 #0000001a;--raise:0 0 0 1px oklch(32% 0 0),0 4px 8px 0 #00000026,0 16px 32px -8px #00000060}
 *{box-sizing:border-box}
 html,body{height:100%}
@@ -88,7 +88,7 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 .h1{padding:14px 20px 2px;font-size:28px;line-height:34px;font-weight:650;letter-spacing:-.022em}
 .h1+p{padding:0 20px 10px;color:var(--mfg);font-size:15px;line-height:20px}
 .av{position:relative;display:grid;place-items:center;flex:none;overflow:visible;border-radius:50%}
-.av>svg{width:100%;height:100%;border-radius:inherit;display:block}
+.av>svg:not(.i){width:100%;height:100%;border-radius:inherit;display:block}
 .av.sq{border-radius:28%}
 .av.ag{border-radius:28%;color:#fff;background:var(--claude);font-size:18px;line-height:1}
 .av.ag.codex{background:var(--codex);color:var(--codexfg)}
@@ -114,7 +114,7 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 .msg .mb{flex:1;min-width:0}
 .msg .hd{display:flex;gap:8px;align-items:baseline}
 .msg .hd b{font-weight:600}.msg .hd time{font-size:13px;color:var(--mfg)}
-.msg .claude{color:var(--claudet)}.msg .codex{color:var(--codext)}
+.msg .hd .claude{color:var(--claudet)}.msg .hd .codex{color:var(--codext)}
 .msg p{overflow-wrap:break-word;text-wrap:pretty}
 .msg .at,.sug .at{color:var(--mention);background:var(--mbg);border-radius:4px;padding:0 2px;font-weight:500}
 .msg.new{animation:pop .26s var(--ease)}
@@ -203,6 +203,10 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 .ch[aria-pressed=true],.ch[aria-checked=true]{background:var(--primary);color:var(--pfg);box-shadow:none}
 .ch[aria-pressed=true] svg{color:inherit}
 .ch.del{color:var(--dtext)}.ch.del svg{color:inherit}
+.st{display:grid;grid-template-columns:repeat(4,auto);gap:3px;margin:0 14px 6px;padding:3px;border-radius:999px;background:var(--muted)}
+.st .ch{padding:0 4px;justify-content:center;font-size:14px;background:none;box-shadow:none}
+.st .ch[aria-checked=true]{background:var(--primary)}
+:root[data-theme=dark] .st{background:oklch(27% 0 0)}
 .lb{padding:10px 20px 4px;font-size:13px;line-height:18px;color:var(--mfg)}
 .rooms button{width:68px;flex:none;display:flex;flex-direction:column;align-items:center;gap:5px;padding:6px 0;border-radius:14px;font-size:12px;line-height:15px;text-align:center}
 .rooms button>span:last-child{width:100%}
@@ -230,7 +234,7 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 .fl{display:flex;gap:8px;padding:4px 12px;overflow-x:auto}
 .fl span{display:inline-flex;align-items:center;gap:8px;height:44px;padding-left:12px;border-radius:12px;background:var(--muted);font-size:14px;white-space:nowrap}
 :root[data-theme=dark] .fl span,:root[data-theme=dark] .emo button{background:oklch(27% 0 0)}
-.sug{display:flex;gap:8px;overflow-x:auto;padding:4px 12px;scrollbar-width:none}
+.sug{display:flex;gap:8px;overflow-x:auto;padding:4px 16px;scrollbar-width:none}
 .recb{display:flex;align-items:center;gap:8px;height:60px;padding:0 6px}
 .recb .tm{display:flex;align-items:center;gap:7px;font-size:15px;font-variant-numeric:tabular-nums;color:var(--mfg)}
 .recb .tm:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--destr)}
@@ -415,7 +419,9 @@ const I=(n,s=20)=>`<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24"
 const calm=()=>matchMedia("(prefers-reduced-motion:reduce)").matches;
 const touch=()=>matchMedia("(pointer:coarse)").matches;
 const plain=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
-const num=(n,l="não lidas")=>n?`<span class="num"><span aria-hidden="true">${n}</span><span class="sr">, ${n} ${l}</span></span>`:"";
+const cutAt=(x,i)=>i<20?x:"… "+x.slice(x.indexOf(" ",i-18)+1);
+const nl=n=>`${n} não lida${n>1?"s":""}`;
+const num=n=>n?`<span class="num"><span aria-hidden="true">${n}</span><span class="sr">, ${nl(n)}</span></span>`:"";
 
 /* Faces and room pictures: the app's own drawings (web/lib/components/boring.ts). */
 const PAL=["#d0ec1a","#07401a","#a595ff","#ffc116","#69daec","#151042"];
@@ -567,7 +573,7 @@ class Phone{
   mid(){
     const r=this.r,[t,l]=this.place();
     if(this.peek)return{a:this.peek.a||"noop",t:this.peek.t,l:this.peek.l||l,act:1,i:this.peek.i||"check"};
-    if((r.k==="chat"||r.k==="dm")&&this.reading)return{a:"end",t:this.fresh?`${this.fresh} ${this.fresh>1?"novas":"nova"}`:"Ir para o fim",l:t,act:1,i:"arrow-down"};
+    if((r.k==="chat"||r.k==="dm")&&this.reading)return{a:"end",t:this.fresh?`${this.fresh} ${this.fresh>1?"mensagens novas":"mensagem nova"}`:"Ir para o fim",l:t,act:1,i:"arrow-down"};
     const k=this.chatKey(),wait=r.k==="chat"&&this.msgs().some(m=>m.ask&&!m.ans);
     return{a:"map",t,l:this.hasDraft(k)?"Rascunho: "+(this.db.drafts[k].text.trim()||"anexo"):wait?"claude espera sua resposta":l,c:this.hasDraft(k)?"dr":wait?"wt":""};
   }
@@ -579,7 +585,7 @@ class Phone{
       const live=m.act?`<button type="button" class="mid act" data-a="${m.a}"><b>${I(m.i,16)}<span class="cut">${esc(m.t)}</span></b><small class="cut">${esc(m.l)}</small></button>`:"";
       return `<div class="tabsb">${live&&!home?T("up","","Voltar","arrow-left",0,u?.[2])+live:home?Object.entries(HOME).map(([k,[l,i]])=>T("home",k,l,i,r.k==="home"&&r.list===k,k==="salas"?0:this.total(k))).join("")+T("map","","Mais","dots-horizontal"):r.k==="dm"?T("home","dms","DMs","arrow-left",0,this.total("dms"))+T("noop","","Chat","message-dots-square",1)+T("map","","Mais","dots-horizontal"):T("threads","","Threads","layers-two-01",r.k==="threads",this.room().threads.filter(t=>t.n&&t.id!==r.th).length)+T("chat","","Chat","message-dots-square",r.k==="chat")+T("pane","doc","Doc","file-02",r.pane==="doc")+T("map","","Mais","dots-horizontal",r.k==="pane"&&r.pane!=="doc")}${this.pen()}</div>`;
     }
-    const left=u?`<button type="button" class="sb" data-a="up" data-f="left" aria-label="Voltar para ${u[0]}${u[2]?`, ${u[2]} não lidas`:""}">${I("arrow-left",22)}<span aria-hidden="true">${u[0]}</span>${u[2]?`<span class="num" aria-hidden="true">${u[2]}</span>`:""}</button>`:`<button type="button" class="sb" data-a="search" data-f="left">${I("search-md",22)}Buscar</button>`;
+    const left=u?`<button type="button" class="sb" data-a="up" data-f="left" aria-label="Voltar para ${u[0]}${u[2]?", "+nl(u[2]):""}">${I("arrow-left",22)}<span aria-hidden="true">${u[0]}</span>${u[2]?`<span class="num" aria-hidden="true">${u[2]}</span>`:""}</button>`:`<button type="button" class="sb" data-a="search" data-f="left">${I("search-md",22)}Buscar</button>`;
     return `<div class="rest">${left}<button type="button" class="mid ${m.act?"act":""}" data-a="${m.a}" data-f="mid" ${m.a==="map"?`aria-haspopup="dialog" aria-label="${esc(m.t)}. ${esc(m.l)}. Abrir o mapa"`:""}><b>${m.act?I(m.i,16):""}<span class="cut">${esc(m.t)}</span>${m.a==="map"?I("chevron-up",15):""}</b><small class="cut ${m.c||""}">${esc(m.l)}</small></button>${this.pen()}</div>`;
   }
   roomsHTML(){
@@ -593,7 +599,7 @@ class Phone{
     let head,acts="",tiles;
     if(R){
       head=`${t?avatar(t.who,40):marble(R.name,40)}<div style="min-width:0"><b class="cut">${esc(t?t.t:R.name)}</b><small class="cut">${t?`${R.name} · ${t.tasks}`:R.sub}</small></div>`;
-      acts=(t?`<div class="hs" role="radiogroup" aria-label="Status da thread">${STATUS.map((s,i)=>`<button type="button" role="radio" class="ch" data-a="status" data-v="${i}" aria-checked="${t.st===i}">${s}</button>`).join("")}</div>`:"")+`<div class="hs">${r.pane==="doc"?chip("say","No app: edita o doc aqui mesmo","Editar doc","pencil-01")+chip("copied","Doc copiado","Copiar doc","copy-01"):""}${chip("say","No app: começa a chamada","Ligar","phone")}${chip("copied","Link copiado","Copiar link","link-01")}${t?chip("say","No app: muda o nome","Renomear","feather")+chip("say","No app: pergunta antes de apagar","Apagar","trash-01","del"):chip("say","No app: convida para a sala","Convidar","user-plus-01")}</div>`;
+      acts=(t?`<div class="st" role="radiogroup" aria-label="Status da thread">${STATUS.map((s,i)=>`<button type="button" role="radio" class="ch" data-a="status" data-v="${i}" aria-checked="${t.st===i}">${s}</button>`).join("")}</div>`:"")+`<div class="hs">${r.pane==="doc"?chip("say","No app: edita o doc aqui mesmo","Editar doc","pencil-01")+chip("copied","Doc copiado","Copiar doc","copy-01"):""}${chip("say","No app: começa a chamada","Ligar","phone")}${chip("copied","Link copiado","Copiar link","link-01")}${t?chip("say","No app: muda o nome","Renomear","feather")+chip("say","No app: pergunta antes de apagar","Apagar","trash-01","del"):chip("say","No app: convida para a sala","Convidar","user-plus-01")}</div>`;
       tiles=tile("threads","","Threads","layers-two-01",r.k==="threads",R.threads.filter(x=>x.n&&x.id!==r.th).length)+tile("chat","main","Chat da sala","message-dots-square",r.k==="chat"&&!r.th)+Object.entries(PANES).map(([k,[l,i]])=>tile("pane",k,l,i,r.pane===k)).join("");
     }else if(r.k==="dm"){
       head=`${face(r.dm,40)}<div><b>${P[r.dm]}</b><small>${this.db.dms[r.dm].on?"online":"visto ontem"}</small></div>`;
@@ -609,7 +615,7 @@ class Phone{
   searchHTML(){
     const S=[["all","Tudo"],...(this.room()?[["here","Nesta sala"]]:[]),["thread","Threads"],["msg","Mensagens"],["who","Pessoas"]];
     this.scope=S.some(s=>s[0]===this.scope)?this.scope:"all";
-    return `<div class="big" role="dialog" aria-label="Busca"><div class="sc res" style="flex:1"></div><div class="hs" role="group" aria-label="Onde buscar" style="flex:none">${S.map(([v,l])=>`<button type="button" class="ch" data-a="scope" data-v="${v}" aria-pressed="${this.scope===v}">${l}</button>`).join("")}</div><div class="foot2"><button type="button" class="ib" data-a="rest" aria-label="Fechar a busca">${I("chevron-down",24)}</button><label class="sf">${I("search-md")}<span class="sr">Buscar</span><input type="text" data-q enterkeyhint="search" autocomplete="off" placeholder="Salas, threads, mensagens…" value="${esc(this.q||"")}"></label></div></div>`;
+    return `<div class="big" role="dialog" aria-label="Busca"><div class="sc res" style="flex:1"></div><div class="hs" role="group" aria-label="Onde buscar" style="flex:none">${S.map(([v,l])=>`<button type="button" class="ch" data-a="scope" data-v="${v}" aria-pressed="${this.scope===v}">${l}</button>`).join("")}</div><div class="foot2"><button type="button" class="ib" data-a="rest" aria-label="Fechar a busca">${I("chevron-down",24)}</button><label class="sf">${I("search-md")}<span class="sr">Buscar</span><input type="text" name="q" data-q enterkeyhint="search" autocomplete="off" placeholder="Salas, threads, mensagens…" value="${esc(this.q||"")}"></label></div></div>`;
   }
   results(){
     const q=plain((this.q||"").trim()),s=this.scope,out=[],hit=x=>plain(x).includes(q),mk=x=>{const i=q?plain(x).indexOf(q):-1;return i<0||plain(x).length!==x.length?esc(x):esc(x.slice(0,i))+"<mark>"+esc(x.slice(i,i+q.length))+"</mark>"+esc(x.slice(i+q.length))};
@@ -620,15 +626,15 @@ class Phone{
       if(s==="all")R.forEach(([k,r])=>hit(r.name)&&row("room",k,marble(r.name,40),mk(r.name),"Sala"));
       if(s==="all"||s==="who")Object.keys(this.db.dms).forEach(k=>hit(P[k])&&row("dm",k,face(k,40),mk(P[k]),"Pessoa"));
       if(s!=="msg"&&s!=="who")R.forEach(([k,r])=>r.threads.forEach(t=>hit(t.t)&&row("thread",k+"/"+t.id,avatar(t.who,40),mk(t.t),r.name)));
-      if(s!=="thread"&&s!=="who")R.forEach(([k,r])=>["main",...r.threads.map(t=>t.id)].forEach(id=>(this.db.chats[k+"/"+id]||[]).forEach(m=>m.x&&hit(m.x)&&row(id==="main"?"mainof":"thread",id==="main"?k:k+"/"+id,avatar(m.a,40),nameOf(m.a)+" · "+esc(id==="main"?r.name:r.threads.find(t=>t.id===id).t),mk(m.x.slice(Math.max(0,plain(m.x).indexOf(q)-18)))))));
+      if(s!=="thread"&&s!=="who")R.forEach(([k,r])=>["main",...r.threads.map(t=>t.id)].forEach(id=>(this.db.chats[k+"/"+id]||[]).forEach(m=>m.x&&hit(m.x)&&row(id==="main"?"mainof":"thread",id==="main"?k:k+"/"+id,avatar(m.a,40),nameOf(m.a)+" · "+esc(id==="main"?r.name:r.threads.find(t=>t.id===id).t),mk(cutAt(m.x,plain(m.x).indexOf(q)))))));
       if(!out.length)out.push(`<p class="lb">Nada encontrado para “${esc(this.q)}”.</p>`);
     }
-    $(".res",this.lay).innerHTML=out.join("");
+    $(".res",this.lay).innerHTML=out.join("");$(".res",this.lay).scrollTop=0;this.size();
   }
   composeHTML(){
     const d=this.draft(),r=this.r,nw=r.k==="home"||r.k==="threads"||r.k==="you",D=nw&&r.k!=="threads"?(d.to||="loja"):null,name=nw?(D?(P[D]||this.db.rooms[D].name):this.room().name):r.k==="pane"?(this.thread()?.t||this.room().name):this.place()[0];
     const strip=(ic,h,a,l)=>`<div class="sx">${I(ic,16)}<span class="cut">${h}</span><button type="button" class="ib" data-a="${a}" aria-label="${l}">${I("x",18)}</button></div>`;
-    return `<div class="big cmpb" role="group" aria-label="Escrever">${D?`<p class="lb" style="padding-top:4px">Para</p><div class="hs" role="radiogroup" aria-label="Destino">${["loja","ana","vitrine","rui","produto"].map(k=>`<button type="button" role="radio" class="ch" data-a="to" data-v="${k}" aria-checked="${D===k}">${P[k]||this.db.rooms[k].name}</button>`).join("")}</div>`:""}${r.k==="threads"?`<p class="lb" style="padding-top:4px">Nova thread em ${name}</p>`:r.k==="pane"?`<p class="lb" style="padding-top:4px">${this.peek?esc(this.peek.t):`A mensagem vai para “${esc(name)}”`}</p>`:""}${d.re?strip("reverse-left",`Respondendo a <b>${esc(d.re[0])}</b> · ${esc(d.re[1])}`,"noreply","Cancelar resposta"):""}${d.files?.length?`<div class="fl">${d.files.map((f,i)=>`<span>${I(f[1],16)}${f[0]}<button type="button" class="ib" data-a="unfile" data-v="${i}" aria-label="Tirar ${f[0]}">${I("x",16)}</button></span>`).join("")}</div>`:""}<div class="sug" hidden></div><textarea rows="1" data-t data-f="text" aria-label="Mensagem" placeholder="${nw?(P[D]?`Mensagem para ${name}…`:"Sobre o que é a thread?"):"Mensagem…"}" enterkeyhint="${touch()?"enter":"send"}">${esc(d.text)}</textarea><div class="att" ${this.plus?"":"hidden"}>${[["photo","Foto","image-01"],["file","Arquivo","paperclip"],["emoji","Emoji","face-smile"],["room","Sala","hash-02"],["dict","Ditar","microphone-01"],["poll","Votação","bar-chart-square-02"],["later","Programar","clock"]].map(([v,l,i])=>`<button type="button" class="tile" data-a="plus" data-v="${v}">${I(i,21)}${l}</button>`).join("")}</div><div class="foot2"><button type="button" class="ib" data-a="rest" aria-label="Voltar para a barra. O texto fica guardado">${I("chevron-down",24)}</button><button type="button" class="ib" data-a="more" data-f="more" aria-expanded="${!!this.plus}" aria-label="Anexar e mais">${I("plus",22)}</button><button type="button" class="ib" data-a="at" aria-label="Mencionar alguém">${I("at-sign",21)}</button><span style="flex:1"></span><button type="button" class="pen" data-a="send" data-f="send"></button></div></div>`;
+    return `<div class="big cmpb" role="group" aria-label="Escrever">${D?`<p class="lb" style="padding-top:4px">Para</p><div class="hs" role="radiogroup" aria-label="Destino">${["loja","ana","vitrine","rui","produto"].map(k=>`<button type="button" role="radio" class="ch" data-a="to" data-v="${k}" aria-checked="${D===k}">${P[k]||this.db.rooms[k].name}</button>`).join("")}</div>`:""}${r.k==="threads"?`<p class="lb" style="padding-top:4px">Nova thread em ${name}</p>`:r.k==="pane"?`<p class="lb" style="padding-top:4px">${this.peek?esc(this.peek.t):`A mensagem vai para “${esc(name)}”`}</p>`:""}${d.re?strip("reverse-left",`Respondendo a <b>${esc(d.re[0])}</b> · ${esc(d.re[1])}`,"noreply","Cancelar resposta"):""}${d.files?.length?`<div class="fl">${d.files.map((f,i)=>`<span>${I(f[1],16)}${f[0]}<button type="button" class="ib" data-a="unfile" data-v="${i}" aria-label="Tirar ${f[0]}">${I("x",16)}</button></span>`).join("")}</div>`:""}<div class="sug" hidden></div><textarea rows="1" name="t" data-t data-f="text" aria-label="Mensagem" placeholder="${nw?(P[D]?`Mensagem para ${name}…`:"Sobre o que é a thread?"):"Mensagem…"}" enterkeyhint="${touch()?"enter":"send"}">${esc(d.text)}</textarea><div class="att" ${this.plus?"":"hidden"}>${[["photo","Foto","image-01"],["file","Arquivo","paperclip"],["emoji","Emoji","face-smile"],["room","Sala","hash-02"],["dict","Ditar","microphone-01"],["poll","Votação","bar-chart-square-02"],["later","Programar","clock"]].map(([v,l,i])=>`<button type="button" class="tile" data-a="plus" data-v="${v}">${I(i,21)}${l}</button>`).join("")}</div><div class="foot2"><button type="button" class="ib" data-a="rest" aria-label="Voltar para a barra. O texto fica guardado">${I("chevron-down",24)}</button><button type="button" class="ib" data-a="more" data-f="more" aria-expanded="${!!this.plus}" aria-label="Anexar e mais">${I("plus",22)}</button><button type="button" class="ib" data-a="at" aria-label="Mencionar alguém">${I("at-sign",21)}</button><span style="flex:1"></span><button type="button" class="pen" data-a="send" data-f="send"></button></div></div>`;
   }
   sendBtn(){
     const b=$("[data-a=send],[data-a=rec]",this.lay);if(!b)return;
@@ -651,6 +657,8 @@ class Phone{
     const active=this.lay?.contains(document.activeElement)?document.activeElement.dataset.f||"x":null;
     this.bar=state;this.pill.dataset.bar=state;
     if(state!=="compose")this.plus=false;
+    // An answer with nothing written is given up with the composer.
+    if(was==="compose"&&state==="rest"&&!this.hasDraft()){const d=this.draft();delete d.re;delete d.ask}
     if(state!=="msg"&&this.msgSel!=null){this.msgSel=null}
     $$(".msg.sel",this.scr).forEach(e=>e.classList.remove("sel"));
     if(state==="msg")$(`[data-m="${this.msgSel}"]`,this.scr)?.classList.add("sel");
@@ -661,7 +669,7 @@ class Phone{
       const old=this.lay,n=document.createElement("div");
       n.className="lay";n.innerHTML=html;this.pill.append(n);this.lay=n;
       if(old){old.classList.add("out");old.inert=true;setTimeout(()=>old.remove(),160)}
-      this.guard={t:performance.now(),x:this.press.x,y:this.press.y};
+      this.guard={t:performance.now(),...this.press};this.press={x:-1e9,y:0};
     }
     if(state==="search")this.results();
     if(state==="compose"){this.sendBtn();this.grow()}
@@ -679,6 +687,8 @@ class Phone{
       else f("button");
     }else if(same&&active)f(`[data-f="${active}"]`);
     this.size();
+    if(state==="msg"&&!same){const e=$(`[data-m="${this.msgSel}"]`,this.scr),H=this.host.clientHeight,b=e.getBoundingClientRect().bottom-this.host.getBoundingClientRect().top,over=b-(H-this.sp.h.to-24);this.keep=this.scr.scrollTop;const up=b-e.offsetHeight-56;this.auto=performance.now();if(over>0)this.scr.scrollTop+=Math.min(over,Math.max(0,up));else if(up<0)this.scr.scrollTop+=up;}
+    else if(was==="msg"&&state==="rest"&&this.keep!=null){this.auto=performance.now();this.scr.scrollTop=this.keep;this.keep=null}
     if(state==="map"){const s=$(".sc",this.lay);s.scrollTop=s.scrollHeight}
     count();
   }
@@ -689,7 +699,7 @@ class Phone{
     $(".kb",this.host).classList.toggle("on",kb===214&&!this.vk);
     const max=H-kb-(kb||H<480?16:48);
     this.lay.style.width=W-m*2+"px";
-    const big=$(".big",this.lay);if(big){big.style.maxHeight=max+"px";big.style.height=this.bar==="search"?Math.min(max,520)+"px":""}
+    const big=$(".big",this.lay);if(big){big.style.maxHeight=max+"px";big.style.minHeight=this.bar==="search"?Math.min(max,300)+"px":""}
     const h=this.bar==="rest"||this.bar==="record"?60:Math.min(max,big.offsetHeight);
     const end=this.stick;
     this.aim(h,m,kb?kb+8:m);
@@ -876,7 +886,7 @@ class Phone{
     const field=(l,p)=>`<button type="button" class="sf" data-a="say" data-v="Hoje: a busca abre aqui, no topo">${I("search-md")}<span class="cut">${l}</span></button>${p?`<div class="pl2">${p.map(([v,l])=>`<button type="button" data-a="filter" data-v="${v}" aria-pressed="${this.filter===v}">${l}</button>`).join("")}</div>`:""}`;
     const it=(a,v,l,i,on,n)=>`<button type="button" data-a="${a}" data-v="${v}" ${on?'aria-current="page"':""}>${I(i,24)}${l}${num(n)}</button>`;
     const fab=(l)=>`<button type="button" class="fab" data-a="say" data-v="Hoje: abre “${l}”" aria-label="${l}">${I("plus",24)}</button>`;
-    const box=`<div class="cmp"><div>${no("Mais opções","plus","Hoje: anexar, mencionar, votação, programar")}<input type="text" aria-label="Mensagem…" placeholder="Mensagem…">${no("Emoji","face-smile","Hoje: abre os emojis")}${no("Gravar mensagem de voz","microphone-01","Hoje: grava voz")}</div></div>`;
+    const box=`<div class="cmp"><div>${no("Mais opções","plus","Hoje: anexar, mencionar, votação, programar")}<input type="text" name="m" aria-label="Mensagem…" placeholder="Mensagem…">${no("Emoji","face-smile","Hoje: abre os emojis")}${no("Gravar mensagem de voz","microphone-01","Hoje: grava voz")}</div></div>`;
     let top="",foot="";
     if(home){
       top=r.k==="you"?`<div class="lt"><b>Você</b></div>`:`<div class="lt">${field("Buscar",r.list==="inbox"?FILTERS.home:0)}</div>`;
@@ -935,7 +945,7 @@ theme(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");
 hoje=new Phone($("#ph"),"hoje");nova=new Phone($("#pn"),"nova");
 nova.set("rest",{focus:false});
 let sync=false;const link=(a,b)=>a.onroute=r=>{if(sync)return;sync=true;b.filter="you";b.go({...r},false);sync=false;count()};link(nova,hoje);link(hoje,nova);
-ready=true;show("nova");
+nova.go({...SCREENS[5][1]});ready=true;show("nova");
 document.addEventListener("click",e=>{
   const b=e.target.closest("button");if(!b||b.closest(".ph"))return;const d=b.dataset;
   if(d.mode)show(d.mode);
