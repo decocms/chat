@@ -510,7 +510,8 @@
                 ? // Over a pane, so the @ list that opens upwards shows. Open, it carries the home-bar inset.
                   [
                     underPane && "relative z-30 bg-background",
-                    composing && "pb-[env(safe-area-inset-bottom)]",
+                    composing &&
+                      "pb-[env(safe-area-inset-bottom)] [:root[data-keyboard]_&]:pb-0",
                   ]
                 : tabs
                   ? "" // The bar under it carries the home-bar inset.

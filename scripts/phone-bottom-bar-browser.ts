@@ -1,5 +1,5 @@
 // The phone's bottom bar in a room (web/features/phone-bar, docs/design.md "The phone's bottom bar"), in real Chromium
-// against a real loopback Worker. CI runs it with the design-system suite. The flag is on for the Worker's DEV_EMAIL
+// against a real loopback Worker. CI runs it with the application suite. The flag is on for the Worker's DEV_EMAIL
 // (src/flags.ts phoneBarOn) and off for everybody else, so the same room is also opened by a person without it: that
 // phone must have today's bars. Each trial starts from a clean page; one that fails does not stop the others.
 import assert from "node:assert/strict";
@@ -354,8 +354,9 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(place);
     await press(map.locator("[data-phone-map-more]"));
     await press(map.locator('[data-phone-map-action="rename"]'));
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await expect(page.getByRole("dialog").locator("input")).toHaveValue(
+    const renaming = page.getByRole("dialog", { name: "Renomear thread" });
+    await expect(renaming).toBeVisible();
+    await expect(renaming.locator("input")).toHaveValue(
       "Lançamento de janeiro",
     );
   });
@@ -601,6 +602,8 @@ async function off() {
   });
   try {
     await page.goto(`${base}/b/${room}?t=${thread}`);
+    // A person's first room opens the welcome over the page.
+    await page.getByRole("button", { name: "Pular" }).tap();
     await expect(page.locator("[data-phone-thread-bar]")).toBeVisible();
     await expect(
       page.locator("[data-room-bar] [data-phone-back]"),

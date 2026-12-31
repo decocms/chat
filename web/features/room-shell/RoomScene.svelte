@@ -595,7 +595,7 @@
       !forwarding &&
       !archived &&
       !channelRoom &&
-      (!smartRoom || smartWrites) &&
+      (!smartRoom || !$view?.trigger || smartWrites) &&
       composer.room.members.includes(composer.room.me) &&
       roomHasThread(composer.room, composer.thread)
     );
