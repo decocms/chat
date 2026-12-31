@@ -10745,7 +10745,8 @@ an image somewhere else.
   - The block is in `InboxList`, so a computer and a phone draw the same block. `PhoneRoomSection` loses its unused `pins` part.
   - The block shows also in a room with no pins ("Fixados" with no number, then "Fixar um link"), so "Fixar um link" stays one click away in every room.
   - "Fixar um link" moves from the top of `PinnedItems` to its end, as in Pamela's mock.
-  - This browser keeps the rooms where you closed the block (localStorage `vb:room-pins-closed`, the newest 300), as the mock says ("lembra aberto/fechado por sala").
+  - This browser keeps the choice made in each room (localStorage `vb:room-pins-open`, room → open, the newest 300), as the mock says ("lembra aberto/fechado por sala"); with no choice the block is open when the room has pins and closed when it has none (Gui: "se o pinned esta vazio ele pode vir fechado default"). The earlier `vb:room-pins-closed` (live for about an hour) is not read: a room closed then opens again once.
+  - Closed, the header has a + (`data-inbox-pinned-add`): links are pinned only from the block's add row, so an empty room, closed by default, would otherwise need two clicks to pin. The + opens the block and presses that row, which owns the dialog.
   - A closed block shows only its header with the number. The mock's small icons of the pins in a closed header are not done.
   - A Fixados pill saved before this change opens Pra você.
 - Other options: Hide the block in a room with no pins and put "Fixar um link" in the + (the + is Nova thread, not a menu). Keep the open state only for the page. Draw the closed header's icons.

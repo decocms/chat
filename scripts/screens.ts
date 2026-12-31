@@ -21607,6 +21607,44 @@ async function pinsTopScreens(
       { t: "msg", thread: id, text: title, client_id: crypto.randomUUID() },
     ]);
   }
+  // No pins yet: the block starts closed, its header with a + that opens it on "Fixar um link" (Gui, thread 88ee3af0).
+  for (const scheme of ["light", "dark"] as const) {
+    for (const width of [1440, 390]) {
+      const context = await browser.newContext({
+        viewport: { width, height: width > 390 ? 900 : 844 },
+        ...(width > 390 ? {} : { isMobile: true, hasTouch: true }),
+        colorScheme: scheme,
+        locale: "pt-BR",
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      if (width === 390) {
+        await page.locator("[data-phone-thread-bar]").waitFor();
+        await phoneThreads(page);
+      }
+      const scope = page.locator("[data-sidebar-inbox]:visible");
+      const toggle = scope.locator("[data-inbox-pinned-toggle]");
+      await toggle.waitFor();
+      assert.equal(
+        await toggle.getAttribute("aria-expanded"),
+        "false",
+        `${width} ${scheme}: an empty Fixados block starts open`,
+      );
+      await scope.locator("[data-inbox-pinned-add]").waitFor();
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      const name = `pins-top-empty-${width}-${scheme}.png`;
+      await page.screenshot({ path: join(out, name) });
+      shots.push(name);
+      if (width === 1440 && scheme === "light") {
+        await scope.locator("[data-inbox-pinned-add]").click();
+        await page.getByRole("dialog", { name: "Fixar um link" }).waitFor();
+        await page.screenshot({ path: join(out, "pins-top-empty-add-1440-light.png") });
+        shots.push("pins-top-empty-add-1440-light.png");
+      }
+      await context.close();
+    }
+  }
   await commands(seed, room, [
     {
       t: "pin.add",
