@@ -16,10 +16,9 @@ export const ROOM_PILL_TEXT: Record<RoomPill, readonly [string, string]> = {
   you: ["Pra você", "Threads que esperam por você"],
   all: ["Todas", "Todas as threads da sala, feitas também"],
   unread: ["Não lidas", "Só as threads com novidade para você"],
-  pins: ["Fixados", "Os itens fixados da sala"],
 };
 
-/** The pill row of a room: Pra você and Todas in inboxChips' order, then Não lidas and Fixados, among `pills`. */
+/** The pill row of a room: Pra você and Todas in inboxChips' order, then Não lidas, among `pills`. */
 export const roomPillRow = (
   pills: readonly RoomPill[],
   t: (text: string) => string,

@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--bot-wake] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--sidebar-box] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--bot-wake] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--pins-top] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--sidebar-box] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4578,6 +4578,7 @@ try {
   if (flag("quiet-rooms")) await quietRoomsScreens(browser, shots, room);
   if (flag("opened-rooms")) await openedRoomsScreens(browser, shots, room);
   if (flag("livepin")) await livePinScreens(browser, shots, room);
+  if (flag("pins-top")) await pinsTopScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
@@ -13681,8 +13682,7 @@ async function topBarPillsScreens(
         (document.activeElement as HTMLElement | null)?.blur(),
       );
       await page.locator("[role=tooltip]").waitFor({ state: "detached" });
-      // Fixados: the room's pinned items, in the list's place.
-      await page.locator("[data-sidebar-inbox] [data-list-pill=pins]").click();
+      // Fixados: the room's pinned items, the block at the top of the list (no pill).
       await page.locator("[data-sidebar-inbox] [data-inbox-pinned]").waitFor();
       await shot(page, `top-bar-pills-room-pins-1440-${scheme}.png`);
     }
@@ -21586,6 +21586,113 @@ async function favoritesScreens(
   }
 }
 
+/** The room's pinned items on top of its thread list (--pins-top; Gui, deco.chat thread 88ee3af0, m12181): two links
+ *  and a live page pinned in the test room, three threads. At 1440 px and 390 px (the threads panel), light and dark:
+ *  the "Fixados 3" block open over the threads, and at 1440 px light the block closed. The run fails if a pin is not
+ *  above the first thread, or if a Fixados pill shows. */
+async function pinsTopScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const seed = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const titles = ["Checkout: frete grátis", "Banner da home", "SEO: sitemap"];
+  for (const title of titles) {
+    const id = crypto.randomUUID().slice(0, 8);
+    await commands(seed, room, [
+      { t: "epic", title, id },
+      { t: "msg", thread: id, text: title, client_id: crypto.randomUUID() },
+    ]);
+  }
+  await commands(seed, room, [
+    {
+      t: "pin.add",
+      kind: "link",
+      ref: "https://example.com/briefing",
+      title: "Briefing",
+    },
+    {
+      t: "pin.add",
+      kind: "link",
+      ref: "https://github.com/example/site",
+      title: "Repositório do site",
+    },
+    {
+      t: "pin.add",
+      kind: "live",
+      ref: `${base}/llms.txt`,
+      title: "Página de teste",
+    },
+  ]);
+  await seed.close();
+  const check = async (page: Page, where: string) => {
+    const scope = page.locator("[data-sidebar-inbox]:visible");
+    const pin = scope.locator("[data-inbox-pinned] [data-pin-id]").first();
+    const row = scope.locator("[data-inbox-row]").first();
+    await pin.waitFor();
+    await row.waitFor();
+    assert.ok(
+      (await pin.boundingBox())!.y < (await row.boundingBox())!.y,
+      `${where}: the pins are not above the threads`,
+    );
+    assert.equal(
+      await scope.locator("[data-list-pill=pins]").count(),
+      0,
+      `${where}: a Fixados pill shows`,
+    );
+    return scope;
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    const desk = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      colorScheme: scheme,
+      locale: "pt-BR",
+    });
+    const page = await desk.newPage();
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    const scope = await check(page, `1440 ${scheme}`);
+    await page.locator("[data-list-pill=all]:visible").click();
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, `pins-top-1440-${scheme}.png`) });
+    shots.push(`pins-top-1440-${scheme}.png`);
+    if (scheme === "light") {
+      const toggle = scope.locator("[data-inbox-pinned-toggle]");
+      await toggle.click();
+      await scope.locator("[data-inbox-pinned] [data-pin-id]").waitFor({
+        state: "detached",
+      });
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await page.screenshot({
+        path: join(out, "pins-top-closed-1440-light.png"),
+      });
+      shots.push("pins-top-closed-1440-light.png");
+      await toggle.click();
+    }
+    await desk.close();
+    const phone = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const mobile = await phone.newPage();
+    await mobile.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await mobile.locator("[data-phone-thread-bar]").waitFor();
+    await phoneThreads(mobile);
+    await check(mobile, `390 ${scheme}`);
+    await mobile.waitForTimeout(400);
+    await mobile.screenshot({ path: join(out, `pins-top-390-${scheme}.png`) });
+    shots.push(`pins-top-390-${scheme}.png`);
+    await phone.close();
+  }
+}
+
 /** A live pin opened from Fixados at 1440 px: its window is the viewport's, never clipped by the sidebar column. */
 async function livePinScreens(
   browser: import("playwright").Browser,
@@ -21604,9 +21711,6 @@ async function livePinScreens(
       title: "Página de teste",
     },
   ]);
-  const pins = page.locator("[data-room-sidebar] [data-list-pill=pins]");
-  await pins.waitFor();
-  if ((await pins.getAttribute("aria-pressed")) !== "true") await pins.click();
   await page
     .locator('[data-room-sidebar] [data-pin-kind="live"] button')
     .click();

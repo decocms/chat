@@ -10720,3 +10720,19 @@ an image somewhere else.
 - Risk: medium. If the events of a finished day are changed by hand, the stored day must be deleted. A report that takes more than 60 seconds and has no stored result answers 500 to the isolates that wait.
 - Undo: Revert the commit, and delete the `report_state` rows `growth_day_*` and `growth_open_*`.
 - Status: open
+
+### 2026-12-31 · feat/pinned-top · The Fixados block on top of the list
+
+- Agent: claude-opus-5-5
+- Context: Gui chose B with Pamela's softer look (deco.chat b1e9be13fb69, thread 88ee3af0, m12181, m12117): a "Fixados" block on top of a room's thread list, under every pill, on the list's background, with a thin line before the threads while it is open. It opens and closes, and starts open. The Fixados pill goes.
+- Decision:
+  - The block is in `InboxList`, so a computer and a phone draw the same block. `PhoneRoomSection` loses its unused `pins` part.
+  - The block shows also in a room with no pins ("Fixados" with no number, then "Fixar um link"), so "Fixar um link" stays one click away in every room.
+  - "Fixar um link" moves from the top of `PinnedItems` to its end, as in Pamela's mock.
+  - This browser keeps the rooms where you closed the block (localStorage `vb:room-pins-closed`, the newest 300), as the mock says ("lembra aberto/fechado por sala").
+  - A closed block shows only its header with the number. The mock's small icons of the pins in a closed header are not done.
+  - A Fixados pill saved before this change opens Pra você.
+- Other options: Hide the block in a room with no pins and put "Fixar um link" in the + (the + is Nova thread, not a menu). Keep the open state only for the page. Draw the closed header's icons.
+- Risk: low. A room with no pins has one more line on top of its list.
+- Undo: Revert the pull request.
+- Status: open

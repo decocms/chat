@@ -12,7 +12,7 @@ import {
   listCounts,
   listShows,
   roomFilter,
-  roomPills,
+  ROOM_PILL_IDS,
   type ListFilter,
   type ListRowFacts,
 } from "../web/features/list-pills/model";
@@ -56,15 +56,9 @@ describe("list-pills: the pill → filter mapping", () => {
     ]);
   });
 
-  test("a room: Pra você, Todas, Não lidas, and Fixados on a computer only (the pin button is gone)", () => {
-    expect(roomPills(true)).toEqual(["you", "all", "unread", "pins"]);
-    expect(roomPills(false)).toEqual(["you", "all", "unread"]);
-    expect(roomPills(true).map(roomFilter)).toEqual([
-      "all",
-      "all",
-      "unread",
-      "all",
-    ]);
+  test("a room: Pra você, Todas and Não lidas; no Fixados pill (the pins are the list's top block)", () => {
+    expect(ROOM_PILL_IDS).toEqual(["you", "all", "unread"]);
+    expect(ROOM_PILL_IDS.map(roomFilter)).toEqual(["all", "all", "unread"]);
   });
 
   test("a stored pill: the known ones stay, an unknown or missing one is Pra você", () => {
@@ -179,8 +173,7 @@ describe("the last pill you clicked (list-pills/memory.ts)", () => {
       () => storage,
       () => account,
     );
-  const pc = roomPills(true),
-    phone = roomPills(false);
+  const pc = ROOM_PILL_IDS;
 
   test("a new load finds the Inbox's pill and each room's own", () => {
     const storage = box();
@@ -202,7 +195,7 @@ describe("the last pill you clicked (list-pills/memory.ts)", () => {
     page.room("r1", pc);
     expect(Object.keys(storage.values)).toEqual([]);
   });
-  test("an unknown or unavailable pill is Pra você, and stays saved for where it is available", () => {
+  test("an unknown pill, or a Fixados saved before the block, is Pra você", () => {
     const storage = box({
       "vb:pills:a": JSON.stringify({
         inbox: "gone",
@@ -212,8 +205,7 @@ describe("the last pill you clicked (list-pills/memory.ts)", () => {
     });
     expect(load(storage).inbox()).toBe("all");
     expect(load(storage).room("r1", pc)).toBe("you");
-    expect(load(storage).room("r2", phone)).toBe("you");
-    expect(load(storage).room("r2", pc)).toBe("pins");
+    expect(load(storage).room("r2", pc)).toBe("you");
     expect(load(storage, "b").inbox()).toBe("all");
   });
   test("accounts are apart; the old Inbox key goes to the first one", () => {
