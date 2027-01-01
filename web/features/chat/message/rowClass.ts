@@ -27,11 +27,19 @@ const OPENS_FOLD =
 const FIRE =
   "after:pointer-events-none after:absolute after:inset-0 after:animate-pulse after:rounded-surface after:ring-2 after:ring-warning motion-reduce:after:animate-none";
 
+/** The reply icon that a swipe brings. */
+export const SWIPE =
+  "pointer-events-none absolute top-1/2 right-[calc(100%+8px)] grid size-8 -translate-y-1/2 scale-50 place-items-center rounded-full bg-muted text-muted-foreground opacity-0 transition-[opacity,scale,background-color,color] duration-150 ease-out in-data-[swipe=reply]:scale-100 in-data-[swipe=reply]:text-foreground in-data-[swipe=reply]:opacity-100 in-data-[swipe=tracking]:scale-75 in-data-[swipe=tracking]:opacity-70 motion-reduce:transition-none";
+/** The column at the right. The block above the row under the message keeps no bottom margin (space-y): the chips and the
+ *  faces hug the text they belong to, and the gap comes after them (Gimenes). */
+export const BODY =
+  "min-w-0 flex-1 space-y-1 [&>:has(+[data-reaction-row])]:mb-0";
+
 function shape({ compact, continuous }: MessageView) {
   if (compact) return COMPACT;
   return continuous ? FOLLOW_UP : NEW_GROUP;
 }
-/** The row of a message, by what it is now. */
+/** The row of a message, by what it is now. One text: the same text again draws nothing. */
 export function rowClass(view: MessageView, origin: boolean) {
   const { attention, toolbar } = view;
   return [
@@ -54,5 +62,7 @@ export function rowClass(view: MessageView, origin: boolean) {
     FADE,
     view.outgoing?.status === "sending" && FADED,
     view.fireHot && FIRE,
-  ];
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

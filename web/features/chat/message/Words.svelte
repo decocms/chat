@@ -1,12 +1,10 @@
 <script lang="ts">
   import { cn } from "../../../lib/studio/cn";
-  import { mentionAuthor } from "../model";
   import type { messageAppParts } from "../messageApps";
   import AppText from "./AppText.svelte";
-  import { echoesCard, jumboOf, textMode } from "./look";
-  import Rich from "./Rich.svelte";
+  import { echoesCard, jumboOf } from "./look";
   import type { MessageScene } from "./types";
-  /** What a message says: a few emoji drawn big, a text with apps in it, or a text. Nothing when its card says it. */
+  /** A few emoji drawn big, or a text with apps in it. Nothing when its card says it. */
   let {
     brief,
     appParts,
@@ -37,13 +35,6 @@
     parts={appParts}
     {liveApps}
     {message}
-    {room}
-    {actions}
-    {vb}
-  />{:else}<Rich
-    text={message.text}
-    mode={textMode(message)}
-    author={mentionAuthor(message, vb)}
     {room}
     {actions}
     {vb}
