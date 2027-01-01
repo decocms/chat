@@ -2,7 +2,7 @@
   import Icon from "../../../lib/studio/Icon.svelte";
   import { appShareVisibility, type AppShare } from "../share";
   import type { AppLink } from "./appLink.svelte";
-  import ShareRow from "./ShareRow.svelte";
+  import ShareWords, { SHARE_ROW } from "./ShareWords.svelte";
   /** "Quem vê este app": only the room, or anyone with the link. A Sala privada has no choice. */
   let {
     share,
@@ -11,8 +11,12 @@
   }: { share: AppShare; app: AppLink; t: (text: string) => string } = $props();
   const isOn = (value: "private" | "public") =>
     (value === "public") === app.public;
-  const choose = ({ value }: { value: "private" | "public" }) =>
-    void app.showTo(value);
+  const choose = (event: MouseEvent & { currentTarget: HTMLElement }) =>
+    void app.showTo(
+      event.currentTarget.dataset.appShareOption === "public"
+        ? "public"
+        : "private",
+    );
 </script>
 
 {#if share.private}<p
@@ -27,17 +31,19 @@
     {t("Quem vê este app")}
   </p>
   <div role="radiogroup" aria-label={t("Quem vê este app")} class="grid gap-1">
-    {#each appShareVisibility(share, t) as row (row.value)}<ShareRow
-        {row}
-        mark={isOn(row.value) && "check-circle"}
+    {#each appShareVisibility(share, t) as row (row.value)}<button
+        type="button"
         role="radio"
         aria-checked={isOn(row.value)}
         disabled={app.locked}
         data-app-share-option={row.value}
-        class={isOn(row.value)
-          ? "bg-accent disabled:cursor-default disabled:opacity-60"
-          : "disabled:cursor-default disabled:opacity-60"}
-        onpick={choose}
-      />{/each}
+        class={[
+          SHARE_ROW,
+          "disabled:cursor-default disabled:opacity-60",
+          isOn(row.value) && "bg-accent",
+        ]}
+        onclick={choose}
+        ><ShareWords {row} mark={isOn(row.value) && "check-circle"} /></button
+      >{/each}
   </div>
 {/if}
