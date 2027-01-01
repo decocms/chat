@@ -122,3 +122,22 @@ test("a sign-out keeps nothing", async () => {
   expect(after.bar()).toBe(false);
   after.services.dispose();
 });
+
+test("another account on the open page: the bar goes, and comes with that account's own answer", async () => {
+  const load = computer();
+  const page = await load(ANA, true);
+  await page.answer();
+  const seen: boolean[] = [];
+  const stop = page.services.phoneBar.subscribe((on) => void seen.push(on));
+  // A room says that the cookie is another person's now. This page's /api/me still says Ana when it answers.
+  page.services.personal.acceptIdentity(BIA);
+  expect(page.bar()).toBe(false);
+  expect(seen).toEqual([true, false]);
+  stop();
+  page.services.dispose();
+  // Nothing is kept, also not by Ana's hash that was still on its way.
+  await settled();
+  const again = await load(ANA, true);
+  expect(again.bar()).toBe(false);
+  again.services.dispose();
+});

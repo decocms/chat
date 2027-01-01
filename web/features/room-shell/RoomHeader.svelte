@@ -178,7 +178,7 @@
     current() &&
     event.currentTarget instanceof HTMLElement &&
     event.currentTarget.isConnected;
-  const waiting = $derived(badge($facts, "all"));
+  const waiting = $derived(badge(facts.current, "all"));
   // An installed app's window shows the title only when it starts with the app name (tabTitle).
   const installed = new MediaQuery(INSTALLED_QUERY, false);
   // Phone: the user center's rows wait on the Chats list, not over the chat; ← shows how many (Gimenes, step 4).
@@ -186,9 +186,9 @@
   const centerCount = $derived(
     $geometry.mobile
       ? userCenterCount({
-          update: $personal.updateAvailable,
+          update: personal.current.updateAvailable,
           pwa: $pwaView,
-          me: $personal.me,
+          me: personal.current.me,
         })
       : 0,
   );
@@ -247,7 +247,7 @@
       .filter((email) => email !== header.room.me)
       .map((email) => ({
         email,
-        version: roomAvatarVersion(header.room, $personal.me, email),
+        version: roomAvatarVersion(header.room, personal.current.me, email),
       })),
   );
   const en = $derived(presentation.services.language === "en");
@@ -282,9 +282,7 @@
   // main thread, the room's icon and name on one line, like a DM's face and
   // name (Gimenes #5919, #5923).
   // A rename in flight shows at once (RoomMutations), as in the sidebar.
-  const edits = untrack(() => header.owner.edits);
   const phoneTitle = $derived.by(() => {
-    void $edits;
     const epic = header.room.epics.find((item) => item.id === header.thread);
     return (
       (!conversation &&
@@ -663,7 +661,7 @@
         icon={header.roomIcon}
         person={{
           email: peer,
-          version: roomAvatarVersion(header.room, $personal.me, peer),
+          version: roomAvatarVersion(header.room, personal.current.me, peer),
         }}
         lang={en ? "en" : "pt"}
         surface="background"
