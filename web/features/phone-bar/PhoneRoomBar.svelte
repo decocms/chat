@@ -1,7 +1,7 @@
 <script lang="ts" module>
   import type { ComposerProps } from "../composer/types";
   import type { ComponentProps } from "svelte";
-  import type PhoneRoomMap from "./PhoneRoomMap.svelte";
+  import PhoneRoomMap from "./PhoneRoomMap.svelte";
   import type { PhonePlaceProps } from "./place.svelte";
 
   type PhoneRoomBarProps = PhonePlaceProps &
@@ -36,7 +36,6 @@
   import { draftOf, pencilLook, unsentText } from "./model";
   import PhoneBarRow from "./PhoneBarRow.svelte";
   import { PhonePlace } from "./place.svelte";
-  import PhoneRoomMap from "./PhoneRoomMap.svelte";
   /**
    * The phone's bar at the foot of a room's list and of its panes (docs/design.md, "The phone's bottom bar"): Back, where
    * you are (a tap opens the map), and the pencil. It takes the place of the room's top bar and of its foot bar, for the
