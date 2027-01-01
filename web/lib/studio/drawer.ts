@@ -105,22 +105,12 @@ export const DRAWER_DRAG_THRESHOLD = 6;
 const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 
-/** Where a drag ends: past a quarter of the size it flips, else it goes back. A tap (under the threshold) stays. */
-function drawerEndpoint(
-  initial: 0 | 1,
-  start: number,
-  position: number,
-  size: number,
-): 0 | 1 {
-  if (!(size > 0) || Math.abs(position - start) < DRAWER_DRAG_THRESHOLD)
-    return initial;
-  return initial === 0
-    ? position - start > size / 4
-      ? 1
-      : 0
-    : position - start < -size / 4
-      ? 0
-      : 1;
+/** Close on a deliberate pull or a short touch flick towards the closing edge. */
+function closesDrawer(distance: number, size: number, travelTime: number) {
+  return (
+    distance >= Math.max(DRAWER_DRAG_THRESHOLD, size / 4) ||
+    (distance >= 32 && distance / Math.max(1, travelTime) >= 0.55)
+  );
 }
 
 /** The .32,.72,0,1 curve as a function, for playback that seeks a paused animation. */
@@ -182,7 +172,7 @@ type DrawerRole = "panel" | "handle" | "scrim";
 /**
  * The engine of every phone drawer. One progress value (0 closed, 1 open) seeks the panel's keyframe and the scrim's.
  * `sync(open)` slides it there; a finger on the panel, the grab bar or the scrim drags it the same way, and past a
- * quarter of its size the release asks the owner to close (`request(false)`). The owner decides and calls `sync`
+ * quarter of its size or a quick touch flick, the release asks the owner to close (`request(false)`). The owner decides and calls `sync`
  * again. `presented(false)` says it is fully closed, so the owner can unmount it.
  */
 function createDrawerMotion(options: {
@@ -223,7 +213,8 @@ function createDrawerMotion(options: {
     progress = 0,
     target: 0 | 1 | null = null,
     frame: number | null = null,
-    shown = false;
+    shown = false,
+    ownerOpen = false;
   let drag: {
     id: number;
     node: HTMLElement;
@@ -232,7 +223,8 @@ function createDrawerMotion(options: {
     y: number;
     size: number;
     initial: number;
-    distance: number;
+    startedAt: number;
+    touch: boolean;
     moving: boolean;
   } | null = null;
   const quiet = new WeakMap<HTMLElement, number>();
@@ -321,22 +313,41 @@ function createDrawerMotion(options: {
         /* A synthetic pointer: window listeners still follow it. */
       }
     }
-    drag.distance = distance;
     position(drag.initial - distance / drag.size);
+  }
+  function keepClosingTouch(event: TouchEvent) {
+    // At the scroll edge, keep the downward pull in the drawer. An upward
+    // pull or a touch that starts further inside the scroll range can scroll.
+    if (
+      !drag?.touch ||
+      drag.role !== "panel" ||
+      options.side() !== "bottom" ||
+      !event.cancelable ||
+      event.touches.length !== 1
+    )
+      return;
+    const touch = event.touches[0]!;
+    const dy = touch.clientY - drag.y;
+    const dx = Math.abs(touch.clientX - drag.x);
+    if (drag.moving || (dy >= DRAWER_DRAG_THRESHOLD && dy >= dx))
+      event.preventDefault();
   }
   function finish(event: PointerEvent, cancelled: boolean) {
     if (!drag || event.pointerId !== drag.id) return;
     const old = release();
     if (!old?.moving || !active) return;
     quiet.set(old.node, win!.performance.now() + 400);
-    const distance = cancelled
-      ? old.distance
-      : closingDistance(
-          options.side(),
-          event.clientX - old.x,
-          event.clientY - old.y,
-        );
-    if (drawerEndpoint(1, 0, -distance, old.size) === 0) {
+    if (cancelled || !ownerOpen) {
+      settle(ownerOpen ? 1 : 0);
+      return;
+    }
+    const distance = closingDistance(
+      options.side(),
+      event.clientX - old.x,
+      event.clientY - old.y,
+    );
+    const travelTime = old.touch ? event.timeStamp - old.startedAt : Infinity;
+    if (closesDrawer(distance, old.size, travelTime)) {
       settle(0);
       options.request(false);
     } else settle(1);
@@ -355,6 +366,7 @@ function createDrawerMotion(options: {
   return {
     /** Slide to open or closed; during a drag it waits for the release. */
     sync(open: boolean) {
+      ownerOpen = open;
       if (!active || drag?.moving) return;
       const to = open ? 1 : 0;
       if (to !== target) settle(to);
@@ -384,7 +396,8 @@ function createDrawerMotion(options: {
           y: event.clientY,
           size,
           initial: progress,
-          distance: 0,
+          startedAt: event.timeStamp,
+          touch: event.pointerType === "touch",
           moving: false,
         };
         win!.addEventListener("pointermove", move);
@@ -404,10 +417,15 @@ function createDrawerMotion(options: {
       };
       node.addEventListener("pointerdown", down);
       node.addEventListener("click", click, true);
+      if (role === "panel" && options.side() === "bottom")
+        node.addEventListener("touchmove", keepClosingTouch, {
+          passive: false,
+        });
       const off = () => {
         if (drag?.node === node) release();
         node.removeEventListener("pointerdown", down);
         node.removeEventListener("click", click, true);
+        node.removeEventListener("touchmove", keepClosingTouch);
         stops.delete(off);
       };
       stops.add(off);

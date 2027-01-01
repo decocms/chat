@@ -303,7 +303,8 @@ async function run(width: number, scheme: "light" | "dark") {
           const box = node.getBoundingClientRect();
           return { text: node.innerText, w: box.width, h: box.height };
         })
-        .filter((box) => box.w < 44 || box.h < 44),
+        // A translated drawer can lose a fraction of a device pixel to floating-point arithmetic.
+        .filter((box) => box.w < 44 - 0.0001 || box.h < 44 - 0.0001),
     );
     assert.deepEqual(small, [], `${id}: under 44 px`);
     if (await bar.isVisible())
@@ -533,6 +534,58 @@ async function run(width: number, scheme: "light" | "dark") {
     await page.goBack();
     await resting();
     await page.emulateMedia({ reducedMotion: null, colorScheme: scheme });
+  });
+
+  await trial("the map follows a downward touch and dismisses", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    const surface = map.locator("[data-drawer-surface]");
+    const input = await context.newCDPSession(page);
+    try {
+      await press(place);
+      await expect(surface).toBeVisible();
+      await page.waitForTimeout(350);
+      const openBox = (await surface.boundingBox())!;
+      const x = Math.round(openBox.x + openBox.width / 2);
+      const y = Math.round(openBox.y + 52);
+      const start = () =>
+        input.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ x, y }],
+        });
+      const move = (pixels: number) =>
+        input.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x, y: y + pixels }],
+        });
+      const end = () =>
+        input.send("Input.dispatchTouchEvent", {
+          type: "touchEnd",
+          touchPoints: [],
+        });
+      const panelY = async () => (await surface.boundingBox())?.y ?? -1;
+      await start();
+      await move(12);
+      await move(24);
+      await expect.poll(panelY).toBeGreaterThan(openBox.y + 8);
+      await end();
+      await expect.poll(panelY).toBeCloseTo(openBox.y, 0);
+      await start();
+      await move(20);
+      await move(58);
+      await expect.poll(panelY).toBeGreaterThan(openBox.y + 24);
+      await shot("map-drag");
+      await move(Math.ceil(openBox.height / 3));
+      await end();
+      await expect(map).toHaveCount(0);
+      await at(`/b/${room}?t=${thread}`);
+      await press(place);
+      await expect(surface).toBeVisible();
+      await page.touchscreen.tap(x, Math.round(openBox.y / 2));
+      await expect(map).toHaveCount(0);
+      await at(`/b/${room}?t=${thread}`);
+    } finally {
+      await input.detach();
+    }
   });
 
   await trial("Inbox, thread, back", async () => {
