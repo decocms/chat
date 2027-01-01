@@ -10980,3 +10980,19 @@ an image somewhere else.
 - Risk: low. The dialog looks and works the same. A real camera was not tested.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-01 · fix/screen-share-left-open · A shared screen belongs to the call that asked
+
+- Agent: claude-opus-5-6
+- Context: A screen could stay captured after the call ended or after the call refused it, and it could pass to a later call. The coordinator gave the rules: the capture belongs to the call where the person pressed share, and the person sees the truth.
+- Decision:
+  - `session.ts` keeps the screen on its way to the call (`asked`). The end of the call, the browser's own "stop sharing" and an empty call turn it off at once. A second press does nothing while it is there.
+  - The picker no longer holds the queue of the call: voices and screens of other people go on while it is open.
+  - A failed share says "Não deu para compartilhar a tela.". Before, it said "Não deu para entrar na call.", with a button to try to join, to a person who was in the call. A closed picker says nothing.
+  - Each notice of a share is an object and is said once. Before, a notice came again each time that someone spoke.
+  - With no call at all when the picker answers, the capture goes off and there is no notice.
+  - Noise suppression that is ready after the call ended is stopped.
+- Other options: To stop the capture only in the error path (a late picker still passes to the next call). To share the screen in the next call (the person did not ask for it there).
+- Risk: low. Tested with fake streams, not with a real screen.
+- Undo: Revert the pull request.
+- Status: open
