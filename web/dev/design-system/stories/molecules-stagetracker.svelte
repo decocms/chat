@@ -16,6 +16,9 @@
   const VISITED = new Set([0, 1, 2]);
 
   let current = $state(2);
+  const goTo = (index: number) => {
+    current = index;
+  };
 </script>
 
 {#if story === "playground"}
@@ -47,7 +50,7 @@
     variant="numbered"
     stages={WIZARD}
     {current}
-    onStageClick={(index) => (current = index)}
+    onStageClick={goTo}
     visited={VISITED}
   />
 {/if}

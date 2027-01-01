@@ -13,23 +13,30 @@ export function current(order: string[] | null, ids: readonly string[]) {
   return next;
 }
 
-/** Where `id` landed among `peers` (in `order`): before the next peer, or after the previous one. */
-export function landing(
+/** The parent decides what a drag does from the pointer (the rail: a room on a room makes a folder). Then the
+ *  list neither reorders nor calls `onmove`: it reports where the pointer is, and the drop. */
+export type SortByPointer = {
+  move: (id: string, x: number, y: number) => void;
+  drop: (id: string, canceled: boolean) => void;
+};
+
+/** `order` with the row `id` in the place of the row `target` (the whole list); null when one of them is gone. */
+export function takePlace(
   order: readonly string[],
   id: string,
-  peers: (id: string) => boolean,
-): { to: string; after: boolean } | null {
-  const group = order.filter((other) => other === id || peers(other));
-  const at = group.indexOf(id);
-  if (at < 0) return null;
-  const next = group[at + 1],
-    previous = group[at - 1];
-  return next
-    ? { to: next, after: false }
-    : previous
-      ? { to: previous, after: true }
-      : null;
+  target: string,
+): string[] | null {
+  const from = order.indexOf(id),
+    to = order.indexOf(target);
+  if (from < 0 || to < 0) return null;
+  const next = [...order];
+  next.splice(from, 1);
+  next.splice(to, 0, id);
+  return next;
 }
+
+/** What a row says it is and takes, so that rows sort only within their group. */
+export const sortKind = (group: string) => `sort:${group}`;
 
 /** The part of an element that `relift` uses. `showPopover` is on an `HTMLElement`, not on every `Element`. */
 type Liftable = {

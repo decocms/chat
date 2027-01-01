@@ -6,7 +6,7 @@
 
 // Untitled UI icons (the set deco Studio uses, MIT), copied exactly from @untitledui/icons 0.0.23.
 // Use the Untitled UI name in kebab case. Copy the path from the package. Do not draw a path by hand.
-export const untitledIcons = {
+const untitledIcons = {
   "alert-circle": [
     "M12 8v4m0 4h.01M22 12c0 5.523-4.477 10-10 10S2 17.523 2 12 6.477 2 12 2s10 4.477 10 10Z",
   ],
@@ -339,7 +339,7 @@ export const untitledIcons = {
 } as const satisfies Record<string, readonly string[]>;
 
 // Icons that Untitled UI does not have. Their names start with "app-".
-export const appIcons = {
+const appIcons = {
   // The ✻ of the agents: three round-capped lines through the center (six spokes).
   "app-agents": ["M12 3.5v17M19.361 7.75 4.639 16.25M19.361 16.25 4.639 7.75"],
   // A laptop for the agent machines.

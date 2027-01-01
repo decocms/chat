@@ -53,10 +53,11 @@
     },
     { name: "Figma", description: "Inspect files and export assets", tools: 5 },
   ];
+  const noop = () => {};
 </script>
 
 {#snippet connectionCard({ name, description, tools }: Connection)}
-  <EntityCard onclick={() => {}}>
+  <EntityCard onclick={noop}>
     <EntityCardHeader>
       {#snippet icon()}<Avatar fallback={name} size="sm" />{/snippet}
     </EntityCardHeader>
