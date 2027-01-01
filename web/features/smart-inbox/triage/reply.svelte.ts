@@ -4,7 +4,13 @@ import type { ComposerEntry } from "../../composer/drafts";
 import type { OutboxItem } from "../../composer/outbox";
 import type { BriefRow } from "../brief";
 import type { BriefTriage } from "../day/triage.svelte";
-import { triageDrafts, triageRequest, type TriageRoom } from "../triageReply";
+import {
+  retryReply,
+  sentReplies,
+  triageDrafts,
+  triageRequest,
+  type TriageRoom,
+} from "../triageReply";
 import { bridgeOf } from "./thread";
 
 /** What the reply reads of the triage on screen (screen.svelte.ts). */
@@ -39,6 +45,8 @@ export class TriageReply {
   host = $state.raw<HTMLElement | null>(null);
   /** Your messages to this thread that its copy does not have yet. */
   outbox = $state.raw<readonly OutboxItem[]>([]);
+  /** The client_ids of the replies sent while the triage is open: each keeps the line under it (hasReplyLine). */
+  sent = $state.raw<readonly string[]>([]);
   /** The composer's draft of this thread. */
   #entry: ComposerEntry | null = null;
   #screen: OnScreen;
@@ -92,7 +100,13 @@ export class TriageReply {
       thread: row.thread,
     });
     this.#entry = entry;
-    return entry.outbox.subscribe((items) => (this.outbox = items));
+    return entry.outbox.subscribe((items) => {
+      this.outbox = items;
+      this.sent = sentReplies(
+        untrack(() => this.sent),
+        items,
+      );
+    });
   }
   /** Your newest unsent row, in sight (a phone's sheet starts at the item's top). */
   async #show() {
@@ -143,6 +157,9 @@ export class TriageReply {
     this.#entry?.edit(text);
     this.#focus();
   };
-  retry = (id: string) => this.#entry?.retry(id);
+  retry = (id: string) => {
+    if (this.#entry && this.room && this.request)
+      retryReply(this.#entry, this.room, this.request, id);
+  };
   discard = (id: string) => this.#entry?.discard(id);
 }

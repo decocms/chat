@@ -20,6 +20,7 @@
     t={look.words.t}
     onopen={screen.triage.actions.open}
     onretry={screen.reply.retry}
+    sent={screen.reply.sent}
     ondiscard={screen.reply.discard}
   />{:else if row && got !== undefined}<ThreadLast
     last={lastLine(look.words, row)}
