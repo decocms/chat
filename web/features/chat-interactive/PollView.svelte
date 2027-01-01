@@ -107,7 +107,7 @@
         >
       </header>
       <div class="grid gap-1.5">
-        {#each view.rows as row}{@const count =
+        {#each view.rows as row (row.index)}{@const count =
             row.count === 1
               ? vb.t("1 voto")
               : vb.t("{n} votos", {

@@ -169,9 +169,8 @@
     matchMedia("(prefers-reduced-motion: reduce)").matches;
   // `closing`: false on the frame it is drawn again (full height), true from the next frame (collapsing), so the
   // transition runs whether the row kept its element or got a new one.
-  let leaving = $state(
-    new Map<string, { row: ThreadInboxRow; index: number; closing: boolean }>(),
-  );
+  type Leaving = { row: ThreadInboxRow; index: number; closing: boolean };
+  let leaving = $state(new Map<string, Leaving>());
   let drawn: ThreadInboxRow[] | null = null;
   // Before the DOM updates ($effect.pre): the row that left is still drawn in the same update, now collapsing, so
   // its element is kept and its grid rows and opacity transition (after the update it would be a new element).
@@ -187,27 +186,23 @@
         now.map((row) => row.key),
       );
       if (!left.length) return;
-      const next = new Map(leaving);
+      const gone: [string, Leaving][] = [];
       for (const key of left) {
         const index = before.findIndex((row) => row.key === key);
         if (index < 0) continue;
-        next.set(key, { row: before[index]!, index, closing: false });
+        gone.push([key, { row: before[index]!, index, closing: false }]);
         requestAnimationFrame(() =>
           requestAnimationFrame(() => {
             const entry = leaving.get(key);
             if (!entry) return;
-            const after = new Map(leaving);
-            after.set(key, { ...entry, closing: true });
-            leaving = after;
+            leaving = new Map([...leaving, [key, { ...entry, closing: true }]]);
           }),
         );
         setTimeout(() => {
-          const after = new Map(leaving);
-          after.delete(key);
-          leaving = after;
+          leaving = new Map([...leaving].filter(([other]) => other !== key));
         }, LEAVE_MS + 50);
       }
-      leaving = next;
+      leaving = new Map([...leaving, ...gone]);
     });
   });
   const shown = $derived.by(() => {
