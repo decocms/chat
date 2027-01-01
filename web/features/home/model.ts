@@ -88,7 +88,7 @@ export const standIn = (id: string, members: string[]): RoomSummary => ({
  * "Você" carries a stand-in with the same id until then, so opening it works
  * the same. New conversations start from the "+" (people from your rooms).
  */
-export function dmEntries(me: MeResult | null) {
+function dmEntries(me: MeResult | null) {
   if (!me) return null;
   const made = new Map(
     me.books.filter((room) => room.dm).map((room) => [room.id, room]),
