@@ -301,6 +301,13 @@ try {
             args: [],
             output: resolve(reportDirectory, "composer-slot"),
           },
+          // A row that leaves Lembretes gives the focus to its neighbor, also when it leaves after the question closed.
+          {
+            name: "focus in the reminders",
+            script: "scripts/reminder-focus-browser.ts",
+            args: [],
+            output: resolve(reportDirectory, "reminder-focus"),
+          },
         ]
       : suite === "application"
         ? [

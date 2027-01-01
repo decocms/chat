@@ -44,7 +44,7 @@
   const view = untrack(() => owner.state);
   const stopLock = () => device.cancel();
   $effect(() => stopLock);
-  followSectionLink(() => view.current.open && !!view.current.me);
+  followSectionLink(() => view.current);
   const draft = createNameDraft(() => view.current.me);
   const trackUsage = untrack(() =>
     settingsUsage(device.state, (binding) => owner.owns(binding)),

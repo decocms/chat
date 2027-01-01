@@ -38,13 +38,13 @@ If you add, move or delete a top-level folder, update this file in the same comm
 
 ## Tools and clients
 
-| Folder            | Contents                                                                                                                                                          |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `recorder/`       | The call recorder: a Worker of its own (`src/index.ts`) and its container (`container/`), a browser that joins a call and sends the recording to Grain.           |
-| `cli/`            | The `deco-chat` CLI (`deco-chat.ts`), its room replicas on disk (`replicaStore.ts`), and its npm package.                                                         |
-| `claude-plugin/`  | The Claude Code plugin `deco-chat`: hooks, the `deco-chat` skill, the `/deco-chat:setup` and `/deco-chat:listen` commands.                                        |
-| `herdr-plugin/`   | The herdr plugin. It opens one Claude Code for each room.                                                                                                         |
-| `.claude-plugin/` | The plugin marketplace file.                                                                                                                                      |
+| Folder            | Contents                                                                                                                                                                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `recorder/`       | The call recorder: a Worker of its own (`src/index.ts`) and its container (`container/`), a browser that joins a call and sends the recording to Grain.                                                                                       |
+| `cli/`            | The `deco-chat` CLI (`deco-chat.ts`), its room replicas on disk (`replicaStore.ts`), and its npm package.                                                                                                                                     |
+| `claude-plugin/`  | The Claude Code plugin `deco-chat`: hooks, the `deco-chat` skill, the `/deco-chat:setup` and `/deco-chat:listen` commands.                                                                                                                    |
+| `herdr-plugin/`   | The herdr plugin. It opens one Claude Code for each room.                                                                                                                                                                                     |
+| `.claude-plugin/` | The plugin marketplace file.                                                                                                                                                                                                                  |
 | `og/`             | HTML that makes `public/og.png`, `public/og-download.png` (`download.html`; with `?lang=en` the `-en` file), the icons (`icon.html` with the lime square, `icon-splash.html` without it, for the Android splash) and `public/email-logo.png`. |
 
 ## Documents
@@ -58,6 +58,7 @@ If you add, move or delete a top-level folder, update this file in the same comm
 | Folder              | Contents                                                                                                                                                  |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `scripts/`          | Checks, tests, benchmarks and generators. `*.test.ts` = `bun test`. `*-check.ts` = a check against local development. `*-browser.ts` = a Playwright test. |
+| `scripts/evidence/` | The before-and-after check of the web app: two builds, the same scripts, one report (see [evidence.md](evidence.md)). Only GitHub CI runs it.             |
 | `scripts/data/`     | Data files that checks and browser tests read: font digests (`font-assets.json`), Studio design tokens and reference (`studio-*.json`)).                  |
 | `scripts/fixtures/` | Test data.                                                                                                                                                |
 | `.github/`          | CI workflows and the shared setup action.                                                                                                                 |
