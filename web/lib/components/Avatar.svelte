@@ -1,11 +1,18 @@
 <script lang="ts" module>
+  import type { AvatarSize } from "../studio/avatar";
   export { forgetPicture } from "./BotAvatar.svelte";
+
+  const GROUP_BOX: Partial<Record<AvatarSize, [string, AvatarSize]>> = {
+    xs: ["size-6", "2xs"],
+    sm: ["size-8", "xs"],
+    base: ["size-10", "sm"],
+    chat: ["size-14", "base"],
+  };
 </script>
 
 <script lang="ts">
   import type { HTMLAttributes } from "svelte/elements";
   import AvatarTile from "../studio/AvatarTile.svelte";
-  import type { AvatarSize } from "../studio/avatar";
   import { cn } from "../studio/cn";
   import Self from "./Avatar.svelte";
   import BotAvatar from "./BotAvatar.svelte";
@@ -44,13 +51,6 @@
   const uid = $props.id();
   // Typed loosely on the way through: the tile's prop union is too large for TypeScript to re-check after a spread.
   const passthrough = $derived<Record<string, unknown>>(rest);
-
-  const GROUP_BOX: Partial<Record<AvatarSize, [string, AvatarSize]>> = {
-    xs: ["size-6", "2xs"],
-    sm: ["size-8", "xs"],
-    base: ["size-10", "sm"],
-    chat: ["size-14", "base"],
-  };
 </script>
 
 {#snippet face(seed: string)}

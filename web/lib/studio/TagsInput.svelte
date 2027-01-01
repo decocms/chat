@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ComponentProps } from "svelte";
+  import type { HTMLInputAttributes } from "svelte/elements";
   import TagsInputField from "./TagsInputField.svelte";
   import TagsInputTag from "./TagsInputTag.svelte";
   import { cn } from "./cn";
@@ -13,14 +13,20 @@
     class: className,
     ref = $bindable(null),
     ...field
-  }: Omit<ComponentProps<typeof TagsInputField>, "tags" | "ontags"> & {
+  }: Omit<
+    HTMLInputAttributes,
+    "value" | "style" | "class" | "children" | "files"
+  > & {
     value?: string[];
     onValueChange?: (tags: string[]) => void;
+    /** Characters that end a tag while typing or pasting. Enter always does. */
+    delimiters?: string[];
     /** False marks a tag as invalid: it stays, painted red, so it can be fixed. */
     validate?: (tag: string) => boolean;
     /** Accessible name of each tag's remove button, translated by the caller. */
     removeLabel?: (tag: string) => string;
     class?: string;
+    ref?: HTMLInputElement | null;
   } = $props();
 
   function setTags(next: string[]) {

@@ -13,24 +13,6 @@ export interface SplitButtonMenuItem {
   icon?: Snippet;
 }
 
-/** The look that the two halves share. */
-export interface SplitButtonLook {
-  variant?: ButtonVariants["variant"];
-  size?: ButtonVariants["size"];
-}
-
-export interface SplitButtonPrimaryProps extends SplitButtonLook {
-  label: string;
-  onclick?: () => void;
-  /** Disables the primary half ONLY, so a control whose main action is unavailable can still offer its menu. */
-  disabled?: boolean;
-  /** Shows a spinner in the primary half and swallows its clicks. */
-  loading?: boolean;
-  /** Tooltip on the primary half, shown even while it is disabled. */
-  tooltip?: string;
-  icon?: Snippet;
-}
-
 /** Inset, because panel headers clip an outset ring and it would overlap the other half. */
 const INSET_FOCUS_RING =
   "focus-visible:not-forced-colors:outline-none focus-visible:forced-colors:outline-2 focus-visible:forced-colors:outline-offset-0 focus-visible:ring-0 focus-visible:border-border focus-visible:inset-ring-2 focus-visible:inset-ring-ring/50";

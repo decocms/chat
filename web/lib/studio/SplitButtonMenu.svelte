@@ -1,14 +1,11 @@
 <script lang="ts">
   import Button from "./Button.svelte";
+  import type { ButtonVariants } from "./button";
   import DropdownMenu from "./DropdownMenu.svelte";
   import DropdownMenuContent from "./DropdownMenuContent.svelte";
   import DropdownMenuTrigger from "./DropdownMenuTrigger.svelte";
   import Icon from "./Icon.svelte";
-  import {
-    splitFocusRing,
-    type SplitButtonLook,
-    type SplitButtonMenuItem,
-  } from "./split-button";
+  import { splitFocusRing, type SplitButtonMenuItem } from "./split-button";
   import SplitButtonMenuEntry from "./SplitButtonMenuEntry.svelte";
   import { cn } from "./cn";
 
@@ -18,8 +15,12 @@
     label,
     variant,
     size,
-  }: SplitButtonLook & { items: SplitButtonMenuItem[]; label: string } =
-    $props();
+  }: {
+    items: SplitButtonMenuItem[];
+    label: string;
+    variant: ButtonVariants["variant"];
+    size: ButtonVariants["size"];
+  } = $props();
 </script>
 
 <DropdownMenu>

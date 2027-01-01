@@ -38,25 +38,25 @@
   function pick(event: { currentTarget: HTMLElement }) {
     if (!off && event.currentTarget.isConnected) input?.click();
   }
-  function take(event: Event & { currentTarget: HTMLInputElement }) {
+  function takeChosen(event: Event & { currentTarget: HTMLInputElement }) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
     if (file && event.currentTarget.isConnected) props.onfile(file, event);
   }
-  function enter(event: DragEvent) {
+  function countEnter(event: DragEvent) {
     if (off || !carriesImage(event)) return;
     event.preventDefault();
     depth++;
   }
-  function hover(event: DragEvent) {
+  function allowDrop(event: DragEvent) {
     if (off || !carriesImage(event)) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
   }
-  function leave() {
+  function countLeave() {
     if (depth > 0) depth--;
   }
-  function drop(event: DragEvent & { currentTarget: HTMLElement }) {
+  function takeDropped(event: DragEvent & { currentTarget: HTMLElement }) {
     event.preventDefault();
     depth = 0;
     const file = droppedImage(event);
@@ -80,10 +80,10 @@
     props.class,
   )}
   onclick={pick}
-  ondragenter={enter}
-  ondragover={hover}
-  ondragleave={leave}
-  ondrop={drop}
+  ondragenter={countEnter}
+  ondragover={allowDrop}
+  ondragleave={countLeave}
+  ondrop={takeDropped}
 >
   {@render props.children()}
   {#if over || props.busy}<span
@@ -114,6 +114,6 @@
     aria-label={props.label}
     class="hidden"
     disabled={off}
-    onchange={take}
+    onchange={takeChosen}
   />
 </button>

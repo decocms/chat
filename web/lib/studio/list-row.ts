@@ -1,6 +1,7 @@
 import { tv, type VariantProps } from "tailwind-variants";
+import { cn } from "./cn";
 
-export const listRowVariants = tv(
+const listRowVariants = tv(
   {
     base: "flex w-full min-w-0 items-center gap-3",
     variants: {
@@ -24,7 +25,7 @@ export const listRowVariants = tv(
   { twMerge: false },
 );
 
-export const listRowLeadVariants = tv(
+const listRowLeadVariants = tv(
   {
     base: "bg-muted flex shrink-0 items-center justify-center overflow-hidden [&_svg]:shrink-0",
     variants: {
@@ -40,5 +41,19 @@ export const listRowLeadVariants = tv(
 
 export type ListRowVariants = VariantProps<typeof listRowVariants>;
 
-export const listRowLeadClass = (variant: ListRowVariants["variant"]) =>
-  listRowLeadVariants({ variant });
+/** The row: its look, and the hover of a row that opens something. */
+export const listRowClass = (
+  variant: ListRowVariants["variant"],
+  interactive: boolean,
+  className?: string,
+) => cn(listRowVariants({ variant, interactive }), className);
+
+/** The classes of what is in the row. */
+export const listRowLook = (variant: ListRowVariants["variant"]) => ({
+  lead: listRowLeadVariants({ variant }),
+  title: cn("truncate text-sm", variant === "divided" && "font-medium"),
+  meta: cn(
+    "truncate text-xs",
+    variant === "divided" ? "text-muted-foreground" : "text-subtle-foreground",
+  ),
+});

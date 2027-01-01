@@ -1,7 +1,11 @@
 <script lang="ts">
   import { Dialog as DrawerPrimitive } from "bits-ui";
-  import { getContext, type ComponentProps } from "svelte";
-  import { DRAWER_CONTEXT, type DrawerContext } from "./drawer";
+  import { getContext, type Snippet } from "svelte";
+  import {
+    DRAWER_CONTEXT,
+    type DrawerContext,
+    type DrawerSide,
+  } from "./drawer";
   import DrawerPanel from "./DrawerPanel.svelte";
   import DrawerSurface from "./DrawerSurface.svelte";
 
@@ -12,8 +16,6 @@
    * - `class` styles the content (padding, gap, scroll); `surfaceClass` the panel (its colors); `fill` makes it as
    *   tall as it may be. `overlayProps` go on the scrim.
    */
-  type Panel = ComponentProps<typeof DrawerPanel>;
-  type Surface = ComponentProps<typeof DrawerSurface>;
   let {
     side = "bottom",
     closeLabel,
@@ -22,9 +24,15 @@
     children,
     ref = $bindable(null),
     ...panel
-  }: Omit<Panel, "side" | "surface" | "onpresented" | "children"> &
-    Omit<Surface, "side" | "onclose" | "ref"> &
-    Partial<Pick<Panel, "side">> = $props();
+  }: Omit<DrawerPrimitive.ContentProps, "child" | "children" | "forceMount"> & {
+    side?: DrawerSide;
+    fill?: boolean;
+    closeLabel: string;
+    surfaceClass?: string;
+    /** Test hooks and a name for the scrim (`data-room-scrim`, `aria-label`). */
+    overlayProps?: Partial<Record<`data-${string}` | "aria-label", string>>;
+    children?: Snippet;
+  } = $props();
 
   const drawer = getContext<DrawerContext>(DRAWER_CONTEXT);
   let surface = $state.raw<HTMLElement | null>(null),

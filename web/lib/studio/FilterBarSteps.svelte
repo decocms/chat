@@ -79,7 +79,7 @@
       {@render row(label, pickOperator(operator))}
     {/each}
   {:else if isTextColumn(draft.column)}
-    <FilterBarText {draft} {onapply} />
+    <FilterBarText bind:value={draft.value} {onapply} />
   {:else if !isUserColumn(draft.column)}
     {#each DATE_PRESETS as preset (preset.value)}
       {@render row(preset.label, apply(preset.value))}

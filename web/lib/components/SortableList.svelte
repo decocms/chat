@@ -97,7 +97,7 @@
     order = next;
     liftAgain(source.element);
   };
-  const drop: On["onDragEnd"] = ({ operation, canceled }) => {
+  const reportOrder: On["onDragEnd"] = ({ operation, canceled }) => {
     const source = operation.source;
     if (manual) {
       order = null;
@@ -122,7 +122,7 @@
   {plugins}
   onDragMove={reportMove}
   onDragOver={makeRoom}
-  onDragEnd={drop}
+  onDragEnd={reportOrder}
 >
   {@render children()}
 </DragDropProvider>

@@ -10844,9 +10844,10 @@ an image somewhere else.
 - Agent: claude-opus-5-6
 - Context: Gimenes decided to fix all the findings of `svelte-doctor` and to mute none. This lot is `web/lib`, `web/dev`, `web/app` and `web/build`. The request does not choose the shape of the code.
 - Decision:
-  - The props, the snippets and the classes of the shared components stay the same. The new components are parts of one component and have its name first: `AvatarTileFrame`, `CalendarMonth`, `DrawerPanel`, `FilterBarSteps`. Other code must import the whole component, not a part.
+  - The props, the snippets and the classes of the shared components stay the same. The new components are parts of one component and have its name first: `AvatarTileFallback`, `CalendarMonth`, `DrawerPanel`, `FilterBarSteps`. Other code must import the whole component, not a part.
   - The classes of a variant come from one function next to it (`buttonClass(variant, size, className)`). The variants that no other file uses are not exported.
-  - `AvatarTile` finds one time if a picture is known, and gives the answer to its parts. A part that asks later gets another answer, because the picture is in the cache by then.
+  - `AvatarTile` keeps one finding of the tool (its size). It is in each message and each row, and three more components made 1,000 avatars mount in 163 ms in place of 138 ms. Only the fallback, which owns a timer, is a component of its own.
+  - Each public component writes its own props. The types are in the component, and not in a file next to it.
   - `DateTimeInput` has no error of its own: nothing set it. It shows the `error` of its owner, as before.
   - In a `MultiSelect`, a click on a row goes to the row, and no longer to a `div` in it. The result is the same.
   - The data of the gallery's pages is in `.ts` files, one for each page. `web/dev/gallery/fixture.ts` has what they share. The parts of the design system's stories are in `web/dev/design-system/parts`, because each file in `stories` is a page.

@@ -44,10 +44,10 @@
     value = next;
     onChange?.(next);
   }
-  const focus = () => {
+  const startTyping = () => {
     isFocused = true;
   };
-  function blur() {
+  function readText() {
     isFocused = false;
     const read = readDateText(inputValue.trim());
     if (read) commit(read.value);
@@ -65,8 +65,8 @@
     <Input
       {id}
       bind:value={inputValue}
-      onfocus={focus}
-      onblur={blur}
+      onfocus={startTyping}
+      onblur={readText}
       {placeholder}
       {disabled}
       class={cn(

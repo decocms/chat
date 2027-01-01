@@ -1,5 +1,13 @@
 <script lang="ts" module>
   import { SvelteSet } from "svelte/reactivity";
+  import type { AvatarSize } from "../studio/avatar";
+
+  const BOX: Partial<Record<AvatarSize, [string, number]>> = {
+    xs: ["size-5 rounded-md", 12],
+    base: ["size-10 rounded-lg", 20],
+    chat: ["size-14 rounded-xl", 28],
+  };
+
   /** The bot picture URLs that answered an error (404: none set): their zap tile stays, one request per page. */
   const failed = new SvelteSet<string>();
   /** A picture's URL without its `?v=`. */
@@ -11,7 +19,6 @@
 
 <script lang="ts">
   import type { HTMLAttributes } from "svelte/elements";
-  import type { AvatarSize } from "../studio/avatar";
   import Icon from "../studio/Icon.svelte";
   import { cn } from "../studio/cn";
 
@@ -27,11 +34,6 @@
     class?: string;
   } = $props();
 
-  const BOX: Partial<Record<AvatarSize, [string, number]>> = {
-    xs: ["size-5 rounded-md", 12],
-    base: ["size-10 rounded-lg", 20],
-    chat: ["size-14 rounded-xl", 28],
-  };
   const look = $derived(BOX[size] ?? BOX.base!);
   function miss() {
     if (picture) failed.add(plain(picture));

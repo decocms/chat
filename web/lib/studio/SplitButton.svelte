@@ -1,9 +1,8 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
+  import type { ButtonVariants } from "./button";
   import ButtonGroup from "./ButtonGroup.svelte";
-  import type {
-    SplitButtonMenuItem,
-    SplitButtonPrimaryProps,
-  } from "./split-button";
+  import type { SplitButtonMenuItem } from "./split-button";
   import SplitButtonMenu from "./SplitButtonMenu.svelte";
   import SplitButtonPrimary from "./SplitButtonPrimary.svelte";
   import { cn } from "./cn";
@@ -17,7 +16,18 @@
     menuAriaLabel,
     class: className,
     ...primary
-  }: SplitButtonPrimaryProps & {
+  }: {
+    label: string;
+    onclick?: () => void;
+    variant?: ButtonVariants["variant"];
+    size?: ButtonVariants["size"];
+    /** Disables the primary half ONLY, so a control whose main action is unavailable can still offer its menu. */
+    disabled?: boolean;
+    /** Shows a spinner in the primary half and swallows its clicks. */
+    loading?: boolean;
+    /** Tooltip on the primary half, shown even while it is disabled. */
+    tooltip?: string;
+    icon?: Snippet;
     /** Breathing brightness on the whole control; static dimming without motion. */
     pulse?: boolean;
     /** With no items the chevron half is not rendered at all. */

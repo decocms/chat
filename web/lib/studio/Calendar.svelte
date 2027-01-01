@@ -120,7 +120,9 @@
     selected = next;
     (props.onSelect as ((next: typeof selected) => void) | undefined)?.(next);
   }
-  function keydown(event: KeyboardEvent & { currentTarget: HTMLDivElement }) {
+  function moveOrPick(
+    event: KeyboardEvent & { currentTarget: HTMLDivElement },
+  ) {
     attributes.onkeydown?.(event);
     const asked = event.defaultPrevented ? null : dayKey(event);
     if (!asked) return;
@@ -170,7 +172,7 @@
     data-slot="calendar"
     {...attributes}
     {...shared}
-    onkeydown={keydown}
+    onkeydown={moveOrPick}
     class={cn("p-3 leading-[1.5]", className)}
   >
     {#snippet children({ months, weekdays })}
@@ -187,7 +189,7 @@
     {...attributes}
     {...shared}
     {initialFocus}
-    onkeydown={keydown}
+    onkeydown={moveOrPick}
     class={cn("p-3 leading-[1.5]", className)}
   >
     {#snippet children({ months, weekdays })}
@@ -204,7 +206,7 @@
     {...attributes}
     {...shared}
     {initialFocus}
-    onkeydown={keydown}
+    onkeydown={moveOrPick}
     class={cn("p-3 leading-[1.5]", className)}
   >
     {#snippet children({ months, weekdays })}

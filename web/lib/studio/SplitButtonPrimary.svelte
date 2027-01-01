@@ -1,14 +1,26 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import Button from "./Button.svelte";
+  import type { ButtonVariants } from "./button";
   import Spinner from "./Spinner.svelte";
-  import { splitFocusRing, type SplitButtonPrimaryProps } from "./split-button";
+  import { splitFocusRing } from "./split-button";
   import Tooltip from "./Tooltip.svelte";
   import TooltipContent from "./TooltipContent.svelte";
   import TooltipTrigger from "./TooltipTrigger.svelte";
   import { cn } from "./cn";
 
   /** The main action of a SplitButton. `joined`: a menu half follows it. */
-  const props: SplitButtonPrimaryProps & { joined: boolean } = $props();
+  const props: {
+    label: string;
+    onclick?: () => void;
+    variant: ButtonVariants["variant"];
+    size: ButtonVariants["size"];
+    disabled?: boolean;
+    loading?: boolean;
+    tooltip?: string;
+    icon?: Snippet;
+    joined: boolean;
+  } = $props();
 </script>
 
 {#snippet primary()}

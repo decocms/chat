@@ -1,6 +1,7 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import Button from "./Button.svelte";
-  import type { ComboboxOption, ComboboxTriggerProps } from "./combobox";
+  import type { ComboboxOption } from "./combobox";
   import Icon from "./Icon.svelte";
   import { cn } from "./cn";
 
@@ -13,10 +14,15 @@
     width = "w-[200px]",
     renderTrigger,
     ariaLabel,
-  }: ComboboxTriggerProps & {
+  }: {
     /** What the popover puts on its trigger. */
     attributes: Record<string, unknown>;
     option: ComboboxOption | undefined;
+    placeholder?: string;
+    triggerClassName?: string;
+    width?: string;
+    renderTrigger?: Snippet<[ComboboxOption | undefined]>;
+    ariaLabel?: string;
   } = $props();
 </script>
 

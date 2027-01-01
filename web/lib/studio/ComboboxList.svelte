@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { ComboboxListProps, ComboboxOption } from "./combobox";
+  import type { Snippet } from "svelte";
+  import type { ComboboxOption } from "./combobox";
   import Command from "./Command.svelte";
   import CommandEmpty from "./CommandEmpty.svelte";
   import CommandGroup from "./CommandGroup.svelte";
@@ -10,7 +11,18 @@
   import { cn } from "./cn";
 
   /** The search and the options of an open Combobox. Picking the chosen option again clears it. */
-  const props: ComboboxListProps & { onclose: () => void } = $props();
+  const props: {
+    options: ComboboxOption[];
+    value: string;
+    onChange: (value: string) => void;
+    renderItem?: Snippet<[ComboboxOption, boolean]>;
+    emptyMessage?: string;
+    searchPlaceholder?: string;
+    filter?: (value: string, search: string, keywords?: string[]) => number;
+    renderSearchAction?: Snippet<[() => void]>;
+    onSearchChange?: (search: string) => void;
+    onclose: () => void;
+  } = $props();
 
   const pick = (option: ComboboxOption) => () => {
     props.onChange(option.value === props.value ? "" : option.value);

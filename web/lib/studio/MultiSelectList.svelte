@@ -28,7 +28,9 @@
     onchange(all() ? [] : options.map((option) => option.value));
   const toggle = (option: Option) => () =>
     onchange(toggled(selected, option.value));
-  function keydown(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
+  function editSelection(
+    event: KeyboardEvent & { currentTarget: HTMLInputElement },
+  ) {
     if (event.key === "Enter") {
       onenter();
     } else if (event.key === "Backspace" && !event.currentTarget.value) {
@@ -40,7 +42,7 @@
 <Command shouldFilter={!onSearchChange} class="rounded-xl">
   <CommandInput
     placeholder="Search..."
-    onkeydown={keydown}
+    onkeydown={editSelection}
     onValueChange={onSearchChange}
     class="rounded-t-xl"
   />

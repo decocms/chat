@@ -35,7 +35,7 @@
     add(draft);
     draft = "";
   }
-  const keydown: typeof rest.onkeydown = (event) => {
+  const endOrRemoveTag: typeof rest.onkeydown = (event) => {
     rest.onkeydown?.(event);
     if (event.defaultPrevented) return;
     if (event.key === "Enter" || delimiters.includes(event.key)) {
@@ -46,11 +46,11 @@
       ontags(tags.slice(0, -1));
     }
   };
-  const blur: typeof rest.onblur = (event) => {
+  const endTag: typeof rest.onblur = (event) => {
     rest.onblur?.(event);
     if (draft.trim()) commitDraft();
   };
-  const paste: typeof rest.onpaste = (event) => {
+  const splitPasted: typeof rest.onpaste = (event) => {
     rest.onpaste?.(event);
     if (event.defaultPrevented) return;
     const text = event.clipboardData?.getData("text") ?? "";
@@ -66,9 +66,9 @@
   aria-label={label}
   {...rest}
   bind:value={draft}
-  onkeydown={keydown}
-  onblur={blur}
-  onpaste={paste}
+  onkeydown={endOrRemoveTag}
+  onblur={endTag}
+  onpaste={splitPasted}
   placeholder={tags.length === 0 ? rest.placeholder : undefined}
   class="min-w-[8ch] flex-1 bg-transparent px-1.5 outline-none placeholder:text-subtle-foreground"
 />
