@@ -1,9 +1,7 @@
 import type { CallPeer, Room } from "../../../../shared/room";
 import { isRecording } from "../people";
+import { createRecorderWait } from "../recorderWait.svelte";
 import type { CallView } from "../session";
-
-/** How long a recorded room's call can be without its recorder before the warning shows. */
-const RECORDER_GRACE_MS = 45_000;
 
 /** What the stage says about the call's recording:
  *  - recording: it is recorded.
@@ -32,26 +30,17 @@ function markOf(
   return room.callRecorded && waited ? "missing" : null;
 }
 
-/** In a room whose calls are recorded, a call without the recorder is a problem to see. The recorder takes some
- *  seconds to join, so the warning waits. */
+/** The mark of my call. The server asks for the recorder when the second person comes, or when both said yes: the wait
+ *  for it starts there. */
 export function createRecordingMark(
   room: () => Room,
   people: () => readonly CallPeer[],
   view: () => CallView,
 ) {
-  let waited = $state.raw(false);
-  const recording = $derived(isRecording(room().call));
-  const mark = $derived(markOf(room(), people(), waited));
-  $effect(() => {
-    if (view().phase !== "in" || recording) {
-      waited = false;
-      return;
-    }
-    const timer = setTimeout(() => {
-      waited = true;
-    }, RECORDER_GRACE_MS);
-    return () => clearTimeout(timer);
-  });
+  const wait = createRecorderWait(
+    () => view().phase === "in" && markOf(room(), people(), true) === "missing",
+  );
+  const mark = $derived(markOf(room(), people(), wait.over));
   return {
     get mark() {
       return mark;
