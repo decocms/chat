@@ -1,10 +1,9 @@
 <script lang="ts">
   import type { Attachment, Room, Message } from "../../../shared/room";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
-  import { cardView, choicesOf, permissionAsk } from "./model";
+  import { cardView } from "./model";
   import CardView from "./CardView.svelte";
-  import ChoicesView from "./ChoicesView.svelte";
-  import PermissionAsk from "./PermissionAsk.svelte";
+  import MessageChoices from "./MessageChoices.svelte";
   import PollView from "./PollView.svelte";
   import SmartBrief from "../smart-inbox/SmartBrief.svelte";
   import { briefOf } from "../../../shared/inboxBrief";
@@ -21,7 +20,6 @@
   }: { message: Message; room: Room; actions: ChatActions; vb: ChatBridge } =
     $props();
   const rawCard = $derived(message.card),
-    rawChoices = $derived(message.choices),
     roomId = $derived(room.id);
   const card = $derived(cardView(rawCard, roomId));
   // chat's summary of the day in your smart Inbox: drawn by SmartBrief, its card is for the other clients.
@@ -63,7 +61,6 @@
       fileId: file?.id,
     };
   });
-  const choices = $derived(choicesOf(rawChoices));
   const poll = $derived(message.poll ? room.polls?.[message.poll] : undefined);
 </script>
 
@@ -100,18 +97,6 @@
       {actions}
       {vb}
     />{/if}
-  {#if choices}{#if permissionAsk(message)}<PermissionAsk
-        {choices}
-        {message}
-        {room}
-        {actions}
-        {vb}
-      />{:else}<ChoicesView
-        {choices}
-        {message}
-        {room}
-        {actions}
-        {vb}
-      />{/if}{/if}
+  <MessageChoices {message} {room} {actions} {vb} />
   {#if poll}<PollView {poll} {message} {room} {actions} {vb} />{/if}
 {/key}
