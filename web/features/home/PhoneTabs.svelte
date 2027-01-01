@@ -37,6 +37,7 @@
   // c59b2cf1; the PhoneTabs of Inbox v2, deleted in #1185, back with three places in #1225): Inbox (the smart Inbox's
   // room: your agent's review), Threads (the threads for you in all your rooms, the old "Pra você" chip), Salas (your
   // rooms) and DMs (your DMs and groups, newest first: Dex, 05315d44; Gimenes, df22340d msg 3438). The shell draws it (AppShell). Every notification number is red (Gimenes), in the one StateBadge.
+  import type { Snippet } from "svelte";
   import PhoneBar from "../app-navigation/PhoneBar.svelte";
   import PhoneBarItem from "../app-navigation/PhoneBarItem.svelte";
   // The profile is the bar's last item, at the bottom right under the home's floating + (Gimenes, df22340d msg 3388:
@@ -48,6 +49,8 @@
     onpick,
     me,
     onprofile,
+    pill = false,
+    action,
   }: {
     current: PhoneTab;
     /** The state module's facts: each tab's number is its `badge` (shared/state/select.ts), what is unread for you
@@ -59,12 +62,15 @@
      *  placeholder where the face lands. */
     me?: { email: string; name?: string | null; avatar?: number | null };
     onprofile?: () => void;
+    /** It is the floating bar (PhoneBar), as in a room, with its round button at the right (`action`). */
+    pill?: boolean;
+    action?: Snippet;
   } = $props();
   const tabs = $derived(placesOf(t, facts));
   const pick = (tab: PhoneTab) => () => onpick(tab);
 </script>
 
-<PhoneBar data-phone-tabs aria-label={t("Abas do início")}
+<PhoneBar {pill} data-phone-tabs aria-label={t("Abas do início")}
   >{#each tabs as tab (tab.id)}<PhoneBarItem
       data-phone-tab={tab.id}
       label={tab.label}
@@ -83,5 +89,5 @@
       pending={!me}
       {t}
       onclick={onprofile}
-    />{/if}</PhoneBar
+    />{/if}{@render action?.()}</PhoneBar
 >

@@ -124,23 +124,9 @@
   />{/if}
 
 {#if triage.on && triage.items.length}<TriageFocus
-    items={triage.items}
-    at={triage.at}
+    {triage}
+    {look}
     done={summary.done}
     waiting={summary.queue.length}
-    actions={triage.actions}
-    {t}
-    lang={look.lang}
-    icon={look.icon}
-    age={words.age}
-    verb={words.verb}
-    proof={words.proof}
-    back={words.back}
-    remindText={words.remind}
-    peeks={triage.reads.peeks}
-    threads={triage.reads.threads}
-    rooms={triage.reads.rooms}
     vb={props.vb}
-    error={triage.error}
-    saving={triage.saving}
   />{/if}

@@ -106,7 +106,7 @@ export class RoomSkeletonView {
   }
   /** Phone: the one bar at the bottom (RoomScene's barOn). */
   get barOn() {
-    return this.#given.phoneBar && !this.soloMain;
+    return this.#given.phoneBar;
   }
   get icon() {
     return this.room ? roomIcon(this.room) : undefined;
