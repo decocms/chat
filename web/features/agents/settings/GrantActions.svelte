@@ -26,9 +26,9 @@
     size="sm"
     variant="outline"
     class="border-destructive/40 text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
-    disabled={selection.busy || !selection.selected.size}
+    disabled={selection.busy || !selection.selected.length}
     onclick={selection.ask}
-    >{agentText(lang, "revoke")} ({selection.selected.size})</Button
+    >{agentText(lang, "revoke")} ({selection.selected.length})</Button
   ><span class="flex-1"></span><Button
     variant="ghost"
     size="sm"

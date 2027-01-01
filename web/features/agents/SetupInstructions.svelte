@@ -23,6 +23,7 @@
     email?: string;
   } = $props();
   const text = (key: Parameters<typeof agentText>[1]) => agentText(lang, key);
+  const connectPrompt = () => inAppPrompt(lang, { origin, email, roomId });
   let notice = $state("");
   let active = true,
     ticket = 0;
@@ -63,7 +64,7 @@
   <p class="m-0 text-sm leading-6 text-muted-foreground">
     {text("appBody")}
   </p>
-  <PromptLine {lang} prompt={inAppPrompt(lang, { origin, email, roomId })} />
+  <PromptLine {lang} prompt={connectPrompt()} />
   <p class="m-0 text-xs text-muted-foreground">
     <a
       href="/download"

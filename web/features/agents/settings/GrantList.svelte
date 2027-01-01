@@ -13,7 +13,7 @@
     onpick,
   }: {
     groups: ReturnType<typeof grantGroups>;
-    selected: ReadonlySet<string>;
+    selected: readonly string[];
     vb: AgentFormatting;
     lang: "pt" | "en";
     onpick: (id: string, checked: boolean) => void;
@@ -36,7 +36,7 @@
           {grant}
           {vb}
           {lang}
-          picked={selected.has(grant.id)}
+          picked={selected.includes(grant.id)}
           {onpick}
         />{/each}
     </section>{/each}

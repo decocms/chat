@@ -8,8 +8,8 @@ export const ruleKey = (rule: RuleName) => `${rule.tool} ${rule.host ?? ""}`;
 export function createRuleRemoval(
   owner: () => Pick<RoomAgentSession, "current" | "removeRule">,
 ) {
-  let removing = $state(""),
-    failed = $state(false);
+  let removing = $state.raw(""),
+    failed = $state.raw(false);
   return {
     get busy() {
       return removing !== "";

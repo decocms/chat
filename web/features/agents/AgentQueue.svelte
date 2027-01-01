@@ -29,7 +29,7 @@
   } = $props();
   const view = untrack(() => owner.state);
   // Kept here, not in the sections: they outlive a queue that empties and fills again.
-  let shown = $state(FEW_ITEMS);
+  let shown = $state.raw(FEW_ITEMS);
   const removal = createRuleRemoval(() => owner);
   const text = (key: RoomAgentCopyKey) => roomAgentText(lang, key);
   const queue = $derived(waitingItems($view));

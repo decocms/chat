@@ -11,11 +11,11 @@ export function createGrantSelection(
     groups: Groups;
   },
 ) {
-  let selected = $state.raw<ReadonlySet<string>>(new Set()),
+  let selected = $state.raw<readonly string[]>([]),
     asking = $state(false),
     target = $state.raw<string[]>([]),
     signature = $state("");
-  let known = new Set<string>();
+  let known: readonly string[] = [];
   const busy = $derived.by(() => {
     const { phase } = input().view;
     return phase === "pending" || phase === "unconfirmed";
@@ -29,14 +29,11 @@ export function createGrantSelection(
   /** The picks that left the list go; an unused connection comes picked, once. */
   function follow(groups: Groups) {
     const rows = groups.flatMap((group) => group.rows);
-    const ids = new Set(rows.map((row) => row.grant.id));
+    const ids = rows.map((row) => row.grant.id);
     const stale = rows
-      .filter((row) => row.stale && !known.has(row.grant.id))
+      .filter((row) => row.stale && !known.includes(row.grant.id))
       .map((row) => row.grant.id);
-    selected = new Set([
-      ...[...selected].filter((id) => ids.has(id)),
-      ...stale,
-    ]);
+    selected = [...selected.filter((id) => ids.includes(id)), ...stale];
     known = ids;
   }
   $effect(() => {
@@ -67,19 +64,17 @@ export function createGrantSelection(
     },
     pick(id: string, checked: boolean) {
       if (!input().owner.current()) return;
-      const others = [...selected].filter((other) => other !== id);
-      selected = new Set(checked ? [...others, id] : others);
+      const others = selected.filter((other) => other !== id);
+      selected = checked ? [...others, id] : others;
     },
     /** All but the last used connection of each client. */
     pickOld() {
-      selected = new Set(
-        input().groups.flatMap((group) =>
-          group.rows.slice(1).map((row) => row.grant.id),
-        ),
+      selected = input().groups.flatMap((group) =>
+        group.rows.slice(1).map((row) => row.grant.id),
       );
     },
     ask() {
-      if (busy || !selected.size) return;
+      if (busy || !selected.length) return;
       target = [...selected];
       signature = identity(target);
       asking = true;

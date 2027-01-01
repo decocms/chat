@@ -19,9 +19,9 @@
   const store = untrack(() => owner.state),
     view = $derived($store),
     text = (key: Parameters<typeof agentText>[1]) => agentText(lang, key);
-  const groups = $derived(
-    view.grants ? grantGroups(view.grants, Date.now()) : [],
-  );
+  const grouped = () =>
+    view.grants ? grantGroups(view.grants, Date.now()) : [];
+  const groups = $derived(grouped());
   const selection = createGrantSelection(() => ({ owner, view, groups }));
   const refresh = () => void owner.refresh();
   const watch = () => owner.watch();
