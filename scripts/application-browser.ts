@@ -804,6 +804,54 @@ try {
       report.sentMessage = id;
     },
   );
+  await step("a folder's name keeps the text while others type", async () => {
+    // Each event of the open room draws the rail again, with new objects for the same folders: the name field must not
+    // start again from the saved name.
+    const folder = `f${token}`,
+      save = async (path: string, data: object) => {
+        const response = await owner.context.request.post(`${base}${path}`, {
+          headers: { origin: base },
+          data,
+        });
+        assert(response.ok(), `${path} status ${response.status()}`);
+      };
+    await save("/api/rail", { items: [{ folder, rooms: [roomA, roomB] }] });
+    await save(`/api/rail/folders/${folder}`, {
+      name: "Clients",
+      tint: "blue",
+    });
+    const page = await owner.context.newPage(),
+      peerText = b.locator("[data-composer] #input");
+    try {
+      await page.goto(`${base}/b/${roomA}`);
+      const tile = page.locator(
+          `[data-rail-folder="${folder}"] [data-rail-folder-tile]`,
+        ),
+        field = page.locator(`[data-folder-name-field="${folder}"] input`);
+      await tile.focus();
+      await page.keyboard.press("F2");
+      await expect(field).toHaveValue("Clients");
+      await field.fill("Clients of the year");
+      await peerText.fill("typing");
+      await expect(page.locator("[data-typing-indicator]")).toBeVisible();
+      await expect(field).toHaveValue("Clients of the year");
+      await page.keyboard.press("Enter");
+      await expect(field).toHaveCount(0);
+      await expect
+        .poll(
+          async () =>
+            MeResult.parse(
+              await (await owner.context.request.get(`${base}/api/me`)).json(),
+            ).folders?.find((one) => one.id === folder)?.name,
+        )
+        .toBe("Clients of the year");
+    } finally {
+      await page.close();
+      await peerText.fill("");
+      await save("/api/rail", { items: [{ room: roomA }, { room: roomB }] });
+    }
+    await expect(a.locator(`[data-rail-item="${roomB}"]`)).toBeVisible();
+  });
   await step(
     "unpinned reading anchor → full Board → real hidden peer WS update → restore",
     async () => {
