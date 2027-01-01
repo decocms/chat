@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
   import { inAppPrompt } from "../welcome/prompt";
   import PromptLine from "../welcome/PromptLine.svelte";
   import { agentText } from "./copy";
@@ -24,8 +23,7 @@
     email?: string;
   } = $props();
   const text = (key: Parameters<typeof agentText>[1]) => agentText(lang, key);
-  // The onboarding's full prompt, for someone who already uses the chat (Pamela, thread 84a670d1).
-  const prompt = $derived(inAppPrompt(lang, { origin, email, roomId }));
+  const connectPrompt = () => inAppPrompt(lang, { origin, email, roomId });
   let notice = $state("");
   let active = true,
     ticket = 0;
@@ -45,10 +43,14 @@
       if (active && current() && own === ticket) notice = text("copyFailed");
     }
   }
-  onDestroy(() => {
+  const copyAddress = () => void copy(`${origin}/mcp`);
+  const copyCommand = () =>
+    void copy(`claude mcp add --transport http deco-chat ${origin}/mcp`);
+  const leave = () => {
     active = false;
     ticket++;
-  });
+  };
+  $effect(() => leave);
 </script>
 
 <section
@@ -58,11 +60,11 @@
   {#if intro}<Heading level={3}
       >{text(roomId ? "roomConnectTitle" : "connectTitle")}</Heading
     >
-  {/if}<!-- The onboarding's prompt: your AI installs the app and connects it, no terminal (Pamela, thread 84a670d1). -->
+  {/if}<!-- The onboarding's full prompt, for someone who already uses the chat: your AI installs the app and connects it, no terminal (Pamela, thread 84a670d1). -->
   <p class="m-0 text-sm leading-6 text-muted-foreground">
     {text("appBody")}
   </p>
-  <PromptLine {lang} {prompt} />
+  <PromptLine {lang} prompt={connectPrompt()} />
   <p class="m-0 text-xs text-muted-foreground">
     <a
       href="/download"
@@ -88,10 +90,8 @@
         <strong>Claude.ai:</strong>
         {text("connector")}
         <code class="select-text break-all font-mono">{origin}/mcp</code>
-        <Button
-          variant="ghost"
-          size="sm"
-          onclick={() => void copy(`${origin}/mcp`)}>{text("copy")}</Button
+        <Button variant="ghost" size="sm" onclick={copyAddress}
+          >{text("copy")}</Button
         >
       </p>
       <p class="m-0">
@@ -99,13 +99,8 @@
         <code class="select-text break-all font-mono"
           >claude mcp add --transport http deco-chat {origin}/mcp</code
         >
-        <Button
-          variant="ghost"
-          size="sm"
-          onclick={() =>
-            void copy(
-              `claude mcp add --transport http deco-chat ${origin}/mcp`,
-            )}>{text("copy")}</Button
+        <Button variant="ghost" size="sm" onclick={copyCommand}
+          >{text("copy")}</Button
         >
       </p>
       <a
