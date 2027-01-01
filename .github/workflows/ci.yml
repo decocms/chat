@@ -102,7 +102,7 @@ jobs:
   browser-app:
     if: ${{ github.event_name != 'pull_request' && !inputs.evidence_head }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       CI: "true"
       TEST_APP_REVISION: ${{ github.sha }}
