@@ -1,0 +1,5 @@
+{
+  "web/features/deferred-view/module.ts": {
+    "prefer-runes": 1
+  }
+}
