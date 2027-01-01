@@ -18,7 +18,7 @@
   } = $props();
   const t = $derived(createApplicationCopy(lang));
   const mutations = $derived(rooms.state);
-  const issue = () => $mutations.issues[`tint:${room.id}`];
+  const issue = () => mutations.current.issues[`tint:${room.id}`];
   const apply = (tint: RoomTint) => void rooms.tint(room.id, tint);
 </script>
 
@@ -27,7 +27,7 @@
   <TintPicker
     value={knownTint(room.tint)}
     {lang}
-    disabled={!!$mutations.pending[`tint:${room.id}`]}
+    disabled={!!mutations.current.pending[`tint:${room.id}`]}
     onpick={apply}
   />
   {#if issue()}<p role="alert" class="break-words text-destructive-text">
