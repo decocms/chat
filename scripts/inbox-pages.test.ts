@@ -1,3 +1,4 @@
+import { fakePersonal } from "./fake-personal";
 import { createPageSearch } from "../web/features/application/pageSearch";
 import { describe, expect, test } from "bun:test";
 import { get, writable } from "svelte/store";
@@ -18,7 +19,6 @@ function setup(total: number, room?: string, opaque = false) {
   let threads = Array.from({ length: total }, (_, at) => thread(at + 1));
   const reads: { limit: number; cursor?: string }[] = [];
   const me = { email: ME, waits: [] as unknown[] };
-  const server = writable(me);
   const timers = new Set<{ run: () => void; ms: number; at: number }>();
   let now = 0,
     flying = 0,
@@ -28,62 +28,58 @@ function setup(total: number, room?: string, opaque = false) {
   // A read can be late, or fail.
   let hold: (read: number) => Promise<void> = async () => {};
   let wait = 0;
+  const account = fakePersonal(me, {
+    api: {
+      inboxThreads: async (
+        _signal: AbortSignal,
+        page: { limit: number; cursor?: string },
+      ) => {
+        reads.push(page);
+        flying++;
+        try {
+          if (late) await new Promise((done) => setTimeout(done, 0));
+          await hold(reads.length);
+        } finally {
+          flying--;
+        }
+        const place = (row: InboxThread) => ({
+          ts: row.ts,
+          book: row.book_id,
+          thread: row.thread,
+        });
+        const after = decodeCursor(page.cursor);
+        const sorted = [...threads].sort((a, b) =>
+          cursorAfter(place(a), place(b)) ? 1 : -1,
+        );
+        const from = page.cursor?.startsWith("at-")
+          ? Number(page.cursor.slice(3))
+          : page.cursor
+            ? sorted.findIndex((row) => cursorAfter(place(row), after!))
+            : 0;
+        const rows = from < 0 ? [] : sorted.slice(from, from + page.limit);
+        const last = rows.at(-1);
+        return {
+          threads: rows,
+          next:
+            last && rows.length === page.limit
+              ? opaque
+                ? `at-${from + rows.length}`
+                : encodeCursor({
+                    ts: last.ts,
+                    book: last.book_id,
+                    thread: last.thread,
+                  })
+              : null,
+        };
+      },
+    },
+  });
   const owner = createApplicationInbox(
     {
       active: () => true,
       state: writable({ route: { kind: "home" }, navigationGeneration: 1 }),
       stateModule: { setThreads() {}, act: async () => ({ outcome: "ok" }) },
-      personal: {
-        state: writable({ me, identityRevision: 1 }),
-        server,
-        followingProjected: writable(null),
-        peek: () => me,
-        invalidate() {},
-        api: {
-          inboxThreads: async (
-            _signal: AbortSignal,
-            page: { limit: number; cursor?: string },
-          ) => {
-            reads.push(page);
-            flying++;
-            try {
-              if (late) await new Promise((done) => setTimeout(done, 0));
-              await hold(reads.length);
-            } finally {
-              flying--;
-            }
-            const place = (row: InboxThread) => ({
-              ts: row.ts,
-              book: row.book_id,
-              thread: row.thread,
-            });
-            const after = decodeCursor(page.cursor);
-            const sorted = [...threads].sort((a, b) =>
-              cursorAfter(place(a), place(b)) ? 1 : -1,
-            );
-            const from = page.cursor?.startsWith("at-")
-              ? Number(page.cursor.slice(3))
-              : page.cursor
-                ? sorted.findIndex((row) => cursorAfter(place(row), after!))
-                : 0;
-            const rows = from < 0 ? [] : sorted.slice(from, from + page.limit);
-            const last = rows.at(-1);
-            return {
-              threads: rows,
-              next:
-                last && rows.length === page.limit
-                  ? opaque
-                    ? `at-${from + rows.length}`
-                    : encodeCursor({
-                        ts: last.ts,
-                        book: last.book_id,
-                        thread: last.thread,
-                      })
-                  : null,
-            };
-          },
-        },
-      },
+      personal: account.personal,
       actions: { sessionLost() {} },
       rootRoom: { state: writable(null) },
       roomScope: () => null,
@@ -116,7 +112,7 @@ function setup(total: number, room?: string, opaque = false) {
       threads = threads.map((row) =>
         row.thread === id ? { ...row, ts: 200_000 + wait } : row,
       );
-      server.set({
+      account.answer({
         ...me,
         waits: [{ book_id: "room", thread: id, ref: "u", ts: wait }],
       });
@@ -175,7 +171,7 @@ function setup(total: number, room?: string, opaque = false) {
       threads = threads.map((row) =>
         row.thread === id ? { ...row, ts: 200_000 + wait } : row,
       );
-      server.set({
+      account.answer({
         ...me,
         waits: [{ book_id: "room", thread: id, ref: "u", ts: wait }],
       });
