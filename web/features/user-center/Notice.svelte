@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { onDestroy, untrack } from "svelte";
+  import { untrack } from "svelte";
   /**
    * A row of the user center that comes and goes (Gimenes #7427) with the motion of a new agent in "Your agents"
    * (`animate-row-arrive`): its height opens from 0, it fades in and grows from 96%, on --vb-ease-out-quint, and it
@@ -10,34 +10,43 @@
    * with it) is drawn open, with no way in: it would push the rows under it after they are drawn (Gimenes, df22340d
    * msg 3437, the phone home's CLS).
    */
-  let { show, children }: { show: boolean; children: Snippet } = $props();
+  const props: { show: boolean; children: Snippet } = $props();
   const MS = 360;
-  let mounted = $state(show),
+  const shownAtFirst = untrack(() => props.show);
+  let mounted = $state(shownAtFirst),
     // Drawn with the page: no way in, until it has gone once.
-    landed = $state(untrack(() => show)),
-    timer: ReturnType<typeof setTimeout> | undefined;
+    landed = $state(shownAtFirst);
+  const leave = () => {
+    mounted = false;
+  };
   $effect(() => {
-    clearTimeout(timer);
-    if (show) mounted = true;
-    else landed = false;
-    if (!show && mounted) timer = setTimeout(() => (mounted = false), MS + 40);
+    if (props.show) {
+      mounted = true;
+      return;
+    }
+    landed = false;
+    if (!mounted) return;
+    const timer = setTimeout(leave, MS + 40);
+    return () => clearTimeout(timer);
   });
-  onDestroy(() => clearTimeout(timer));
+  const leaveAfterMotion = (
+    event: TransitionEvent & { currentTarget: Element },
+  ) => {
+    if (!props.show && event.target === event.currentTarget) leave();
+  };
 </script>
 
 {#if mounted}<div
-    data-notice={show ? "open" : "closed"}
+    data-notice={props.show ? "open" : "closed"}
     class={[
       "grid grid-cols-[minmax(0,1fr)] origin-top transition-[grid-template-rows,opacity,scale] duration-360 ease-[var(--vb-ease-out-quint)] motion-reduce:transition-none",
-      show
+      props.show
         ? landed
           ? "grid-rows-[1fr] scale-100 opacity-100"
           : "grid-rows-[1fr] scale-100 opacity-100 starting:grid-rows-[0fr] starting:scale-96 starting:opacity-0"
         : "grid-rows-[0fr] scale-96 opacity-0",
     ]}
-    ontransitionend={(event) => {
-      if (!show && event.target === event.currentTarget) mounted = false;
-    }}
+    ontransitionend={leaveAfterMotion}
   >
-    <div class="min-h-0 overflow-hidden">{@render children()}</div>
+    <div class="min-h-0 overflow-hidden">{@render props.children()}</div>
   </div>{/if}

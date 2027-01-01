@@ -22,13 +22,13 @@ export function byImportance(waits: readonly Wait[]): Wait[] {
 }
 
 /** How many cards the fan shows: odd, at most seven. */
-export const fanSize = (n: number) => {
+const fanSize = (n: number) => {
   const most = Math.min(n, 7);
   return most % 2 ? most : Math.max(most - 1, 0);
 };
 
 /** Where card i stands in the fan: 0 in the middle, then right, left, right… (0 for cards not in the fan). */
-export const fanSlot = (i: number) =>
+const fanSlot = (i: number) =>
   i === 0 ? 0 : i % 2 ? Math.ceil(i / 2) : -Math.ceil(i / 2);
 
 // Desktop fan, by slot: 46px apart, 16px lower and 3.5° more turned per step, slightly smaller.

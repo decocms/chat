@@ -21,6 +21,7 @@
   let { story }: { story: string } = $props();
 
   const STATES = [undefined, "hover", "focus-visible"];
+  const noop = () => {};
 </script>
 
 {#snippet projectIcon()}
@@ -28,7 +29,7 @@
 {/snippet}
 
 {#if story === "project"}
-  <EntityCard onclick={() => {}} class="w-72">
+  <EntityCard onclick={noop} class="w-72">
     <EntityCardHeader icon={projectIcon}>
       {#snippet trailing()}
         <Badge variant="success"><BadgeDot /> Live</Badge>
@@ -39,7 +40,7 @@
   </EntityCard>
 {:else if story === "connection"}
   <TooltipProvider>
-    <EntityCard onclick={() => {}} class="w-72">
+    <EntityCard onclick={noop} class="w-72">
       <EntityCardHeader>
         {#snippet icon()}
           <Avatar fallback="Slack" size="sm" />
@@ -65,7 +66,7 @@
     {#snippet cell(_row, index)}
       {#if index < 3}
         <EntityCard
-          onclick={() => {}}
+          onclick={noop}
           tabindex={0}
           class="w-56"
           data-pseudo={STATES[index]}

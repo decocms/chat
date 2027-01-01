@@ -2,11 +2,18 @@
 // on, plus the rooms you opened in the last 24 h, Gui and Pamela, msg m7666): the rail shows the rooms with activity for you and folds the others into a "+N", one at the end of each folder
 // (opens them in place) and one "Outras salas (N)" at the end of the rooms outside folders (opens Cmd+K with only
 // them, each with "Ligar agent"). Pure: AppNavigation draws it.
+import { roomRows, type RoomRow } from "../../../shared/state/select";
+import type { Facts } from "../../../shared/state/types";
 import type { RoomSummary } from "../home/model";
 
 /** A room you opened in this window stays on the rail: a room you came to by a link and left is still there the next
  *  day (Rafael, the Grain call). */
-export const RECENT_OPEN_MS = 24 * 60 * 60 * 1000;
+const RECENT_OPEN_MS = 24 * 60 * 60 * 1000;
+
+/** The rail's rooms: their red number and news (the state module's `roomRows`, the rows of Salas); the rail keeps your
+ *  order (railFolders.ts). */
+export const railRows = (facts: Facts): ReadonlyMap<string, RoomRow> =>
+  new Map(roomRows(facts, "rooms").map((row) => [row.room.id, row]));
 
 /** What the rail knows of a room besides its row of /api/me. */
 export type RoomActivity = {

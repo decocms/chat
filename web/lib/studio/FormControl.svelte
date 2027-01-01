@@ -13,7 +13,7 @@
   let { child }: { child: Snippet<[{ props: FormControlProps }]> } = $props();
 
   const field = useFormField();
-  const control = $derived<FormControlProps>({
+  const control = (): FormControlProps => ({
     "data-slot": "form-control",
     id: field.formItemId,
     "aria-describedby": field.invalid
@@ -23,4 +23,4 @@
   });
 </script>
 
-{@render child({ props: control })}
+{@render child({ props: control() })}

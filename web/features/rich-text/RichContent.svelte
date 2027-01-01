@@ -1,8 +1,6 @@
 <script lang="ts">
-  import type { Room } from "../../../shared/room";
-  import { onDestroy } from "svelte";
   import { createRichSession } from "./session";
-  import type { RichActions, RichAuthor, RichMode, RichPolicy } from "./types";
+  import type { RichActions, RichContext, RichMode } from "./types";
   import RichNodes from "./RichNodes.svelte";
   import { scopedRichFileIndex } from "./fileContext";
   import {
@@ -14,44 +12,35 @@
     mode = "markdown",
     room,
     actions,
-    names,
     pageUrl,
-    policy,
-    fileLabel,
-    author,
     t = createApplicationCopy(
       resolveApplicationLanguage(document.cookie, navigator.language),
     ),
+    ...context
   }: {
     text: string;
     mode?: RichMode;
-    room: Room;
     actions: RichActions;
-    names?: Readonly<Record<string, string>>;
     pageUrl?: string;
-    policy?: RichPolicy;
-    fileLabel?: string;
-    /** A person's message: who wrote it, so their `@claude` is a chip of their agent. */
-    author?: RichAuthor;
     /** The app's copy, for the chips of links to this app and of agents. */
     t?: (text: string, vars?: Record<string, string | number>) => string;
-  } = $props();
+  } & Omit<RichContext, "idPrefix" | "fileIndex" | "pageUrl"> = $props();
   const idPrefix = $props.id();
   const fileIndex = scopedRichFileIndex();
   const session = createRichSession();
-  onDestroy(() => session.dispose());
-  const nodes = $derived(
+  $effect(() => session.dispose);
+  const render = () =>
     session.render(text, mode, {
       room,
-      policy,
-      names,
+      policy: context.policy,
+      names: context.names,
       pageUrl: pageUrl || location.href,
       idPrefix,
-      fileLabel,
+      fileLabel: context.fileLabel,
       fileIndex,
-      author,
-    }),
-  );
+      author: context.author,
+    });
+  const nodes = $derived(render());
 </script>
 
 {#if mode === "inline"}<span

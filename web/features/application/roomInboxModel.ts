@@ -1,6 +1,10 @@
 import type { Room } from "../../../shared/room";
 import type { InboxResult } from "../../../shared/schemas";
-import type { Wait, InboxMention, InboxTask } from "../../app/types";
+import type { Wait } from "../../app/types";
+/** A @mention held back for the digest (not an ask that became a wait): shown in the inbox so it isn't missed. */
+type InboxMention = InboxResult["mentions"][number];
+/** One of the person's open tasks (todo/doing/review) across rooms. */
+type InboxTask = InboxResult["tasks"][number];
 export type RoomInboxMessage = {
   /** reply = an answer to what you sent from the Home's ask box (wait r<msg>), or a thread's news (u<thread>). */
   kind: "ask" | "claude" | "mention" | "reply";

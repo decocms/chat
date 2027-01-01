@@ -32,7 +32,7 @@ export function keepInApp(state: unknown): Record<string, unknown> | null {
 }
 
 /** True when the entry before this one is a page of this app. */
-export const canGoBack = (state: unknown) => fields(state)[MARK] === true;
+const canGoBack = (state: unknown) => fields(state)[MARK] === true;
 
 /** The top bar's back: pop the history when the page before is in the app, else go to `fallback` (the parent
  *  route: the room's threads list, the Home). */

@@ -1,28 +1,10 @@
-<script lang="ts">
+<script lang="ts" module>
   import type { Snippet } from "svelte";
   import type { HTMLAnchorAttributes, HTMLAttributes } from "svelte/elements";
-  import {
-    listRowLeadVariants,
-    listRowVariants,
-    type ListRowVariants,
-  } from "./list-row";
-  import { cn } from "./cn";
+  import type { ListRowVariants } from "./list-row";
 
   /** One thing in a list: lead, title over meta, and an optional trailing action. `asChild` became `href` for a link and the `child` snippet for any other element. */
-  let {
-    lead,
-    title,
-    meta,
-    trailing,
-    variant,
-    interactive,
-    selected,
-    href,
-    class: className,
-    ref = $bindable(null),
-    child,
-    ...rest
-  }: ListRowVariants &
+  type ListRowProps = ListRowVariants &
     Omit<
       HTMLAttributes<HTMLElement>,
       "style" | "class" | "children" | "title"
@@ -40,39 +22,47 @@
       ref?: HTMLElement | null;
       /** Render as your own element: spread `props` on it and render `content` inside. */
       child?: Snippet<[{ props: Record<string, unknown>; content: Snippet }]>;
-    } = $props();
+    };
+</script>
 
-  const isLink = $derived(href !== undefined && href !== null);
-  const attributes = $derived({
+<script lang="ts">
+  import { listRowClass, listRowLook } from "./list-row";
+
+  let {
+    lead,
+    title,
+    meta,
+    trailing,
+    variant,
+    interactive,
+    selected,
+    href,
+    class: className,
+    ref = $bindable(null),
+    child,
+    ...rest
+  }: ListRowProps = $props();
+
+  const opens = () => interactive ?? (Boolean(child) || href != null);
+  const attributes = () => ({
     "data-slot": "list-row",
     "aria-current": selected || undefined,
     ...rest,
-    class: cn(
-      listRowVariants({
-        variant,
-        interactive: interactive ?? (Boolean(child) || isLink),
-      }),
-      className,
-    ),
+    class: listRowClass(variant, opens(), className),
   });
 </script>
 
 {#snippet content()}
+  {@const look = listRowLook(variant)}
   {#if lead}
-    <span class={listRowLeadVariants({ variant })}>{@render lead()}</span>
+    <span class={look.lead}>{@render lead()}</span>
   {/if}
   <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-    <span class={cn("truncate text-sm", variant === "divided" && "font-medium")}
+    <span class={look.title}
       >{#if typeof title === "string"}{title}{:else}{@render title()}{/if}</span
     >
     {#if meta}
-      <span
-        class={cn(
-          "truncate text-xs",
-          variant === "divided"
-            ? "text-muted-foreground"
-            : "text-subtle-foreground",
-        )}
+      <span class={look.meta}
         >{#if typeof meta === "string"}{meta}{:else}{@render meta()}{/if}</span
       >
     {/if}
@@ -81,9 +71,9 @@
 {/snippet}
 
 {#if child}
-  {@render child({ props: attributes, content })}
-{:else if isLink}
-  <a bind:this={ref} {href} {...attributes}>{@render content()}</a>
+  {@render child({ props: attributes(), content })}
+{:else if href != null}
+  <a bind:this={ref} {href} {...attributes()}>{@render content()}</a>
 {:else}
-  <div bind:this={ref} {...attributes}>{@render content()}</div>
+  <div bind:this={ref} {...attributes()}>{@render content()}</div>
 {/if}
