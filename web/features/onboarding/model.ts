@@ -38,7 +38,7 @@ export function nextStep(
 /** Why an @ can't be yours. `reserved`: deco.chat's own words and the agents' names (shared/mention.ts). */
 export type HandleNote = "invalid" | "taken" | "reserved";
 /** Lowercase without the accents (the server's NFD and dropping U+0300–U+036F). */
-export const plain = (text: string) =>
+const plain = (text: string) =>
   text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 /** What the server makes of what you typed: trimmed, no leading @, lowercase, no accents. */
 export const normalizeHandle = (typed: string) =>
@@ -74,12 +74,17 @@ export function matchingRooms(
     return words.every((word) => title.includes(word));
   });
 }
+/** The field of a new room: always without company rooms, after "Criar uma sala" with them. */
+export const roomFieldOpen = (view: {
+  rooms: readonly OrgRoom[] | null;
+  creating: boolean;
+}) => view.rooms !== null && (!view.rooms.length || view.creating);
 /** More rooms than this get a search field. */
 export const ROOM_SEARCH_FROM = 7;
 
 // ---- the tour ----
 
-export type TourStop = {
+type TourStop = {
   id: string;
   /** Where the area is on the page (the first that is on screen). */
   selectors: readonly string[];
@@ -141,6 +146,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     body: "Aqui ficam o guia do deco.chat e este tour, se quiser ver de novo.",
   },
 ];
+export const tourStop = (at: number) => TOUR_STOPS[at];
 /** The tour's next stop from `at` (`on[i]`: stop i is on screen); null = the tour ends. */
 export function tourNext(at: number, on: readonly boolean[]): number | null {
   for (let i = at + 1; i < on.length; i++) if (on[i]) return i;
