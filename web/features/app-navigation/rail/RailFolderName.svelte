@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import Icon from "../../../lib/studio/Icon.svelte";
   import InputGroup from "../../../lib/studio/InputGroup.svelte";
   import InputGroupAddon from "../../../lib/studio/InputGroupAddon.svelte";
@@ -25,9 +26,11 @@
     onclosed: () => void;
   } = $props();
   const t = $derived(createApplicationCopy(props.lang));
-  // Each opening starts from the name it has (a folder just made: empty, its first room's name as the hint). A folder
-  // just made does not read `folder` here: it arrives with /api/me while you type, and would empty the field.
-  let typed = $derived(props.naming.made ? "" : (props.folder.name ?? ""));
+  // Each opening starts from the name it has (a folder just made: empty, its first room's name as the hint). Read once:
+  // the rail makes a new `folder` at each event of the open room, and that must not touch the text you type.
+  let typed = $state.raw(
+    untrack(() => (props.naming.made ? "" : (props.folder.name ?? ""))),
+  );
   let field = $state.raw<HTMLInputElement | null>(null);
   const save = () => props.onname?.(typed);
   const closed = (open: boolean) => {
