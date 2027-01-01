@@ -1,11 +1,10 @@
-import { get } from "svelte/store";
 import type { PersonalSession } from "../home/personal";
 export type LogoutIdentity = { email: string; revision: number };
 export function personalLogoutIdentity(
   personal: PersonalSession | null,
 ): LogoutIdentity | null {
   if (!personal) return null;
-  const value = get(personal.state);
+  const value = personal.state.peek();
   return value.me
     ? { email: value.me.email, revision: value.identityRevision }
     : null;

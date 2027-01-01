@@ -29,7 +29,7 @@
     personal: { facts },
   } = $derived(props.controller);
   const id = $derived(props.entry.folder.id);
-  const open = $derived($openFolders.has(id));
+  const open = $derived(openFolders.current.has(id));
   const naming = () => ($nav.folderName?.id === id ? $nav.folderName : null);
   const toggle = () => props.controller.toggleFolder(id);
   const openMenu = (trigger: HTMLElement, point?: MenuPoint) =>
@@ -47,7 +47,7 @@
   {open}
   lang={props.lang}
   named={props.named}
-  facts={$facts}
+  facts={facts.current}
   selected={props.selected}
   target={props.target}
   ontoggle={toggle}

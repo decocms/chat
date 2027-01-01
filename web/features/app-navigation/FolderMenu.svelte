@@ -28,7 +28,7 @@
     state: nav,
   } = $derived(controller);
   const anchor = $derived($nav.folderMenu);
-  const open = $derived(folderById($personal.me, anchor?.id, lang));
+  const open = $derived(folderById(personal.current.me, anchor?.id, lang));
   offerUndo(() => ({
     gone: $nav.folderGone,
     lang,

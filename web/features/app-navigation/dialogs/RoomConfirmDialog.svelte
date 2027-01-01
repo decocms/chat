@@ -20,10 +20,12 @@
     state: nav,
   } = $derived(props.controller);
   const room = $derived(
-    $personal.me?.books.find((room) => room.id === $nav[`${props.kind}Id`]),
+    personal.current.me?.books.find(
+      (room) => room.id === $nav[`${props.kind}Id`],
+    ),
   );
   const words = $derived(
-    confirmWords(props.kind, room, $personal.me, props.lang),
+    confirmWords(props.kind, room, personal.current.me, props.lang),
   );
   const key = () => `${props.kind}:${room?.id}`;
   const pending = () => !!$mutations.pending[key()];
