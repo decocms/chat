@@ -22,7 +22,7 @@
     personal: { state: personal, facts },
     state: nav,
   } = $derived(controller);
-  const { me, now } = $derived($personal);
+  const { me, now } = $derived(personal.current);
   /** The list of every room is open. */
   let switcher = $state(false);
   const openSwitcher = () => {
@@ -57,7 +57,7 @@
     bind:open={switcher}
     rooms={roomsOnly(me.books)}
     dms={switcherDms(me)}
-    facts={$facts}
+    facts={facts.current}
     {now}
     current={$nav.roomId}
     {lang}
