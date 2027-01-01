@@ -13,6 +13,7 @@ import {
   type ApplicationLanguage,
 } from "../../application/copy";
 import { welcomeText } from "../copy";
+import { DM_ROOM } from "./dmSend";
 
 const roomWith = (
   me: MeData,
@@ -40,7 +41,7 @@ export const dmRoom = (
 ) =>
   roomWith(
     me,
-    me.books.find((b) => isChatChannelId(b.id))?.id ?? `ch${"0".repeat(20)}`,
+    me.books.find((b) => isChatChannelId(b.id))?.id ?? DM_ROOM,
     welcomeText(lang, "guide"),
     messages,
   );
