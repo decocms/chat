@@ -69,10 +69,13 @@ export default [
       await t.step("choose an AI", async () => {
         await t.press(see(t, "[data-welcome-agent=claude]"));
         await see(t, "[data-prompt-copy]").waitFor();
+        // The conversation scrolls to it. A tap on a button that moves does nothing.
+        await t.page.waitForTimeout(1500);
       });
-      await t.step("copy the prompt", () =>
-        t.press(see(t, "[data-prompt-copy]")),
-      );
+      await t.step("copy the prompt", async () => {
+        await t.press(see(t, "[data-prompt-copy]"));
+        await button(t, /^(Copiado|Copied)$/).waitFor();
+      });
       await t.step("connect later", async () => {
         await t.press(see(t, "[data-welcome-later]"));
         await see(t, "[data-welcome-org]").waitFor();

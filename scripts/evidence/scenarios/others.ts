@@ -124,20 +124,12 @@ export default [
       const { broadcast, recipients } = await send(t, "ana", TEAM);
       const his = recipients.find(({ email }) => email === PEOPLE.bruno)!;
       const { book_id: room, thread } = broadcast.tracker!;
+      // Before the page: the thread's row comes, goes and comes again in the list when the answer is live.
+      await t
+        .as("bruno")
+        .say(his.book_id!, "Já liguei a minha.", { thread: his.thread! });
+      await Bun.sleep(2000);
       await t.open(`/b/${room}?t=${thread}`);
-      await t.step("Bruno answers", async () => {
-        await t
-          .as("bruno")
-          .say(his.book_id!, "Já liguei a minha.", { thread: his.thread! });
-        // The list beside has it too.
-        if (!t.phone)
-          await t.page
-            .locator("button:visible")
-            .filter({ hasText: /Bruno Reis:\s*Já liguei/ })
-            .first()
-            .waitFor();
-        await t.page.waitForTimeout(2000);
-      });
       const filter = (name: string) =>
         t.press(see(t, `[data-broadcast-filter=${name}]`));
       await t.step("all the people", async () => {

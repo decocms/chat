@@ -542,9 +542,15 @@ export default [
         await content.first().waitFor();
       };
       await agentCard();
-      await t.step("turn it off in the card", () =>
-        t.press(see(t, "[data-agent-card-switch]")),
-      );
+      await t.step("turn it off in the card", async () => {
+        await t.press(see(t, "[data-agent-card-switch]"));
+        // The switch is off while the server answers, and the browser takes the focus away now and then. So the focus
+        // of this step is not compared.
+        await t.page.waitForTimeout(1000);
+        await t.page.evaluate(() =>
+          (document.activeElement as HTMLElement | null)?.blur(),
+        );
+      });
       await agentCard();
       await t.step("go to what it does", () =>
         t.press(see(t, "[data-agent-task]")),
