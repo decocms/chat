@@ -94,8 +94,14 @@ export default [
           await t.press(see(t, "[data-sheet-forward]"));
         } else {
           await last().hover();
-          await last().locator("[data-more-actions]").click();
-          await see(t, "[data-message-menu] [data-forward]").click();
+          const direct = last().locator(
+            "[data-message-toolbar] [data-forward]",
+          );
+          if (await direct.count()) await direct.first().click();
+          else {
+            await last().locator("[data-more-actions]").click();
+            await see(t, "[data-message-menu] [data-forward]").click();
+          }
         }
         await see(t, bar).waitFor();
       };

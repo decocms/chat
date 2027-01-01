@@ -153,6 +153,8 @@ export function normalizer(world: World) {
           "{id}",
         )
         .replace(/\b(?:dm|si|g_)?(?=[0-9a-f]*\d)[0-9a-f]{8,40}\b/g, "{id}")
+        // An app's document claims its frame with a new number each time (web/app-document/host.ts).
+        .replace(/\bnonce=[0-9a-f]{64}\b/g, "nonce={nonce}")
         .replace(/\b1[89]\d{11}\b/g, "{time}")
         .replace(/\/assets\/[\w.-]+/g, "/assets/{file}")
         .replace(/:\d+:\d+(?=\D|$)/g, "")
