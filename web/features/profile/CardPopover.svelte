@@ -59,7 +59,8 @@
     side?: "bottom" | "right";
     /** For a box (an avatar): `inline-flex` keeps it the avatar's size. A name or a chip passes none. */
     class?: string;
-    children: Snippet;
+    /** What opens the card; none when the control only lies over its row (the agents' rows). */
+    children?: Snippet;
   } = $props();
   const language = $derived<ProfileLang>(
     lang ??
@@ -113,7 +114,7 @@
   onclick={toggle}
   onkeydown={(event) => {
     if (event.key === "Enter" || event.key === " ") toggle(event);
-  }}>{@render children()}</span
+  }}>{@render children?.()}</span
 ><!-- No space here: in a sentence it would show after a mention ("@ana ,"). -->{#if phone.current}<Drawer
     bind:open
   >

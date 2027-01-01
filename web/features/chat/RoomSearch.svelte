@@ -239,7 +239,7 @@
 
 {#snippet marked(
   text: string,
-)}{#each parts(text, filter.text) as piece}{#if piece.hit}<mark
+)}{#each parts(text, filter.text) as piece, at (at)}{#if piece.hit}<mark
         class="rounded-sm bg-brand/30 px-px text-inherit">{piece.text}</mark
       >{:else}{piece.text}{/if}{/each}{/snippet}
 

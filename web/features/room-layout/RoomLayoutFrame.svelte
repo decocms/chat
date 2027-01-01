@@ -434,7 +434,7 @@
       bind:this={peek}
       inert={props.overlayOpen || ($view.mobile && $view.sheet === "side")}
       data-room-peek
-      class={"hidden"}
+      class="hidden"
     >
       {@render props.peek()}
     </div>

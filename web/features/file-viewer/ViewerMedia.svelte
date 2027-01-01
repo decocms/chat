@@ -105,7 +105,7 @@
 </script>
 
 {#if zooming && zoom}
-  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events: the title bar has the zoom buttons and the keys (+ − 0) -->
+  <!-- svelte-ignore a11y_no_static_element_interactions (the title bar has the zoom buttons and the keys + − 0) -->
   <div
     bind:this={stage}
     data-image-stage

@@ -89,7 +89,7 @@
         class="-mx-3 flex gap-1.5 overflow-x-auto px-3 [scrollbar-width:none]"
         aria-label={vb.t("Arquivos")}
       >
-        {#each fileKinds.filter(([kind]) => view.counts[kind]) as [kind, label]}
+        {#each fileKinds.filter(([kind]) => view.counts[kind]) as [kind, label] (kind)}
           <button
             type="button"
             data-fkind={kind}
@@ -129,7 +129,7 @@
         /><b class="truncate font-medium">{view.dir}/</b>
       </div>{/if}
     {#if view.folders.length}<div class="flex flex-wrap gap-1.5">
-        {#each view.folders as [name, count]}<button
+        {#each view.folders as [name, count] (name)}<button
             type="button"
             data-fdir={view.prefix + name}
             class="inline-flex h-9 min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 font-sans text-sm transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"

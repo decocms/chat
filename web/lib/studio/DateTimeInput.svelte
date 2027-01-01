@@ -140,11 +140,14 @@
     event: Event & { currentTarget: HTMLInputElement },
   ) {
     const [hours, minutes] = event.currentTarget.value.split(":").map(Number);
-    const date = expressionToDate(value).date ?? new Date();
-    date.setHours(hours || 0);
-    date.setMinutes(minutes || 0);
-    date.setSeconds(0);
-    date.setMilliseconds(0);
+    const day = expressionToDate(value).date ?? new Date();
+    const date = new Date(
+      day.getFullYear(),
+      day.getMonth(),
+      day.getDate(),
+      hours || 0,
+      minutes || 0,
+    );
     inputValue = formatDisplayDate(date);
     commit(date.toISOString());
   }
