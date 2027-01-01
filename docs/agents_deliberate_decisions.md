@@ -10873,3 +10873,13 @@ an image somewhere else.
 - Risk: low. A test that compiles `.svelte.ts` files another way must do it in its own process.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-01 · fix/card-inline-chart-data · A stored chart is valid input for the card check
+
+- Agent: claude-opus-5-6
+- Context: The web showed "Sem dados" in a chart with `data` in the message. The server stores the checked card, and the web runs the same check on it again. The request does not say where to fix it.
+- Decision: The check (`shared/card.ts` `cardOf`) also reads its own output for `LineChart`, `AreaChart`, `BarChart` and `Sparkline`. The limits are the same. A test reads a stored card again for each component.
+- Other options: No check in the web for a stored card (the web then trusts old rows of the database). The given props in the stored card too (larger messages, and the cards that are already stored stay empty).
+- Risk: low. The stored form does not change, so the apps see the same cards.
+- Undo: Revert the pull request.
+- Status: open
