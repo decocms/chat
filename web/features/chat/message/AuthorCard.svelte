@@ -24,14 +24,17 @@
   // By the message only: an open card asks for its agent's state again when this object is new.
   const agentOf = () => cardAgent(message);
   const agent = $derived.by(agentOf);
+  const roomId = $derived(room.id);
+  const botOf = () => cardBot(roomId, message, vb);
+  const bot = $derived.by(botOf);
   function botInfo() {
-    const bot = channelBotId(message.author),
-      { id } = room;
-    return bot
+    const made = channelBotId(message.author),
+      id = roomId;
+    return made
       ? async () => {
           const { createBotsApi } = await import("../../hooks/botsApi");
           const { botInfoOf } = await import("../../profile/botInfo");
-          return botInfoOf(await createBotsApi(id).list(), bot);
+          return botInfoOf(await createBotsApi(id).list(), made);
         }
       : null;
   }
@@ -44,8 +47,8 @@
     {children}
   />{:else if isBot(message)}<CardPopover
     email={message.author}
-    agent={cardBot(room.id, message, vb)}
-    picture={botAvatarUrl(room.id, message)}
+    agent={bot}
+    picture={botAvatarUrl(roomId, message)}
     botInfo={botInfo()}
     lang={cardLang(vb)}
     {label}
