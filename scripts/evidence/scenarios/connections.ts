@@ -220,7 +220,9 @@ export default [
         dialog = "[data-bot-dialog]",
         gone = (selector: string) =>
           t.page.locator(`${selector}:visible`).waitFor({ state: "hidden" }),
-        alert = (where: string) => see(t, `${where} [role=alert]`).waitFor(),
+        // The note about privacy is an alert too, and it is always there.
+        problem = "[role=alert]:not([data-bot-privacy])",
+        alert = (where: string) => see(t, `${where} ${problem}`).waitFor(),
         submit = () => t.press(see(t, "[data-bot-submit]")),
         confirm = () =>
           t.press(
@@ -351,7 +353,7 @@ export default [
       await t.step("you have no other bot", async () => {
         await t.press(see(t, "[data-bot-mode-new]"));
         await t.press(see(t, "[data-bot-mode-existing]"));
-        await gone(`${dialog} [role=alert]`);
+        await gone(`${dialog} ${problem}`);
         await see(t, "[data-bot-none]").waitFor();
       });
       await mine(
