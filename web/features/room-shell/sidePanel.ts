@@ -21,7 +21,7 @@ const PANEL_PANES = [
 ] as const satisfies readonly DocumentPane[];
 
 /** Equipe: opening a pane from the card opens Equipe too, as the second chip (Valls, mock 4-doc-aberto). */
-export const TEAM_PANE = "people" satisfies DocumentPane;
+const TEAM_PANE = "people" satisfies DocumentPane;
 
 /** What the top bar draws for the open panel: its chips, the "+" items, and what they do. */
 export type SidePanelBar = {
@@ -201,9 +201,9 @@ export function launcherTint(pane: DocumentPane): string {
 }
 
 /** A tab's narrowest width and the gap between tabs (px): `min-w-20` and `gap-1` in `SidePanelHeader`. */
-export const TAB_MIN_WIDTH = 80;
+const TAB_MIN_WIDTH = 80;
 /** The width counted for the open tab (px), which does not shrink (Valls, msg 398): a short name and its ×. */
-export const ACTIVE_TAB_MIN_WIDTH = 112;
+const ACTIVE_TAB_MIN_WIDTH = 112;
 const TAB_GAP = 4;
 /** "+" and the overflow's ⌄: `size-8` icon buttons. */
 const ROW_BUTTON = 32;

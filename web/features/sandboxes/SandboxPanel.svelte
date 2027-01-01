@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import Heading from "../../lib/ui/Heading.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
@@ -23,10 +22,8 @@
     terminal: TerminalSession;
     lang?: SandboxLocale;
   } = $props();
-  const ownerState = untrack(() => owner.state),
-    credentialState = untrack(() => credentials.state);
-  const view = $derived($ownerState);
-  const saved = $derived($credentialState);
+  const view = $derived(owner.state.current);
+  const saved = $derived(credentials.state.current);
   const text = (key: SandboxCopyKey) => sandboxText(lang, key);
   const waits = (phase: string) => ["pending", "unconfirmed"].includes(phase);
   const busy = $derived(

@@ -1,5 +1,5 @@
 import { agentIdentityRead } from "../agents/authority";
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import type {
   CreateSandboxResult,
   SandboxesResult,
@@ -77,7 +77,7 @@ export function createSandboxSession(
   } = {},
 ) {
   const clock = options.clock ?? agentClock,
-    state = writable<SandboxState>(blank()),
+    state = createCell<SandboxState>(blank()),
     reader = createAgentLease(clock),
     writer = createAgentLease(clock);
   let active = true,
@@ -127,7 +127,7 @@ export function createSandboxSession(
     }));
   }
   function settle() {
-    const data = get(state).data,
+    const data = state.peek().data,
       op = pending;
     if (!data || !op) return;
     if (op.kind === "create") {
@@ -171,7 +171,7 @@ export function createSandboxSession(
   function schedule() {
     clearTimer(poll);
     poll = null;
-    const data = get(state).data;
+    const data = state.peek().data;
     if (
       active &&
       allowed &&
@@ -246,7 +246,7 @@ export function createSandboxSession(
     return job;
   }
   async function run(kind: Operation["kind"], id: string, input: string) {
-    const data = get(state).data;
+    const data = state.peek().data;
     if (
       !active ||
       !allowed ||
@@ -257,7 +257,7 @@ export function createSandboxSession(
       !data ||
       credentials.account !== account ||
       !credentials.current() ||
-      ["pending", "unconfirmed"].includes(get(credentials.state).phase)
+      ["pending", "unconfirmed"].includes(credentials.state.peek().phase)
     )
       return;
     if (kind !== "create" && !data.sandboxes.some((card) => card.id === id))
@@ -412,22 +412,22 @@ export function createSandboxSession(
       return run("create", "", name);
     },
     power(id: string, action: "start" | "pause", expected: string) {
-      const card = get(state).data?.sandboxes.find((item) => item.id === id);
+      const card = state.peek().data?.sandboxes.find((item) => item.id === id);
       if (!card || sandboxIdentity(card) !== expected) return Promise.resolve();
       return run(action, id, "");
     },
     setup(id: string, expected: string) {
-      const card = get(state).data?.sandboxes.find((item) => item.id === id);
+      const card = state.peek().data?.sandboxes.find((item) => item.id === id);
       if (!card || sandboxIdentity(card) !== expected) return Promise.resolve();
       return run("setup", id, "");
     },
     remove(id: string, expected: string) {
-      const card = get(state).data?.sandboxes.find((item) => item.id === id);
+      const card = state.peek().data?.sandboxes.find((item) => item.id === id);
       if (!card || sandboxIdentity(card) !== expected) return Promise.resolve();
       return run("remove", id, "");
     },
     review() {
-      if (!active || get(state).phase !== "unconfirmed") return;
+      if (!active || state.peek().phase !== "unconfirmed") return;
       sequence++;
       pending = null;
       clearWait();

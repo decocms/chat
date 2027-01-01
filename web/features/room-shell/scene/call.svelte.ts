@@ -148,7 +148,7 @@ export class RoomCall {
       const { hub, call } = this.#room;
       if (!hub.isLive(call)) call.setPeers(peers, me);
       // The room's recorder is not a person: its page joins by itself, to record (joinsByItself).
-      if (me && joinsByItself(me, peers, this.#call.view)) call.join(true);
+      if (me && joinsByItself(me, peers, call.state.peek())) call.join(true);
     });
   }
   /** Joining opens the stage; leaving closes it. A view that opens on a call already on (I came back from another

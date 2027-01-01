@@ -24,7 +24,7 @@
 </script>
 
 <RoomSearchField
-  value={searchOf($roomSearch, header.room.id)}
+  value={searchOf(roomSearch.current, header.room.id)}
   onchange={search}
   members={header.room.members}
   me={header.room.me}

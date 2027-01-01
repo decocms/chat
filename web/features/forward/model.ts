@@ -14,7 +14,7 @@ export function forwardable(message: ChatMessage): boolean {
 
 /** The messages picked in selection mode, in the order of the thread, and the last one clicked (Shift+click starts
  *  its range there). */
-export type ForwardPick = Readonly<{
+type ForwardPick = Readonly<{
   ids: readonly number[];
   anchor: number | null;
 }>;
@@ -52,7 +52,7 @@ export function pickMessage(
 }
 
 /** One forwarded message: who wrote it, when, its text and the names of its files. */
-export type ForwardItem = Readonly<{
+type ForwardItem = Readonly<{
   who: string;
   when: string;
   text: string;
