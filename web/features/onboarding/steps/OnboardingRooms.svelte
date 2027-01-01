@@ -57,7 +57,12 @@
     >{lead()}</DialogDescription
   >
 </DialogHeader>
-{#if hasOrg}<OnboardingCompany {owner} {view} {lang} />{/if}
+{#if view.rooms?.length}<OnboardingCompany
+    {owner}
+    {view}
+    rooms={view.rooms}
+    {lang}
+  />{/if}
 {#if field}<OnboardingNewRoom
     {owner}
     labelled={hasOrg}

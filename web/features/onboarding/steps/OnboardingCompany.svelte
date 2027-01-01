@@ -8,13 +8,17 @@
   let {
     owner,
     view,
+    rooms,
     lang,
-  }: { owner: OnboardingSession; view: OnboardingState; lang: "pt" | "en" } =
-    $props();
+  }: {
+    owner: OnboardingSession;
+    view: OnboardingState;
+    rooms: NonNullable<OnboardingState["rooms"]>;
+    lang: "pt" | "en";
+  } = $props();
   const t = $derived(createApplicationCopy(lang));
-  const find = () => matchingRooms(view.rooms ?? [], view.search);
-  const shown = $derived(find());
-  const many = () => (view.rooms?.length ?? 0) >= ROOM_SEARCH_FROM;
+  const shown = $derived(matchingRooms(rooms, view.search));
+  const many = () => rooms.length >= ROOM_SEARCH_FROM;
   const noneText = () =>
     t("Nenhuma sala com “{q}”.", { q: view.search.trim() });
   const search = (event: Event & { currentTarget: HTMLInputElement }) =>
