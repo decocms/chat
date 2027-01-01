@@ -732,6 +732,125 @@ export default [
     },
   }),
   scenario({
+    name: "pin a link",
+    only: "desktop",
+    covers: ["features/pins", "features/room-sidebar"],
+    async run(t) {
+      await t.open(`/b/${t.world.site}`);
+      await t.step("the form", () => t.press(see(t, "[data-pin-add]")));
+      await t.step("not an address", async () => {
+        await see(t, '[data-pin-form] [name="url"]').fill("não é um link");
+        await t.page.keyboard.press("Enter");
+      });
+      await t.step("write the link", async () => {
+        await see(t, '[data-pin-form] [name="url"]').fill(
+          "https://painel.example.test/vendas",
+        );
+        await see(t, '[data-pin-form] [name="title"]').fill("Painel de vendas");
+      });
+      const pin = t.page
+        .locator("[data-pin-id]:visible")
+        .filter({ hasText: "Painel de vendas" })
+        .first();
+      await t.step("pin it", async () => {
+        await t.page.keyboard.press("Enter");
+        await pin.waitFor();
+      });
+      await t.step("its menu", async () => {
+        await pin.click({ button: "right" });
+        await see(t, "[data-pin-menu]").waitFor();
+      });
+      await t.step("take it out", async () => {
+        await t.press(see(t, "[data-pin-unpin]"));
+        await pin.waitFor({ state: "hidden" });
+      });
+    },
+  }),
+  scenario({
+    name: "change a room",
+    only: "desktop",
+    covers: [
+      "features/app-navigation",
+      "features/rooms",
+      "features/room-shell",
+    ],
+    async run(t) {
+      await t.open(`/b/${t.world.site}`);
+      const menu = async () => {
+        await see(
+          t,
+          `[data-view="room-navigation"] [data-room-id="${t.world.site}"]`,
+        ).click({ button: "right" });
+        await see(t, "[data-room-menu]").waitFor();
+      };
+      await t.step("the room's menu", menu);
+      await t.step("make it a favorite", () =>
+        t.press(see(t, "[data-room-menu-favorite]")),
+      );
+      await menu();
+      await t.step("edit the room", async () => {
+        await t.press(see(t, "[data-room-menu-edit]"));
+        await see(t, "#room-name").waitFor();
+      });
+      await t.step("another name", async () => {
+        await see(t, "#room-name").fill("Site da primavera");
+        await t.page.keyboard.press("Enter");
+        await t.page.locator("#room-name").waitFor({ state: "hidden" });
+      });
+      await menu();
+      await t.step("ask to archive", async () => {
+        await t.press(see(t, "[data-room-menu-archive]"));
+        await see(t, "[data-room-archive]").waitFor();
+      });
+      await t.step("archive", async () => {
+        await t.press(see(t, "[data-room-archive] button >> nth=1"));
+        await t.page
+          .locator("[data-room-archive]")
+          .waitFor({ state: "hidden" });
+      });
+      await t.open(`/b/${t.world.site}`, "the archived room");
+      await t.step("restore it", async () => {
+        await t.press(see(t, "[data-room-archived] button"));
+        await t.page
+          .locator("[data-room-archived]")
+          .waitFor({ state: "hidden" });
+      });
+    },
+  }),
+  scenario({
+    name: "remove a person",
+    covers: ["features/people"],
+    async run(t) {
+      await t.open(`/b/${t.world.site}`);
+      await t.step("the people", async () => {
+        await openPane(t, "people");
+        await see(t, "[data-pane-people]").waitFor();
+      });
+      const email = "clara@example.test";
+      await t.step("ask to remove", async () => {
+        const menu = t.page.locator(`[data-person-menu="${email}"]:visible`);
+        if (await menu.count()) await t.press(menu.first());
+        else
+          await see(t, "[data-pane-people]")
+            .getByText("Clara Nunes", { exact: true })
+            .first()
+            .hover();
+        await t.press(see(t, `[data-remove="${email}"]`));
+        await see(t, '[role="alertdialog"]').waitFor();
+      });
+      await t.step("remove", async () => {
+        await t.press(
+          see(t, '[role="alertdialog"]').getByRole("button", {
+            name: /^(Remover|Remove)/,
+          }),
+        );
+        await t.page
+          .locator('[role="alertdialog"]:visible')
+          .waitFor({ state: "hidden" });
+      });
+    },
+  }),
+  scenario({
     name: "settings",
     covers: [
       "features/account",
