@@ -1,7 +1,15 @@
 import type { Driver } from "../driver";
 import { NOW } from "../seed";
 import { ORIGIN } from "../server";
-import { arrives, field, message, openPane, scenario, see } from "./tools";
+import {
+  arrives,
+  field,
+  message,
+  openPane,
+  pressPane,
+  scenario,
+  see,
+} from "./tools";
 
 type Row = Record<string, unknown>;
 /** Changes the room's agents answer, as only a runner on a real computer can. Your agents get `more`. `context` is how
@@ -238,9 +246,10 @@ export default [
       await t.step("the map, to the files", openMap);
       await t.step("the files", () => place("files"));
       await t.step("the map, to another room", openMap);
-      await t.step("another room", () =>
-        tap(`[data-phone-map-room="${t.world.shop}"]`),
-      );
+      await t.step("another room", async () => {
+        await tap(`[data-phone-map-room="${t.world.shop}"]`);
+        await t.page.locator("[data-inbox-empty]").first().waitFor();
+      });
       await t.open(`/b/${t.world.dm}`, "a DM");
       await t.step("the map of a DM", openMap);
     },
@@ -289,7 +298,7 @@ export default [
     async run(t) {
       await t.open(`/b/${t.world.site}`);
       for (const pane of ["people", "files", "doc", "apps", "reminders"])
-        await t.step(`open ${pane}`, () => openPane(t, pane));
+        await t.step(`open ${pane}`, () => pressPane(t, pane));
       await t.step("close the panel", () =>
         see(t, "[data-side-panel-close]").click(),
       );
@@ -542,7 +551,11 @@ export default [
       );
       await t.open(`/b/${site}`, "the room");
       await t.step("a person's card", async () => {
-        await t.press(card('="clara@example.test"'));
+        // It is far up: a tap while the chat still scrolls to it would stop the scroll and open nothing.
+        const face = card('="clara@example.test"');
+        await face.scrollIntoViewIfNeeded();
+        await t.page.waitForTimeout(500);
+        await t.press(face);
         await content.first().waitFor();
       });
       await t.step("write to the person", () =>
@@ -823,6 +836,8 @@ export default [
         await t.page
           .locator("[data-room-archive]")
           .waitFor({ state: "hidden" });
+        // The dialog was over a message, which has its own hover bar.
+        await t.page.mouse.move(2, 2);
       });
       await t.open(`/b/${t.world.site}`, "the archived room");
       await t.step("restore it", async () => {

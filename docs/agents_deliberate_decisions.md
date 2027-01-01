@@ -10832,6 +10832,21 @@ an image somewhere else.
 - Undo: Delete `scripts/evidence/`, `evidence.yml` and the `evidence_*` inputs of `ci.yml`.
 - Status: open
 
+### 2026-12-31 · fix/svelte-doctor-pilot · A state cell for sessions, and `cn` in its own file
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor` 0.4.4 and to mute none. This pilot does two folders, `reminders` and `profile`. The request does not choose the shape of the code.
+- Decision:
+  - `createCell` (`web/lib/cell.svelte.ts`) holds the state of a session in place of a Svelte store. It has `current`, `peek()`, `set` and `update`. It has no `subscribe`: a session that other code subscribes to keeps its store until its own change.
+  - The sessions stay plain `.ts` files and only the cell is a `.svelte.ts` file. ESLint's `prefer-svelte-reactivity` flags each `Map` and `Set` in a `.svelte.ts` file.
+  - `cn` is in `web/lib/studio/cn.ts`. `web/lib/studio/utils.ts` only exports it again, until the other folders import the new file. Then delete `utils.ts`.
+  - `AgentCard`, `CardPopover`, `AgentUsage` and `RemindersPanel` are now small components in the same folder. Their pure helpers are in `.ts` files.
+  - The button that opens a reminder takes its name from its label with `aria-labelledby`. The name is the same as before.
+- Other options: Write runes in each session (ESLint flags its maps). Hide the store behind a new export (the same store with a new name). Rename `cn` in all the files now (about 290 files, in conflict with the open work).
+- Risk: low. A read of `current` in an effect makes the effect run again, and `get(store)` did not. Use `peek()` there.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-31 · ci/svelte-lint · How the Svelte linter's findings were fixed
 
 - Agent: claude-opus-5-6
@@ -10845,4 +10860,18 @@ an image somewhere else.
 - Other options: `SvelteMap` and `SvelteSet` at each finding (an effect that reads and writes one runs again, and can loop). The position as the key in every list (it hides the identity of a row). The `typescript-eslint` package (only its parser is necessary). A cache of ESLint in CI (it needs a change of the workflow).
 - Risk: low. A keyed row moves with its data, where before its element stayed and its content changed.
 - Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · ci/bare-rune-check · An ESLint rule for a bare rune name
+
+- Agent: claude-opus-5-6
+- Context: A review found a component that throws a ReferenceError only when it is drawn: `$derived($state)`, where `state` comes from `$derived`. Svelte compiles it, and no check saw it. The request was a check, as a rule of the ESLint setup if possible.
+- Decision:
+  - The rule is in `scripts/bare-rune-rule.ts`, and `eslint.config.js` loads it. It has no new dependency and no new command: `check:svelte-lint` runs it.
+  - It fails on each rune name that is not called, except where Svelte reads the name as a store. Svelte itself refuses most of these, but not an argument of a call.
+  - It uses the same conditions as the compiler for a store. The test also compiles each case, so that the rule and Svelte give the same answer.
+  - A store with the name of a rune that works (`import { state }`, then `$state`) passes.
+- Other options: Compile each component and look for the name in the built code (a second compile of the app, and the line is lost). Forbid each variable with the name of a rune (fails on code that works).
+- Risk: low. A new rune in a later version of Svelte must be added to the list in the rule.
+- Undo: Remove the rule from `eslint.config.js` and its two files.
 - Status: open
