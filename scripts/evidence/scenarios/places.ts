@@ -398,6 +398,82 @@ export default [
       await t.step("open a result", () => t.press(see(t, "[data-search-hit]")));
     },
   }),
+  // Back and Forward with a file open over the Files sheet: the room's own bar, and the one bar of the flag.
+  ...[false, true].map((bar) =>
+    scenario({
+      name: `phone files history${bar ? ", bottom bar" : ""}`,
+      only: "phone",
+      covers: [
+        "features/files",
+        "features/file-viewer",
+        "features/room-layout",
+      ],
+      ...(bar ? { variables: BAR.variables } : {}),
+      async run(t) {
+        const { image, markdown } = t.world.files;
+        const file = (id: string) =>
+          t.press(see(t, `[data-view="files"] [data-file-id="${id}"]`));
+        const shown = async (id: string) => {
+          await see(t, `[data-file-viewer][data-file-id="${id}"]`).waitFor();
+        };
+        const sheet = async () => {
+          await t.page
+            .locator("[data-file-viewer][data-file-id]")
+            .waitFor({ state: "hidden" });
+          await see(t, '[data-view="files"] [data-file-id]').waitFor();
+        };
+        const back = async () => {
+          await t.page.goBack();
+          await sheet();
+        };
+        const forward = async (id: string) => {
+          await t.page.goForward();
+          await shown(id);
+        };
+        const length = () => t.page.evaluate(() => history.length);
+        await t.open(`/b/${t.world.site}`);
+        await t.step("the files", async () => {
+          if (bar) {
+            await barOf(t).openMap();
+            await barOf(t).place("files");
+          } else await openPane(t, "files");
+          await sheet();
+        });
+        await t.step("open the image", async () => {
+          await file(image);
+          await shown(image);
+        });
+        await t.step("close it with its button", async () => {
+          await t.page
+            .getByRole("button", { name: /^(Fechar arquivo|Close file)$/ })
+            .first()
+            .tap();
+          await sheet();
+        });
+        const before = await length();
+        await t.step("Forward opens it again", () => forward(image));
+        await t.step("Back shows the files", back);
+        await t.step("Forward a second time", () => forward(image));
+        await t.step("the history did not grow", async () => {
+          const now = await length();
+          if (now !== before) throw new Error(`${now} entries, not ${before}`);
+        });
+        await t.step("Back again", back);
+        await t.step("open the text", async () => {
+          await file(markdown);
+          await shown(markdown);
+        });
+        await t.step("Escape closes the text", async () => {
+          await t.page.keyboard.press("Escape");
+          await sheet();
+        });
+        await t.step("Forward opens the text", () => forward(markdown));
+        await t.step("Back from the text", back);
+        await t.step("Back leaves the files", () => t.page.goBack());
+        await t.step("Forward after the files", () => t.page.goForward());
+      },
+    }),
+  ),
   scenario({
     name: "files",
     covers: ["features/files", "features/file-viewer"],
