@@ -36,9 +36,9 @@
     t: Translate;
   } = $props();
   const { epic, footBar } = $derived(place);
-  const panes = $derived(footBar ? menuPanes(bar.panes ?? []) : menu);
+  const panes = () => (footBar ? menuPanes(bar.panes ?? []) : menu);
   /** It has the thread's section, or the room's. */
-  const named = $derived(footBar || !!epic);
+  const named = () => footBar || !!epic;
   const show = (pane: DocumentPane) => () => {
     if (bar.current()) bar.onPane?.(pane);
   };
@@ -70,22 +70,22 @@
         header={bar.header}
         list={bar.list}
         {t}
-      /><DropdownMenuSeparator />{/if}{#if named}<PhoneMenuThread
+      /><DropdownMenuSeparator />{/if}{#if named()}<PhoneMenuThread
         main={place.main}
         renamable={place.renamable}
         killable={place.killable}
         {thread}
         {t}
-      />{/if}{#if bar.onstartcall}{#if named}<DropdownMenuSeparator
+      />{/if}{#if bar.onstartcall}{#if named()}<DropdownMenuSeparator
         />{/if}<PhoneMenuCall
         label={callLabel(place, t)}
         onstart={bar.onstartcall}
         onplain={bar.onstartcallplain}
         current={bar.current}
         {t}
-      />{/if}{#if panes.length}{#if named || bar.onstartcall}<DropdownMenuSeparator
+      />{/if}{#if panes().length}{#if named() || bar.onstartcall}<DropdownMenuSeparator
         />{/if}<PhoneMenuSection id="panes"
-        >{#each panes as item (item.pane)}<PhoneMenuPane
+        >{#each panes() as item (item.pane)}<PhoneMenuPane
             {item}
             tinted={footBar}
             open={open === item.pane}

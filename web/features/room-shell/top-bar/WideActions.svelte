@@ -5,6 +5,7 @@
   import { HEADER_ICON_BUTTON, HEADER_PANEL_TOGGLE_CARD } from "../shape";
   import CallButton from "./CallButton.svelte";
   import { WIDE_ICON } from "./look";
+  import type { HeaderPanel } from "./panel";
   import type { HeaderPlace } from "./place.svelte";
   import { pressed } from "./pressed";
   import TabletMenu from "./TabletMenu.svelte";
@@ -16,26 +17,18 @@
     bar,
     place,
     thread,
-    panelShut,
-    togglePanel,
+    panel,
     t,
   }: {
     bar: RoomHeaderProps;
     place: HeaderPlace;
     thread: HeaderThread;
-    /** The panel is shut, and has items. */
-    panelShut: boolean;
-    togglePanel: () => void;
+    panel: HeaderPanel;
     t: Translate;
   } = $props();
   const invite = (event: Event) => {
     if (pressed(event, bar.current))
       bar.oninvite?.(event.currentTarget as HTMLElement);
-  };
-  const openPanel = (event: Event) => {
-    if (!pressed(event, bar.current)) return;
-    if (bar.onopenlist) bar.onopenlist();
-    else togglePanel();
   };
 </script>
 
@@ -63,7 +56,7 @@
       onplain={bar.onstartcallplain}
       current={bar.current}
       {t}
-    />{/if}{#if panelShut}<!-- The panel shut where the card beside the chat does not show (a narrow room, a call beside
+    />{/if}{#if panel.shut}<!-- The panel shut where the card beside the chat does not show (a narrow room, a call beside
        the chat): ◫ opens the panel on its list of items, no menu (Gimenes msg 3032). --><IconButton
       label={t("Painel")}
       tooltipSide="bottom"
@@ -72,6 +65,6 @@
       class={bar.cardOpens
         ? [WIDE_ICON, HEADER_PANEL_TOGGLE_CARD].join(" ")
         : WIDE_ICON}
-      onclick={openPanel}><Icon icon="layout-right" size={18} /></IconButton
+      onclick={panel.open}><Icon icon="layout-right" size={18} /></IconButton
     >{/if}{#if place.renamable}<TabletMenu {thread} {t} />{/if}
 </div>

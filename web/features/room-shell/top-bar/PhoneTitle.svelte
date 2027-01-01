@@ -30,13 +30,12 @@
     lang: "pt" | "en";
     t: Translate;
   } = $props();
-  const room = $derived(place.room.book.title);
+  const room = () => place.room.book.title;
   const subtitle = $derived(phoneSubtitle(place, agentsOnline, t));
   /** A room's thread, with nothing open over it. */
   const inThread = $derived(place.inThread && !sheet.title);
-  const title = $derived(
-    sheet.title ?? (place.soloMain ? CHANNEL_NAME : phoneTitle(place, header)),
-  );
+  const title = () =>
+    sheet.title ?? (place.soloMain ? CHANNEL_NAME : phoneTitle(place, header));
 </script>
 
 <!-- Only the place you are in: a tap on the title opens nothing (Gimenes, df22340d msg 3135). The room's threads are
@@ -58,13 +57,13 @@
     {lang}
     {t}
   /><!-- Left, right after ← (Gimenes #3791). -->{#if inThread && place.mobile}<PhoneThreadName
-      room={place.solo ? CHANNEL_NAME : room}
-      {title}
+      room={place.solo ? CHANNEL_NAME : room()}
+      title={title()}
       progress={subtitle}
     />{:else}<PhonePlaceName
-      {title}
-      under={sheet.title ? room : subtitle || undefined}
-      crumb={inThread ? room : undefined}
+      title={title()}
+      under={sheet.title ? room() : subtitle || undefined}
+      crumb={inThread ? room() : undefined}
       sealed={place.soloMain && !sheet.title}
       privately={place.room.book.private ? t("Sala privada") : undefined}
     />{/if}

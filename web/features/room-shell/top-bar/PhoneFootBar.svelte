@@ -7,10 +7,8 @@
   import PhoneBar from "../../app-navigation/PhoneBar.svelte";
   import PhoneBarItem from "../../app-navigation/PhoneBarItem.svelte";
   import { paneIcons, paneLabel } from "../../documents/paneIcons";
-  import type { DocumentPane } from "../../documents/types";
   import type { FootBar } from "./footBar.svelte";
   import { menuPanes } from "./panes";
-  import { pressed } from "./pressed";
   import type { HeaderSheet } from "./sheet.svelte";
   import type { RoomHeaderProps, Translate } from "./types";
 
@@ -19,11 +17,9 @@
     sheet,
     roomThreads,
     panes,
-    onPane,
-    current,
     en,
     t,
-  }: Pick<RoomHeaderProps, "onPane" | "current"> & {
+  }: {
     foot: FootBar;
     sheet: HeaderSheet;
     /** The room has a threads list. */
@@ -35,11 +31,6 @@
   const more = $derived(
     !!sheet.pane && sheet.pane !== "doc" && !sheet.searchingThreads,
   );
-  const show = (pane: DocumentPane) => (event: Event) => {
-    if (!pressed(event, current)) return;
-    foot.more = false;
-    onPane?.(pane);
-  };
 </script>
 
 <!-- The room's bar: the same in a room and in its threads, and the same component as the home's tabs. It hides while the
@@ -98,7 +89,7 @@
         data-phone-mais-item={item.pane}
         aria-current={sheet.pane === item.pane ? "page" : undefined}
         class="h-12 w-full justify-start gap-3 rounded-lg px-3 text-base font-normal aria-[current=page]:bg-accent"
-        onclick={show(item.pane)}
+        onclick={foot.show(item.pane)}
         ><Icon
           icon={item.icon}
           size={20}

@@ -1,3 +1,4 @@
+import type { DocumentPane } from "../../documents/types";
 import type { RoomHeaderProps } from "./types";
 import { pressed } from "./pressed";
 import type { HeaderSheet } from "./sheet.svelte";
@@ -44,6 +45,12 @@ export class FootBar {
     else if (pane) layout.closeSheet();
   });
   doc = this.#on(() => this.#props.onPane?.("doc"));
+  /** A pane from Mais, which closes. */
+  show = (pane: DocumentPane) =>
+    this.#on(() => {
+      this.more = false;
+      this.#props.onPane?.(pane);
+    });
   openMore = this.#on(() => {
     this.more = true;
   });

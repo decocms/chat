@@ -5,12 +5,17 @@ import { isGroupBook } from "../../room-scope/groupBook";
 import { dmPeer } from "../../room-scope/model";
 import { canRenameThread } from "../../room-sidebar/threadActions";
 import type { RoomHeaderProps } from "./types";
+import type { userCenterCount } from "../../user-center/count";
 
 /** What the bar reads from the stores. */
 export type HeaderRead = {
   readonly layout: RoomLayoutState;
+  /** The app speaks English. */
+  readonly en: boolean;
   /** The Inbox's box (AppShell) is closed. */
   readonly listClosed: boolean;
+  /** What this browser can offer: to install, to turn the notifications on. */
+  readonly pwa: Parameters<typeof userCenterCount>[0]["pwa"];
 };
 /** Where you are: which room and thread, on which screen, and what the bar has there. */
 export class HeaderPlace {

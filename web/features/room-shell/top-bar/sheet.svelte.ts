@@ -8,15 +8,11 @@ export class HeaderSheet {
   searchButton = $state.raw<HTMLElement | null>(null);
   #place: HeaderPlace;
   #read: HeaderRead;
-  #words: { t: Translate; readonly en: boolean };
-  constructor(
-    place: HeaderPlace,
-    read: HeaderRead,
-    words: { t: Translate; readonly en: boolean },
-  ) {
+  #t: Translate;
+  constructor(place: HeaderPlace, read: HeaderRead, t: Translate) {
     this.#place = place;
     this.#read = read;
-    this.#words = words;
+    this.#t = t;
   }
   /** Phone, a pane open in the sheet (Gimenes #6117): the bar says which pane, with the room under it, and ← goes back
    *  to the chat. There is no strip under the bar: the ⋮ switches panes. */
@@ -45,10 +41,9 @@ export class HeaderSheet {
   /** Phone, the threads panel or a pane open (Gimenes, df22340d msg 3364): the bar names it, with the room under it, and
    *  ← goes back to the chat. */
   get title() {
-    const { pane } = this,
-      { en, t } = this.#words;
-    if (pane) return paneLabel(pane, en);
-    return this.#place.mobile && this.threads ? t("Threads") : null;
+    const { pane } = this;
+    if (pane) return paneLabel(pane, this.#read.en);
+    return this.#place.mobile && this.threads ? this.#t("Threads") : null;
   }
   /** ← closes what is open, and does not leave the thread. */
   get closes() {

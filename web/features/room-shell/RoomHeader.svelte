@@ -1,31 +1,23 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { MediaQuery } from "svelte/reactivity";
-  import { badge } from "../../../shared/state/select";
   import Separator from "../../lib/studio/Separator.svelte";
   import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
-  import {
-    leaveSearch,
-    roomSearch,
-    searchOf,
-    searchPlaceholder,
-    type SearchFilter,
-  } from "../chat/roomSearch";
-  import RoomSearchField from "../chat/RoomSearchField.svelte";
-  import { setFaviconBadge } from "../notifications/favicon";
-  import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
+  import { macKeys } from "../app-navigation/shortcut";
+  import { leaveSearch } from "../chat/roomSearch";
   import { threadsBox } from "../room-layout/threadsBox";
   import ThreadRenameDialog from "../room-sidebar/ThreadRenameDialog.svelte";
-  import { isPanelToggleKey } from "./panelViews";
   import { HEADER_CONTAINER } from "./shape";
-  import { sidePanelLauncher } from "./sidePanel";
   import { FootBar } from "./top-bar/footBar.svelte";
+  import { HeaderNotices } from "./top-bar/notices.svelte";
   import PhoneActions from "./top-bar/PhoneActions.svelte";
   import PhoneBack from "./top-bar/PhoneBack.svelte";
   import PhoneFootBar from "./top-bar/PhoneFootBar.svelte";
+  import PhoneSearch from "./top-bar/PhoneSearch.svelte";
   import PhoneTitle from "./top-bar/PhoneTitle.svelte";
+  import { HeaderPanel } from "./top-bar/panel";
   import { HeaderPlace } from "./top-bar/place.svelte";
   import { HeaderSheet } from "./top-bar/sheet.svelte";
+  import TabName from "./top-bar/TabName.svelte";
   import { HeaderThread } from "./top-bar/thread.svelte";
   import { ThreadsToggle } from "./top-bar/threadsToggle";
   import ThreadStatus from "./top-bar/ThreadStatus.svelte";
@@ -34,12 +26,14 @@
   import WideTitle from "./top-bar/WideTitle.svelte";
 
   const props: RoomHeaderProps = $props();
-  const { facts, geometry, services } = untrack(() => ({
-    services: props.presentation.services,
-    facts: props.presentation.services.personal.facts,
+  const { geometry, pwa } = untrack(() => ({
+    pwa: props.presentation.services.pwa.state,
     geometry: props.layout.state,
   }));
   const layout = $derived($geometry);
+  const lang = $derived(
+    props.presentation.services.language === "en" ? "en" : "pt",
+  );
   const read = {
     get layout() {
       return layout;
@@ -47,36 +41,24 @@
     get listClosed() {
       return $threadsBox;
     },
+    get en() {
+      return lang === "en";
+    },
+    get pwa() {
+      return $pwa;
+    },
   };
   const t = (text: string, vars?: Record<string, string | number>) =>
     props.presentation.services.t(text, vars);
-  const en = $derived(props.presentation.services.language === "en");
-  const lang = $derived(en ? "en" : "pt");
-  const words = {
-    t,
-    get en() {
-      return en;
-    },
-  };
   const place = new HeaderPlace(props, read);
-  const sheet = new HeaderSheet(place, read, words);
+  const sheet = new HeaderSheet(place, read, t);
+  const notices = new HeaderNotices(props, read, t);
   const thread = new HeaderThread(props, place);
+  const panel = new HeaderPanel(props, read);
   const foot = new FootBar(props, sheet);
-  const toggle = new ThreadsToggle(
-    untrack(() => props.layout),
-    place,
-    read,
-  );
-  const waiting = $derived(badge(facts.current, "all"));
-  // An installed app's window shows the title only when it starts with the app name (tabTitle).
-  const installed = new MediaQuery(INSTALLED_QUERY, false);
-  // The tab's icon carries a red dot while the title shows "(n)".
-  $effect(() => setFaviconBadge(waiting > 0));
-  $effect(() => () => setFaviconBadge(false));
+  const toggle = new ThreadsToggle(props, place, read);
   // The search is this room's: leaving the room ends it.
   $effect(() => () => leaveSearch(props.header.room.id));
-  const search = (next: SearchFilter) =>
-    roomSearch.set({ room: props.header.room.id, ...next });
 
   // The room's name in the bar opens the rail's room menu (right-click, long press, Shift+F10; Pamela, mock 4,
   // deco.chat room b1e9be13fb69, thread 13af137f, msg 10221). Not beside the Inbox's list, in a DM or a group.
@@ -91,38 +73,17 @@
       ? openMenu
       : undefined,
   );
-  // Desktop: the right panel (doc, files, apps, reminders, Equipe) beside the chat. With no pane open, a card beside
-  // the chat lists them all (SidePanelCard); with one open, its tabs are at the panel's top (SidePanelTabs). The bar
-  // keeps one button that opens and closes the panel (Valls, side panel preview). The panel shut, with items: ◫ opens
-  // it where the card does not show.
-  const panelShut = $derived(
-    !!props.hasPanel && (layout.mobile || !layout.documentVisible),
-  );
-  // ◫ (or ⌥⌘B) opens the panel with no item picked: on a computer the column shows the launcher (Valls).
-  function togglePanel() {
-    if (!props.current()) return;
-    if (!props.layout.read().documentVisible && !layout.mobile)
-      sidePanelLauncher.set(true);
-    props.layout.toggleDocument();
-  }
-  const mac =
-    typeof navigator !== "undefined" &&
-    /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-  function keys(event: KeyboardEvent) {
+  const keys = (event: KeyboardEvent) => {
     if (event.defaultPrevented || !props.current()) return;
-    if (thread.doneKey(event, mac) || !isPanelToggleKey(event, mac)) return;
-    event.preventDefault();
-    togglePanel();
-  }
+    if (!thread.doneKey(event, macKeys)) panel.key(event, macKeys);
+  };
 </script>
 
 <svelte:window onkeydown={keys} />
-<!-- The tab's name follows the room (the server's <title> only names the first page, in the room's language). -->
-<svelte:head
-  ><title
-    >{tabTitle(place.room.book.title ?? "", waiting, installed.current)}</title
-  ></svelte:head
->
+<TabName
+  room={place.room.book.title ?? ""}
+  services={props.presentation.services}
+/>
 
 <header
   data-room-bar
@@ -135,35 +96,15 @@
     "flex min-w-0 flex-1 flex-wrap items-center gap-1 font-sans text-sm text-foreground md:flex-nowrap",
   ]}
 >
-  <PhoneBack
-    {services}
-    mobile={layout.mobile}
-    thread={place.thread}
-    {sheet}
-    layout={props.layout}
-    hidden={!!props.bare}
-    back={props.back}
-    current={props.current}
-    {t}
-  />
-  {#if sheet.searching}<RoomSearchField
-      value={searchOf($roomSearch, place.room.id)}
-      onchange={search}
-      members={place.room.members}
-      me={place.room.me}
-      placeholder={searchPlaceholder(place.room.book, t)}
-      vb={props.header.vb}
-      focus
-      phone
-      class="h-11 min-w-0 flex-1 pl-3 md:hidden"
-    />{/if}
+  <PhoneBack bar={props} {place} {sheet} {notices} {t} />
+  {#if sheet.searching}<PhoneSearch header={props.header} {t} />{/if}
   <PhoneTitle
     {place}
     {sheet}
     header={props.header}
     agentsOnline={props.agentsOnline ?? 0}
     {onmenu}
-    {services}
+    services={props.presentation.services}
     {lang}
     {t}
   />
@@ -204,8 +145,7 @@
         bar={props}
         {place}
         {thread}
-        {panelShut}
-        {togglePanel}
+        {panel}
         {t}
       />{/if}
     {#if layout.mobile}<PhoneActions
@@ -213,7 +153,7 @@
         {place}
         {sheet}
         {thread}
-        {en}
+        en={read.en}
         {t}
       />{/if}
   </div>
@@ -224,9 +164,7 @@
     {sheet}
     roomThreads={place.roomThreads}
     panes={props.panes ?? []}
-    onPane={props.onPane}
-    current={props.current}
-    {en}
+    en={read.en}
     {t}
   />{/if}
 {#if place.renamable}<ThreadRenameDialog
