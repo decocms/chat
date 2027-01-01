@@ -630,8 +630,10 @@ describe("the sheet of the home's bar", () => {
     const { page, at } = tab();
     const back = createSheetBack(() => {}, page);
     back.sync(true);
+    // The sheet closes first: the page comes inside its slide.
+    back.sync(false, true);
+    expect(at()).toBe(2);
     page.history.pushState({ vbInApp: true }, "", "/b/dm");
-    back.sync(false);
     expect(at()).toBe(3);
     page.history.back();
     expect(at()).toBe(1);

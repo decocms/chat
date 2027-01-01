@@ -15,8 +15,9 @@ const fields = (state: unknown): Record<string, unknown> =>
  * The system's Back closes the sheet that grows from the home's bar, before it leaves the home: while it is open it has
  * one history entry at the page's own address. `sync` says if it is open.
  *
- * What the sheet opens (a DM) can take its page over that entry before the sheet closes. The entry then stays between
- * the two pages, and the way back goes past it, so one Back is the home.
+ * What the sheet opens (a DM) takes its page over that entry. The entry stays between the two pages, and the way back
+ * goes past it, so one Back is the home. That page comes inside its slide, after the sheet closed (`leaves`): a Back for
+ * the entry here would take the new page away.
  */
 export function createSheetBack(close: () => void, page: Page = window) {
   let open = false;
@@ -29,7 +30,7 @@ export function createSheetBack(close: () => void, page: Page = window) {
   // A page that loads on a sheet's entry: the sheet is gone.
   if (ours()) page.history.back();
   return {
-    sync(next: boolean) {
+    sync(next: boolean, leaves = false) {
       if (next === open) return;
       open = next;
       if (open && !ours()) {
@@ -43,7 +44,7 @@ export function createSheetBack(close: () => void, page: Page = window) {
           "",
           pathname + search + hash,
         );
-      } else if (!open && ours()) page.history.back();
+      } else if (!open && !leaves && ours()) page.history.back();
     },
     dispose() {
       page.removeEventListener("popstate", pop);
