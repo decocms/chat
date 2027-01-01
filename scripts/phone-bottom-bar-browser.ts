@@ -353,9 +353,14 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(page.locator("[data-chat-arrive]")).toHaveCount(0);
     await expect.poll(end).toBe(0);
     await expect.poll(() => under(page)).toEqual([]);
-    await chat.evaluate((node) => (node.scrollTop = 0));
+    // The older rows come as you scroll up, and ↓ comes when the end is more than one screen away.
     const latest = page.locator("[data-chat-latest]");
-    await expect(latest).toBeVisible();
+    await expect
+      .poll(async () => {
+        await chat.evaluate((node) => (node.scrollTop = 0));
+        return latest.isVisible();
+      })
+      .toBe(true);
     await shot("21-away");
     await latest.tap();
     await expect.poll(end).toBe(0);
