@@ -30,7 +30,6 @@
     />{:else if list.state === "loading"}<InboxSkeleton
     />{:else if list.state === "rows"}<ListRows
       {list}
-      {at}
     />{:else if list.state === "failed"}<p
       class="px-3 py-6 text-center text-[13px] text-muted-foreground"
     >

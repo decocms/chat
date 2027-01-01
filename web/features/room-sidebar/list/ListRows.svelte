@@ -2,9 +2,8 @@
   import { windowStyle } from "../windowStyle";
   import type { ThreadList } from "./list.svelte";
   import ListRow from "./ListRow.svelte";
-  import type { InboxListProps } from "./types";
   /** The rows on the screen; the others are the list's padding. */
-  let { list, at }: { list: ThreadList; at: InboxListProps } = $props();
+  let { list }: { list: ThreadList } = $props();
   const view = $derived(list.view);
 </script>
 
@@ -16,5 +15,8 @@
   onfocusin={view.focus}
   onfocusout={view.blur}
 >
-  {#each list.drawn as row (row.epic.id)}<ListRow {row} {list} {at} />{/each}
+  {#each list.drawn as row (row.id)}<ListRow
+      {row}
+      bridge={list.bridge}
+    />{/each}
 </div>

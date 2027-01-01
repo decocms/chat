@@ -1,3 +1,5 @@
+import { untrack } from "svelte";
+import type { MenuPoint } from "../../app-navigation/roomMenuTrigger";
 import { digitTarget } from "../rowKeys";
 import { DIGIT_ROWS } from "../inbox";
 import { roomPillRow } from "../listHead";
@@ -14,8 +16,23 @@ import { createPinsBlock } from "./pins.svelte";
 import { slideRows } from "./slide.svelte";
 import { createRoomThreads } from "./threads.svelte";
 import type { InboxListProps } from "./types";
+import { createViewKeeper, viewOf, type RowView } from "./views";
 import { createListWindow } from "./window.svelte";
 
+/** What a row says and does through the room, as it is now. The functions stay the same ones, and reading them does not
+ *  draw the row again: the names and times that it shows are in its view (views.ts). */
+function rowBridge(props: () => InboxListProps) {
+  const vb = () => untrack(() => props().vb);
+  return {
+    name: (email: string) => vb().name(email),
+    avatarVersion: (email: string) => vb().avatarVersion(email),
+    ago: (ts: number) => vb().ago(ts),
+    open: (id: string) => props().onopen(id),
+    menu: ({ id, seen, at }: RowView, trigger: HTMLElement, point?: MenuPoint) =>
+      props().onmenu?.(id, seen ?? 0, at)(trigger, point),
+  };
+}
+export type RowBridge = ReturnType<typeof rowBridge>;
 export type ThreadList = ReturnType<typeof createThreadList>;
 /** The room's threads as a list: the pill's rows, the part of them on the screen, the search in their place. */
 export function createThreadList(
@@ -45,6 +62,11 @@ export function createThreadList(
   const firstRows = () =>
     rows.rows.slice(0, DIGIT_ROWS).map((row) => row.epic.id);
   const digits = $derived.by(firstRows);
+  const placeOf = (id: string) => ({
+    digit: digits.indexOf(id) + 1,
+    out: rows.isLeaving(id),
+    fresh: rows.isFresh(id),
+  });
 
   // A pill filters the rows' data, and the list draws only the part on screen (inboxWindow): a switch makes about 30
   // rows, whatever the room's size (Gimenes: the chips felt slow; a room with 600 threads crashed the tab).
@@ -52,12 +74,18 @@ export function createThreadList(
     () => rows.shown,
     () => props().menuThread,
   );
+  const keep = createViewKeeper();
   const drawnNow = () => {
-    const { first, last } = view.range;
-    return rows.shown.slice(first, Math.min(last, props().most ?? last));
+    const { first, last } = view.range,
+      now = props();
+    return keep(
+      rows.shown
+        .slice(first, Math.min(last, now.most ?? last))
+        .map((row) => viewOf(row, placeOf(row.epic.id), now)),
+    );
   };
   const drawn = $derived.by(drawnNow);
-  const orderNow = () => drawn.map((row) => row.epic.id).join();
+  const orderNow = () => drawn.map((row) => row.id).join();
   const order = $derived.by(orderNow);
   slideRows(
     view.wraps,
@@ -94,8 +122,7 @@ export function createThreadList(
     get drawn() {
       return drawn;
     },
-    /** The row's digit (⌘1 to ⌘8), or 0. */
-    digitOf: (id: string) => digits.indexOf(id) + 1,
+    bridge: rowBridge(props),
     get words() {
       return words;
     },
