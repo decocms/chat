@@ -61,27 +61,27 @@ Of 324 features, 188 have a check on a desktop, 179 on a phone, and 108 have non
 
 ## `features/app-navigation`
 
-| Feature                                                                      | Desktop                                       | Phone                             |
-| ---------------------------------------------------------------------------- | --------------------------------------------- | --------------------------------- |
-| Rail with your rooms, click opens one                                        | `rail`, application-browser.ts                | **none**                          |
-| Rail's cube opens the Inbox, also by keyboard                                | application-browser.ts                        | **none**                          |
-| Search dialog opens and closes (Cmd+K)                                       | `search`, application-profiles.ts             | `search`, application-profiles.ts |
-| Search dialog finds rooms, threads, messages, pasted links and recent places | `search`                                      | `search`                          |
-| Direct messages list                                                         | `conversations`                               | `conversations`                   |
-| DM with something new on the rail                                            | **none**                                      | **none**                          |
-| Start a DM or a group (the +)                                                | **none**                                      | `new things` (seen)               |
-| New thread launcher: pick the room, write, send                              | `new things` (seen), voice-message-browser.ts | **none**                          |
-| Create a room: name, color, icon, private, organization                      | `new things` (seen)                           | **none**                          |
-| Edit a room: name, color, icon                                               | **none**                                      | **none**                          |
-| Leave, archive or delete a room                                              | **none**                                      | **none**                          |
-| Room menu                                                                    | `rail`                                        | **none**                          |
-| Folders on the rail: make, rename, color, reorder                            | **none**                                      | **none**                          |
-| Quiet rooms folded into 'Outras salas'                                       | **none**                                      | **none**                          |
-| Star a room and the Favoritos list                                           | **none**                                      | **none**                          |
-| Accept a room invite or a message request                                    | `requests`                                    | `requests`                        |
-| Company rooms: find and join                                                 | **none**                                      | **none**                          |
-| Settings page sidebar and your face on the rail                              | `settings` (seen)                             | **none**                          |
-| Guide menu: onboarding again, news, feedback                                 | **none**                                      | **none**                          |
+| Feature                                                                      | Desktop                                      | Phone                                   |
+| ---------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------- |
+| Rail with your rooms, click opens one                                        | `rail`, application-browser.ts               | **none**                                |
+| Rail's cube opens the Inbox, also by keyboard                                | application-browser.ts                       | **none**                                |
+| Search dialog opens and closes (Cmd+K)                                       | `search`, application-profiles.ts            | `search`, application-profiles.ts       |
+| Search dialog finds rooms, threads, messages, pasted links and recent places | `search`                                     | `search`                                |
+| Direct messages list                                                         | `conversations`                              | `conversations`                         |
+| DM with something new on the rail                                            | **none**                                     | **none**                                |
+| Start a DM or a group (the +)                                                | `nav: new message`                           | `nav: new message`                      |
+| New thread launcher: pick the room, write, send                              | `nav: nova thread`, voice-message-browser.ts | `nav: nova thread`                      |
+| Create a room: name, color, icon, private, organization                      | `new things` (seen)                          | **none**                                |
+| Edit a room: name, color, icon                                               | `nav: room menu and its dialogs` (seen)      | **none**                                |
+| Leave, archive or delete a room                                              | `nav: room menu and its dialogs` (seen)      | **none**                                |
+| Room menu                                                                    | `nav: room menu and its dialogs`, `rail`     | **none**                                |
+| Folders on the rail: make, rename, color, reorder                            | `nav: rail folders`                          | **none**                                |
+| Quiet rooms folded into 'Outras salas'                                       | **none**                                     | **none**                                |
+| Star a room and the Favoritos list                                           | `nav: room menu and its dialogs`             | **none**                                |
+| Accept a room invite or a message request                                    | `nav: dm list and requests`, `requests`      | `nav: dm list and requests`, `requests` |
+| Company rooms: find and join                                                 | **none**                                     | **none**                                |
+| Settings page sidebar and your face on the rail                              | `settings` (seen)                            | **none**                                |
+| Guide menu: onboarding again, news, feedback                                 | `nav: rail foot` (feedback)                  | **none**                                |
 
 ## `features/apps`
 
