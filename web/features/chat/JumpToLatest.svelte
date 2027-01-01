@@ -1,7 +1,15 @@
+<script lang="ts" module>
+  const ROUND =
+    "pointer-events-auto relative size-10 rounded-full shadow-md transition-[opacity,scale] duration-150 ease-[var(--vb-ease-out-cubic)] starting:scale-90 starting:opacity-0 motion-reduce:transition-none";
+  const COUNT =
+    "absolute -top-1.5 -right-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 font-mono text-[11px] leading-none font-semibold tabular-nums ring-2 ring-background";
+</script>
+
 <script lang="ts">
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import type { ChatBridge } from "../../app/chatTypes";
+  import { latestLabel, mentionsLabel } from "./words";
 
   /** The round buttons over the composer, as in WhatsApp (Gimenes df22340d msgs 3639, 3648), the same on a phone and a
    *  computer: ↓ while you are away from the newest message, with the number of messages that came below since you
@@ -21,22 +29,8 @@
     onclick: () => void;
     onmention?: () => void;
   } = $props();
-  const label = $derived(
-    count === 1
-      ? vb.t("1 mensagem nova. Ir para a mais recente")
-      : count
-        ? vb.t("{n} mensagens novas. Ir para a mais recente", { n: count })
-        : vb.t("Ir para a mensagem mais recente"),
-  );
-  const mentionLabel = $derived(
-    mentions === 1
-      ? vb.t("1 menção a você. Ir para ela")
-      : vb.t("{n} menções a você. Ir para a próxima", { n: mentions }),
-  );
-  const ROUND =
-    "pointer-events-auto relative size-10 rounded-full shadow-md transition-[opacity,scale] duration-150 ease-[var(--vb-ease-out-cubic)] starting:scale-90 starting:opacity-0 motion-reduce:transition-none";
-  const COUNT =
-    "absolute -top-1.5 -right-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 font-mono text-[11px] leading-none font-semibold tabular-nums ring-2 ring-background";
+  const label = $derived(latestLabel(vb, count));
+  const mentionLabel = $derived(mentionsLabel(vb, mentions));
 </script>
 
 <!-- Sticky at the foot of the chat's scroller, so they ride over the messages just above the composer. -->
