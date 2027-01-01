@@ -14,7 +14,7 @@ import type { ClientClock } from "../../lib/client/clock";
 /** The id of the JSON list in index.html that web/build/lazyChunks.ts writes. */
 export const LAZY_CHUNKS_ID = "vb-lazy-chunks";
 /** After the start of the app, so its own requests go first. */
-export const WARM_DELAY_MS = 15_000;
+const WARM_DELAY_MS = 15_000;
 
 const CHUNK = /^\/assets\/[\w.-]+\.js$/;
 
@@ -34,7 +34,7 @@ export function lazyChunkUrls(doc: Pick<Document, "getElementById">) {
   }
 }
 
-export type WarmChunksEnv = {
+type WarmChunksEnv = {
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   clock: ClientClock;
   /** The person asked the browser to use less data. */

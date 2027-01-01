@@ -123,6 +123,58 @@ const under = (page: Page) =>
   });
 const broken: string[] = [],
   pictures: string[] = [];
+/** The open map: a place has one line, and the field at its foot is all in view. Where the screen is too small for all of
+ *  it, the foot fades until you are at the end. `whole`: it must fit, with the small places in two rows. */
+async function mapFits(page: Page, id: string, whole: boolean) {
+  const search = page.locator("[data-phone-map-search]"),
+    read = () =>
+      search.evaluate((field) => {
+        const scroller = field.closest<HTMLElement>(".overflow-y-auto")!,
+          places = [
+            ...document.querySelectorAll<HTMLElement>("[data-phone-map-place]"),
+          ].filter((node) => node.dataset.phoneMapPlace !== "thread"),
+          small = [
+            ...places.filter((node) => !node.querySelector(".break-words")),
+            ...document.querySelectorAll("[data-phone-map-agents]"),
+          ];
+        return {
+          folded: places
+            .filter(
+              (node) =>
+                (node.querySelector(".break-words")?.getBoundingClientRect()
+                  .height ?? 0) >
+                1.6 * parseFloat(getComputedStyle(node).lineHeight),
+            )
+            .map((node) => node.innerText),
+          rows: new Set(
+            small.map((node) => Math.round(node.getBoundingClientRect().top)),
+          ).size,
+          cut:
+            field.getBoundingClientRect().bottom >
+            scroller.getBoundingClientRect().bottom + 0.5,
+          fades: getComputedStyle(scroller).maskImage !== "none",
+        };
+      });
+  const first = await read();
+  assert.deepEqual(first.folded, [], `${id}: a place has two lines`);
+  if (whole)
+    assert.deepEqual(
+      [first.cut, first.rows],
+      [false, 2],
+      `${id}: the map does not fit`,
+    );
+  assert.equal(first.fades, first.cut, `${id}: the foot fades when it is cut`);
+  await search.evaluate((field) => {
+    const scroller = field.closest(".overflow-y-auto")!;
+    scroller.scrollTop = scroller.scrollHeight;
+  });
+  await expect
+    .poll(async () => {
+      const { cut, fades } = await read();
+      return { cut, fades };
+    })
+    .toEqual({ cut: false, fades: false });
+}
 
 async function phone(
   email: string,
@@ -365,6 +417,97 @@ async function run(width: number, scheme: "light" | "dark") {
     await latest.tap();
     await expect.poll(end).toBe(0);
     await shot("22-end");
+  });
+
+  await trial("the map and the composer grow from the bar", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    const box = (await bar.boundingBox())!,
+      panel = page.locator("[data-drawer-surface]"),
+      foot = box.y + box.height;
+    /** What the map's top edge was, at each frame since now. */
+    const watch = () =>
+      page.evaluate(() => {
+        const tops: number[] = [];
+        Reflect.set(window, "mapTops", tops);
+        const look = () => {
+          if (Reflect.get(window, "mapTops") !== tops) return;
+          const node = document.querySelector("[data-drawer-surface]");
+          if (node) tops.push(Math.round(node.getBoundingClientRect().top));
+          requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      });
+    const tops = () =>
+      page.evaluate(() => Reflect.get(window, "mapTops") as number[]);
+    await page.waitForTimeout(700);
+    await watch();
+    await place.tap();
+    await expect(map).toBeVisible();
+    await page.waitForTimeout(700);
+    const up = await tops(),
+      high = (await panel.boundingBox())!;
+    assert(
+      Math.abs(up[0]! - box.y) <= 24,
+      `the map starts at ${up[0]}, the bar is at ${box.y}`,
+    );
+    assert(
+      up.every((top, i) => !i || top <= up[i - 1]! + 1),
+      `the map goes only up: ${up}`,
+    );
+    assert.deepEqual(
+      [high.x, high.width, high.y + high.height],
+      [box.x, box.width, foot],
+      "the map has the bar's place",
+    );
+    await mapFits(page, tag, true);
+    await watch();
+    await page.goBack();
+    await expect(map).toHaveCount(0);
+    const down = await tops();
+    assert(
+      Math.abs(down.at(-1)! - box.y) <= 12,
+      `the map ends at ${down.at(-1)}, the bar is at ${box.y}`,
+    );
+    await resting();
+    // Closed while it still comes up, and opened again at once: no piece of it stays.
+    await page.waitForTimeout(700);
+    await place.tap();
+    await map.waitFor();
+    await page.evaluate(() => history.back());
+    await expect(map).toHaveCount(0);
+    await resting();
+    await at(`/b/${room}?t=${thread}`);
+    await press(place);
+    await expect(map).toBeVisible();
+    await page.goBack();
+    await expect(map).toHaveCount(0);
+    await press(pencil);
+    await composing();
+    await page.evaluate(() => history.back());
+    await resting();
+    await press(pencil);
+    await composing();
+    await page.goBack();
+    await resting();
+    // Less motion: both are there at once.
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: scheme });
+    await page.waitForTimeout(700);
+    await watch();
+    await place.tap();
+    await expect(map).toBeVisible();
+    await page.waitForTimeout(300);
+    assert.equal(new Set(await tops()).size, 1, "the map moved");
+    await page.goBack();
+    await expect(map).toHaveCount(0);
+    await press(pencil);
+    await composing();
+    assert.equal(
+      await composer.evaluate((node) => getComputedStyle(node).animationName),
+      "none",
+    );
+    await page.goBack();
+    await resting();
+    await page.emulateMedia({ reducedMotion: null, colorScheme: scheme });
   });
 
   await trial("Inbox, thread, back", async () => {
@@ -1038,6 +1181,7 @@ async function sizes() {
     ["320", 320, 568, 16],
     ["landscape", 667, 375, 16],
     ["large-text", 390, 844, 24],
+    ["430", 430, 932, 16],
   ] as const) {
     const { context, page } = await phone(me.email, {
       width,
@@ -1081,6 +1225,14 @@ async function sizes() {
       );
       await page.screenshot({ path: `${output}/24-${id}-writing.png` });
       pictures.push(`24-${id}-writing.png`);
+      await page.goBack();
+      await page.waitForTimeout(700);
+      await page.locator("[data-phone-bar-place]:visible").tap();
+      await expect(page.locator("[data-phone-map-search]")).toBeVisible();
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: `${output}/25-${id}-map.png` });
+      pictures.push(`25-${id}-map.png`);
+      await mapFits(page, id, id === "430");
     } catch (error) {
       broken.push(
         `size ${id}: ${String(error).split("\n").slice(0, 8).join(" ")}`,
