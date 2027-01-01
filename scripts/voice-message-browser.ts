@@ -718,6 +718,16 @@ try {
     await expect(bia.locator("html")).not.toHaveAttribute("data-voice-ranges");
     // The first tap has no move before it, and it still finds its word.
     const first = await pointOf(two, "looked");
+    const audio = two.locator("audio");
+    await audio.evaluate((node: HTMLAudioElement) => {
+      node.addEventListener(
+        "seeked",
+        () => {
+          node.dataset.testFirstWordSeek = String(node.currentTime);
+        },
+        { once: true },
+      );
+    });
     await two.locator("[data-rich-content]").evaluate(
       (node, { x, y }) =>
         void node.dispatchEvent(
@@ -729,9 +739,15 @@ try {
         ),
       first,
     );
+    // The play request can resolve before the first seek finishes loading.
+    await expect
+      .poll(async () =>
+        Number(await audio.getAttribute("data-test-first-word-seek")),
+      )
+      .toBeGreaterThanOrEqual(0.09);
     await expect.poll(async () => (await now(two)).paused).toBe(false);
     await expect(two.locator("[data-voice-word]")).toHaveCount(1);
-    assert((await follows(two)).at >= 0.09, "not from the word");
+    await follows(two);
     await play(two);
 
     await play(one);
