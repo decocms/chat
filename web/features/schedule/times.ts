@@ -5,7 +5,7 @@
 type T = (pt: string, vars?: Record<string, string | number>) => string;
 const DAY = 86_400_000;
 /** A quick time is at least this far ahead. */
-export const QUICK_GUARD_MS = 30 * 60_000;
+const QUICK_GUARD_MS = 30 * 60_000;
 /** The hours that "Hoje" offers: the first one that is far enough. */
 const TODAY_HOURS = [9, 13, 18];
 const MORNING = 9;
@@ -112,6 +112,27 @@ export const monthOf = (ms: number, plus = 0) => {
   const day = new Date(ms);
   return new Date(day.getFullYear(), day.getMonth() + plus, 1).getTime();
 };
+/** The narrow names of a week that starts on a Sunday (4 January 2026). */
+export const weekNames = (locale: string) =>
+  Array.from({ length: 7 }, (_, i) =>
+    new Intl.DateTimeFormat(locale, { weekday: "narrow" }).format(
+      new Date(2026, 0, 4 + i),
+    ),
+  );
+/** "Janeiro de 2026". */
+export const monthName = (locale: string, month: number) =>
+  upperFirst(
+    new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(
+      month,
+    ),
+  );
+/** "segunda-feira, 4 de janeiro": a day for a screen reader. */
+export const dayName = (locale: string, day: number) =>
+  new Intl.DateTimeFormat(locale, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).format(day);
 export function monthDays(month: number, now: number): CalendarDay[] {
   const first = new Date(month),
     today = dayAt(now),

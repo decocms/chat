@@ -19,7 +19,7 @@ import {
   type WelcomeProgress,
 } from "./model";
 
-export type WelcomeSnapshot = {
+type WelcomeSnapshot = {
   progress: WelcomeProgress;
   live: WelcomeLive;
   /** "Conectar" on a computer is on its way, or failed. */

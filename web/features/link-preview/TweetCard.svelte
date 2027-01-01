@@ -3,7 +3,7 @@
   import IconButton from "../../lib/studio/IconButton.svelte";
   import type { ChatBridge } from "../../app/chatTypes";
   import type { TweetResult } from "../../../shared/schemas";
-  import { loadTweet } from "./tweets";
+  import { loadTweet, tweetDate, tweetPhotos } from "./tweets";
   /**
    * The card of a post on X under a message that links to it (Viktor #7119): the author, the text and the media. A
    * video plays here, with the browser's own controls. Nothing shows until the post arrives, and nothing shows when X
@@ -30,16 +30,8 @@
       live = false;
     };
   });
-  const date = $derived(
-    tweet?.ts
-      ? new Date(tweet.ts).toLocaleDateString(vb.locale, {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        })
-      : "",
-  );
-  const photos = $derived(tweet?.media.filter((m) => m.kind === "photo") ?? []);
+  const date = $derived(tweet ? tweetDate(tweet.ts, vb.locale) : "");
+  const photos = $derived(tweetPhotos(tweet));
   const clip = $derived(tweet?.media.find((m) => m.kind !== "photo"));
 </script>
 

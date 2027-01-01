@@ -1,5 +1,5 @@
 import { cssRGBA as terminalRGBA } from "../../lib/ui/cssColor";
-export { cssRGBA as terminalRGBA } from "../../lib/ui/cssColor";
+
 import type { ITheme, Terminal as Xterm } from "@xterm/xterm";
 export type TerminalSemanticTheme = Pick<
   ITheme,
@@ -29,9 +29,7 @@ export type TerminalRenderer = {
   dispose(): void;
 };
 /** The only approved renderer theme fields; application controls remain Tailwind-owned. */
-export function resolveTerminalTheme(
-  mount: HTMLElement,
-): TerminalSemanticTheme {
+function resolveTerminalTheme(mount: HTMLElement): TerminalSemanticTheme {
   const window = mount.ownerDocument.defaultView;
   if (!window) throw Error("Terminal document unavailable");
   const style = window.getComputedStyle(mount),
