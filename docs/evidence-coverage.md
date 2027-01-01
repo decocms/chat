@@ -34,8 +34,8 @@ Of 324 features, 235 have a check on a desktop, 217 on a phone, and 63 have none
 | Turn an agent on or off in this room              | `agent on and off`                                     | **none**                                            |
 | Remove an agent                                   | `settings` (seen)                                      | `settings` (seen), room-layout-browser.ts           |
 | Edit an agent: name, picture, folder              | `edit my agent`                                        | `edit my agent`                                     |
-| Add an agent from one of your computers           | `agents`                                               | `agents`, room-layout-browser.ts                    |
-| Add an agent by prompt, with the tutorial film    | `agents` (seen)                                        | `agents` (seen), room-layout-browser.ts             |
+| Add an agent from one of your computers           | `add an agent from my computers`                       | `add an agent from my computers`                    |
+| Add an agent by prompt, with the tutorial film    | `add an agent from my computers`                       | `add an agent from my computers`                    |
 | Agent start stages and what to do when it fails   | `resume an agent` (seen)                               | `resume an agent` (seen)                            |
 | Agent queue and 'always approve' rules            | `the queue of my agents`                               | `the queue of my agents`                            |
 | Setup instructions card in a room with no agent   | room-layout-browser.ts                                 | room-layout-browser.ts                              |

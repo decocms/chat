@@ -135,6 +135,13 @@ export default [
           see(t, '[data-agent-foot="faces"] span').waitFor(),
         );
       await t.step("edit it again", edit);
+      const profile = "[data-agent-profile] input";
+      await t.step("another profile", () => see(t, profile).fill("~/.outro"));
+      await t.step("it runs with the old profile", async () => {
+        await save();
+        await see(t, "[data-folder-running]").waitFor();
+      });
+      await t.step("the old one again", () => see(t, profile).fill(""));
       const choose = async (name: string, mimeType: string) => {
         const wait = t.page.waitForEvent("filechooser");
         await t.press(see(t, "[data-agent-picture]"));
@@ -163,6 +170,102 @@ export default [
         await see(t, "[data-agent-edit-name]").fill("ajudante");
         await t.page.keyboard.press("Enter");
         await gone(t, form);
+      });
+    },
+  }),
+  scenario({
+    name: "add an agent from my computers",
+    covers: ["features/agents", "features/welcome"],
+    async run(t) {
+      const machine = (id: string, name: string, more: Row = {}) => ({
+        id,
+        name,
+        kind: "herdr-app",
+        online: true,
+        seen_at: NOW - 3_600_000,
+        on: true,
+        kinds: { claude: "2.1.0", codex: "0.9.0" },
+        ...more,
+      });
+      await t.page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const response = await t.forward(route);
+        const answer = (await response.json()) as Row;
+        await route.fulfill({
+          status: response.status,
+          json: {
+            ...answer,
+            machines: [
+              machine("m_off", "antigo", { online: false }),
+              machine("m_none", "vazio", { kinds: {} }),
+              machine("m_one", "computador-1"),
+              machine("m_two", "192.168.0.7", { kinds: { codex: "0.9.0" } }),
+              machine("m_off2", "trabalho", { online: false }),
+            ],
+          },
+        });
+      });
+      // What the server answers to each new agent, in order. The names that it was asked for are in the writes.
+      let answers: number[] = [];
+      await t.page.route(/\/api\/books\/[^/]+\/room-agents$/, (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        const status = answers.shift() ?? 500;
+        return route.fulfill({
+          status,
+          json: status === 200 ? { ok: true, id: "a_new" } : { error: "no" },
+        });
+      });
+      const wizard = "[data-agent-wizard]",
+        bring = `${wizard} [data-agent-bring]`,
+        way = `${wizard} [data-agent-way]`;
+      await t.open(`/b/${t.world.site}`);
+      if (t.phone)
+        await t.step("the people and agents", () => openPane(t, "people"));
+      const open = async () => {
+        await t.press(see(t, "[data-agent-new]"));
+        await see(t, bring).waitFor();
+      };
+      await t.step("my computers", open);
+      await t.step("the ones that are off", () =>
+        t.press(see(t, "[data-agent-wizard-off]")),
+      );
+      await t.step("hide them", () =>
+        t.press(see(t, "[data-agent-wizard-off]")),
+      );
+      answers = [500];
+      await t.step("the server does not add it", async () => {
+        await t.press(see(t, bring));
+        await see(t, `${wizard} [role=alert]`).waitFor();
+      });
+      await t.step("by prompt", async () => {
+        await t.press(see(t, way));
+        await see(t, "[data-prompt-copy]").waitFor();
+      });
+      await t.step("the copy fails", async () => {
+        await t.page.evaluate(() => {
+          navigator.clipboard.writeText = () => Promise.reject(new Error("no"));
+          navigator.share = undefined as never;
+        });
+        await t.press(see(t, "[data-prompt-copy]"));
+      });
+      await t.step("back to my computers", async () => {
+        await t.press(see(t, way));
+        await see(t, bring).waitFor();
+      });
+      answers = [409, 409, 200];
+      await t.step("two names are in use", async () => {
+        await t.press(t.page.locator(`${bring}:visible`).last());
+        await gone(t, wizard);
+      });
+      await t.step("open it again", open);
+      await t.step("by prompt again", async () => {
+        await t.press(see(t, way));
+        await see(t, "[data-prompt-copy]").waitFor();
+      });
+      await t.step("an agent arrives and closes it", async () => {
+        const agent = await t.as("ana").agent();
+        await agent("read_room", { room_id: t.world.site });
+        await gone(t, wizard);
       });
     },
   }),
