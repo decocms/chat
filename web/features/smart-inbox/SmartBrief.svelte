@@ -51,13 +51,21 @@
   const t = words.t;
   // Computer or phone: the app's one breakpoint (MOBILE_QUERY, Tailwind's md).
   const phone = new MediaQuery(MOBILE_QUERY);
-  const source = (): BriefSource => ({
-    id: `${props.roomId}:${props.message.id}`,
-    brief: props.brief,
-    port: props.port,
+  const id = $derived(`${props.roomId}:${props.message.id}`);
+  // Each part is read on its own: a new brief does not start the triage's timer again.
+  const source: BriefSource = {
+    get id() {
+      return id;
+    },
+    get brief() {
+      return props.brief;
+    },
+    get port() {
+      return props.port;
+    },
     t,
-  });
-  const day = new BriefDay(source);
+  };
+  const day = new BriefDay(() => source);
   const { summary, triage, undo, dismissed } = day;
   const { sweep, reminder } = day;
   const press = new RowPress(() => !phone.current, summary.open);
