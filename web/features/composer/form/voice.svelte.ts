@@ -5,6 +5,7 @@ import { browserSpeech } from "../speech";
 import type { ComposerProps } from "../types";
 import type { FormField } from "./field.svelte";
 import type { FormGate } from "./gate.svelte";
+import { voiceExtension, voiceFileName } from "./voiceFile";
 
 type Given = {
   readonly props: ComposerProps;
@@ -12,12 +13,6 @@ type Given = {
   readonly field: FormField;
   readonly gate: FormGate;
 };
-const two = (value: number) => String(value).padStart(2, "0");
-/** "voz-2026-12-31-154210". */
-const fileName = (word: string, at: Date) =>
-  `${word}-${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}`;
-const extension = (type: string) =>
-  /mp4/.test(type) ? "m4a" : /ogg/.test(type) ? "ogg" : "webm";
 /** The microphone of the form: what dictates and records, as it was when the form opened, and the voice message. */
 export class FormVoice {
   speech: ComposerProps["speechFactory"];
@@ -62,10 +57,10 @@ export class FormVoice {
   send = (recording: VoiceRecording) => {
     const { entry, gate, props } = this.#given,
       { name, lang, back } = this.#words,
-      file = fileName(name, new Date());
+      file = voiceFileName(name);
     if (gate.active) props.onsend?.();
     const sent = entry.sendVoice(recording, {
-      name: `${file}.${extension(recording.blob.type)}`,
+      name: `${file}.${voiceExtension(recording.blob.type)}`,
       textName: `${file}.md`,
       lang,
       back,

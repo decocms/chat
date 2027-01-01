@@ -86,7 +86,7 @@
       room={props.room.id}
     />{:else if typing()}<TypingLine text={typing()} />{/if}
   {#if field.refining || field.waiting}<WaitLine
-      data-composer-transcribing
+      data-composer-transcribing=""
       text={props.vb.locale?.startsWith("en")
         ? "Refining transcription…"
         : "Refinando transcrição…"}
