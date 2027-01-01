@@ -220,7 +220,7 @@
       {#snippet chat()}<p>
           Neutral geometry fixture; no room, provider or backend data.
         </p>
-        {#each Array.from({ length: 50 }, (_, index) => index) as row}<p
+        {#each Array.from({ length: 50 }, (_, index) => index) as row (row)}<p
             class="py-2"
           >
             Scrollable fixture line {row}

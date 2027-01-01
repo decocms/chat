@@ -33,10 +33,10 @@
   let current = $state<SettingsSection>(
     SETTINGS_SECTIONS.find((id) => `#${id}` === location.hash) ?? "profile",
   );
-  const visited = new Set<SettingsSection>();
+  let visited: readonly SettingsSection[] = [];
   function go(id: SettingsSection) {
-    if ((id === "agents" || id === "cloud") && !visited.has(id)) {
-      visited.add(id);
+    if ((id === "agents" || id === "cloud") && !visited.includes(id)) {
+      visited = [...visited, id];
       onsection?.(id);
     }
     current = id;

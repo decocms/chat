@@ -686,20 +686,20 @@
   // The thread of the item on screen, and of the next one, drawn as the room draws it: one request per thread, kept for
   // the triage. null: it did not come (the brief's own line shows).
   let threads = $state<Record<string, TriageThreadResult | null>>({});
-  const asked = new Set<string>();
+  const asked: Record<string, true> = {};
   async function loadThread(row: BriefRow | undefined) {
-    if (!row || !port.thread || asked.has(row.key)) return;
-    asked.add(row.key);
+    if (!row || !port.thread || asked[row.key]) return;
+    asked[row.key] = true;
     const got = await port.thread(row).catch(() => null);
     threads = { ...threads, [row.key]: got };
   }
   // The room of each item, for the reply's composer (triageReply.ts): one read per room, kept for the triage. null:
   // it could not be read.
   let rooms = $state<Record<string, TriageRoom | null>>({});
-  const roomsAsked = new Set<string>();
+  const roomsAsked: Record<string, true> = {};
   async function loadRoom(row: BriefRow | undefined) {
-    if (!row || !port.room || roomsAsked.has(row.book)) return;
-    roomsAsked.add(row.book);
+    if (!row || !port.room || roomsAsked[row.book]) return;
+    roomsAsked[row.book] = true;
     const got = await port.room(row).catch(() => null);
     rooms = { ...rooms, [row.book]: got };
   }
@@ -1101,7 +1101,7 @@
         )}
       </p>{/if}
 
-    <!-- svelte-ignore a11y_no_static_element_interactions: the keys of its rows' buttons, which are focusable. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions (the keys of its rows' buttons, which are focusable) -->
     <div bind:this={boxes} class="contents" onkeydown={onRowKey}>
       {#if groups.needs.length}<section
           data-brief-needs

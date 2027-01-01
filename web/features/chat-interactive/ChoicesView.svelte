@@ -93,7 +93,7 @@
     >{/snippet}<TapTooltip {label} show={cut} trigger={chip} />{/snippet}
 <div data-choices class="space-y-2 font-sans text-sm text-foreground">
   {#if answer}<div class="flex flex-wrap gap-2">
-      {#each choices.options as label}{@render option(
+      {#each choices.options as label, index (index)}{@render option(
           label,
           picked.has(label),
           true,
@@ -108,7 +108,7 @@
       aria-label={vb.t("Escolha uma opção")}
       class="flex flex-wrap gap-2"
     >
-      {#each [...choices.options, vb.t("Outro") + "…"] as label, index}{@const value =
+      {#each [...choices.options, vb.t("Outro") + "…"] as label, index (index)}{@const value =
           index === choices.options.length ? -1 : index}{@const on =
           selected.includes(value)}{#snippet pick(
           props: Record<string, unknown>,
@@ -136,7 +136,7 @@
         )}</small
       >{/if}
   {:else}<div class="flex flex-wrap gap-2" aria-disabled="true">
-      {#each choices.options as label}{@render option(
+      {#each choices.options as label, index (index)}{@render option(
           label,
           false,
           true,

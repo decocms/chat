@@ -126,7 +126,7 @@
           >
         </CardHeader>
         <div class="flex flex-wrap gap-2">
-          {#each variants as variant}<Button
+          {#each variants as variant (variant)}<Button
               {variant}
               onclick={() => {
                 count += 1;
