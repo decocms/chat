@@ -18,8 +18,7 @@
     compact?: boolean;
     t(text: string, vars?: Record<string, string | number>): string;
   } = $props();
-  const player = $derived(music.state);
-  const view = $derived($player);
+  const view = $derived(music.state.current);
   const blocked = $derived(!!view.song && !view.playing && !view.waiting);
   /** The song to show: none while one is on its way. */
   const song = () => (view.waiting ? null : view.song);
