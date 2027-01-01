@@ -5,6 +5,7 @@
     searchPlaceholder,
     type SearchFilter,
   } from "../../chat/roomSearch";
+  import { cn } from "../../../lib/studio/cn";
   import RoomSearchField from "../../chat/RoomSearchField.svelte";
   import type { RoomHeaderProps, Translate } from "./types";
 
@@ -18,7 +19,6 @@
     pill: boolean;
     t: Translate;
   } = $props();
-  const FIELD = "h-11 min-w-0 flex-1 pl-3 md:hidden";
   const search = (next: SearchFilter) =>
     roomSearch.set({ room: header.room.id, ...next });
 </script>
@@ -32,5 +32,5 @@
   vb={header.vb}
   focus
   phone
-  class={pill ? `${FIELD} rounded-full!` : FIELD}
+  class={cn("h-11 min-w-0 flex-1 pl-3 md:hidden", pill && "rounded-full!")}
 />
