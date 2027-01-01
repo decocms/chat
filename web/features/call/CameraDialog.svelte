@@ -1,6 +1,8 @@
 <script lang="ts" module>
   import { writable } from "svelte/store";
   import type { Blur } from "./blur";
+  import { asError, createLogger } from "../../lib/logger";
+  const log = createLogger("call");
   // The level the person chose last, for the next time they turn the camera on in this tab.
   let lastLevel: Blur = "none";
   const MIRROR_KEY = "vb-call-mirror";
@@ -43,7 +45,6 @@
     SYSTEM_DEVICE,
     type AudioDevice,
   } from "./devices";
-  import { logger } from "../../lib/logger";
   /** Before the camera goes to the call: the person sees the picture that the others will get, chooses how much
    * of the background is out of focus, and confirms. */
   let {
@@ -120,7 +121,7 @@
       if (open && raw) blurred = made;
       else made.stop();
     } catch (error) {
-      logger.error("camera blur", error);
+      log.error("camera blur failed", { error: asError(error) });
       onproblem(t("Desfoque indisponível neste navegador."));
       level = "none";
     }
