@@ -11067,3 +11067,15 @@ an image somewhere else.
 - Risk: low. Only the focus changes.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-01 · refactor/svelte-doctor-audio-file · A voice message opened as a file has its captions
+
+- Agent: claude-opus-5-6
+- Context: The browser's player of the file viewer had no captions (`media-has-caption`).
+- Decision:
+  - The track has the text of the voice message that the file belongs to, from the messages that the room has loaded. The viewer asks the server for nothing more.
+  - A sound whose words the app does not have gets no track: an attached audio file, a voice message with no transcript, or a message that is not loaded. The text beside an attached file is not what the file says.
+- Other options: An empty track (false). A transcription when the file opens (a new AI cost). The transcript as text under the player (a new element on the screen: a decision for a person).
+- Risk: low. In Chrome, the "more" menu of the player gets an entry for the captions.
+- Undo: Revert the pull request. It stores nothing.
+- Status: open
