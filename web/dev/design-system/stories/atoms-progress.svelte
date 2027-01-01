@@ -6,6 +6,9 @@
 
   const LIMIT = 10;
   let used = $state(6.5);
+  const useMore = () => {
+    used = Math.min(used + 0.5, LIMIT);
+  };
 </script>
 
 {#if story === "default"}
@@ -26,12 +29,7 @@
       </span>
     </div>
     <Progress value={(used / LIMIT) * 100} />
-    <Button
-      variant="outline"
-      size="sm"
-      class="w-fit"
-      onclick={() => (used = Math.min(used + 0.5, LIMIT))}
-    >
+    <Button variant="outline" size="sm" class="w-fit" onclick={useMore}>
       Simulate usage
     </Button>
   </div>

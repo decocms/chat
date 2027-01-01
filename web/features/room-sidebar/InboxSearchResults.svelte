@@ -102,13 +102,17 @@
       if (!signal.aborted) searchLoading = false;
     }
   }
+  // One value each: the room is a new object at each of its events, and that alone must not search again.
+  const words = $derived(filter.text),
+    person = $derived(filter.person),
+    roomId = $derived(room.id),
+    enabled = $derived(!!search && active);
   $effect(() => {
-    const next = filter;
-    void room.id;
+    const next = { text: words, person };
+    void roomId;
     remote = [];
     more = false;
     failure = null;
-    const enabled = !!search && active;
     searchLoading = enabled;
     if (!enabled) return;
     const pending = new AbortController();

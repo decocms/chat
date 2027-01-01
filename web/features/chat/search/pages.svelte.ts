@@ -5,6 +5,7 @@ import { serverHits, type Hit } from "./hits";
 
 /** A word typed after another one waits this long before the server hears it. */
 const TYPING_MS = 300;
+type Wanted = SearchFilter & { roomId: string; me: string };
 
 /**
  * The server's pages of the room's history for one search, newest first. A new search, another room or another account
@@ -29,12 +30,18 @@ export function createSearchPages(
     searched = $state.raw<SearchFilter>(NO_SEARCH);
   let timer: ReturnType<typeof setTimeout> | undefined,
     abort: AbortController | null = null,
-    pending:
-      | (SearchFilter & { roomId: string; me: string; until: number })
-      | undefined;
+    pending: (Wanted & { until: number }) | undefined;
+  // One value each: the room is a new object at each of its events, and that alone must not search again.
+  const words = $derived(filter().text),
+    person = $derived(filter().person),
+    room = $derived(props().roomId),
+    account = $derived(props().me);
+  /** The search that the page wants now, and for which room and account. */
   const wanted = () => ({
-    text: filter().text.trim(),
-    person: filter().person,
+    text: words.trim(),
+    person,
+    roomId: room,
+    me: account,
   });
 
   /** One page from the server, then `done` with it (null: it failed, the list keeps what it has), unless a newer
@@ -48,19 +55,20 @@ export function createSearchPages(
     const controller = new AbortController();
     abort = controller;
     props()
-      .search({ ...next, before }, controller.signal)
+      .search(
+        { text: next.text, person: next.person, before },
+        controller.signal,
+      )
       .then(
         (result) => !controller.signal.aborted && done(result),
         () => !controller.signal.aborted && done(null),
       );
   }
-  function first(next: SearchFilter, room: string, account: string) {
+  function first(next: Wanted) {
     loading = true;
     failed = null;
     pending = {
       ...next,
-      roomId: room,
-      me: account,
       until: performance.now() + AUTH_REQUEST_TIMEOUT,
     };
     ask(next, undefined, (result) => {
@@ -77,10 +85,10 @@ export function createSearchPages(
   }
   /** Only share a first page already sent. Use global search's deadline so
    *  editing a stalled query can still retry it. */
-  const isSent = (next: SearchFilter, room: string, account: string) =>
+  const isSent = (next: Wanted) =>
     !!pending &&
-    pending.roomId === room &&
-    pending.me === account &&
+    pending.roomId === next.roomId &&
+    pending.me === next.me &&
     pending.text === next.text &&
     pending.person === next.person &&
     performance.now() < pending.until;
@@ -90,9 +98,7 @@ export function createSearchPages(
   }
   $effect(() => {
     const next = wanted();
-    const room = props().roomId,
-      account = props().me;
-    if (isSent(next, room, account)) return;
+    if (isSent(next)) return;
     pending = undefined;
     stop();
     hits = [];
@@ -101,7 +107,7 @@ export function createSearchPages(
     failed = null;
     const active = searchActive(next);
     loading = active;
-    if (active) timer = setTimeout(() => first(next, room, account), TYPING_MS);
+    if (active) timer = setTimeout(() => first(next), TYPING_MS);
   });
   $effect(() => stop);
 
@@ -126,7 +132,7 @@ export function createSearchPages(
     /** "Tentar de novo": the page that failed, the first or the next one. */
     retry() {
       if (failed?.before) showMore();
-      else first(wanted(), props().roomId, props().me);
+      else first(wanted());
     },
     get hits() {
       return hits;

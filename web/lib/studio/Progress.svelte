@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Progress as ProgressPrimitive } from "bits-ui";
   import {
-    progressIndicatorVariants,
+    progressIndicatorClass,
     type ProgressIndicatorVariants,
   } from "./progress";
   import { cn } from "./cn";
@@ -38,6 +38,6 @@
     aria-hidden="true"
     value={pct}
     max="100"
-    class={progressIndicatorVariants({ tone })}
+    class={progressIndicatorClass(tone)}
   ></progress>
 </ProgressPrimitive.Root>

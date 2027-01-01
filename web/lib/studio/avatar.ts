@@ -1,7 +1,7 @@
-import { tv, type VariantProps } from "tailwind-variants";
+import { tv } from "tailwind-variants";
 
 /** Ported 1:1 from @decocms/ui `avatar.tsx`. `solid` is for people and for marks that sit alone, like an org in the rail. */
-export const AVATAR_COLORS = {
+const AVATAR_COLORS = {
   tint: [
     "bg-brand-lime-tint text-brand-green-dark dark:bg-brand/20 dark:text-brand",
     "bg-brand-purple-tint text-brand-purple-dark dark:bg-brand-purple/20 dark:text-brand-purple",
@@ -18,9 +18,9 @@ export const AVATAR_COLORS = {
 
 export type AvatarTone = keyof typeof AVATAR_COLORS;
 
-export const MUTED_COLOR = "bg-muted text-muted-foreground";
+const MUTED_COLOR = "bg-muted text-muted-foreground";
 
-export function getColorFromString(input: string, tone: AvatarTone): string {
+function getColorFromString(input: string, tone: AvatarTone): string {
   let hash = 0;
   for (let i = 0; i < input.length; i++) {
     hash = input.charCodeAt(i) + ((hash << 5) - hash);
@@ -79,9 +79,7 @@ export const avatarVariants = tv(
   { twMerge: false },
 );
 
-export type AvatarVariants = VariantProps<typeof avatarVariants>;
-
-export const avatarImageVariants = tv(
+const avatarImageVariants = tv(
   {
     variants: {
       objectFit: {
@@ -120,3 +118,22 @@ export const FALLBACK_DELAY_MS = 600;
 const shown = new Set<string>();
 export const avatarShown = (url: string) => shown.has(url);
 export const markAvatarShown = (url: string) => void shown.add(url);
+
+/** The tile's box: its shape, its size and its corners. */
+export const avatarBox = (
+  shape: "circle" | "square" | undefined,
+  size: AvatarSize | undefined,
+) => avatarVariants({ shape, size });
+
+export const avatarImageClass = (objectFit: "contain" | "cover") =>
+  avatarImageVariants({ objectFit });
+
+/** The fallback's color: grey for `muted`, else the name's own. */
+export const avatarColor = (
+  fallback: unknown,
+  muted: boolean,
+  tone: AvatarTone,
+) =>
+  muted
+    ? MUTED_COLOR
+    : getColorFromString(typeof fallback === "string" ? fallback : "", tone);

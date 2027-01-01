@@ -1,3 +1,5 @@
+import type { ClassValue } from "clsx";
+import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
 /** Ported 1:1 from @decocms/ui `button.tsx`. A grey fill that darkens a step on hover; variables keep it overridable per layout. */
@@ -47,3 +49,9 @@ export const buttonVariants = tv(
 );
 
 export type ButtonVariants = VariantProps<typeof buttonVariants>;
+
+export const buttonClass = (
+  variant: ButtonVariants["variant"],
+  size: ButtonVariants["size"],
+  className?: ClassValue | null,
+) => cn(buttonVariants({ variant, size }), className);

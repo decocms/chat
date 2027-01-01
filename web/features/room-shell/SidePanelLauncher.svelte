@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import type { DocumentPane } from "../documents/types";
+  import { onPress } from "./side-panel/press";
   import { launcherTint, type SidePanelItem } from "./sidePanel";
   let {
     items,
@@ -18,6 +19,7 @@
     /** Esc: the column closes (as its ◫ does), and the keyboard goes back to the room bar's ◫. */
     onclose(from: HTMLElement): void;
   } = $props();
+  const pick = (pane: DocumentPane) => onPress(() => onpick(pane));
   // Opened with ⌥⌘B: the keyboard goes to the first pane, not past the chat and the composer that come before the
   // launcher in the page.
   function takeFocus(node: HTMLElement, interactive: boolean) {
@@ -71,9 +73,7 @@
           type="button"
           data-side-panel-launcher-item={item.pane}
           class="flex h-12 min-w-0 cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-2 text-left font-sans text-sm font-medium text-foreground outline-none transition-colors duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-          onclick={(event) => {
-            if (event.currentTarget.isConnected) onpick(item.pane);
-          }}
+          onclick={pick(item.pane)}
           ><span
             class={[
               "flex size-8 shrink-0 items-center justify-center rounded-lg",
