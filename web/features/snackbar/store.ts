@@ -165,7 +165,6 @@ export function createSnackbar(
     },
   };
 }
-export type Snackbar = ReturnType<typeof createSnackbar>;
 /** The app's results. An action anywhere calls `show`, `fail` or `notice`; the slot on screen draws them. */
 export const snackbar = createSnackbar();
 /** The slots on screen that can draw the results and the connection: a composer's, the call's stage. The newest one

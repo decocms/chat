@@ -29,7 +29,7 @@ const fromServer: Load = async (id) => {
 };
 
 /** The day of the post, in the reader's language; nothing for a post with no date. */
-export const tweetDate = (ts: TweetResult["ts"], locale: string) =>
+export const tweetDate = (ts: TweetResult["ts"], locale?: string) =>
   ts
     ? new Date(ts).toLocaleDateString(locale, {
         day: "numeric",

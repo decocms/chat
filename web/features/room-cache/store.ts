@@ -6,7 +6,6 @@ import {
   type ReplicaRow,
   type ReplicaStorage,
 } from "../../../shared/replica/storage";
-export { savedRoom } from "../../../shared/replica/storage";
 
 /** Rooms kept in IndexedDB (cache plan PR 3, Gimenes #4553): a room opened after a reload draws at once from here,
  *  and its socket resumes from it (since/at/eh, PR 2). It is a cache, never the truth: the server's answer replaces
@@ -21,7 +20,7 @@ const DB = "deco-room-cache",
    *  a room saved before #1693 can hold one old message alone, and the app does not read the messages after it.
    *  Never a lower number: a browser refuses to open a database with an older version than the one that it has. */
   VERSION = 3;
-const ACCOUNT_STORE = "account";
+export const ACCOUNT_STORE = "account";
 
 /** The database of the saved rooms and the account's copy. The caller keeps the function that this returns: it opens
  *  the database once, at its first call. Null without IndexedDB, or while another tab keeps an older version open

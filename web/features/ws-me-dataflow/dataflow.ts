@@ -74,14 +74,6 @@ export function rememberedDataflow(
   }
 }
 
-// Reading messages by id and turning them into room events is shared with the CLI (shared/replica/sync.ts).
-export {
-  batchEvents,
-  messageEvents,
-  readByIds,
-  type MessagesByIds,
-  type Resume,
-} from "../../../shared/replica/sync";
 type CallEvent = Extract<RoomEvent, { t: "call" }>;
 /** `transport`: the request did not get an answer from the Worker (the content client's reason: "network",
  *  "http 502", "no answer"); `error` is then "offline", as before. */
