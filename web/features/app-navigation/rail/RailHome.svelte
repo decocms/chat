@@ -8,8 +8,9 @@
   import { agentsWorking, atHome } from "./place";
   import type { AppNavigationSession } from "../controller";
   import RailButton from "../RailButton.svelte";
-  /** The cube opens the desktop's Home, the DM list (Início; Gimenes's Inbox v3), and carries what waits on you in the
-   *  Inbox (Gimenes #3967); it turns while an agent works. */
+  /** The cube opens the smart Inbox, or the last DM on a computer (services.ts `cube`); with no smart Inbox, the Home
+   *  (Início; Gimenes's Inbox v3). It carries what waits on you in the Inbox (Gimenes #3967), and turns while an agent
+   *  works. */
   let {
     controller,
     lang,
