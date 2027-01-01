@@ -11,12 +11,12 @@
  * - A listener that ended, also during the telling, is not called again. One that starts during it hears the next one.
  * - A listener that throws does not stop the others: its error is thrown to the teller at the end.
  */
-export type Event<T> = {
+export type Occurrence<T> = {
   /** Returns what ends it. */
   on(listener: (what: T) => void): () => void;
 };
 
-export function createEvent<T>(): Event<T> & { tell(what: T): void } {
+export function createEvent<T>(): Occurrence<T> & { tell(what: T): void } {
   const listeners = new Set<{ hear: (what: T) => void }>();
   const waiting: T[] = [];
   let telling = false;

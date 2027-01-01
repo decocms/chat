@@ -1,6 +1,6 @@
 import { issueOf } from "../snackbar/errors";
 import { computed, createCell, type Reading } from "../../lib/cell.svelte";
-import { createEvent, type Event } from "../../lib/event";
+import { createEvent, type Occurrence } from "../../lib/event";
 import type { AgentGrantsResult, MeResult } from "../../../shared/schemas";
 import type { HomeApi } from "../home/api";
 import { HomeFailure } from "../home/api";
@@ -199,6 +199,8 @@ export function createPersonalSession(
   /** The session has it all: the state module takes the server's copy, then the others hear, in this order. */
   function tellServer() {
     options.onServer?.(server.peek(), copy);
+    // Another account clears what the state module has, and presence can come before the first answer.
+    options.onPresence?.(base.peek().online);
     const now = identityNow();
     if (now.account !== told.account || now.revision !== told.revision) {
       told = now;
@@ -468,9 +470,9 @@ export function createPersonalSession(
     facts,
     draft: draft as Reading<ReturnType<typeof draft.peek>>,
     identity: identityNow,
-    identified: identified as Event<PersonalIdentity>,
-    answered: answered as Event<MeResult | null>,
-    followed: followed as Event<string>,
+    identified: identified as Occurrence<PersonalIdentity>,
+    answered: answered as Occurrence<MeResult | null>,
+    followed: followed as Occurrence<string>,
     api,
     refresh,
     /** Fetch /api/me unless the person socket will say that it changed and the data is recent. */
