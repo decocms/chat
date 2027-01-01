@@ -7,7 +7,7 @@
     disabled,
     onland,
   }: {
-    room: { id: string; title?: string | null; icon?: string | null };
+    room: { id: string; title?: string | null; icon?: number | null };
     disabled: boolean;
     onland: (room: { id: string; title: string }) => void;
   } = $props();

@@ -1,6 +1,6 @@
 import { tick } from "svelte";
-import { roomFieldOpen } from "./model";
-import type { OnboardingState } from "./session";
+import { roomFieldOpen } from "../model";
+import type { OnboardingState } from "../session";
 
 /** What has the focus when a step opens: a field, or "" for the dialog itself, not the search: the list is read first. */
 function firstOf(view: OnboardingState) {
@@ -24,7 +24,14 @@ export function createStepFocus(
     void tick().then(() => {
       const { content } = props();
       if (!content) return;
-      if (given === first && content.contains(document.activeElement)) return;
+      // A button that stopped (Entrar, while it joins) has the focus only until the next frame.
+      const held = document.activeElement;
+      if (
+        given === first &&
+        content.contains(held) &&
+        !held?.matches(":disabled")
+      )
+        return;
       given = first;
       const node = first ? content.querySelector<HTMLElement>(first) : content;
       node?.focus();

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import Label from "../../lib/studio/Label.svelte";
-  import Textarea from "../../lib/studio/Textarea.svelte";
-  import type { createApplicationCopy } from "../application/copy";
-  import type { OnboardingSession } from "./session";
+  import Label from "../../../lib/studio/Label.svelte";
+  import Textarea from "../../../lib/studio/Textarea.svelte";
+  import type { createApplicationCopy } from "../../application/copy";
+  import type { OnboardingSession } from "../session";
   /** The field of a new room: what the project is, and who with. Enter creates it. */
   let {
     owner,

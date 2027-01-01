@@ -1,8 +1,8 @@
 <script lang="ts">
-  import Input from "../../lib/studio/Input.svelte";
-  import Label from "../../lib/studio/Label.svelte";
-  import type { createApplicationCopy } from "../application/copy";
-  import { checkHandle, normalizeHandle, type HandleNote } from "./model";
+  import Input from "../../../lib/studio/Input.svelte";
+  import Label from "../../../lib/studio/Label.svelte";
+  import type { createApplicationCopy } from "../../application/copy";
+  import { checkHandle, normalizeHandle, type HandleNote } from "../model";
   /** "Seu @", and under it what it is for or why it can't be yours. */
   let {
     handle,

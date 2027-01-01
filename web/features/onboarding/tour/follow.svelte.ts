@@ -1,6 +1,6 @@
 import { untrack } from "svelte";
-import { tourNext, type Box } from "./model";
-import type { Tour } from "./tour";
+import { tourNext, type Box } from "../model";
+import type { Tour } from "../tour";
 import { sameBox, stopsOnScreen, tourArea } from "./tourArea";
 
 /** Follows the area of the stop on screen. Each frame while it runs: where the area is now (the page can scroll, a room

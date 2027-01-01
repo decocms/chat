@@ -1,10 +1,10 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import Button from "../../lib/studio/Button.svelte";
-  import { searchShortcut } from "../app-navigation/shortcut";
-  import type { createApplicationCopy } from "../application/copy";
-  import { placeCard, tourStop, type Box } from "./model";
-  import { cardStyle } from "./tourStyle";
+  import Button from "../../../lib/studio/Button.svelte";
+  import { searchShortcut } from "../../app-navigation/shortcut";
+  import type { createApplicationCopy } from "../../application/copy";
+  import { placeCard, tourStop, type Box } from "../model";
+  import { cardStyle } from "../tourStyle";
   /** What the lit area is, and the way through the tour (1 de 8, Pular tour, Voltar, Próximo / Concluir). */
   let {
     lit,

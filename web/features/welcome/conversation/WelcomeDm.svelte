@@ -36,7 +36,9 @@
   const room = $derived(dmRoom(listener.me, listener.lang, history));
   const bridge = $derived(welcomeBridge(listener.me, listener.lang));
   const drafts = createComposerDrafts();
-  $effect(() => drafts.dispose);
+  // `dispose` reads `this`.
+  const stop = () => drafts.dispose();
+  $effect(() => stop);
   function agentsOf({ me, progress, live }: Listener): ComposerAgent[] {
     const name = live.online ?? progress.pick;
     return name

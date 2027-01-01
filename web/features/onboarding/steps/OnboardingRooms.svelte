@@ -1,16 +1,16 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import Button from "../../lib/studio/Button.svelte";
-  import DialogDescription from "../../lib/studio/DialogDescription.svelte";
-  import DialogFooter from "../../lib/studio/DialogFooter.svelte";
-  import DialogHeader from "../../lib/studio/DialogHeader.svelte";
-  import DialogTitle from "../../lib/studio/DialogTitle.svelte";
-  import { createApplicationCopy } from "../application/copy";
-  import { homeIssue } from "../home/copy";
-  import { roomFieldOpen } from "./model";
+  import Button from "../../../lib/studio/Button.svelte";
+  import DialogDescription from "../../../lib/studio/DialogDescription.svelte";
+  import DialogFooter from "../../../lib/studio/DialogFooter.svelte";
+  import DialogHeader from "../../../lib/studio/DialogHeader.svelte";
+  import DialogTitle from "../../../lib/studio/DialogTitle.svelte";
+  import { createApplicationCopy } from "../../application/copy";
+  import { homeIssue } from "../../home/copy";
+  import { roomFieldOpen } from "../model";
   import OnboardingCompany from "./OnboardingCompany.svelte";
   import OnboardingNewRoom from "./OnboardingNewRoom.svelte";
-  import type { OnboardingSession, OnboardingState } from "./session";
+  import type { OnboardingSession, OnboardingState } from "../session";
   /** The rooms of your company and the field of a new one; without company rooms, "Sua primeira sala". */
   let {
     owner,

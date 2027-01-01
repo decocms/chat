@@ -1,3 +1,7 @@
+<script lang="ts">
+  /** GitHub's mark, for a link to a pull request or an issue. */
+</script>
+
 <svg
   aria-hidden="true"
   viewBox="0 0 16 16"

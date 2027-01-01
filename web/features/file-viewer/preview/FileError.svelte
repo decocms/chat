@@ -1,13 +1,15 @@
 <script lang="ts" module>
+  type Reason = "missing" | "changed" | "denied" | "timeout" | "unavailable";
   /** What each failure says; any other is "unavailable". */
-  const SAYS: Record<string, "missing" | "changed" | "denied" | "timeout"> = {
+  const SAYS: Record<string, Reason> = {
     missing: "missing",
     "metadata-changed": "changed",
     "signed-out": "denied",
     forbidden: "denied",
     "read-timeout": "timeout",
   };
-  const saysOf = (error: string) => SAYS[error] ?? "unavailable";
+  const saysOf = (error: string) =>
+    Object.hasOwn(SAYS, error) ? SAYS[error]! : "unavailable";
 </script>
 
 <script lang="ts">
@@ -30,13 +32,14 @@
     lang: "pt" | "en";
   } = $props();
   const says = $derived(saysOf(error));
+  const canRetry = (reason: Reason) =>
+    reason === "timeout" || reason === "unavailable";
   const retry = whenConnected(() => controller.retry());
 </script>
 
 <p role="alert" class="m-0 text-destructive-text">{viewerText(lang, says)}</p>
 {#if says === "denied"}<a href={fileURL(target)} class={buttonVariants()}
     >{viewerText(lang, "access")}</a
-  >{:else if says === "timeout" || says === "unavailable"}<Button
-    variant="outline"
-    onclick={retry}>{viewerText(lang, "retry")}</Button
+  >{:else if canRetry(says)}<Button variant="outline" onclick={retry}
+    >{viewerText(lang, "retry")}</Button
   >{/if}

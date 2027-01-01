@@ -1,4 +1,4 @@
-import { TOUR_STOPS, type Box } from "./model";
+import { TOUR_STOPS, type Box } from "../model";
 
 /** A stop's area on the page, if it is drawn. */
 export function tourArea(index: number): Box | null {

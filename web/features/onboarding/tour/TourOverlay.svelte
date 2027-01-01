@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { studioType } from "../../lib/components/type";
-  import { createApplicationCopy } from "../application/copy";
+  import { studioType } from "../../../lib/components/type";
+  import { createApplicationCopy } from "../../application/copy";
   import { createFollow } from "./follow.svelte";
-  import { tourBack, tourNext, tourStop } from "./model";
-  import type { Tour } from "./tour";
+  import { tourBack, tourNext, tourStop } from "../model";
+  import type { Tour } from "../tour";
   import { litArea, stopsOnScreen } from "./tourArea";
   import TourCard from "./TourCard.svelte";
-  import { spotStyle } from "./tourStyle";
+  import { spotStyle } from "../tourStyle";
   /** The tour while it runs, at the stop `at`. The lit area and the card follow the area (CSS variables, tourStyle.ts:
    *  the app writes no other CSS). */
   let { tour, at, lang }: { tour: Tour; at: number; lang: "pt" | "en" } =

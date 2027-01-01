@@ -5,10 +5,10 @@
   import DialogContent from "../../lib/studio/DialogContent.svelte";
   import { createApplicationCopy } from "../application/copy";
   import OnboardingBanner from "./OnboardingBanner.svelte";
-  import OnboardingRooms from "./OnboardingRooms.svelte";
-  import OnboardingWelcome from "./OnboardingWelcome.svelte";
+  import OnboardingRooms from "./steps/OnboardingRooms.svelte";
+  import OnboardingWelcome from "./steps/OnboardingWelcome.svelte";
   import type { OnboardingSession } from "./session";
-  import { createStepFocus } from "./stepFocus.svelte";
+  import { createStepFocus } from "./steps/stepFocus.svelte";
   /** The guided onboarding's two steps as one dialog over the real Home, the same as the deco.chat app's
    * (decocms/chat-desktop#111): "Antes de começar" (your name and @), then your company's rooms. The tour follows
    * (Tour.svelte). Escape passes the step on screen; there is no ✕, as in the app. */

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { IconName } from "../../lib/studio/icons";
+  import type { IconName } from "../../../lib/studio/icons";
 
   const FEATURES: readonly { icon: IconName; line: string }[] = [
     {
@@ -15,19 +15,19 @@
 </script>
 
 <script lang="ts">
-  import Button from "../../lib/studio/Button.svelte";
-  import DialogDescription from "../../lib/studio/DialogDescription.svelte";
-  import DialogFooter from "../../lib/studio/DialogFooter.svelte";
-  import DialogHeader from "../../lib/studio/DialogHeader.svelte";
-  import DialogTitle from "../../lib/studio/DialogTitle.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import Input from "../../lib/studio/Input.svelte";
-  import Label from "../../lib/studio/Label.svelte";
-  import { createApplicationCopy } from "../application/copy";
-  import { homeIssue } from "../home/copy";
-  import { checkHandle, cleanName } from "./model";
+  import Button from "../../../lib/studio/Button.svelte";
+  import DialogDescription from "../../../lib/studio/DialogDescription.svelte";
+  import DialogFooter from "../../../lib/studio/DialogFooter.svelte";
+  import DialogHeader from "../../../lib/studio/DialogHeader.svelte";
+  import DialogTitle from "../../../lib/studio/DialogTitle.svelte";
+  import Icon from "../../../lib/studio/Icon.svelte";
+  import Input from "../../../lib/studio/Input.svelte";
+  import Label from "../../../lib/studio/Label.svelte";
+  import { createApplicationCopy } from "../../application/copy";
+  import { homeIssue } from "../../home/copy";
+  import { checkHandle, cleanName } from "../model";
   import OnboardingHandle from "./OnboardingHandle.svelte";
-  import type { OnboardingSession, OnboardingState } from "./session";
+  import type { OnboardingSession, OnboardingState } from "../session";
   /** "Antes de começar": your name and your @. */
   let {
     owner,

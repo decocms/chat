@@ -1,9 +1,9 @@
 <script lang="ts">
-  import Input from "../../lib/studio/Input.svelte";
-  import { createApplicationCopy } from "../application/copy";
-  import { matchingRooms, ROOM_SEARCH_FROM } from "./model";
+  import Input from "../../../lib/studio/Input.svelte";
+  import { createApplicationCopy } from "../../application/copy";
+  import { matchingRooms, ROOM_SEARCH_FROM } from "../model";
   import OnboardingRoom from "./OnboardingRoom.svelte";
-  import type { OnboardingSession, OnboardingState } from "./session";
+  import type { OnboardingSession, OnboardingState } from "../session";
   /** The rooms of your company, with a search when they are many. */
   let {
     owner,

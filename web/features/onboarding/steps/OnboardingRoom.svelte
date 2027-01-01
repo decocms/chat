@@ -1,11 +1,11 @@
 <script lang="ts">
-  import type { OrgRoom } from "../../../shared/schemas";
-  import Button from "../../lib/studio/Button.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import CompanyRoomRow from "../app-navigation/CompanyRoomRow.svelte";
-  import { createApplicationCopy } from "../application/copy";
-  import { homeText } from "../home/copy";
-  import type { JoinState } from "./model";
+  import type { OrgRoom } from "../../../../shared/schemas";
+  import Button from "../../../lib/studio/Button.svelte";
+  import Icon from "../../../lib/studio/Icon.svelte";
+  import CompanyRoomRow from "../../app-navigation/CompanyRoomRow.svelte";
+  import { createApplicationCopy } from "../../application/copy";
+  import { homeText } from "../../home/copy";
+  import type { JoinState } from "../model";
   /** A room of your company, with its "Entrar". */
   let {
     room,
