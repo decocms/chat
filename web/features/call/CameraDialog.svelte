@@ -44,6 +44,8 @@
     type AudioDevice,
   } from "./devices";
   import { logger } from "../../lib/logger";
+  import { cameraSays, watchPicture, type Picture } from "./cameraPicture";
+  import LiveVideo from "./LiveVideo.svelte";
   /** Before the camera goes to the call: the person sees the picture that the others will get, chooses how much
    * of the background is out of focus, and confirms. */
   let {
@@ -144,14 +146,25 @@
     if (open) void start();
     else release();
   });
-  function stream(node: HTMLVideoElement, value: MediaStream | null) {
-    node.srcObject = value;
-    return {
-      update(next: MediaStream | null) {
-        node.srcObject = next;
+  // What the preview shows, in words.
+  let picture = $state.raw<Picture>("fine");
+  const watched = (video: HTMLVideoElement) =>
+    raw
+      ? watchPicture(video, raw, (now) => {
+          picture = now;
+        })
+      : undefined;
+  const says = () =>
+    cameraSays(
+      {
+        on: !!raw,
+        name: raw?.getVideoTracks()[0]?.label ?? "",
+        picture,
+        blur: level,
+        loading,
       },
-    };
-  }
+      t,
+    );
 </script>
 
 <TitledDialog
@@ -161,15 +174,13 @@
   closeLabel={t("Fechar")}
 >
   <div data-camera-dialog class="space-y-4 font-sans text-sm text-foreground">
-    <!-- Muted: a camera's picture has no sound. -->
-    <video
-      use:stream={shown}
-      autoplay
-      playsinline
-      muted
+    <LiveVideo
+      {@attach watched}
+      source={shown}
+      says={says()}
       aria-label={t("Prévia da sua câmera")}
       class="aspect-video w-full rounded-lg bg-muted object-contain"
-    ></video>
+    />
     {#if cameras.length > 1}<div class="flex flex-wrap items-center gap-2">
         <span class="text-xs text-muted-foreground">{t("Câmera")}</span>
         <Select

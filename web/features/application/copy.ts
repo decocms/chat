@@ -1496,6 +1496,15 @@ const EN: Readonly<Record<string, string>> = {
     "This is how the other people will see you.",
   "Prévia da sua câmera": "Preview of your camera",
   "Sem acesso à câmera.": "No camera access.",
+  "Ligando a câmera…": "Turning the camera on…",
+  "Câmera ligada.": "The camera is on.",
+  "Câmera ligada: {name}.": "The camera is on: {name}.",
+  "A câmera parou de enviar imagem.": "The camera stopped sending a picture.",
+  "A imagem está quase toda preta. Veja se a câmera está tampada ou se falta luz.":
+    "The picture is almost all black. Check if the camera is covered or if there is no light.",
+  "Preparando o desfoque…": "Preparing the blur…",
+  "Fundo com desfoque leve.": "Background lightly blurred.",
+  "Fundo com desfoque forte.": "Background strongly blurred.",
   "Desfoque indisponível neste navegador.":
     "Blur isn't available in this browser.",
   Fundo: "Background",
