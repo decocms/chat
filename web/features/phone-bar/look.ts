@@ -17,6 +17,18 @@ export const PILL_WIDTH =
 export const PILL_FOOT =
   "pb-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))]";
 
+/** The home's tabs (PhoneBar) as the same pill: in its place on the screen, with the same surface. It goes while the
+ *  keyboard is open, as the room's does. */
+export const PILL_TABS = `fixed inset-x-0 bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))] z-40 flex px-1.5 md:hidden [:root[data-keyboard]_&]:hidden *:h-15 *:rounded-3xl ${PILL} ${PILL_GLASS} ${PILL_WIDTH}`;
+
+/** 12px over it: the home's floating +. */
+export const PILL_FAB =
+  "bottom-[calc(max(0.75rem,env(safe-area-inset-bottom)-0.375rem)+4.5rem)]";
+
+/** A page that ends over it: the smart Inbox's room, whose composer stays open. */
+export const PILL_UNDER =
+  "pb-[calc(max(0.75rem,env(safe-area-inset-bottom)-0.375rem)+4rem)] [:root[data-keyboard]_&]:pb-0";
+
 /** 8px over it, for what is fixed to the screen (AppShell's results where there is no composer). */
 export const PILL_OVER =
   "max-md:bottom-[calc(max(0.75rem,env(safe-area-inset-bottom)-0.375rem)+4.25rem)]";

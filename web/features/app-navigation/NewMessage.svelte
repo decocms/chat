@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { MeResult } from "../../../shared/schemas";
+  import type { DrawerGrow } from "../../lib/studio/drawer";
   import Drawer from "../../lib/studio/Drawer.svelte";
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -37,6 +38,8 @@
     side?: "bottom" | "top";
     /** Phone: a sheet from the bottom, the screen's width, in place of the popover (Gimenes #6146, #6161). */
     sheet?: boolean;
+    /** The sheet grows from the phone's floating bar and goes back into it (phone-bar/look.ts PILL_GROW). */
+    grow?: DrawerGrow;
     /** Resolves with the DM's id when it opened, or nothing when it went as a request. */
     onconnect?: (email: string, text?: string) => Promise<string | undefined>;
     ondismiss?: (email: string) => Promise<void>;
@@ -80,6 +83,7 @@
   <Drawer bind:open={message.open}>
     <DrawerContent
       side="bottom"
+      grow={props.grow}
       closeLabel={homeText(props.lang, "close")}
       data-new-message-panel
       data-new-message-sheet

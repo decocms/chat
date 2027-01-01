@@ -1,3 +1,5 @@
+import { PILL_FAB } from "../phone-bar/look";
+
 // The phone home's shapes, shared by the loaded home (HomePanel) and its loading state (HomeSkeleton), so the two
 // draw the same search, rows and floating + at the same places (Gimenes, df22340d msg 3437).
 
@@ -10,6 +12,9 @@ export const HOME_SEARCH =
 export const HOME_FAB = "fixed right-4 z-40 flex flex-col items-center gap-3";
 export const HOME_FAB_OVER_TABS =
   "bottom-[calc(4.5rem+env(safe-area-inset-bottom))]";
+/** Over the foot bar, flat or floating. */
+export const homeFabPlace = (pill = false) =>
+  pill ? PILL_FAB : HOME_FAB_OVER_TABS;
 /** The floating +'s button: round, 56px, raised. A room's threads list on a phone draws the same + (RoomNewThread). */
 export const HOME_FAB_BUTTON = "size-14 shrink-0 rounded-full p-0 shadow-lg";
 export const HOME_FAB_ALONE = "bottom-[calc(1rem+env(safe-area-inset-bottom))]";

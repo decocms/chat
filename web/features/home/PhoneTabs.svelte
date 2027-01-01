@@ -48,6 +48,7 @@
     onpick,
     me,
     onprofile,
+    pill = false,
   }: {
     current: PhoneTab;
     /** The state module's facts: each tab's number is its `badge` (shared/state/select.ts), what is unread for you
@@ -59,12 +60,14 @@
      *  placeholder where the face lands. */
     me?: { email: string; name?: string | null; avatar?: number | null };
     onprofile?: () => void;
+    /** The bar floats (PhoneBar). */
+    pill?: boolean;
   } = $props();
   const tabs = $derived(placesOf(t, facts));
   const pick = (tab: PhoneTab) => () => onpick(tab);
 </script>
 
-<PhoneBar data-phone-tabs aria-label={t("Abas do início")}
+<PhoneBar {pill} data-phone-tabs aria-label={t("Abas do início")}
   >{#each tabs as tab (tab.id)}<PhoneBarItem
       data-phone-tab={tab.id}
       label={tab.label}

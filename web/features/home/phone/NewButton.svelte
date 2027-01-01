@@ -6,12 +6,13 @@
   import NewMessage from "../../app-navigation/NewMessage.svelte";
   import { openNewThread } from "../../app-navigation/newThreadLauncher";
   import { openBroadcastComposer } from "../../broadcasts/composer";
+  import { PILL_GROW } from "../../phone-bar/look";
   import { homeText } from "../copy";
   import {
     HOME_FAB,
     HOME_FAB_ALONE,
     HOME_FAB_BUTTON,
-    HOME_FAB_OVER_TABS,
+    homeFabPlace,
   } from "../shape";
   import type { HomeBridge } from "../types";
   /**
@@ -29,12 +30,13 @@
 
 <div
   data-home-fab
-  class={[HOME_FAB, home.smartTab ? HOME_FAB_OVER_TABS : HOME_FAB_ALONE]}
+  class={[HOME_FAB, home.smartTab ? homeFabPlace(home.pill) : HOME_FAB_ALONE]}
 >
   <NewMessage
     {me}
     lang={home.lang}
     sheet
+    grow={home.pill ? PILL_GROW : undefined}
     onconnect={home.onconnect}
     ondismiss={home.ondismiss}
     ongroup={home.ongroup}

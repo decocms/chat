@@ -1,6 +1,6 @@
 <script lang="ts" module>
-  import { PILL_OVER } from "../phone-bar/look";
-  /** Where a result shows with no composer on screen: over the phone's tabs, or over its bottom bar in a room. */
+  import { PILL_OVER, PILL_UNDER } from "../phone-bar/look";
+  /** Where a result shows with no composer on screen: over the phone's tabs, or over its bottom bar where it floats. */
   const FOOT_OVER_TABS =
     "fixed bottom-22 z-60 max-md:bottom-[calc(4.375rem+env(safe-area-inset-bottom))]";
   const FOOT_OVER_PILL = `fixed bottom-22 z-60 ${PILL_OVER}`;
@@ -851,6 +851,7 @@
     },
     inbox,
     smartTab: phoneTabs || homeKept ? smartTab : undefined,
+    pill: $phoneBar,
     oninbox: () => {
       if (current())
         void services.navigation.callbacks.smartInbox?.().catch(() => {});
@@ -1281,7 +1282,10 @@
                 : "md:col-start-3"
               : "md:col-start-2",
             // The smart Inbox's foot bar (PhoneTabs) under the room.
-            phoneTabs && "pb-[calc(3.625rem+env(safe-area-inset-bottom))]",
+            phoneTabs &&
+              ($phoneBar
+                ? PILL_UNDER
+                : "pb-[calc(3.625rem+env(safe-area-inset-bottom))]"),
           ]
         : homeInbox && !phone.current
           ? // The Inbox's list and what it opened, full height: each draws its part of the home's frame (HomeDesk).
@@ -1343,6 +1347,7 @@
             {...home}
           />{:else if $homeModuleView.phase !== "error"}<HomeSkeleton
             page
+            pill={$phoneBar}
             label={services.language === "en" ? "Loading…" : "Carregando…"}
             lang={services.language === "en" ? "en" : "pt"}
           />{:else}<DeferredRouteStatus
@@ -1434,6 +1439,7 @@
   <!-- The bar draws while your account loads too (its counts and your face land later), so the home's loading state
     and the smart Inbox's have the real bar, not a copy (Gimenes, df22340d msg 3437). -->
   {#if phoneTabs && !phoneWelcome}<PhoneTabs
+      pill={$phoneBar}
       current={smartPhoneRoom || smartTab === "threads" ? "inbox" : smartTab}
       facts={personal.current.me ? facts.current : undefined}
       t={services.t}
@@ -1491,7 +1497,7 @@
   <ComposerSlot
     t={services.t}
     place="foot"
-    class={$phoneBar && $application.route.kind === "room"
+    class={$phoneBar && ($application.route.kind === "room" || phoneTabs)
       ? FOOT_OVER_PILL
       : FOOT_OVER_TABS}
   />
