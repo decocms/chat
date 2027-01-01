@@ -90,13 +90,9 @@ export class HeaderPlace {
   get listClosed() {
     return this.inbox && this.#read.listClosed;
   }
-  /** Phone, a room's thread (from a room or the smart Inbox), A (Gimenes, df22340d msg 2985): the foot bar is the
-   *  thread's bar instead of the tabs, Chat always the main item (back to the conversation). The top bar has ←, the
-   *  title (the room over the thread's title), Busca and ⋮ (msg 3279). */
-  get threadBar() {
-    return this.mobile && this.inThread;
-  }
-  /** The foot bar is a room's thread's and its main chat's too (Gimenes, df22340d msg 3328). Not a DM, a group, the
+  /** Phone: the foot bar instead of the tabs, Chat always the main item (back to the conversation). The top bar has ←,
+   *  the title (the room over the thread's title), Busca and ⋮ (Gimenes, df22340d msgs 2985, 3279). A room's thread has
+   *  it (from a room or the smart Inbox), and the room's main chat too (msg 3328). Not a DM, a group, the
    *  smart Inbox's main (its home has the tabs) or the chat channel's. */
   get footBar() {
     if (!this.mobile || this.#props.bare || this.conversation) return false;
