@@ -3,7 +3,6 @@
 // steps, in the same order, passed on Svelte stores.
 //   bun test scripts/files-order.test.ts
 import { expect, test } from "bun:test";
-import { get, writable } from "svelte/store";
 import type { RoomCommand } from "../shared/commands";
 import type { Attachment, Room } from "../shared/room";
 import { createFileViewer } from "../web/features/file-viewer/session";
@@ -75,7 +74,7 @@ function outside(log: unknown[], view: () => unknown) {
 test("files: the pin and the whole list, each request with the state of its step", async () => {
   const log: unknown[] = [];
   const view = () => {
-    const { pending, error, loading, loadError } = get(files.state);
+    const { pending, error, loading, loadError } = files.state.peek();
     return [pending && [pending.pin, pending.ack], error, loading, loadError];
   };
   const { clock, pass, request, answer } = outside(log, view);
@@ -122,7 +121,7 @@ function viewer() {
   const log: unknown[] = [],
     reads: ((text: string) => void)[] = [];
   const view = () => {
-    const now = get(files.state);
+    const now = files.state.peek();
     return [
       now.open && now.file?.id,
       now.phase,
@@ -205,6 +204,11 @@ test("the file that left the room is an error, and who left the room sees no fil
   files.open({ roomId: "room01", id: "a1" });
   await settle();
   await read("a");
+  const room = roomWith([a]);
+  files.sync(room, request as never);
+  const same = files.state.peek();
+  files.sync(room, request as never, true);
+  expect(files.state.peek()).toBe(same);
   files.sync(roomWith([]), request as never);
   expect(view()).toEqual(["a1", "error", false, "missing", null]);
   files.sync(roomWith([a], { members: [] }), request as never);
@@ -231,7 +235,7 @@ test("beside the chat: the room draws again after the file and its read are ther
   let here = true;
   const side = createSideFileSession(files, {
     current: () => here,
-    changed: () => log.push(["draw", get(side.state)?.id ?? null, view()]),
+    changed: () => log.push(["draw", side.state.peek()?.id ?? null, view()]),
   });
   const a = file("a1"),
     newer = file("b2", "a.md", 2);
@@ -259,10 +263,4 @@ test("beside the chat: the room draws again after the file and its read are ther
 });
 
 /** What the dialog draws for each state of the session. */
-function keeper(first: never, inline = false) {
-  const live = writable(first),
-    view = keepLast(live, () => inline);
-  const seen: unknown[] = [];
-  view.subscribe((value) => seen.push(value));
-  return (next: never) => (live.set(next), seen.at(-1));
-}
+const keeper = (first: never, inline = false) => keepLast(first, () => inline);

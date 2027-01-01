@@ -1,12 +1,13 @@
 // The phone's bottom bar (web/features/phone-bar): who has it, what its second line says, where its map goes, and the
 // history of what it opens (the map, its actions, the composer).
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { get, writable } from "svelte/store";
+import { get } from "svelte/store";
 import { createHash } from "node:crypto";
 import { meFlags, phoneBarOn } from "../src/flags";
 import { accountHint } from "../shared/accountHint";
 import { createViewerHistory } from "../web/features/file-viewer/history";
 import { barStyle } from "../web/features/phone-bar/barStyle";
+import { createCell } from "../web/lib/cell.svelte";
 import { deferPast } from "../web/features/phone-bar/deferPast";
 import {
   forgetPhoneBar,
@@ -439,7 +440,7 @@ describe("what goes somewhere else", () => {
   const withFile = () => {
     const value = phone("/b/aaaaaaaaaaaa"),
       { browser } = value.history;
-    const open = writable({ open: false });
+    const open = createCell({ open: false });
     const viewer = createViewerHistory({
       href: browser.href,
       state: browser.state,
