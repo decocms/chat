@@ -27,6 +27,10 @@ const memberMenu = async (t: Driver) => {
   await see(t, "[data-room-menu]").waitFor();
 };
 
+/** A new folder gets its color with a second request, after the rail is saved: wait for it. */
+const folderColor = (t: Driver) =>
+  see(t, '[data-rail-folder-tile] svg[class*="text-room-tint-"]').waitFor();
+
 /** Drags a tile as a person does: a press, small moves, a stop over the target, a release. */
 async function carry(
   t: Driver,
@@ -80,6 +84,7 @@ export default [
           see(t, "[data-rail-drop-hint]").waitFor(),
         );
         await see(t, "[data-folder-name-field] input").waitFor();
+        await folderColor(t);
         await settle(t);
       });
       await t.step("name the folder", async () => {
@@ -137,6 +142,7 @@ export default [
           see(t, "[data-rail-drop-hint]").waitFor(),
         );
         await see(t, "[data-folder-name-field] input").waitFor();
+        await folderColor(t);
         await t.page.keyboard.press("Enter");
         await settle(t);
       });
