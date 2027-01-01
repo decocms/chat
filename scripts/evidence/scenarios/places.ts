@@ -3,17 +3,50 @@ import { NOW } from "../seed";
 import { ORIGIN } from "../server";
 import { arrives, field, message, openPane, scenario, see } from "./tools";
 
-/** Changes the room's agents answer: your agents get `more`, and `removing` are on their way out. */
-const reportAgents = (t: Driver, more: object, removing?: object[]) =>
+type Row = Record<string, unknown>;
+/** Changes the room's agents answer, as only a runner on a real computer can. Your agents get `more`. `context` is how
+ *  full each agent is. `twin` is the name of a second agent of yours, and `removing` are on their way out. */
+const reportAgents = (
+  t: Driver,
+  {
+    more,
+    context,
+    twin,
+    removing,
+  }: { more: Row; context?: Row; twin?: string; removing?: Row[] },
+) =>
   t.page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const response = await t.forward(route);
-    const answer = (await response.json()) as { mine?: object[] };
+    const answer = (await response.json()) as Record<string, unknown>;
+    const mine = (answer.mine ?? []) as Row[],
+      ids = new Set(mine.map(({ id }) => id));
+    const second = (rows: unknown, extra: Row = {}) => {
+      const list = ((rows ?? []) as Row[]).map((row) => ({ ...row, ...extra }));
+      if (!twin) return list;
+      return list.flatMap((row) =>
+        ids.has(row.id) || ids.has(row.agent_id)
+          ? [
+              row,
+              {
+                ...row,
+                name: twin,
+                ...("id" in row ? { id: `${String(row.id)}2` } : {}),
+                ...("agent_id" in row
+                  ? { agent_id: `${String(row.agent_id)}2` }
+                  : {}),
+              },
+            ]
+          : [row],
+      );
+    };
     await route.fulfill({
       status: response.status,
       json: {
         ...answer,
-        mine: answer.mine?.map((row) => ({ ...row, ...more })),
+        mine: second(mine, more),
+        callable: second(answer.callable, context ? { context } : {}),
+        roster: second(answer.roster),
         ...(removing ? { removing } : {}),
       },
     });
@@ -462,13 +495,15 @@ export default [
       // Only a runner on a real computer says these. The app gets them as the server would send them.
       const at = NOW;
       await reportAgents(t, {
-        machine_name: "computador-1",
         context: { tokens: 62_000, window: 200_000, at, limits: null },
-        usage: {
-          five_hour: { pct: 42, resets_at: Math.round(at / 1000) + 7_200 },
-          seven_day: { pct: 17, resets_at: Math.round(at / 1000) + 259_200 },
-          at,
-          account: { email: "dev@example.test", plan: "max", org: "Exemplo" },
+        more: {
+          machine_name: "computador-1",
+          usage: {
+            five_hour: { pct: 42, resets_at: Math.round(at / 1000) + 7_200 },
+            seven_day: { pct: 17, resets_at: Math.round(at / 1000) + 259_200 },
+            at,
+            account: { email: "dev@example.test", plan: "max", org: "Exemplo" },
+          },
         },
       });
       const card = (key: string) =>
@@ -492,26 +527,25 @@ export default [
           await t.page.keyboard.press("Enter");
           await content.first().waitFor();
         });
-      await t.open(`/b/${site}`, "the room");
-      await t.step("a bot's card", async () => {
-        await t.press(card('^="bot/"'));
-        await content.first().waitFor();
-      });
-      await t.step("manage the bot", () =>
-        t.press(see(t, "[data-card-manage]")),
-      );
-      await t.open(`/b/${site}`, "the room again");
-      await t.step("@chat's card", async () => {
-        await t.press(card('="ai"'));
-        await content.first().waitFor();
-      });
-      await close("Escape closes @chat");
       await t.step("a person's card", async () => {
         await t.press(card('="clara@example.test"'));
         await content.first().waitFor();
       });
       await t.step("write to the person", () =>
         t.press(see(t, "[data-card-dm]")),
+      );
+      await t.open(`/b/${site}`, "the room");
+      await t.step("@chat's card", async () => {
+        await t.press(card('="ai"'));
+        await content.first().waitFor();
+      });
+      await close("Escape closes @chat");
+      await t.step("a bot's card", async () => {
+        await t.press(card('^="bot/"'));
+        await content.first().waitFor();
+      });
+      await t.step("manage the bot", () =>
+        t.press(see(t, "[data-card-manage]")),
       );
     },
   }),
@@ -537,9 +571,9 @@ export default [
         server_now: now,
         ...more,
       });
-      await reportAgents(
-        t,
-        {
+      await reportAgents(t, {
+        twin: "claude-9",
+        more: {
           machine_name: "computador-1",
           usage: {
             five_hour: { pct: 88, resets_at: Math.round(now / 1000) + 7_200 },
@@ -548,12 +582,12 @@ export default [
             plan: "max",
           },
         },
-        [
+        removing: [
           removed("claude-2", {}),
           removed("claude-3", { online: false }),
           removed("claude-4", { error: "a process still runs" }),
         ],
-      );
+      });
       await t.open(`/b/${site}`);
       await t.step("the people", async () => {
         await openPane(t, "people");

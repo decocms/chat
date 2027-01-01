@@ -39,6 +39,11 @@ export async function hold(t: Driver, target: Locator) {
 
 /** Opens a pane of the room: the side panel on a computer, a sheet on a phone. */
 export async function openPane(t: Driver, pane: string) {
+  await press(t, pane);
+  // Else the tip of the button under the pointer shows, sooner or later.
+  if (!t.phone) await t.page.mouse.move(2, 2);
+}
+async function press(t: Driver, pane: string) {
   if (t.phone) {
     const direct = t.page.locator(
       `:is([data-room-bar], [data-phone-thread-bar]) [data-room-pane-button="${pane}"]:visible`,
