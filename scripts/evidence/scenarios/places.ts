@@ -551,11 +551,12 @@ export default [
       );
       await t.open(`/b/${site}`, "the room");
       await t.step("a person's card", async () => {
-        // It is far up: a tap while the chat still scrolls to it would stop the scroll and open nothing.
-        const face = card('="clara@example.test"');
-        await face.scrollIntoViewIfNeeded();
-        await t.page.waitForTimeout(500);
-        await t.press(face);
+        // The newest one is on the screen. An older one needs a scroll, which does not always end at the same place.
+        await t.press(
+          message(t, "Votei. Quem falta?")
+            .getByRole("button", { name: "Clara Nunes", exact: true })
+            .first(),
+        );
         await content.first().waitFor();
       });
       await t.step("write to the person", () =>
