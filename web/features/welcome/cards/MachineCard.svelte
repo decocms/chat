@@ -33,13 +33,13 @@
       <span class="text-sm font-medium">{AGENT_NAME[pick]}</span>
       <span class="truncate text-xs text-muted-foreground">{machine}</span>
     </div>
-    <Button disabled={$view.connecting === "busy"} onclick={connect}
-      >{#if $view.connecting === "busy"}<Spinner class="size-4" />{say(
+    <Button disabled={view.current.connecting === "busy"} onclick={connect}
+      >{#if view.current.connecting === "busy"}<Spinner class="size-4" />{say(
           "connecting",
         )}{:else}{say("connect")}{/if}</Button
     >
   </div>
-  {#if $view.connecting === "failed"}<p
+  {#if view.current.connecting === "failed"}<p
       class="m-0 text-xs text-destructive-text"
     >
       {say("connectFailed")}

@@ -1,4 +1,3 @@
-import { get } from "svelte/store";
 import type { Room } from "../../../shared/room";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type { Wait } from "../home/model";
@@ -190,12 +189,14 @@ export function createAgentsService(options: {
           onUnauthorized: deny,
           canOpen: (id, vmId) =>
             sandboxes.current() &&
-            !!get(sandboxes.state).data?.sandboxes.some(
-              (card) =>
-                card.id === id &&
-                card.vm_id === vmId &&
-                card.state !== "deleted",
-            ),
+            !!sandboxes.state
+              .peek()
+              .data?.sandboxes.some(
+                (card) =>
+                  card.id === id &&
+                  card.vm_id === vmId &&
+                  card.state !== "deleted",
+              ),
         });
       sandboxes.visible(true);
       const scope = { sandboxes, terminal };
