@@ -2,7 +2,7 @@
 // call itself is the app's (hub.ts): answering joins it from wherever I am.
 import { writable } from "svelte/store";
 
-export type IncomingRing = {
+type IncomingRing = {
   book: string;
   from: string;
   name: string;
