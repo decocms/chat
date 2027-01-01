@@ -1,4 +1,4 @@
-import { writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { CONFIRM_MS } from "../../../shared/sendMetrics";
 /**
@@ -77,15 +77,28 @@ type Entry<V> = { value: V; acked: number | null; timer?: unknown };
 /**
  * Values drawn over the server's copy. `add` puts one in (a child op); a refused one goes, an answered (or lost) one
  * stays until `confirmed(value)` (the server's copy says the same) or a read marked after its answer (`sync(mark)`).
+ *
+ * What is drawn is made from `values()` where it is read (a `computed`, a component's `$derived`): the overlay tells
+ * nobody, and a read in the tick of a change already has it. `changed` is only for an owner that still copies what it
+ * draws into a store (root-room/session.ts): called at once after each change.
  */
 export function createOverlay<V>(
-  options: { clock?: ClientClock; confirmed?: (value: V) => boolean } = {},
+  options: {
+    clock?: ClientClock;
+    confirmed?: (value: V) => boolean;
+    changed?: () => void;
+  } = {},
 ) {
   const clock = options.clock ?? clientClock;
   const entries = new Set<Entry<V>>();
-  const version = writable(0);
+  /** The entries change in place: this says that they did. */
+  const version = createCell(0);
   let sequence = 0;
-  const publish = () => version.update((value) => value + 1);
+  const publish = () => {
+    version.update((value) => value + 1);
+    options.changed?.();
+  };
+  const list = () => [...entries].map((entry) => entry.value);
   function drop(entry: Entry<V>) {
     if (!entries.delete(entry)) return false;
     if (entry.timer !== undefined) clock.cancel(entry.timer);
@@ -95,9 +108,14 @@ export function createOverlay<V>(
     entry.acked !== null &&
     (entry.acked <= mark || !!options.confirmed?.(entry.value));
   return {
-    subscribe: version.subscribe,
-    /** The values drawn, oldest first. */
-    values: () => [...entries].map((entry) => entry.value),
+    /** The values drawn, oldest first. The template, `$derived` or `computed` that reads them runs again when they
+     *  change. */
+    values() {
+      void version.current;
+      return list();
+    },
+    /** The same, for code that only looks: it makes no reader. */
+    peek: list,
     add(value: V): Child {
       const entry: Entry<V> = { value, acked: null };
       entries.add(entry);

@@ -15,7 +15,6 @@ import { createOptimisticWaits } from "../web/features/waits/optimistic";
 import type { HomeApi } from "../web/features/home/api";
 import type { InboxThread, MeResult } from "../shared/schemas";
 import type { ClientClock } from "../web/lib/client/clock";
-import { get } from "svelte/store";
 
 const me = (email: string, title = "Produto"): MeResult =>
   ({
@@ -105,12 +104,12 @@ describe("the personal session draws the saved /api/me before its first answer",
       onIdentityChange: () => changes++,
     });
     expect(personal.seed(me("ana@x.test", "Saved"))).toBe(true);
-    expect(get(personal.state).me?.books[0]?.title).toBe("Saved");
-    expect(get(personal.server)?.email).toBe("ana@x.test");
+    expect(personal.state.peek().me?.books[0]?.title).toBe("Saved");
+    expect(personal.server.peek()?.email).toBe("ana@x.test");
     const reading = personal.refresh();
     answer(me("ana@x.test", "Fresh"));
     await reading;
-    expect(get(personal.state).me?.books[0]?.title).toBe("Fresh");
+    expect(personal.state.peek().me?.books[0]?.title).toBe("Fresh");
     expect(changes).toBe(0);
     // After an answer, a late copy is not drawn.
     expect(personal.seed(me("ana@x.test", "Late"))).toBe(false);

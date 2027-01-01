@@ -135,7 +135,7 @@ export function createApplicationInbox(
     clock ? { ...clock, now: () => Date.now() } : undefined,
   );
   const sameScope = (binding: InboxBinding) => {
-    const account = get(services.personal.state);
+    const account = services.personal.state.peek();
     const route = get(services.state);
     return (
       active &&
@@ -210,12 +210,11 @@ export function createApplicationInbox(
       if (owns(binding)) void refresh(binding);
     }, wait);
   }
-  const stopPersonal = services.personal.state.subscribe((value) => {
+  const stopPersonal = services.personal.identified.on((now) => {
     const binding = get(state).binding;
     if (
       binding &&
-      (value.identityRevision !== binding.revision ||
-        value.me?.email !== binding.account)
+      (now.revision !== binding.revision || now.account !== binding.account)
     )
       close(binding);
   });
@@ -223,9 +222,9 @@ export function createApplicationInbox(
   // waits on you changed (a new thread may be for you now, or a thread has new activity), the list reads its page at
   // once and keeps its order until the page comes (`phase`, ThreadInbox `holding`). Else the waits move a row by the
   // page's old `ts`, and the page moves it again with the new one (Gimenes, df22340d msgs 3992-4043).
-  let waitsRef = get(services.personal.server)?.waits;
+  let waitsRef = services.personal.server.peek()?.waits;
   let lastWaits = signature(waitsRef ?? []);
-  const stopServer = services.personal.server.subscribe((me) => {
+  const stopServer = services.personal.answered.on((me) => {
     const waits = me?.waits;
     const nextWaits = waits === waitsRef ? lastWaits : signature(waits ?? []);
     waitsRef = waits;
@@ -234,13 +233,11 @@ export function createApplicationInbox(
     const binding = get(state).binding;
     if (binding && changed && owns(binding)) void refresh(binding);
   });
-  const stopFollowing = services.personal.followingProjected.subscribe(
-    (notice) => {
-      const binding = get(state).binding;
-      if (notice && (!room || notice.book === room) && binding && owns(binding))
-        refreshSoon(binding);
-    },
-  );
+  const stopFollowing = services.personal.followed.on((book) => {
+    const binding = get(state).binding;
+    if ((!room || book === room) && binding && owns(binding))
+      refreshSoon(binding);
+  });
   let navigation = get(services.state).navigationGeneration;
   const stopRoute = services.state.subscribe((value) => {
     const page = get(state).binding?.page;
@@ -456,7 +453,7 @@ export function createApplicationInbox(
     retry,
     open(_trigger?: HTMLElement, page?: (route: ApplicationRoute) => boolean) {
       if (!active || !services.active()) return;
-      const data = get(services.personal.state);
+      const data = services.personal.state.peek();
       const person = data.me;
       if (!person) return;
       const before = get(services.state);

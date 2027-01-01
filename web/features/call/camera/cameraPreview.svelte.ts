@@ -1,4 +1,4 @@
-import { logger } from "../../../lib/logger";
+import { asError, createLogger } from "../../../lib/logger";
 import type { Blur } from "../blur";
 import {
   audioDevices,
@@ -10,6 +10,8 @@ import {
 } from "../devices";
 import { CAM_CAPTURE } from "../session";
 import type { Translate } from "../../../lib/translate";
+
+const log = createLogger("call");
 
 // The level the person chose last, for the next time they turn the camera on in this tab.
 let lastLevel: Blur = "none";
@@ -78,7 +80,7 @@ export function createCameraPreview(host: CameraHost) {
       if (host.open && raw) blurred = made;
       else made.stop();
     } catch (error) {
-      logger.error("camera blur", error);
+      log.error("camera blur failed", { error: asError(error) });
       host.problem(host.t("Desfoque indisponível neste navegador."));
       level = "none";
     }

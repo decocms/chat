@@ -9,7 +9,7 @@ import {
   searchRows,
 } from "../web/features/app-navigation/searchRows";
 import { targetHref } from "../web/features/home/model";
-import type { PersonalSession } from "../web/features/home/personal";
+import { fakePersonal } from "./fake-personal";
 
 const book = (id: string, title: string) =>
   ({
@@ -61,10 +61,9 @@ const result: SearchResult = {
 
 describe("searchRows", () => {
   test("the rows are the session's targets, in their order", async () => {
-    const personal = {
-      state: writable({ me, identityRevision: 0 }),
+    const { personal } = fakePersonal(me, {
       api: { search: async () => result },
-    } as unknown as PersonalSession;
+    });
     const search = createSearchSession(
       personal,
       () => {},

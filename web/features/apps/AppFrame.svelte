@@ -342,8 +342,7 @@
         if (failure instanceof AppsFailure && failure.signIn)
           signinNeeded = true;
         loading = false;
-        // Never the server's text (the warnings standard): it goes to the console.
-        console.warn("app failed to load", failure);
+        // Never the server's text (the warnings standard).
         error = props.t(failureText(failure, "Não deu para abrir o app."));
       }
     }
