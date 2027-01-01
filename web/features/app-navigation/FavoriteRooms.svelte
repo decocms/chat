@@ -26,7 +26,7 @@
     facts = $derived(controller.personal.facts);
   const uid = $props.id();
   const t = $derived(createApplicationCopy(lang));
-  const rooms = $derived(favoriteRooms($personal.me?.books ?? []));
+  const rooms = $derived(favoriteRooms(personal.current.me?.books ?? []));
 </script>
 
 {#if rooms.length}<section
@@ -36,7 +36,10 @@
   >
     <SectionHeader title={t("Favoritos")} id="{uid}-favorites" />
     <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
-      {#each rooms as room (room.id)}{@const row = roomRow($facts, room.id)}
+      {#each rooms as room (room.id)}{@const row = roomRow(
+          facts.current,
+          room.id,
+        )}
         <li
           data-favorite-room={room.id}
           class="group/favorite relative"
@@ -47,7 +50,7 @@
             {room}
             news={row?.news ?? null}
             waiting={row?.red ?? 0}
-            now={$personal.now}
+            now={personal.current.now}
             {lang}
             selected={false}
             onnavigate={controller.callbacks.navigate}
