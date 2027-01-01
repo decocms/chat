@@ -114,10 +114,19 @@ export function createWelcomeSession(
     }
     relive();
   };
+  /** Your Inbox, never the one of who signed in on another tab: the answer says whose it is. Once known it is safe to
+   *  keep: the server takes a post there from its owner only. Null: another account is signed in. */
+  async function ownInbox(signal: AbortSignal): Promise<string | null> {
+    if (inbox) return inbox;
+    const { id, owner } = await homeApi.smartInbox(signal);
+    if (owner?.toLowerCase() !== email.toLowerCase()) return null;
+    return (inbox = id);
+  }
   async function read(signal: AbortSignal) {
-    inbox ??= (await homeApi.smartInbox(signal)).id;
+    const own = await ownInbox(signal);
+    if (!own) return;
     const [room, mine] = await Promise.all([
-      agentsApi.room(inbox, signal),
+      agentsApi.room(own, signal),
       agentsApi.grants(signal),
     ]);
     agents = room;
@@ -131,8 +140,10 @@ export function createWelcomeSession(
     clientId: string,
   ): Promise<CommandOutcome> {
     try {
-      inbox ??= (await homeApi.smartInbox(AbortSignal.timeout(15_000))).id;
-      const answer = await post(inbox, text, clientId);
+      const own = await ownInbox(AbortSignal.timeout(15_000));
+      // Refused, not lost: it does not go again by itself, and waits for its writer.
+      if (!own) return { ok: false, error: "forbidden" };
+      const answer = await post(own, text, clientId);
       return answer.ok ? { ok: true } : { ok: false, error: answer.error };
     } catch (error) {
       // With a code the server refused it. Without one no answer came, or a broken one: it may be in the room.

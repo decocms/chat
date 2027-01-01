@@ -10,6 +10,7 @@ import { get } from "svelte/store";
 import type { Room } from "../shared/room";
 import type { FetchLike } from "../web/app/transport";
 import { createRoomApi } from "../web/app/transport";
+import { createHomeApi } from "../web/features/home/api";
 import { createComposerDrafts } from "../web/features/composer/drafts";
 import { storageDrafts } from "../web/features/composer/draftStore";
 import { storageOutbox } from "../web/features/composer/outbox";
@@ -34,7 +35,8 @@ const { api } = await import("../src/api");
 
 const ANA = "ana@x.test",
   BIA = "bia@x.test",
-  INBOX = "si0123456789abcdef0123";
+  INBOX = "si0123456789abcdef0123",
+  BIAS = "si3210fedcba9876543210";
 
 /** The room's SQLite (ctx.storage.sql) over bun:sqlite. */
 function sqlStorage(db: Database) {
@@ -72,8 +74,7 @@ const nothing = () => {
   return stmt;
 };
 type Mode = "ok" | "refused" | "lost answer" | "down";
-/** Ana's Inbox behind the Worker's route. `mode`: what the next posts meet on their way. */
-function server() {
+function inboxRoom(id: string) {
   const kv = new Map<string, unknown>();
   const room = new Book(
     {
@@ -93,13 +94,23 @@ function server() {
     } as never,
     { DB: { prepare: nothing, batch: async () => [] } } as never,
   );
-  room.bind(INBOX);
+  room.bind(id);
+  return room;
+}
+/** The two Inboxes behind the Worker's routes. `signIn`: the cookie that the next requests carry. `mode`: what the next
+ *  posts meet on their way. */
+function server() {
+  const rooms = { [INBOX]: inboxRoom(INBOX), [BIAS]: inboxRoom(BIAS) };
+  const inboxOf = (email: string) => (email === ANA ? INBOX : BIAS);
   let account = ANA;
   const state = { mode: "ok" as Mode, posts: [] as string[] };
   const app = new Hono<{ Variables: { email: string; svc: never } }>()
     .use(async (c, next) => {
+      c.set("email", account);
       c.set("svc", {
-        isMember: async (id: string) => id === INBOX && account === ANA,
+        sameOrigin: true,
+        openSmartInbox: async () => inboxOf(account),
+        isMember: async (id: string) => id === inboxOf(account),
         humanPost: (
           id: string,
           text: string,
@@ -107,7 +118,7 @@ function server() {
           clientId: string | undefined,
           extra: object,
         ) =>
-          room.humanPost(id, account, text, thread, false, {
+          rooms[id]!.humanPost(id, account, text, thread, false, {
             clientId,
             ...extra,
           }),
@@ -121,6 +132,7 @@ function server() {
       new URL(String(input), "http://app.test"),
       init,
     );
+    if (request.url.endsWith("/api/smart-inbox")) return app.fetch(request);
     const sent = (await request.clone().json()) as { client_id?: string };
     state.posts.push(sent.client_id ?? "none");
     if (state.mode === "down") throw new TypeError("Failed to fetch");
@@ -136,13 +148,11 @@ function server() {
   return Object.assign(state, {
     fetcher,
     signIn: (email: string) => (account = email),
-    stored: () =>
-      room.sql
-        .exec(
-          `SELECT author, text, client_id FROM messages WHERE author = ? ORDER BY id`,
-          ANA,
-        )
-        .toArray() as { text: string; client_id: string }[],
+    stored: (email = ANA) =>
+      rooms[inboxOf(email)]!.sql.exec(
+        `SELECT author, text, client_id FROM messages WHERE author = ? ORDER BY id`,
+        email,
+      ).toArray() as { text: string; client_id: string }[],
   });
 }
 type Server = ReturnType<typeof server>;
@@ -188,7 +198,7 @@ function page(storage: Storage, inbox: Server, account = ANA) {
     null,
     false,
     undefined,
-    { smartInbox: async () => ({ id: INBOX }) } as never,
+    createHomeApi(inbox.fetcher),
     (room, text, clientId) =>
       createRoomApi(room, inbox.fetcher).postMessage({
         text,
@@ -196,10 +206,10 @@ function page(storage: Storage, inbox: Server, account = ANA) {
       }),
   );
   const closed: string[] = [];
-  const open = () => {
+  const open = (who = account) => {
     const dm = createDmSend({
       drafts,
-      room: () => dmOf(account),
+      room: () => dmOf(who),
       toInbox: session.toInbox,
       onaccepted: () => closed.push("closed"),
       noUpload: async () => {
@@ -262,6 +272,75 @@ test("a slow answer: the message is on its way, never 'Não enviada', also when 
   expect(inbox.posts).toHaveLength(1);
   expect(inbox.stored()).toHaveLength(1);
 });
+
+test("you leave the DM and come back before the answer: the message leaves and the DM closes, once", async () => {
+  const inbox = server(),
+    storage = memory(),
+    here = page(storage, inbox);
+  const sending = here.write("volto já");
+  here.close();
+  const again = here.open();
+  // The first visit's end again, late: it does not take the second one off the screen.
+  here.close();
+  await sending;
+  expect(here.closed).toEqual(["closed"]);
+  expect(get(again.dm.outbox.items)).toEqual([]);
+  expect(inbox.posts).toHaveLength(1);
+  expect(inbox.stored()).toHaveLength(1);
+});
+
+test("somebody else's DM is on screen when the answer comes: it stays open", async () => {
+  const inbox = server(),
+    here = page(memory(), inbox);
+  const sending = here.write("só da Ana");
+  here.close();
+  here.open(BIA);
+  await sending;
+  expect(inbox.stored()).toHaveLength(1);
+  expect(here.closed).toEqual([]);
+});
+
+/** Another tab signs in as Bia; this page is still Ana's. `known`: this page had asked for Ana's Inbox before. */
+for (const known of [false, true])
+  test(`another tab signs in as Bia (Ana's Inbox ${known ? "" : "not "}known): Ana's message goes to no one, by itself or by hand`, async () => {
+    const inbox = server(),
+      storage = memory();
+    inbox.mode = "down";
+    const before = page(storage, inbox);
+    await before.write("só da Ana");
+    expect(before.unsent()).toMatchObject([{ error: "disconnected" }]);
+    inbox.mode = "ok";
+    inbox.signIn(BIA);
+    // The page that knows the Inbox opens the DM again; the one that does not is a reload.
+    const here = known ? before : page(storage, inbox);
+    if (known) {
+      here.close();
+      here.open();
+    }
+    await settle();
+    expect(here.unsent()).toMatchObject([
+      { text: "só da Ana", status: "failed" },
+    ]);
+    here.dm.outbox.retry(here.unsent()[0]!.clientId);
+    await settle();
+    await here.write("outra da Ana");
+    expect(here.unsent()).toHaveLength(2);
+    expect(here.closed).toEqual([]);
+    expect(inbox.stored(ANA)).toEqual([]);
+    expect(inbox.stored(BIA)).toEqual([]);
+    // Ana signs in again: nothing was lost.
+    inbox.signIn(ANA);
+    for (const { clientId } of here.unsent()) {
+      here.dm.outbox.retry(clientId);
+      await settle();
+    }
+    expect(here.unsent()).toEqual([]);
+    expect(inbox.stored(ANA).map((m) => m.text)).toEqual([
+      "só da Ana",
+      "outra da Ana",
+    ]);
+    expect(inbox.stored(BIA)).toEqual([]);
+  });
 
 test("a refused message stays, also after a reload, and 'Tentar de novo' sends it under the same id", async () => {
   const inbox = server(),
