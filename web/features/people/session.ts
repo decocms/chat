@@ -8,7 +8,7 @@ import {
   type PeopleRoom,
 } from "./model";
 import type { PeopleRequest } from "./api";
-export type PeopleClock = {
+type PeopleClock = {
   schedule(fn: () => void, ms: number): unknown;
   cancel(handle: unknown): void;
 };
@@ -16,8 +16,8 @@ const defaultClock: PeopleClock = {
   schedule: (fn, ms) => setTimeout(fn, ms),
   cancel: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
-export const PEOPLE_REQUEST_TIMEOUT = 20_000;
-export const PEOPLE_CONFIRMATION_TIMEOUT = 10_000;
+const PEOPLE_REQUEST_TIMEOUT = 20_000;
+const PEOPLE_CONFIRMATION_TIMEOUT = 10_000;
 export type PeopleState = {
   draft: string;
   pending: Record<string, PeopleAction>;
@@ -94,6 +94,8 @@ export function createPeopleSession(roomId: string, clock = defaultClock) {
     edit(draft: string) {
       if (active) state.update((s) => ({ ...s, draft }));
     },
+    /** Why the last action on this email failed, or "". */
+    issue: (email: string) => get(state).issues[email] ?? "",
     async copy(email: string, write: () => Promise<void>) {
       if (!active) return;
       const ticket = ++copySequence;
