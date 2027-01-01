@@ -370,10 +370,18 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(back).toHaveCount(0);
     await expect(pencil).toHaveCount(0);
     await expect(field).toBeHidden();
-    const end = await page
-      .locator("[data-room-search]")
-      .evaluate((node) => innerHeight - node.getBoundingClientRect().bottom);
-    assert(Math.abs(end) < 1, `the search ends ${end}px over the screen's end`);
+    // The pane comes up 12px as it opens: it ends at the screen's end when it stands still.
+    await expect
+      .poll(
+        () =>
+          page
+            .locator("[data-room-search]")
+            .evaluate((node) =>
+              Math.abs(innerHeight - node.getBoundingClientRect().bottom),
+            ),
+        { message: "how far the search ends from the screen's end" },
+      )
+      .toBeLessThan(1);
   };
   const leave = () => field.evaluate((node: HTMLElement) => node.blur());
   /** How many history entries there are: the field of a conversation adds none. */
