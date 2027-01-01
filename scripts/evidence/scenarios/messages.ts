@@ -21,56 +21,52 @@ const clipboard = (t: Driver) =>
   t.page.evaluate(() => navigator.clipboard.readText());
 
 export default [
-  scenario({
-    name: "app card in a message",
-    covers: ["features/chat", "features/apps"],
-    // The server checks an HTML file before it takes it (../outside.ts answers).
-    variables: {
-      MODEL_JUDGE: "fixture/html",
-      DECISION_API: "http://127.0.0.1:9/api/alpha/decisions",
-    },
-    async run(t) {
-      const { site, threads } = t.world;
-      const app = await t
-        .as("bruno")
-        .upload(
-          site,
-          "apps/enquete.html",
-          "text/html",
-          "<!doctype html><title>Enquete</title><body style='margin:0;background:#fff;color:#111'><h1>Enquete</h1>",
-        );
-      await t.as("bruno").say(site, "Respondam a enquete.", {
-        thread: threads.footer,
-        files: [app.id],
-      });
-      await t.open(`/b/${site}?t=${threads.footer}`);
-      await arrives(t, "Respondam a enquete.");
-      const card = (mark: string) =>
-        message(t, "Respondam a enquete.")
-          .locator(`[data-room-app-${mark}]:visible`)
-          .first();
-      // The app's own page comes with a form, after its bar.
-      const open = async (mark: string) => {
-        const page = t.page.waitForResponse(
-          (answer) =>
-            answer.request().method() === "POST" &&
-            /\/files\/[^/]+$/.test(new URL(answer.url()).pathname),
-        );
-        await t.press(card(mark));
-        await see(t, "[data-app-bar]").waitFor();
-        await page;
-      };
-      await t.step("the card", () => card("open").scrollIntoViewIfNeeded());
-      await t.step("open it", () => open("open"));
-      // A phone has no "beside".
-      if (!t.phone) {
-        await t.open(`/b/${site}?t=${threads.footer}`, "the thread again");
-        await t.step("open it beside", () => open("beside"));
-      }
-      await t.open(`/b/${site}?t=${threads.footer}`, "the thread once more");
-      await t.step("expand it", () => open("expand"));
-    },
-  }),
+  // A fresh page for each way to open it: a phone comes back to the pane that was open.
+  ...(["open", "beside", "expand"] as const).map((way) =>
+    scenario({
+      name: `app card in a message: ${way}`,
+      covers: ["features/chat", "features/apps"],
+      // The server checks an HTML file before it takes it (../outside.ts answers).
+      variables: {
+        MODEL_JUDGE: "fixture/html",
+        DECISION_API: "http://127.0.0.1:9/api/alpha/decisions",
+      },
+      async run(t) {
+        const { site, threads } = t.world;
+        const app = await t
+          .as("bruno")
+          .upload(
+            site,
+            "apps/enquete.html",
+            "text/html",
+            "<!doctype html><title>Enquete</title><body style='margin:0;background:#fff;color:#111'><h1>Enquete</h1>",
+          );
+        await t.as("bruno").say(site, "Respondam a enquete.", {
+          thread: threads.footer,
+          files: [app.id],
+        });
+        await t.open(`/b/${site}?t=${threads.footer}`);
+        await arrives(t, "Respondam a enquete.");
+        const card = (mark: string) =>
+          message(t, "Respondam a enquete.")
+            .locator(`[data-room-app-${mark}]:visible`)
+            .first();
+        // The app's own page comes with a form, after its bar.
+        const open = async (mark: string) => {
+          const page = t.page.waitForResponse(
+            (answer) =>
+              answer.request().method() === "POST" &&
+              /\/files\/[^/]+$/.test(new URL(answer.url()).pathname),
+          );
+          await t.press(card(mark));
+          await see(t, "[data-app-bar]").waitFor();
+          await page;
+        };
+        await t.step("the card", () => card("open").scrollIntoViewIfNeeded());
+        await t.step("open it", () => open(way));
+      },
+    }),
+  ),
   scenario({
     name: "call line: refuse and join",
     // Any id: the call service is a stand-in (../outside.ts).
