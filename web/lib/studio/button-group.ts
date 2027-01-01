@@ -1,7 +1,7 @@
 import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
-export const buttonGroupVariants = tv(
+const buttonGroupVariants = tv(
   {
     base: "flex w-fit items-stretch [&>*]:focus-visible:z-10 [&>*]:focus-visible:relative [&>[data-slot=select-trigger]:not([class*='w-'])]:w-fit [&>input]:flex-1 has-[>[data-slot=button-group]]:gap-2 has-[select[aria-hidden=true]:last-child]:[&>[data-slot=select-trigger]:last-of-type]:rounded-r-lg",
     variants: {

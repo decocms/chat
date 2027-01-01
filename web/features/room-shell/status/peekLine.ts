@@ -9,7 +9,7 @@ import {
 
 type Message = ChatProps["list"][number];
 /** One quiet line: who, and what they said or do. */
-export type PeekLine = {
+type PeekLine = {
   state: "failed" | "working" | "sent" | "said";
   who: string;
   text: string;
