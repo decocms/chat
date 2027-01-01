@@ -63,7 +63,7 @@ export type PollDraft = {
   multi: boolean;
   revision: number;
 };
-export type ComposerState = {
+type ComposerState = {
   text: string;
   quotes: ComposerQuote[];
   replyId?: number;
@@ -76,14 +76,14 @@ export type ComposerState = {
   pollError: string;
   pollCandidate?: string;
 };
-export const blankPoll = (): PollDraft => ({
+const blankPoll = (): PollDraft => ({
   question: "",
   options: ["", ""],
   multi: false,
   revision: 0,
 });
 /** The poll as it is sent: trimmed, the empty options dropped; null when it can't be one (the dialog's "poll-invalid"). */
-export function cleanPoll(raw: PollDraft) {
+function cleanPoll(raw: PollDraft) {
   const form = {
     question: raw.question.trim(),
     options: raw.options.map((value) => value.trim()).filter(Boolean),
@@ -97,7 +97,6 @@ export function cleanPoll(raw: PollDraft) {
     ? null
     : form;
 }
-export type CleanPoll = NonNullable<ReturnType<typeof cleanPoll>>;
 const blank = (): ComposerState => ({
   text: "",
   quotes: [],
@@ -113,7 +112,7 @@ export type OrphanDraft = Readonly<{
   scope: ComposerScope;
   state: ComposerState;
 }>;
-export const MAX_COMPOSER_DRAFTS = 64;
+const MAX_COMPOSER_DRAFTS = 64;
 type PollOperation = {
   form: PollDraft;
   baseline: Set<string>;
@@ -189,7 +188,7 @@ export interface ComposerEntry {
 /** A send's answer as the send metrics read it: a command that never reached the room (no socket, no answer from
  *  the Worker) is lost there, though the composer treats "offline" as surely not sent. The reason is the transport's
  *  when the HTTP path gave one (`transport`, ws-me-dataflow/dataflow.ts: "network", "http 502"). */
-export function sendAnswer(
+function sendAnswer(
   outcome: "ok" | "refused" | "lost",
   answer: CommandOutcome | undefined,
   error: unknown,
@@ -260,9 +259,9 @@ const appVoice = (): VoicePorts => ({
 const UPLOAD_REFUSED =
   /^(file-|account-changed|forbidden|not a member|this room is archived)/i;
 /** A voice message's upload can take this long (about 2 MB for the longest one). */
-export const VOICE_UPLOAD_MS = 60_000;
+const VOICE_UPLOAD_MS = 60_000;
 /** The message waits this long for its transcript, and a tenth of its own length more; then it goes without one. */
-export const VOICE_TEXT_MS = 20_000;
+const VOICE_TEXT_MS = 20_000;
 /** No persistence: the drafts live in memory only (tests, and a browser without storage). */
 const memoryOnly: DraftStore = {
   read: () => undefined,
