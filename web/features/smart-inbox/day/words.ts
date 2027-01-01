@@ -114,3 +114,4 @@ export function briefWords(t: Translate, ago: (ts: number) => string) {
         .join(" ") || t("O próximo resumo chega amanhã às 9h."),
   };
 }
+export type BriefWords = ReturnType<typeof briefWords>;

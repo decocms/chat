@@ -1,3 +1,6 @@
+import type { BriefWords } from "./words";
+import type { RowPress } from "./press.svelte";
+
 /** A row of a box: one button over its width. */
 export const ROW =
   "flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 py-2 pl-3 text-left text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
@@ -14,3 +17,14 @@ export const ACTIONS =
   "flex shrink-0 items-center gap-0.5 pr-2 pl-1 max-md:hidden md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100";
 export const LINK =
   "cursor-pointer underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
+
+/** What every row of the summary shares. */
+export type RowLook = {
+  readonly words: BriefWords;
+  readonly lang: "pt" | "en";
+  /** A computer, not a phone. */
+  readonly wide: boolean;
+  icon(book: string): string | null;
+  /** A tap opens the row; on a phone a long press opens its actions. */
+  readonly press: RowPress;
+};
