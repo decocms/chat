@@ -2,7 +2,7 @@ import type { Bridge, Wait } from "./types";
 import type { RequestRoomCommand } from "./roomConnection";
 import type { SendRoomCommand } from "../../shared/commands";
 import type { Attachment, Room } from "./roomStore";
-export type { Task, Epic, Reminder, Decision } from "./roomStore";
+export type { Task, Reminder, Decision } from "./roomStore";
 export type RoomFile = Attachment;
 export type PanelRoom = Pick<
   Room,
@@ -23,12 +23,11 @@ export type PanelBridge = Bridge & {
   avatarVersion: (email: string) => number | null | undefined;
   locale?: string;
 };
-export type Send = SendRoomCommand;
 export type PanelProps = {
   room: PanelRoom;
   thread: string;
   vb: PanelBridge;
-  send: Send;
+  send: SendRoomCommand;
   request: RequestRoomCommand;
   waits?: Wait[];
   onopen?: (epic: string) => void;
@@ -39,14 +38,6 @@ export type PanelProps = {
   /** Add files to this thread's composer, as the clip does. */
   attach?: (files: readonly File[]) => void;
 };
-export const escapeHtml = (text: string) =>
-  String(text ?? "").replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ]!,
-  );
 export const fileKind = (f: RoomFile) =>
   f.type.startsWith("image/")
     ? "img"
