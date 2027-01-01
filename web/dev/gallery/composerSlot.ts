@@ -6,7 +6,7 @@ import {
   waitRow,
   type SlotRowView,
 } from "../../features/composer/slotRows";
-import { createSnackbar, type Snack } from "../../features/snackbar/store";
+import { createSnackbar } from "../../features/snackbar/store";
 import { noop, type galleryPage } from "./fixture";
 
 /** Each kind of row that the slot shows. */
@@ -15,8 +15,7 @@ export function slotRows(
 ): SlotRowView[] {
   const bar = createSnackbar();
   const row = (id: number): SlotRowView => {
-    let snack: Snack | undefined;
-    bar.state.subscribe((list) => (snack = list.find((s) => s.id === id)))();
+    const snack = bar.state.peek().find((s) => s.id === id);
     return resultRow(snack!, t, noop, noop);
   };
   const result = (text: string, action?: string) =>
