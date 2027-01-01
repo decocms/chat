@@ -3,13 +3,14 @@
 // of them. Only the side changes the look.
 
 import { tv } from "tailwind-variants";
+import { cn } from "./cn";
 import { createSeekPlayback } from "./seekPlayback";
 
 export type DrawerSide = "top" | "bottom" | "left" | "right";
 
 /** The panel of a phone drawer on each side: the room drawer and the Drawer molecule have the same shape. */
 // `place` puts it on its edge (and slides in and out); `surface` is what a finger drags.
-export const drawerPanel = tv({
+const drawerPanel = tv({
   slots: {
     place: "flex",
     surface:
@@ -46,13 +47,45 @@ export const drawerPanel = tv({
   ],
 });
 
+/** A bottom drawer that grows from a bar 60px tall and shrinks back into it: the classes of its place (the bar's), of
+ *  its surface, and of what lifts it off the page (the shadow, which comes when it is open). */
+export type DrawerGrow = { place: string; surface: string; lift: string };
+
+/** The surface of the panel, with the owner's own classes over it. */
+export const drawerSurfaceClass = (
+  side: DrawerSide,
+  surfaceClass?: string,
+  grow?: DrawerGrow,
+) =>
+  grow
+    ? cn(
+        "flex min-h-0 w-full flex-1 animate-drawer-grow flex-col",
+        grow.surface,
+        surfaceClass,
+      )
+    : drawerPanel({ side }).surface({ class: surfaceClass });
+
 /** The paused keyframe of each side (web/styles/tailwind.css): progress 0 is closed, 1 is open. */
-export const DRAWER_ANIMATION = {
+const DRAWER_ANIMATION = {
   top: "animate-drawer-top",
   bottom: "animate-drawer-bottom",
   left: "animate-drawer-left",
   right: "animate-drawer-right",
 } as const;
+
+/** The panel on its edge, with the keyframe that the engine seeks. */
+export const drawerPlaceClass = (
+  side: DrawerSide,
+  fill: boolean,
+  grow?: DrawerGrow,
+) =>
+  grow
+    ? cn("fixed inset-x-0 z-50 flex outline-none", grow.place)
+    : cn(
+        drawerPanel({ side, fill }).place(),
+        "fixed z-50 outline-none",
+        DRAWER_ANIMATION[side],
+      );
 
 /** What `Drawer` gives its content: whether it is open, and how to ask it to close. */
 export const DRAWER_CONTEXT = Symbol("drawer");
@@ -69,21 +102,11 @@ const DRAWER_GROW_MS = 260;
 const GROW_STEP_MS = 32;
 /** Pixels a finger moves before it is a drag and not a tap. */
 export const DRAWER_DRAG_THRESHOLD = 6;
-export const clamp = (value: number, min: number, max: number) =>
+const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 
-/** Progress (0 closed, 1 open, or the other way round) after a drag from `start` to `position` over `size` px. */
-export function drawerProgress(
-  initial: number,
-  start: number,
-  position: number,
-  size: number,
-) {
-  return size > 0 ? clamp(initial + (position - start) / size, 0, 1) : initial;
-}
-
 /** Where a drag ends: past a quarter of the size it flips, else it goes back. A tap (under the threshold) stays. */
-export function drawerEndpoint(
+function drawerEndpoint(
   initial: 0 | 1,
   start: number,
   position: number,
@@ -117,7 +140,7 @@ export function drawerEasing(progress: number) {
 }
 
 /** How far a pointer moved towards closing a drawer on that side (negative: towards opening it more). */
-export function closingDistance(side: DrawerSide, dx: number, dy: number) {
+function closingDistance(side: DrawerSide, dx: number, dy: number) {
   return side === "top"
     ? -dy
     : side === "bottom"
@@ -154,7 +177,7 @@ function scrolledAway(
   return false;
 }
 
-export type DrawerRole = "panel" | "handle" | "scrim";
+type DrawerRole = "panel" | "handle" | "scrim";
 
 /**
  * The engine of every phone drawer. One progress value (0 closed, 1 open) seeks the panel's keyframe and the scrim's.
@@ -162,7 +185,7 @@ export type DrawerRole = "panel" | "handle" | "scrim";
  * quarter of its size the release asks the owner to close (`request(false)`). The owner decides and calls `sync`
  * again. `presented(false)` says it is fully closed, so the owner can unmount it.
  */
-export function createDrawerMotion(options: {
+function createDrawerMotion(options: {
   side: () => DrawerSide;
   panel: HTMLElement;
   scrim: HTMLElement | null;
@@ -404,6 +427,25 @@ export function createDrawerMotion(options: {
   };
 }
 export type DrawerMotion = ReturnType<typeof createDrawerMotion>;
+
+/** The engine of a drawer on the page: a finger drags it from the panel's surface, the scrim and the grab bar. */
+export function startDrawerMotion({
+  surface,
+  scrim,
+  ...options
+}: Parameters<typeof createDrawerMotion>[0] & {
+  surface: HTMLElement;
+  scrim: HTMLElement;
+}): DrawerMotion {
+  const engine = createDrawerMotion({ ...options, scrim });
+  engine.bind(surface, "panel");
+  engine.bind(scrim, "scrim");
+  for (const handle of surface.querySelectorAll<HTMLElement>(
+    "[data-drawer-handle]",
+  ))
+    engine.bind(handle, "handle");
+  return engine;
+}
 
 /**
  * Keeps a panel pinned to the bottom of the screen (a phone's bottom drawer) above the on-screen keyboard. A `fixed

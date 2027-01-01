@@ -11,21 +11,20 @@
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import {
-    avatarImageVariants,
+    avatarBox,
+    avatarColor,
+    avatarFirstStatus,
+    avatarImageClass,
     avatarShown,
-    avatarVariants,
-    FALLBACK_DELAY_MS,
-    getColorFromString,
-    getInitials,
     ICON_SIZES,
     markAvatarShown,
-    MUTED_COLOR,
     type AvatarSize,
     type AvatarTone,
   } from "./avatar";
-  import AvatarFallback from "./AvatarFallback.svelte";
+  import { createPictureRetry } from "./avatarRetry.svelte";
   import AvatarImage from "./AvatarImage.svelte";
   import AvatarRoot from "./AvatarRoot.svelte";
+  import AvatarTileFallback from "./AvatarTileFallback.svelte";
   import Icon from "./Icon.svelte";
   import { cn } from "./cn";
 
@@ -43,7 +42,7 @@
     selected = false,
     ref = $bindable(null),
     ...rest
-  }: Omit<HTMLAttributes<HTMLDivElement>, "style" | "class" | "children"> & {
+  }: Omit<HTMLAttributes<HTMLElement>, "style" | "class" | "children"> & {
     /** Image URL, or `icon://…` for the generic person icon. */
     url?: string;
     /** A name, shown as its initials, or any snippet. Shown until the image loads. */
@@ -61,60 +60,41 @@
     ref?: HTMLElement | null;
   } = $props();
 
-  const color = $derived(
-    muted
-      ? MUTED_COLOR
-      : getColorFromString(
-          typeof fallback === "string" ? fallback : "",
-          tone ?? (shape === "circle" ? "solid" : "tint"),
-        ),
-  );
-  const tile = $derived(
-    cn("flex size-full items-center justify-center", color),
-  );
-
-  // The fallback waits a beat for each image (a cached one lands without a flash of initials). The wait starts over
-  // when the URL changes (a new picture version), so a tile drawn earlier behaves like one drawn now.
-  let waited = $state(false);
-  $effect(() => {
-    waited = false;
-    if (!url) return;
-    const timer = setTimeout(() => {
-      waited = true;
-    }, FALLBACK_DELAY_MS);
-    return () => clearTimeout(timer);
-  });
+  const tile = () =>
+    cn(
+      "flex size-full items-center justify-center",
+      avatarColor(
+        fallback,
+        muted,
+        tone ?? (shape === "circle" ? "solid" : "tint"),
+      ),
+    );
   // Shown before on this page: the image is in the cache, so the tile starts as loaded (no empty frame, no fallback).
-  const known = $derived(!!url && avatarShown(url));
+  const known = $derived(url ? avatarShown(url) : false);
+  const firstStatus = $derived(avatarFirstStatus(url, known));
   // Typed loosely on the way through: the primitive's prop union is too large for TypeScript to re-check after a spread.
   const passthrough = $derived<Record<string, unknown>>(rest);
-  // A failed image is drawn again (a new request) when the page comes back online; one that loaded is left alone.
-  let failed = false,
-    attempt = $state(0);
+  const picture = createPictureRetry();
   $effect(() => {
     void url;
-    failed = false;
+    picture.reset();
   });
-  $effect(() =>
-    retry.subscribe(() => {
-      if (failed) {
-        failed = false;
-        attempt++;
-      }
-    }),
-  );
+  $effect(() => {
+    return retry.subscribe(picture.again);
+  });
+  function noteStatus(status: "loading" | "loaded" | "error") {
+    if (status === "loaded" && url) markAvatarShown(url);
+    if (status === "error") picture.fail();
+  }
 </script>
 
 <AvatarRoot
   bind:ref
   {...passthrough}
-  loadingStatus={known ? "loaded" : undefined}
-  onLoadingStatusChange={(status) => {
-    if (status === "loaded" && url) markAvatarShown(url);
-    if (status === "error") failed = true;
-  }}
+  loadingStatus={firstStatus}
+  onLoadingStatusChange={noteStatus}
   class={cn(
-    avatarVariants({ shape, size }),
+    avatarBox(shape, size),
     // A picture, not text: its initials or agent glyph (✻, ✦) never join a copied selection.
     "select-none",
     // A hairline keeps a white logo from dissolving into the page.
@@ -124,26 +104,20 @@
   )}
 >
   {#if url?.startsWith("icon://")}
-    <div class={tile}>
+    <div class={tile()}>
       <Icon icon="user-01" size={ICON_SIZES[size]} />
     </div>
   {:else}
     {#if url}
-      {#key attempt}
+      {#key picture.attempt}
         <AvatarImage
           src={url}
           loading="lazy"
           alt="Avatar"
-          class={avatarImageVariants({ objectFit })}
+          class={avatarImageClass(objectFit)}
         />
       {/key}
     {/if}
-    {#if !url || (waited && !known)}
-      <AvatarFallback class={cn(tile, "rounded-none")}>
-        {#if typeof fallback === "string"}{getInitials(
-            fallback,
-          )}{:else}{@render fallback()}{/if}
-      </AvatarFallback>
-    {/if}
+    <AvatarTileFallback {url} {known} {fallback} tile={tile()} />
   {/if}
 </AvatarRoot>

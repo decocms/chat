@@ -3,6 +3,7 @@
   import { AutoApproveResult } from "../../../shared/schemas";
   import { untrack } from "svelte";
   import Switch from "../../lib/studio/Switch.svelte";
+  import { say } from "./page/say";
   import { settingsText } from "./settings";
 
   /**
@@ -30,7 +31,6 @@
   let on = $state(untrack(() => initial)),
     busy = $state(false),
     failed = $state(false);
-  const en = $derived(lang === "en");
   async function set(wanted: boolean) {
     const before = on;
     on = wanted;
@@ -49,6 +49,7 @@
       busy = false;
     }
   }
+  const choose = (wanted: boolean) => void set(wanted);
 </script>
 
 <!-- Not a <label>: a label around the switch button turns one click into two (on, then off again; #3638). -->
@@ -57,12 +58,15 @@
   class="flex min-h-14 items-center justify-between gap-4 px-4 py-3"
 >
   <span class="flex min-w-0 flex-col gap-0.5">
-    <span id="settings-auto-approve">{en ? "Approve all" : "Aprovar tudo"}</span
+    <span id="settings-auto-approve"
+      >{say(lang, "Aprovar tudo", "Approve all")}</span
     >
     <span class="text-xs leading-4 text-muted-foreground"
-      >{en
-        ? "Your agents' permission requests are approved on their own, with no question."
-        : "Os pedidos de permissão dos seus agents são aprovados sozinhos, sem perguntar."}</span
+      >{say(
+        lang,
+        "Os pedidos de permissão dos seus agents são aprovados sozinhos, sem perguntar.",
+        "Your agents' permission requests are approved on their own, with no question.",
+      )}</span
     >
     {#if failed}<span role="alert" class="text-xs text-destructive-text"
         >{settingsText(lang, "saveFailed")}</span
@@ -71,7 +75,7 @@
   <Switch
     checked={on}
     disabled={busy}
-    onCheckedChange={(v) => void set(v)}
+    onCheckedChange={choose}
     aria-labelledby="settings-auto-approve"
   />
 </div>

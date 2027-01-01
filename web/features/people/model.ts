@@ -48,7 +48,7 @@ export const invitedTo = (room: PeopleRoom) => [
   ...room.members.filter((email) => isInvited(room, email)),
   ...(room.invited ?? []).filter((email) => !room.members.includes(email)),
 ];
-export function peopleModel(room: PeopleRoom, friends: readonly string[]) {
+function peopleModel(room: PeopleRoom, friends: readonly string[]) {
   const joined = room.members.filter((email) => !isInvited(room, email));
   // You first: your block in Equipe holds your agents' switches and "Adicionar agent".
   const online = joined
@@ -63,6 +63,29 @@ export function peopleModel(room: PeopleRoom, friends: readonly string[]) {
         !room.members.includes(email) && !room.invited?.includes(email),
     ),
   };
+}
+/** One heading of the members pane, with who is under it. */
+type MemberGroup = { key: string; title: string; list: string[] };
+/** Online, Offline and Convidados, in this order; a group with nobody does not show. */
+export function memberGroups(
+  room: PeopleRoom,
+  hideSelf: boolean,
+  t: Translate,
+): MemberGroup[] {
+  const model = peopleModel(room, []);
+  const shown = (email: string) => !hideSelf || email !== room.me;
+  return [
+    { key: "online", title: t("Online"), list: model.online.filter(shown) },
+    { key: "offline", title: t("Offline"), list: model.offline.filter(shown) },
+    { key: "invited", title: t("Convidados"), list: model.invited },
+  ].filter((group) => group.list.length);
+}
+/** Everyone in the room, who is online first. */
+export function joinedPeople(room: PeopleRoom, hideSelf: boolean) {
+  const { online, offline } = peopleModel(room, []);
+  return [...online, ...offline].filter(
+    (email) => !hideSelf || email !== room.me,
+  );
 }
 export function inviteMessage(
   room: PeopleRoom,
@@ -130,9 +153,17 @@ function suggestionState(
   if (room.members.includes(email) && !isInvited(room, email)) return "member";
   return null;
 }
+/** Online. You are always online to yourself: the page you are looking at is connected. */
+export const isHere = (room: PeopleRoom, email: string) =>
+  room.online.includes(email) || email === room.me;
 /** They said no to the invite, and no new one waits. */
 export const hasDeclined = (room: PeopleRoom, email: string) =>
   !room.pending?.includes(email) && !!room.declined?.includes(email);
+/** The question about this person still makes sense: they are in the room, or their request waits. */
+export const canStillAsk = (room: PeopleRoom, person: PersonToRemove) =>
+  person.action === "remove"
+    ? canRemove(room, person.email)
+    : !!room.requests?.some((request) => request.email === person.email);
 /** The invite field's suggestions: people you share rooms with whose name or email has the typed text, not picked yet. */
 function inviteSuggestions(
   friends: readonly string[],
@@ -151,3 +182,6 @@ function inviteSuggestions(
     )
     .slice(0, limit);
 }
+
+/** A person that the panel asks about before it takes them out, or refuses them. */
+export type PersonToRemove = { email: string; action: "remove" | "deny" };

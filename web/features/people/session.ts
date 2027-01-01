@@ -25,6 +25,9 @@ export type PeopleState = {
   notices: Record<string, string>;
   clipboard: { email: string; status: "copied" | "failed" } | null;
 };
+/** The people whose change waits for the server, but the ones that it did not confirm in time (an issue says so). */
+export const waitingFor = ({ pending, issues }: PeopleState) =>
+  Object.keys(pending).filter((email) => issues[email] !== "unconfirmed");
 export function createPeopleSession(roomId: string, clock = defaultClock) {
   const state = writable<PeopleState>({
     draft: "",
@@ -96,6 +99,8 @@ export function createPeopleSession(roomId: string, clock = defaultClock) {
     },
     /** Why the last action on this email failed, or "". */
     issue: (email: string) => get(state).issues[email] ?? "",
+    /** An action on this email is on its way, or not confirmed yet. */
+    isPending: (email: string) => email in get(state).pending,
     async copy(email: string, write: () => Promise<void>) {
       if (!active) return;
       const ticket = ++copySequence;
