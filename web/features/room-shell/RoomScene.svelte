@@ -177,7 +177,7 @@
       ),
       onDocumentClosed: () => scoped?.actions.closeDocument(),
       phoneBar: () => get(services.phoneBar) && !smartRoom,
-      leaving: () => get(services.phoneBar) && services.leavingPage(),
+      leaving: () => services.leavingPage(),
       onPane: (pane) => {
         if (current() && get(services.state).pane !== pane)
           services.actions.selectPane(pane);

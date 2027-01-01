@@ -295,10 +295,11 @@ The phone layout is B: one line, like WhatsApp (Gimenes #6016, #6030, #6032, #60
 
 A test, only for the people of the flag `phone_bar` (`src/flags.ts`; [architecture.md](architecture.md)). Everybody else has "The top bar on phones" and "The thread's bar on phones". The home has its tabs in the same bar ("The home", below).
 
-A phone has one of two shapes (`web/features/phone-bar`). `RoomHeader` stays mounted with nothing drawn (`bare`): it keeps the page's title, the icon's dot and ⌘⇧E, and it draws the search's field.
+A phone has one of three shapes (`web/features/phone-bar`). `RoomHeader` stays mounted with nothing drawn (`bare`): it keeps the page's title, the icon's dot and ⌘⇧E, and it draws the search's field.
 
 - **A conversation** (a room's main chat, a thread, a DM, a group, "chat") has one row at the top and its field at the foot, always open. It has no bar and no pencil.
-- **A list or a pane** (the threads list, the Doc, Equipe, Arquivos and the others, the search) has the bar at the foot and no row at the top.
+- **The search** has only its field at the top.
+- **A list or a pane** (the threads list, the Doc, Equipe, Arquivos and the others) has the bar at the foot and no row at the top.
 
 **A conversation** (the owner's decision, 2027-01-01):
 
@@ -334,9 +335,9 @@ Over a pane the field goes back to the bar, and in a conversation it only loses 
 - A tap closes it only on a place with nothing to press. A link, a picture, a button, a scroll, a long press and a tap that drops a selection do their own job, and the field stays.
 - A pull does not start on a button, in a text that is scrolled, or after the finger waited (that moves the caret).
 
-The map (`PhoneRoomMap`, a `Drawer`) is only for places: the open thread, then Threads, Chat da sala, Doc and Equipe large, the other panes and "Seus agents" smaller, and the other rooms. Over a list or a pane it also has the search; a conversation has it at the top. The search is the room's one search ("The room's search", item 6): its field is at the top of the page and the results are under it; ← beside the field and Voltar in the bar close it. The one you are in has a check. In an open thread its own row, with its status and progress, opens a second level; elsewhere ⋯ does. That level is what you do to the thread or the room: status, link, rename, call and, last and in red, delete. They are ⋮'s own handlers, with the same conditions.
+The map (`PhoneRoomMap`, a `Drawer`) is only for places: the open thread, then Threads, Chat da sala, Doc and Equipe large, the other panes and "Seus agents" smaller, and the other rooms. Over a list or a pane it also has the search; a conversation has it at the top. The search is the room's one search ("The room's search", item 6): its field is at the top of the page and the results are under it; ← beside the field closes it. There is no bar while it is open, and the results go to the end of the screen. The one you are in has a check. In an open thread its own row, with its status and progress, opens a second level; elsewhere ⋯ does. That level is what you do to the thread or the room: status, link, rename, call and, last and in red, delete. They are ⋮'s own handlers, with the same conditions.
 
-The map, its actions, the composer over a pane and a dialog of the composer (a poll, a time to send) each have one history entry (`layers.ts`), so the system's Back closes them one at a time before it leaves the page. A navigation from inside waits until their entries are gone. A pane that opens over the threads list closes to the list, after a reload too. While Back waits for its slide, the page opens nothing.
+The map, its actions, the composer over a pane and a dialog of the composer (a poll, a time to send) each have one history entry (`layers.ts`), so the system's Back closes them one at a time before it leaves the page. A navigation from inside waits until their entries are gone. A pane that opens over the threads list closes to the list, after a reload too. While Back waits for its slide, the page opens nothing (on any phone: no pane and no file either).
 
 **The home** (`PhoneTabs` with `pill`) has the same bar for the same people: the same place, size, surface and round button at the right (`look.ts`). In it are the same items, numbers and names as for everybody: Inbox, Salas, DMs and Você. The open one has its icon filled and its name in the full color, with no line under it. The round button is the +, in the place of a room's pencil, so no + floats over the list. Its sheet grows from the bar, as the map, and the system's Back closes the sheet first (`sheetBack.ts`). The list goes on behind the bar. The bar hides while the keyboard is open. From the home to a room and back the pages slide, and the bar stays and fades its content into the other one (`view-transition-name: phone-bar`, `navigation/slide.ts`). "chat", the smart Inbox's main with the day's summary, is a conversation. The triage is a sheet over the whole screen, so no bar is on it.
 
