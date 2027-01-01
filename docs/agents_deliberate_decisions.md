@@ -10894,6 +10894,21 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2027-01-01 · feat/phone-bar-floating · The phone's bottom bar floats over the conversation
+
+- Agent: claude-opus-5-6
+- Context: The owner said that the live bar felt strange, because the site editor's bar floats. The bar was a row at the foot of the room, from edge to edge. The request gives the editor as the model. It does not choose the chat's tokens, or how the chat knows what the bar covers. Only the people of the flag `phone_bar` see it.
+- Decision:
+  - The place, the height, the corners and the surface are the editor's: 60 px, radius 30 px, 16 px from the sides, 93% of the background with a 24 px blur. The colors, the shadow and the edge are the chat's tokens. The edge is a 1 px outline, because a shadow alone does not show in the dark theme.
+  - The chat and the threads list go to the foot of the screen, behind the bar. `--phone-bar` is the height of the bar with the card over it. It is the padding of the scroll's end and its `scroll-padding-bottom`. The viewport reads the second one, as it reads `scroll-padding-top` for the glass bar of a computer.
+  - `web/features/phone-bar/barStyle.ts` writes that one custom property, and `scripts/style-policy.ts` lets it, as it lets six other files. A height in the classes is not possible: the card over the bar has any height.
+  - A pane (the Doc, Arquivos) still ends above the bar. Its own bars and buttons are at its foot.
+  - The blur stays. In Chrome with a phone's screen and a processor 6 times slower, a scroll has the same frame times with it and without it. The graphics chip of a cheap phone was not measured.
+- Other options: A copy of the editor's colors (two palettes in one app). An empty block at the end of the chat in place of the padding (the viewport then counts it as content). A bar that hides on scroll (the editor's does not).
+- Risk: low. Without the flag, the room has the same page as before.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-31 · refactor/svelte-doctor-documents · Lot 3: the places where the tool's advice was not enough
 
 - Agent: claude-opus-5-6
@@ -10902,7 +10917,7 @@ an image somewhere else.
   - A big screen becomes one component per thing that a person sees, and one controller per subject (the zoom, a removal, the copy of a doc). No controller serves a whole screen.
   - Onboarding gives the focus to a step only when the step opens, or when the button that had it is gone or disabled. Before, each change of the state gave it again, and the field you typed in lost it.
   - The tour follows its area without an effect that reads and writes the same state. Before, that effect stopped with an error.
-  - Two findings stay. The sound of a file has no captions. The picture of a file has no size before it loads, and the app does not know it.
+  - One finding stays: the sound of a file has no captions. The picture beside the chat has no known size before it loads, so its largest place waits for it.
 - Other options: One controller per screen (each part then depends on all of it). A made-up size for a picture (the page then moves when the real one comes). The old focus in onboarding (it is a bug).
 - Risk: medium. The code of many screens moved. A mistake shows as a control that does nothing or a focus in the wrong place.
 - Undo: Revert the pull request of the folder. `documents` needs the change of `rich-text`.
