@@ -76,7 +76,7 @@ export const messageWave = (voice: Voice): number[] =>
   voice.wave.map((level) => level / 100);
 
 /** The waveform's side space: the playhead at an end is whole. */
-export const INSET = 6;
+const INSET = 6;
 /** How many bars fit in a player's waveform. */
 const barsIn = (width: number) =>
   Math.max(8, Math.floor((width - INSET * 2 + 2) / BAR_STEP));
