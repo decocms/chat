@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cn } from "../../../lib/studio/cn";
   import { studioType } from "../../../lib/components/type";
   import DropdownMenu from "../../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuContent from "../../../lib/studio/DropdownMenuContent.svelte";
@@ -37,7 +38,7 @@
     align="end"
     sideOffset={6}
     data-side-panel-add-menu
-    class={`${studioType} w-52`}
+    class={cn(studioType, "w-52")}
     >{#each items as item (item.pane)}<DropdownMenuItem
         data-side-panel-add-item={item.pane}
         onSelect={pick(item)}
