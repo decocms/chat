@@ -119,6 +119,11 @@ const shown = new Set<string>();
 export const avatarShown = (url: string) => shown.has(url);
 export const markAvatarShown = (url: string) => void shown.add(url);
 
+/** The status that a tile starts from, each time its picture comes or goes. Without a picture it is "loading": the
+ *  primitive kept "loaded" from a picture that went away, which hides the fallback and leaves an empty tile. */
+export const avatarFirstStatus = (url: string | undefined, known: boolean) =>
+  known ? "loaded" : url ? undefined : "loading";
+
 /** The tile's box: its shape, its size and its corners. */
 export const avatarBox = (
   shape: "circle" | "square" | undefined,
