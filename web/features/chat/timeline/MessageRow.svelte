@@ -3,7 +3,6 @@
     ChatActions,
     ChatBridge,
     ChatMessage,
-    ChatOutbox,
   } from "../../../app/chatTypes";
   import type { Room } from "../../../../shared/room";
   import Message from "../Message.svelte";
@@ -19,7 +18,6 @@
     room,
     vb,
     actions,
-    outbox,
   }: {
     message: ChatMessage;
     rowKey: string | number;
@@ -29,7 +27,6 @@
     room: Room;
     vb: ChatBridge;
     actions: ChatActions;
-    outbox: ChatOutbox | undefined;
   } = $props();
   const fresh = (face: string) => view.presence.isFresh(rowKey, face);
   const sending = (row: ChatMessage | undefined) =>
@@ -54,6 +51,6 @@
   quiet={quiet()}
   answered={view.rows.answered.has(message.id)}
   liveApps={view.rows.liveApps}
-  onretry={outbox?.retry}
-  ondiscard={outbox?.discard}
+  onretry={view.outbox?.retry}
+  ondiscard={view.outbox?.discard}
 />
