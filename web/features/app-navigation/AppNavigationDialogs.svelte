@@ -88,7 +88,7 @@
   const madeWith = (image: Blob | null) =>
     image
       ? (id: string) => {
-          const email = $personal.me?.email;
+          const email = personal.current.me?.email;
           if (email) {
             try {
               hideIconHint(globalThis.localStorage, email, id);
@@ -114,20 +114,20 @@
   ) => homeText(lang, key, vars);
   const t = $derived(createApplicationCopy(lang));
   const archiveRoom = $derived(
-    $personal.me?.books.find((room) => room.id === $nav.archiveId),
+    personal.current.me?.books.find((room) => room.id === $nav.archiveId),
   );
   // A room (not a DM or a group) is archived for everyone (shared/roomArchive.ts).
   const archiveForAll = $derived(
     !!archiveRoom && archiveScopeOf(archiveRoom) === "room",
   );
   const leaveRoom = $derived(
-    $personal.me?.books.find((room) => room.id === $nav.leaveId),
+    personal.current.me?.books.find((room) => room.id === $nav.leaveId),
   );
   const deleteRoom = $derived(
-    $personal.me?.books.find((room) => room.id === $nav.deleteId),
+    personal.current.me?.books.find((room) => room.id === $nav.deleteId),
   );
   const renameRoom = $derived(
-    $personal.me?.books.find((room) => room.id === $nav.renameId),
+    personal.current.me?.books.find((room) => room.id === $nav.renameId),
   );
   let createInput = $state<HTMLTextAreaElement | null>(null),
     archiveCancel = $state<HTMLButtonElement | null>(null),
@@ -135,7 +135,7 @@
     deleteCancel = $state<HTMLButtonElement | null>(null),
     renameInput = $state<HTMLInputElement | null>(null);
   const iconRoom = $derived(
-    $personal.me?.books.find((room) => room.id === $nav.iconId),
+    personal.current.me?.books.find((room) => room.id === $nav.iconId),
   );
   // "Criar com o seu agent": the request on its way, and why it did not go.
   let asking = $state(false),
@@ -225,7 +225,7 @@
       {#if intent.kind === "search"}
         <SearchPalette
           search={controller.search}
-          me={$personal.me}
+          me={personal.current.me}
           {lang}
           live={() => current(intent)}
           returnFocus={() => focusBack(intent)}
@@ -278,7 +278,7 @@
                       id="new-room"
                       rows={4}
                       placeholder={text("createPlaceholder")}
-                      value={$draft.create}
+                      value={draft.current.create}
                       disabled={$creator.busy}
                       oninput={(event) => {
                         if (
@@ -323,7 +323,7 @@
                       >{#if createIcon}<Avatar
                           subject={{
                             kind: "room",
-                            title: $draft.create,
+                            title: draft.current.create,
                             picture: createIcon.url,
                           }}
                           size="sm"
@@ -429,8 +429,10 @@
                   open={createIconOpen && $creator.open}
                   {lang}
                   draft
-                  title={$draft.create.trim().split("\n")[0]?.slice(0, 120) ??
-                    ""}
+                  title={draft.current.create
+                    .trim()
+                    .split("\n")[0]
+                    ?.slice(0, 120) ?? ""}
                   icon={createIcon?.url ?? null}
                   onsave={(image) => {
                     if (!controller.creator.owns(binding)) return false;
@@ -447,7 +449,7 @@
           open={!!archiveRoom}
           title={archiveRoom?.dm
             ? text("archiveDmTitle", {
-                title: dmEntry($personal.me, archiveRoom.id)?.name ?? "",
+                title: dmEntry(personal.current.me, archiveRoom.id)?.name ?? "",
               })
             : text("archiveTitle", { title: archiveRoom?.title ?? "" })}
           description={text(

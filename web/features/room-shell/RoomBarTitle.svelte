@@ -1,6 +1,6 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
-  import { tick, untrack } from "svelte";
+  import { tick } from "svelte";
   import { isGroupBook } from "../room-scope/groupBook";
   import { CALL_THREAD } from "../../../shared/call";
   import type { Room } from "../../../shared/room";
@@ -91,11 +91,7 @@
       thread === "main",
   );
   // The epic as drawn: a rename in flight shows at once (RoomMutations).
-  const edits = untrack(() => owner.edits);
-  const drawn = $derived.by(() => {
-    void $edits;
-    return epic ? owner.drawn(epic) : undefined;
-  });
+  const drawn = $derived(epic ? owner.drawn(epic) : undefined);
   const title = $derived(
     thread === "main" || person || group
       ? room.book.title
