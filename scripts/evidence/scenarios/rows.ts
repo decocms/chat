@@ -16,7 +16,7 @@ async function edit(t: Driver, text: string) {
   const mine = message(t, text);
   if (t.phone) {
     await hold(t, mine.locator("[data-message-body]").first());
-    await t.press(see(t, "[data-message-sheet] [data-edit-message]"));
+    await t.press(see(t, "[data-message-sheet] [data-sheet-edit]"));
   } else {
     await mine.hover();
     const direct = mine.locator("[data-message-toolbar] [data-edit-message]");
@@ -105,12 +105,17 @@ export default [
         await state(true);
       });
       if (t.phone) return;
-      await t.step("fold and open it with the keys", async () => {
+      const turned = () => t.page.waitForTimeout(600);
+      await t.step("fold it with the keys", async () => {
         await fold().focus();
         await t.page.keyboard.press("Enter");
         await state(false);
+        await turned();
+      });
+      await t.step("open it with the keys", async () => {
         await t.page.keyboard.press("Enter");
         await state(true);
+        await turned();
       });
     },
   }),
@@ -118,8 +123,14 @@ export default [
     name: "thread card: its files and its menu",
     covers: ["features/room-sidebar", "features/chat"],
     async run(t) {
-      const { site, threads } = t.world,
-        bruno = t.as("bruno");
+      const { site } = t.world,
+        bruno = t.as("bruno"),
+        thread = "a1b2c3d4";
+      // At the foot of the room: a phone draws only the last messages.
+      const from = await bruno.say(site, "Vamos trocar a fonte do site?");
+      await bruno.commands(site, [
+        { t: "epic", title: "Fonte do site", from, id: thread },
+      ]);
       const files: string[] = [];
       for (const name of ["a", "b", "c", "a"])
         files.push(
@@ -134,11 +145,11 @@ export default [
         );
       for (const file of files)
         await bruno.say(site, "Mais um arquivo.", {
-          thread: threads.footer,
+          thread,
           files: [file],
         });
-      const card = () => see(t, `[data-thread-card="${threads.footer}"]`),
-        menu = `[data-thread-menu="${threads.footer}"]`;
+      const card = () => see(t, `[data-thread-card="${thread}"]`),
+        menu = `[data-thread-menu="${thread}"]`;
       const openMenu = async () => {
         if (t.phone) await hold(t, card());
         else await card().click({ button: "right" });
@@ -152,7 +163,7 @@ export default [
         await see(t, "[data-thread-rename-input]").waitFor();
       });
       await t.step("the new name", async () => {
-        await see(t, "[data-thread-rename-input]").fill("Rodapé novo");
+        await see(t, "[data-thread-rename-input]").fill("Fonte nova");
         await t.page.keyboard.press("Enter");
         await gone(t, "[data-thread-rename-input]");
       });

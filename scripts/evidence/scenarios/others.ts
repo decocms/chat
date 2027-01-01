@@ -182,6 +182,22 @@ export default [
     },
   }),
   scenario({
+    name: "broadcast: its card in the conversation",
+    variables: ALARMS,
+    covers: ["features/room-sidebar", "features/broadcasts"],
+    async run(t) {
+      const { recipients } = await send(t, "bruno", [PEOPLE.ana]);
+      const { book_id, thread } = recipients[0]!;
+      const card = `[data-thread-card="${thread}"]`;
+      await t.open(`/b/${book_id}`);
+      await t.step("the card", () => see(t, card).waitFor());
+      await t.step("it is done", async () => {
+        await t.press(see(t, `[data-thread-card-done="${thread}"]`));
+        await see(t, `${card}[data-thread-card-state=done]`).waitFor();
+      });
+    },
+  }),
+  scenario({
     name: "broadcast: receive",
     variables: ALARMS,
     covers: ["features/broadcasts", "features/waits"],
