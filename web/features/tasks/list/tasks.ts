@@ -1,5 +1,5 @@
-import type { Wait } from "../../../../shared/schemas";
 import type { PanelBridge, PanelRoom, Task } from "../../../app/panels";
+import type { Wait } from "../../../app/types";
 import type { Translate } from "../../../lib/translate";
 import { agentOfPerson } from "../../chat/model";
 
