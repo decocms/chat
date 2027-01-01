@@ -86,7 +86,7 @@
     $geometry.sheet === "side"
       ? ("threads" as const)
       : $geometry.sheet === "doc"
-        ? $geometry.pane === "doc" && $docDecisionsOpen
+        ? $geometry.pane === "doc" && docDecisionsOpen.current
           ? ("decisions" as const)
           : $geometry.pane
         : ("chat" as const),

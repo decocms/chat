@@ -3,7 +3,6 @@
 // passed on Svelte stores.
 //   bun test scripts/documents-order.test.ts
 import { afterEach, expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { RoomCommand } from "../shared/commands";
 import type { RoomEvent } from "../shared/events";
 import type { Room } from "../shared/room";
@@ -41,7 +40,7 @@ function open() {
   let id = 0,
     hooks: any;
   const view = () => {
-    const v = get(session.state);
+    const v = session.state.peek();
     return [
       v.target?.epicId ?? null,
       v.mode,
@@ -211,8 +210,8 @@ test("the versions that the room sent, and the decision log, are there on the ne
   docVersionEvent({ t: "typing" } as unknown as RoomEvent);
   docDecisionsOpen.set(true);
   expect([
-    get(docVersionList),
-    get(docVersionOpen),
-    get(docDecisionsOpen),
+    docVersionList.peek(),
+    docVersionOpen.peek(),
+    docDecisionsOpen.peek(),
   ] as unknown[]).toEqual([list, one, true]);
 });

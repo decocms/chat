@@ -759,7 +759,7 @@
       if ($geometry.pane === "files") void filesModule.ensure();
       if ($geometry.pane === "view") void sideModule.ensure();
       if ($geometry.pane === "apps") void appsModule.ensure();
-      if ($geometry.pane === "doc" && $docDecisionsOpen)
+      if ($geometry.pane === "doc" && docDecisionsOpen.current)
         void decisionsModule.ensure();
       if ($geometry.pane === "reminders") void remindersModule.ensure();
     }
