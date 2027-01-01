@@ -35,13 +35,18 @@ export const versionNumber = (
   list: DocVersionList["versions"],
   open: DocVersion | null,
 ) => (open ? list.length - list.findIndex(({ id }) => id === open.id) : 0);
-/** Each version in a full line: "v3 · 31/12 10:20 · Bia". */
+/** The live doc's value in the list; an old version has its id. */
+export const LIVE = "live";
+/** What the list offers: the live doc, then each version in a full line: "v3 · 31/12 10:20 · Bia". */
 export const versionLines = (
   list: DocVersionList["versions"],
   room: Named,
   en: boolean,
-) =>
-  list.map(({ id, ts, by }, index) => ({
+  live: string,
+) => [
+  { value: LIVE, label: live },
+  ...list.map(({ id, ts, by }, index) => ({
     value: String(id),
     label: `v${list.length - index} · ${versionTime(ts, en)} · ${writers(by, room, en)}`,
-  }));
+  })),
+];

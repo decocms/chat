@@ -6,7 +6,7 @@
   import type { DocumentProps } from "../types";
   import VersionSelect from "../versions/VersionSelect.svelte";
   import { whenConnected } from "./connected";
-  import { createDocumentCopy } from "./copyDocument.svelte";
+  import { createDocumentCopy } from "./docCopy.svelte";
   import CopyDocument from "./CopyDocument.svelte";
   import DocumentMenu from "./DocumentMenu.svelte";
   import { documentName } from "./name";

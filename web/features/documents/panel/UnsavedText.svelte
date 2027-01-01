@@ -24,9 +24,7 @@
     en: boolean;
   } = $props();
   // `view` has the text; the session has its token. Read again at each change of the view.
-  const tokenOf = (shown: DocumentView) =>
-    shown.recovery === null ? null : owner.recoveryToken();
-  const token = $derived(tokenOf(view));
+  const token = $derived(view.recovery === null ? null : owner.recoveryToken());
   const canRestore = () =>
     view.mode === "edit" &&
     editable &&

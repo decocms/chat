@@ -13,7 +13,7 @@
   import Icon from "../../../lib/studio/Icon.svelte";
   import IconButton from "../../../lib/studio/IconButton.svelte";
   import { whenConnected } from "./connected";
-  import type { DocumentCopy } from "./copyDocument.svelte";
+  import type { DocumentCopy } from "./docCopy.svelte";
   /** Copy doc, next to the pencil (Pamela, deco.chat thread 831557c7): the whole doc as Markdown. The button says it was
    *  copied, its icon a check and its tooltip "Copiado", for a moment. */
   let { copy, t }: { copy: DocumentCopy; t: (key: string) => string } =

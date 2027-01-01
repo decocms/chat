@@ -1,7 +1,3 @@
-<script lang="ts" module>
-  const LIVE = "live";
-</script>
-
 <script lang="ts">
   import Select from "../../../lib/studio/Select.svelte";
   import SelectContent from "../../../lib/studio/SelectContent.svelte";
@@ -10,6 +6,7 @@
   import type { DocumentProps } from "../types";
   import { docVersionList, docVersionOpen } from "../versions";
   import {
+    LIVE,
     openVersion,
     versionLines,
     versionNumber,
@@ -21,11 +18,9 @@
   const t = (key: string) => props.taskProps.vb.t(key);
   const list = $derived(versionsOf($docVersionList, epic ?? ""));
   const open = $derived(openVersion($docVersionOpen, epic ?? ""));
-  const allLines = () => [
-    { value: LIVE, label: t("Atual (ao vivo)") },
-    ...versionLines(list, props.room, props.lang === "en"),
-  ];
-  const lines = $derived(allLines());
+  const lines = $derived(
+    versionLines(list, props.room, props.lang === "en", t("Atual (ao vivo)")),
+  );
   const value = () => (open ? String(open.id) : LIVE);
   const title = () => lines.find((line) => line.value === value())?.label;
   const short = () => (open ? `v${versionNumber(list, open)}` : t("Ao vivo"));
