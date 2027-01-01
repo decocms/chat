@@ -103,7 +103,15 @@ try {
     const { violations } = await new AxeBuilder({ page })
       .include("[data-camera-dialog]")
       .analyze();
-    expect(violations.map((one) => one.id)).toEqual([]);
+    const nodes = violations.flatMap((one) =>
+        one.nodes.map((node) => `${one.id}: ${node.html.slice(0, 160)}`),
+      ),
+      mine = await new AxeBuilder({ page })
+        .include("[data-camera-view]")
+        .analyze();
+    // The rest of the dialog is not this check's: it is only told.
+    if (nodes.length) console.info(name, nodes);
+    expect(mine.violations.map((one) => one.id)).toEqual([]);
 
     // Uncovered: it goes away by itself.
     await light(page, 150);

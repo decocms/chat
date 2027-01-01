@@ -16,7 +16,7 @@
   const says = $derived(cameraSays(preview, t));
 </script>
 
-<div class="relative">
+<div data-camera-view class="relative">
   <!-- Muted: a camera's picture has no sound. -->
   <video
     {@attach preview.watch}
