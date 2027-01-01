@@ -674,11 +674,6 @@ const EN: Readonly<Record<string, string>> = {
   "Ferramentas ainda não rodam no app web":
     "Tools don't run in the web app yet",
   "Sem dados": "No data",
-  "não está na sala": "not in the room",
-  "maior que 256 KB": "larger than 256 KB",
-  "não é um objeto JSON": "not a JSON object",
-  "JSON inválido": "invalid JSON",
-  "erro ao ler": "read error",
   "Carregando {file}…": "Loading {file}…",
   "Não deu para carregar {file}.": "Couldn't load {file}.",
   "há {n} min": "{n} min ago",
