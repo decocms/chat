@@ -139,22 +139,33 @@ export default [
       await beforeEva(t);
       await t.open("/?preview=welcome-off", "the name and the handle");
       const handle = see(t, "#onboarding-handle");
+      // A saved name makes the page behind read its lists again, with a line that moves them while it reads.
+      const settled = async () => {
+        await t.page.waitForTimeout(1000);
+        await t.page
+          .getByText(/^(Atualizando…|Updating…|Refreshing…)$/)
+          .first()
+          .waitFor({ state: "hidden", timeout: 25_000 });
+      };
       await t.step("a name", () => see(t, "#onboarding-name").fill("Eva Melo"));
       await t.step("a handle with a space", () => handle.fill("eva melo!"));
       await t.step("a handle that Bruno has", async () => {
         await handle.fill("bruno-reis");
         await t.press(button(t, /^(Continuar|Continue)$/));
+        await settled();
       });
       await t.step("a free handle", async () => {
         await handle.fill("eva-melo");
         await t.press(button(t, /^(Continuar|Continue)$/));
         await see(t, "[data-onboarding-step=rooms]").waitFor();
+        await settled();
       });
       await t.step(
         "join a room of the company",
         async () => {
           await t.press(see(t, "[data-onboarding-rooms] button"));
           await see(t, "[data-onboarding-joined]").waitFor();
+          await settled();
           // The Inbox behind comes up with the room.
           await t.page.waitForTimeout(2000);
         },

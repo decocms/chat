@@ -134,6 +134,8 @@ export default [
         .say(his.book_id!, "Já liguei a minha.", { thread: his.thread! });
       await Bun.sleep(2000);
       await t.as("ana").http(`/api/books/${his.book_id}/read`, {});
+      // The thread's row and the conversation's have the same time, so either can be first: this makes one newer.
+      await t.as("ana").say(his.book_id!, "Valeu, Bruno!");
       await Bun.sleep(1000);
       await t.open(`/b/${room}?t=${thread}`);
       const filter = (name: string) =>
