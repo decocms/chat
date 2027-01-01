@@ -1,7 +1,7 @@
 /** Voice messages (web/features/voice, composer/drafts.ts sendVoice) without a browser: the recording's states, the
  *  waveform, the length written into a WebM, the drag of the held microphone, and the send with its failures. */
 import { plugin } from "bun";
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { compile, compileModule } from "svelte/compiler";
 import { get } from "svelte/store";
 import type { RoomCommand } from "../shared/commands";
@@ -445,14 +445,20 @@ test("a long message is not a block, and a short one has no steps", () => {
     }
 });
 
+// The player stops its frames when it goes, on the server too.
+const noFrames = !("cancelAnimationFrame" in globalThis);
+beforeAll(() => {
+  if (noFrames) globalThis.cancelAnimationFrame = () => {};
+});
+afterAll(() => {
+  if (noFrames) Reflect.deleteProperty(globalThis, "cancelAnimationFrame");
+});
 /** The real component, as the server would write it. */
 async function messageHtml(props: Record<string, unknown>) {
   const { render } = await import("svelte/server"),
     { createRawSnippet } = await import("svelte"),
     { default: VoiceMessage } =
       await import("../web/features/voice/VoiceMessage.svelte");
-  // The player stops its frames when it goes, on the server too.
-  globalThis.cancelAnimationFrame ??= () => {};
   const { text, ...rest } = props;
   return render(VoiceMessage as never, {
     props: {
