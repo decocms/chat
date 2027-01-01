@@ -1,3 +1,9 @@
+<script lang="ts" module>
+  import { createLogger, type LogDetails } from "../../lib/logger";
+
+  const log = createLogger("card");
+</script>
+
 <script lang="ts">
   import AnswerStatus from "./AnswerStatus.svelte";
   import { onDestroy, untrack } from "svelte";
@@ -38,6 +44,7 @@
   import Switch from "../../lib/studio/Switch.svelte";
   import { answerOf, canAnswer, inlineCardNodes } from "./model";
   import { createInteractiveSession, idleState } from "./session";
+  import { failureDetails } from "../snackbar/errors";
   let {
     card,
     message,
@@ -86,7 +93,7 @@
   let loadedFile: string | undefined;
   let fileStatus = $state<
     | { phase: "loading" }
-    | { phase: "error"; error: string }
+    | { phase: "error" }
     | { phase: "ready"; at?: string }
     | null
   >(null);
@@ -102,8 +109,10 @@
       .sort((a, b) => b.ts - a.ts)[0];
     untrack(() => {
       if (!file) {
-        if (!loadedFile)
-          fileStatus = { phase: "error", error: vb.t("não está na sala") };
+        if (!loadedFile) {
+          log.info("card file not loaded", { reason: "not in the room" });
+          fileStatus = { phase: "error" };
+        }
         return;
       }
       if (file.id === loadedFile) return;
@@ -112,21 +121,22 @@
     });
   });
   async function loadFile(id: string, size: number) {
-    const fail = (error: string) => {
-      if (loadedFile === id) fileStatus = { phase: "error", error };
+    const fail = (reason: string, details?: LogDetails) => {
+      if (loadedFile !== id) return;
+      log.info("card file not loaded", { reason, ...details });
+      fileStatus = { phase: "error" };
     };
-    if (size > CARD_FILE_MAX) return fail(vb.t("maior que 256 KB"));
+    if (size > CARD_FILE_MAX) return fail("over 256 KB");
     fileStatus = { phase: "loading" };
     try {
       const { text, truncated } = await files.text(
         { roomId: room.id, id },
         new AbortController().signal,
       );
-      if (truncated || text.length > CARD_FILE_MAX)
-        return fail(vb.t("maior que 256 KB"));
+      if (truncated || text.length > CARD_FILE_MAX) return fail("over 256 KB");
       const data: unknown = JSON.parse(text);
       if (!data || typeof data !== "object" || Array.isArray(data))
-        return fail(vb.t("não é um objeto JSON"));
+        return fail("not a JSON object");
       if (!active || loadedFile !== id) return;
       local = { ...(inlineState(card) as object), ...data };
       const at = (data as { updated_at?: unknown }).updated_at;
@@ -135,20 +145,17 @@
         at: typeof at === "string" ? at : undefined,
       };
     } catch (e) {
-      fail(
-        e instanceof SyntaxError ? vb.t("JSON inválido") : vb.t("erro ao ler"),
-      );
+      if (e instanceof SyntaxError) fail("invalid JSON");
+      else fail("not read", failureDetails(e));
     }
   }
   const fileLine = $derived.by(() => {
     if (!fileName || !fileStatus) return "";
     if (fileStatus.phase === "loading")
       return vb.t("Carregando {file}…", { file: fileName });
-    // Never the reader's own text (snackbar/errors.ts): it goes to the console.
-    if (fileStatus.phase === "error") {
-      console.info("card file failed", fileName, fileStatus.error);
+    // Never the reader's own text (snackbar/errors.ts).
+    if (fileStatus.phase === "error")
       return vb.t("Não deu para carregar {file}.", { file: fileName });
-    }
     const t = fileStatus.at ? Date.parse(fileStatus.at) : NaN;
     if (Number.isNaN(t)) return fileName;
     const s = Math.max(0, (Date.now() - t) / 1000);
