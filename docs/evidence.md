@@ -15,6 +15,7 @@ The run is green only when all the scripts are complete, stable and equal. The b
 | ----------------------- | ---------------------------------------------------------------------------------------------------- |
 | `evidence_base`         | Compare with another branch or commit                                                                |
 | `evidence_only`         | Run only the scenarios that have this text in the name. The report then says that it is not complete |
+| `evidence_only=timing`  | Run only the timing part                                                                             |
 | `evidence_pictures=all` | Keep the picture of each step, not only of the differences                                           |
 | `evidence_seed`         | Put a known fault in the head, to prove that the check can fail                                      |
 
@@ -31,6 +32,8 @@ After each step the check compares:
 - The console errors.
 - The layout shift.
 
+When a step is different, the check runs the scenario again: three times on each side. For requests that only read and for the layout shift, which depend on time, it runs up to seven times. A layout shift that changes between runs of the same build is not reported. The settings usage counter and the messages of the graphics driver are not compared.
+
 The check also compares the size of the JavaScript and CSS, the time of common interactions, and the nodes and listeners that stay after them.
 
 Each scenario gets a new local Worker and a new browser. The data, the clock, the time zone, the random numbers and the fonts are the same on both sides. Animations use reduced motion.
@@ -44,7 +47,7 @@ Each scenario gets a new local Worker and a new browser. The data, the clock, th
 | unstable  | The same build does not agree with itself. This proves nothing                 |
 | broken    | The script stops at the same step on both sides. The later steps prove nothing |
 
-The report also lists the changed lines that ran, for the phone and for the desktop. A changed line that did not run has no evidence. Add a scenario for it, or say it in the pull request.
+The report also lists the changed lines that ran, for the phone and for the desktop. A changed line that did not run has no evidence. Add a scenario for it, or say it in the pull request. The report has the list of these lines, for each file.
 
 A difference can be correct. If you want the change, say so in the pull request, next to the picture.
 
