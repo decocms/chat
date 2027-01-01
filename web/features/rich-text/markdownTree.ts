@@ -9,7 +9,7 @@ import {
   type DefaultTreeAdapterTypes,
 } from "parse5";
 import { decodeHTML } from "entities";
-export type MarkdownMetadata = {
+type MarkdownMetadata = {
   task?: boolean;
   language?: string;
   sourceStart?: number;
