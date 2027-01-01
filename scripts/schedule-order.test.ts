@@ -2,7 +2,6 @@
 // change that did not happen becomes a result in the slot. The same steps passed when its state was Svelte stores.
 //   bun test scripts/schedule-order.test.ts
 import { afterEach, expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { CommandOutcome } from "../shared/commands";
 import type { ScheduledItem } from "../shared/schedule";
 import type { ComposerThread } from "../web/features/composer/waiting/thread.svelte";
@@ -12,7 +11,7 @@ import {
   scheduledRoom,
 } from "../web/features/schedule/store";
 import { snackbar } from "../web/features/snackbar/store";
-import { createCell, watch } from "../web/lib/cell.svelte";
+import { createCell } from "../web/lib/cell.svelte";
 
 const { effect_root, flush: flushSync } =
   // @ts-expect-error Svelte has no types for its internals; `bun test` takes the server's build of "svelte".
@@ -62,27 +61,11 @@ function composer() {
   let schedule!: ScheduleHere;
   done.push(
     effect_root(() => {
-      const all = createCell(get(list.state)),
-        changes = createCell(0);
-      list.state.subscribe((value) => all.set(value));
       schedule = new ScheduleHere(here, {
-        get state() {
-          void changes.current;
-          return get(schedule.desk.state);
-        },
         get room() {
-          return scheduledRoom(all.current, "k");
+          return scheduledRoom(list.state.current, "k");
         },
       });
-      let stop = () => {};
-      const follow = watch(
-        () => schedule.desk,
-        (desk) => {
-          stop();
-          stop = desk.state.subscribe(() => changes.update((n) => n + 1));
-        },
-      );
-      return () => (stop(), follow());
     }),
   );
   flushSync();

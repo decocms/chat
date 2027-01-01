@@ -6,14 +6,12 @@ import { dialogLayer } from "../composer/restDialog.svelte";
 import type { ComposerProps } from "../composer/types";
 import type { ComposerThread } from "../composer/waiting/thread.svelte";
 import { snackbar } from "../snackbar/store";
-import { createScheduleDesk, type DeskState } from "./desk";
+import { createScheduleDesk } from "./desk";
 import { scheduledNeed } from "./rows";
 import { scheduledHere, type ScheduledRoom } from "./store";
 import { whenText } from "./times";
 
 type Given = {
-  /** The state of `desk`. */
-  readonly state: DeskState;
   /** Yours in the whole room. */
   readonly room: ScheduledRoom;
 };
@@ -65,7 +63,7 @@ export class ScheduleHere {
   /** Its row in the composer's slot. */
   need = $derived.by((): SlotNeedView | null => {
     const { props, now } = this.#here,
-      { state } = this.#given;
+      state = this.desk.state.current;
     if (!props.scheduling || props.hidden) return null;
     const need = scheduledNeed(
       this.items,
@@ -86,7 +84,7 @@ export class ScheduleHere {
     });
     dialogLayer(
       () => here.props.rest,
-      () => given.state.sheet !== null,
+      () => this.desk.state.current.sheet !== null,
       () => this.desk.closeAll(),
     );
     $effect(() => {
@@ -95,7 +93,7 @@ export class ScheduleHere {
     });
     // With nothing open, why a change did not happen is a result in the slot.
     $effect(() => {
-      const { problem, sheet } = given.state;
+      const { problem, sheet } = this.desk.state.current;
       if (!problem || sheet) return;
       untrack(() => {
         snackbar.fail(problem.reason, problem.action);

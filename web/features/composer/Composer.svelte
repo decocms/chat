@@ -30,17 +30,12 @@
   });
   const replies = new AskReplies(here, asks);
   const done = new WaitsDone(props);
-  const allScheduled = scheduled.state;
-  const schedule: ScheduleHere = new ScheduleHere(here, {
-    get state() {
-      return $deskState;
-    },
+  const schedule = new ScheduleHere(here, {
     get room() {
       const { me, id } = props.room;
-      return scheduledRoom($allScheduled, scheduledKey(me, id));
+      return scheduledRoom(scheduled.state.current, scheduledKey(me, id));
     },
   });
-  const deskState = $derived(schedule.desk.state);
   const needs = new ComposerNeeds(here, { asks, replies, done, schedule });
   // You left the thread: "Desfazer" goes, and so does a "Tentar de novo" of its questions.
   $effect(() => {
