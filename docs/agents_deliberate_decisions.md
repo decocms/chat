@@ -10894,6 +10894,21 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2027-01-01 · feat/phone-bar-floating · The phone's bottom bar floats over the conversation
+
+- Agent: claude-opus-5-6
+- Context: The owner said that the live bar felt strange, because the site editor's bar floats. The bar was a row at the foot of the room, from edge to edge. The request gives the editor as the model. It does not choose the chat's tokens, or how the chat knows what the bar covers. Only the people of the flag `phone_bar` see it.
+- Decision:
+  - The place, the height, the corners and the surface are the editor's: 60 px, radius 30 px, 16 px from the sides, 93% of the background with a 24 px blur. The colors, the shadow and the edge are the chat's tokens. The edge is a 1 px outline, because a shadow alone does not show in the dark theme.
+  - The chat and the threads list go to the foot of the screen, behind the bar. `--phone-bar` is the height of the bar with the card over it. It is the padding of the scroll's end and its `scroll-padding-bottom`. The viewport reads the second one, as it reads `scroll-padding-top` for the glass bar of a computer.
+  - `web/features/phone-bar/barStyle.ts` writes that one custom property, and `scripts/style-policy.ts` lets it, as it lets six other files. A height in the classes is not possible: the card over the bar has any height.
+  - A pane (the Doc, Arquivos) still ends above the bar. Its own bars and buttons are at its foot.
+  - The blur stays. In Chrome with a phone's screen and a processor 6 times slower, a scroll has the same frame times with it and without it. The graphics chip of a cheap phone was not measured.
+- Other options: A copy of the editor's colors (two palettes in one app). An empty block at the end of the chat in place of the padding (the viewport then counts it as content). A bar that hides on scroll (the editor's does not).
+- Risk: low. Without the flag, the room has the same page as before.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-31 · refactor/svelte-doctor-lot1 · The shared components and the development pages in smaller pieces
 
 - Agent: claude-opus-5-6
@@ -10904,7 +10919,7 @@ an image somewhere else.
   - `AvatarTile` keeps one finding of the tool (its size). It is in each message and each row, and three more components made 1,000 avatars mount in 163 ms in place of 138 ms. Only the fallback, which owns a timer, is a component of its own.
   - Each public component writes its own props. The types are in the component, and not in a file next to it.
   - `DateTimeInput` has no error of its own: nothing set it. It shows the `error` of its owner, as before.
-  - In a `MultiSelect`, a click on a row goes to the row, and no longer to a `div` in it. The result is the same.
+  - In a `MultiSelect`, a click on a row goes to the row, and no longer to a `div` in it. The same values are selected. The row is now also the highlighted one after the click, if the pointer did not move over it before.
   - The data of the gallery's pages is in `.ts` files, one for each page. `web/dev/gallery/fixture.ts` has what they share. The parts of the design system's stories are in `web/dev/design-system/parts`, because each file in `stories` is a page.
   - Code that nothing used is deleted: `dismissDialogs`, `globalFailure`, `createAccountApi`, `escapeHtml`, `landing`, `drawerProgress` and types without a reader. `registerDialog` stays until the other folders no longer call it.
 - Other options: One large object of settings for each component (the parts then draw again together). A context for the parts (more code, and an order of mounts to keep).
