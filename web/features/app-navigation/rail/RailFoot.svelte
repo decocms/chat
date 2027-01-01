@@ -31,7 +31,7 @@
     personal: { state: personal },
   } = $derived(controller);
   // Yours, once your account is here.
-  const email = $derived($personal.me?.email);
+  const email = $derived(personal.current.me?.email);
   type Click = MouseEvent & { currentTarget: HTMLElement };
   const search = (event: Click) => {
     if (event.currentTarget.isConnected)

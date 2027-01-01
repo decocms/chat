@@ -18,7 +18,9 @@
     personal: { state: personal, facts },
     state: nav,
   } = $derived(controller);
-  const fresh = $derived(freshDms($personal.me, $facts, $nav.roomId));
+  const fresh = $derived(
+    freshDms(personal.current.me, facts.current, $nav.roomId),
+  );
 </script>
 
 {#if fresh.length}<div

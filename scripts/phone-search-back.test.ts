@@ -1,25 +1,16 @@
 // Back from a result of the phone's search (web/features/app-navigation/search.ts): the results come back from memory.
 import { expect, test } from "bun:test";
-import { writable } from "svelte/store";
-import type { PersonalSession } from "../web/features/home/personal";
+import { fakePersonal } from "./fake-personal";
 import { createSearchSession } from "../web/features/app-navigation/search";
 
 const ROOM = "aaaaaaaaaaaa";
 function phone() {
   let searches = 0,
     open: boolean | null = null;
-  const personal = {
-    state: writable({
-      identityRevision: 1,
-      me: {
-        email: "ana@example.com",
-        books: [{ id: ROOM, title: "Sala" }],
-      },
-    }),
-    api: {
-      search: async () => (searches++, { epics: [], messages: [] }),
-    },
-  } as unknown as PersonalSession;
+  const { personal } = fakePersonal(
+    { email: "ana@example.com", books: [{ id: ROOM, title: "Sala" }] },
+    { api: { search: async () => (searches++, { epics: [], messages: [] }) } },
+  );
   const timers: (() => void)[] = [];
   const search = createSearchSession(
     personal,
