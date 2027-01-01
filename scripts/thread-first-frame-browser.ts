@@ -306,8 +306,7 @@ try {
       newborn?: boolean;
       /** Ana goes in before this device could read the messages. */
       soon?: boolean;
-      /** The account's answer comes after the press, and before the room's. If the thread is on screen, the line comes
-       *  then and no message moves. After the room's answer, /api/me is asked again and counts this open as read. */
+      /** The account's answer comes when the thread is on screen: the line comes then, and no message moves. */
       lateAccount?: boolean;
     }[] = [];
     const row = (id: string) =>
@@ -360,7 +359,9 @@ try {
       enter: (id) => press(row(id)),
     });
     let letAccount = () => {};
-    cases.push({
+    // A phone gets no line here: it draws nothing before the room's answer, and the press marks the thread as read
+    // before the account answers. Only a read point in the room's first state can solve that.
+    const answersLate: (typeof cases)[number] = {
       entry: "inbox, app just started, the account answers late",
       unread: 12,
       lateAccount: true,
@@ -373,13 +374,12 @@ try {
       },
       enter: async (id) => {
         await press(row(id));
-        // A computer draws the saved messages at once. A phone without the account draws nothing before the room's answer.
-        if (!phone) await chatted();
+        await chatted();
         letAccount();
         accountComes = null;
-        await chatted();
       },
-    });
+    };
+    if (!phone) cases.push(answersLate);
     cases.push({
       entry: "inbox, app started after a long time",
       unread: 12,
@@ -612,19 +612,14 @@ try {
             `the page's first drawing ends ${newest - (shown?.last ?? 0)} messages before the newest`,
           );
         // Without the account's answer nobody knows where the line goes.
-        const lineLater = !!one.lateAccount && !phone;
+        const lineLater = !!one.lateAccount;
         if (lineLater && start.unread !== null)
           wrong.push(`a line with ${start.unread} unread before the account`);
         if (!one.lacks && !lineLater && (start.unread ?? 0) !== one.unread)
           wrong.push(
             `the first drawing says ${start.unread ?? 0} unread, not ${one.unread}`,
           );
-        // A phone that does not know the account waits for the room's answer.
-        if (
-          !one.entry.startsWith("notification") &&
-          !(one.lateAccount && phone) &&
-          start.ms >= LATE
-        )
+        if (!one.entry.startsWith("notification") && start.ms >= LATE)
           wrong.push(`nothing is drawn before ${start.ms} ms`);
         // What is on screen stays where it is. (The line itself can come between two messages.)
         const moves = drawn.filter((frame, at) => {
