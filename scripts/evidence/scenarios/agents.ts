@@ -141,7 +141,11 @@ export default [
         await save();
         await see(t, "[data-folder-running]").waitFor();
       });
-      await t.step("the old one again", () => see(t, profile).fill(""));
+      await t.step("open it with the new one", async () => {
+        await t.press(see(t, "[data-folder-restart]"));
+        await gone(t, form);
+      });
+      await t.step("edit it once more", edit);
       const choose = async (name: string, mimeType: string) => {
         const wait = t.page.waitForEvent("filechooser");
         await t.press(see(t, "[data-agent-picture]"));
@@ -187,14 +191,20 @@ export default [
         kinds: { claude: "2.1.0", codex: "0.9.0" },
         ...more,
       });
+      // The agent that the prompt connects: one more of the person's, when the list is read again.
+      let arrived = false;
       await t.page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
         if (route.request().method() !== "GET") return route.fallback();
         const response = await t.forward(route);
-        const answer = (await response.json()) as Row;
+        const answer = (await response.json()) as Row,
+          mine = (answer.mine ?? []) as Row[];
         await route.fulfill({
           status: response.status,
           json: {
             ...answer,
+            mine: arrived
+              ? [...mine, { ...mine[0], id: "a_arrived", name: "claude-2" }]
+              : mine,
             machines: [
               machine("m_off", "antigo", { online: false }),
               machine("m_none", "vazio", { kinds: {} }),
@@ -222,7 +232,8 @@ export default [
       if (t.phone)
         await t.step("the people and agents", () => openPane(t, "people"));
       const open = async () => {
-        await t.press(see(t, "[data-agent-new]"));
+        // On a phone the list may be in a sheet, over the row that opens the dialog: the last one is on top.
+        await t.press(t.page.locator("[data-agent-new]:visible").last());
         await see(t, bring).waitFor();
       };
       await t.step("my computers", open);
@@ -263,6 +274,7 @@ export default [
         await see(t, "[data-prompt-copy]").waitFor();
       });
       await t.step("an agent arrives and closes it", async () => {
+        arrived = true;
         const agent = await t.as("ana").agent();
         await agent("read_room", { room_id: t.world.site });
         await gone(t, wizard);
