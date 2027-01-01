@@ -76,7 +76,11 @@ const browser = await chromium.launch({
   args: ["--no-sandbox", "--disable-gpu"],
 });
 
-async function run(width: 390 | 1280) {
+/** One size. Each part runs also when a part before it failed: one run tells all. */
+async function run(
+  width: 390 | 1280,
+  failed: (part: string, error: unknown, page?: Page) => Promise<void>,
+) {
   const phone = width < 500;
   const { id: room } = await post("/api/books", { title: "Site novo" });
   const say = (text: string) =>
@@ -148,7 +152,7 @@ async function run(width: 390 | 1280) {
       return {
         top: chat!.scrollTop,
         height: chat!.scrollHeight,
-        end: chat!.scrollHeight - chat!.scrollTop - chat!.clientHeight < 2,
+        most: chat!.scrollHeight - chat!.clientHeight,
         folded: !!one.querySelector("[data-message-collapsed]"),
         focus: document.activeElement?.tagName ?? "",
       };
@@ -164,160 +168,194 @@ async function run(width: 390 | 1280) {
   };
   const settle = (page: Page) => page.waitForTimeout(500);
 
-  let page = await open();
-  const before = await state(page);
-  await picture(page, "1-before");
-  // An app is 320 px or more: its message is folded, with all of the app in view over the fold.
-  assert(before.folded, "the message is not folded");
+  const part = async (name: string, steps: (page: Page) => Promise<void>) => {
+    let page: Page | undefined;
+    try {
+      page = await open();
+      await steps(page);
+    } catch (error) {
+      await failed(name, error, page);
+    }
+    await page?.close();
+  };
 
-  // A press in the app: the question is there, the message stays as it was, and the focus stays in the app.
-  await press(inApp(page, "ask"));
-  await inView(page);
-  await settle(page);
-  const asked = await state(page);
-  await picture(page, "2-question");
-  assert.equal(asked.folded, before.folded, "the message folded or opened");
-  assert.equal(asked.focus, "IFRAME", "the focus left the app");
-  const size = asked.height - before.height;
-  assert(size > 60 && size < 220, `the chat grew by ${size}px`);
-  assert(
-    asked.top - before.top <= size + 1,
-    `the chat moved ${asked.top - before.top}px for a question of ${size}px`,
-  );
-  await expect(row(page).locator("[role=status].sr-only")).toContainText(
-    "Este app quer postar, como você:",
-  );
+  await part("one app", async (page) => {
+    const before = await state(page);
+    await picture(page, "1-before");
+    // An app is 320 px or more: its message is folded, with all of the app in view over the fold.
+    assert(before.folded, "the message is not folded");
 
-  // "Cancelar" with the keys: the next thing after the app, and the focus goes back to the app.
-  const cancel = question(page).getByRole("button", { name: "Cancelar" });
-  await cancel.focus();
-  await page.keyboard.press("Enter");
-  await expect(question(page)).toHaveCount(0);
-  await settle(page);
-  const refused = await state(page);
-  await picture(page, "3-refused");
-  assert.equal(refused.folded, before.folded, "the answer folded the message");
-  assert.equal(refused.focus, "IFRAME", "the focus is lost after the answer");
-  assert.equal(refused.height, before.height, "the chat kept a gap");
-  assert(
-    Math.abs(refused.top - before.top) <= 1,
-    `the chat is ${refused.top - before.top}px from where it was`,
-  );
+    // A press in the app: the question is there, the message stays as it was, and the focus stays in the app.
+    await press(inApp(page, "ask"));
+    await inView(page);
+    await settle(page);
+    const asked = await state(page);
+    await picture(page, "2-question");
+    assert.equal(asked.folded, before.folded, "the message folded or opened");
+    assert.equal(asked.focus, "IFRAME", "the focus left the app");
+    const size = asked.height - before.height;
+    assert(size > 60 && size < 220, `the chat grew by ${size}px`);
+    assert(
+      asked.top - before.top <= size + 1,
+      `the chat moved ${asked.top - before.top}px for a question of ${size}px`,
+    );
+    await expect(row(page).locator("[role=status].sr-only")).toContainText(
+      "Este app quer postar, como você:",
+    );
 
-  // A question is of this page only: not on another device, and gone after a reload.
-  await press(inApp(page, "ask"));
-  await inView(page);
-  const other = await open();
-  await expect(question(other)).toHaveCount(0);
-  await other.close();
-  await page.reload();
-  await inApp(page, "ask").waitFor();
-  await settle(page);
-  await expect(question(page)).toHaveCount(0);
+    // "Cancelar" with the keys: the next thing after the app, and the focus goes back to the app.
+    const cancel = question(page).getByRole("button", { name: "Cancelar" });
+    await cancel.focus();
+    await page.keyboard.press("Enter");
+    await expect(question(page)).toHaveCount(0);
+    await settle(page);
+    const refused = await state(page);
+    await picture(page, "3-refused");
+    assert.equal(
+      refused.folded,
+      before.folded,
+      "the answer folded the message",
+    );
+    assert.equal(refused.focus, "IFRAME", "the focus is lost after the answer");
+    assert.equal(refused.height, before.height, "the chat kept a gap");
+    // The chat does not jump: it goes back only as far as its shorter end asks.
+    const rest = Math.min(asked.top, refused.most);
+    assert(
+      Math.abs(refused.top - rest) <= 1,
+      `the chat jumped ${refused.top - rest}px after the answer`,
+    );
 
-  // The person went away before the app asked: the chat does not move.
-  await press(inApp(page, "later"));
-  await page.evaluate((text) => {
-    const one = [
-      ...document.querySelectorAll<HTMLElement>("[data-chat-message]"),
-    ].find((row) => row.innerText.includes(text))!;
-    let chat: HTMLElement | null = one;
-    while (chat && !/auto|scroll/.test(getComputedStyle(chat).overflowY))
-      chat = chat.parentElement;
-    chat!.scrollTop = 40;
-  }, FIRST);
-  await settle(page);
-  const away = await state(page);
-  assert.equal(away.end, false, "the test did not scroll away");
-  await expect(question(page)).toHaveCount(1);
-  await settle(page);
-  assert.equal((await state(page)).top, away.top, "the chat moved by itself");
-  await picture(page, "4-away");
+    console.log(
+      `app question ${width}: the question is ${size}px, the chat moved ${asked.top - before.top}px (folded: ${before.folded})`,
+    );
 
-  // "Permitir" posts it as the person.
-  await question(page).scrollIntoViewIfNeeded();
-  await press(question(page).getByRole("button", { name: "Permitir" }));
-  await expect(question(page)).toHaveCount(0);
-  await expect(row(page, "Mudei de ideia.")).toBeVisible();
-  await settle(page);
-  await picture(page, "5-allowed");
+    // A question is of this page only: not on another device, and gone after a reload.
+    await press(inApp(page, "ask"));
+    await inView(page);
+    const other = await open();
+    await expect(question(other)).toHaveCount(0);
+    await other.close();
+    await page.reload();
+    await inApp(page, "ask").waitFor();
+    await settle(page);
+    await expect(question(page)).toHaveCount(0);
+
+    // The person went away before the app asked: the chat does not move.
+    await press(inApp(page, "later"));
+    // The chat loads older rows above while the person goes up: again until the app is not on the screen.
+    const app = row(page).locator("[data-chat-embed] iframe");
+    for (let i = 0; i < 4; i++) {
+      await page.evaluate((text) => {
+        const one = [
+          ...document.querySelectorAll<HTMLElement>("[data-chat-message]"),
+        ].find((row) => row.innerText.includes(text))!;
+        let chat: HTMLElement | null = one;
+        while (chat && !/auto|scroll/.test(getComputedStyle(chat).overflowY))
+          chat = chat.parentElement;
+        chat!.scrollTop = 0;
+      }, FIRST);
+      await page.waitForTimeout(250);
+    }
+    await expect(question(page)).toHaveCount(0);
+    await expect(app).not.toBeInViewport();
+    const away = await state(page);
+    await expect(question(page)).toHaveCount(1);
+    await settle(page);
+    assert.equal((await state(page)).top, away.top, "the chat moved by itself");
+    await picture(page, "4-away");
+
+    // "Permitir" posts it as the person.
+    await question(page).scrollIntoViewIfNeeded();
+    await press(question(page).getByRole("button", { name: "Permitir" }));
+    await expect(question(page)).toHaveCount(0);
+    await expect(row(page, "Mudei de ideia.")).toBeVisible();
+    await settle(page);
+    await picture(page, "5-allowed");
+  });
+
+  await show(SECOND, APP_QUESTION_DOCUMENTS.tall);
+  await part("a long message", async (page) => {
+    // A long message alone. The fold cuts its app: a press on it opens the message, and the next one is the app's.
+    await inApp(page, "ask", 0, SECOND).waitFor();
+    await settle(page);
+    assert(
+      (await state(page, SECOND)).folded,
+      "the long message is not folded",
+    );
+    const tall = row(page, SECOND).locator("[data-chat-embed] iframe");
+    await tall.scrollIntoViewIfNeeded();
+    const box = (await tall.boundingBox())!;
+    const middle = [box.x + box.width / 2, box.y + 150] as const;
+    await (phone
+      ? page.touchscreen.tap(...middle)
+      : page.mouse.click(...middle));
+    await settle(page);
+    assert(!(await state(page, SECOND)).folded, "the press did not open it");
+    await press(inApp(page, "ask", 0, SECOND));
+    await inView(page);
+    await settle(page);
+    assert(!(await state(page, SECOND)).folded, "the question folded it");
+    await picture(page, "6-long-message");
+  });
 
   // Two apps in one message ask: each question is there and says whose it is, and each answer is for its own.
-  await show(SECOND, APP_QUESTION_DOCUMENTS.tall);
-  // A long message alone. The fold cuts its app: a press on it opens the message, and the next one is the app's.
-  await inApp(page, "ask", 0, SECOND).waitFor();
-  await settle(page);
-  assert((await state(page, SECOND)).folded, "the long message is not folded");
-  const tall = row(page, SECOND).locator("[data-chat-embed] iframe");
-  await tall.scrollIntoViewIfNeeded();
-  const box = (await tall.boundingBox())!;
-  const middle = [box.x + box.width / 2, box.y + 150] as const;
-  await (phone ? page.touchscreen.tap(...middle) : page.mouse.click(...middle));
-  await settle(page);
-  assert(!(await state(page, SECOND)).folded, "the press did not open it");
-  await press(inApp(page, "ask", 0, SECOND));
-  await inView(page);
-  await settle(page);
-  assert(!(await state(page, SECOND)).folded, "the question folded it");
-  await picture(page, "6-long-message");
-  await page.close();
   await context.addInitScript(twoApps, [FIRST, SECOND] as const);
-  page = await open();
-  const frames = row(page).locator("[data-chat-embed] iframe");
-  await expect(frames).toHaveCount(2);
-  const toggle = row(page).locator("[data-message-fold-toggle]");
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  // Folded under its first app: the question is in view, and the message stays folded.
-  await press(inApp(page, "ask", 0));
-  await inView(page);
-  await settle(page);
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await picture(page, "7-folded");
-  await press(question(page).getByRole("button", { name: "Cancelar" }));
-  await expect(question(page)).toHaveCount(0);
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await toggle.scrollIntoViewIfNeeded();
-  await press(toggle);
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  for (const nth of [0, 1]) {
-    await inApp(page, "ask", nth).scrollIntoViewIfNeeded();
-    await press(inApp(page, "ask", nth));
-    await expect(question(page)).toHaveCount(nth + 1);
-    await inView(page, nth);
-  }
-  await settle(page);
-  await picture(page, "8-two-apps");
-  const names = row(page).locator("[data-app-question]");
-  await expect(names.nth(0)).toContainText("embed.html");
-  await expect(names.nth(1)).toContainText("outra.html");
-  // Folded again, both questions stay in full.
-  await toggle.scrollIntoViewIfNeeded();
-  await press(toggle);
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await question(page).last().scrollIntoViewIfNeeded();
-  await inView(page, 1);
-  await picture(page, "9-two-apps-folded");
-  await press(question(page).first().getByRole("button", { name: "Cancelar" }));
-  await expect(question(page)).toHaveCount(1);
-  await expect(names).toContainText("outra.html");
+  await part("two apps", async (page) => {
+    const frames = row(page).locator("[data-chat-embed] iframe");
+    await expect(frames).toHaveCount(2);
+    const toggle = row(page).locator("[data-message-fold-toggle]");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // Folded under its first app: the question is in view, and the message stays folded.
+    await press(inApp(page, "ask", 0));
+    await inView(page);
+    await settle(page);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await picture(page, "7-folded");
+    await press(question(page).getByRole("button", { name: "Cancelar" }));
+    await expect(question(page)).toHaveCount(0);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.scrollIntoViewIfNeeded();
+    await press(toggle);
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    for (const nth of [0, 1]) {
+      await inApp(page, "ask", nth).scrollIntoViewIfNeeded();
+      await press(inApp(page, "ask", nth));
+      await expect(question(page)).toHaveCount(nth + 1);
+      await inView(page, nth);
+    }
+    await settle(page);
+    await picture(page, "8-two-apps");
+    const names = row(page).locator("[data-app-question]");
+    await expect(names.nth(0)).toContainText("embed.html");
+    await expect(names.nth(1)).toContainText("outra.html");
+    // Folded again, both questions stay in full.
+    await toggle.scrollIntoViewIfNeeded();
+    await press(toggle);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await question(page).last().scrollIntoViewIfNeeded();
+    await inView(page, 1);
+    await picture(page, "9-two-apps-folded");
+    await press(
+      question(page).first().getByRole("button", { name: "Cancelar" }),
+    );
+    await expect(question(page)).toHaveCount(1);
+    await expect(names).toContainText("outra.html");
+  });
   await context.close();
-  console.log(
-    `app question ${width}: ok, the question is ${size}px, the chat moved ${asked.top - before.top}px (folded: ${before.folded})`,
-  );
 }
 
-let failed = false;
+let failures = 0;
 try {
   for (const width of [390, 1280] as const)
-    try {
-      await run(width);
-    } catch (error) {
-      failed = true;
-      console.error(`app question ${width}:`, error);
-      const page = browser.contexts().at(-1)?.pages().at(-1);
-      await page?.screenshot({ path: `${output}/failed-${width}.png` });
-    }
+    await run(width, async (part, error, page) => {
+      failures++;
+      console.error(`app question ${width}, ${part}:`, error);
+      await page?.screenshot({
+        path: `${output}/failed-${width}-${part.replaceAll(" ", "-")}.png`,
+      });
+    });
 } finally {
   await browser.close();
 }
-if (failed) process.exit(1);
+if (failures) process.exit(1);
+console.log("app question: ok");
