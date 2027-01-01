@@ -1,17 +1,18 @@
 <script lang="ts" module>
-  const MARK = {
-    link: "link-01",
-    epics: "target-04",
-    messages: "message-circle-01",
-    rooms: "message-circle-01",
-    dms: "message-circle-01",
-  } as const;
+  import type { SearchRow } from "../app-navigation/searchRows";
+
+  /** The mark of a row whose room you do not have. */
+  const markOf = (group: SearchRow["group"]) =>
+    group === "link"
+      ? "link-01"
+      : group === "epics"
+        ? "target-04"
+        : "message-circle-01";
 </script>
 
 <script lang="ts">
   import Icon from "../../lib/studio/Icon.svelte";
   import type { MeResult } from "../../../shared/schemas";
-  import type { SearchRow } from "../app-navigation/searchRows";
   import { createApplicationCopy } from "../application/copy";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
@@ -62,7 +63,7 @@
           surface="background"
         />{:else}<span
           class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
-          ><Icon icon={MARK[row.group]} class="size-5" /></span
+          ><Icon icon={markOf(row.group)} class="size-5" /></span
         >{/if}{/snippet}
   </InboxRow>
 </li>

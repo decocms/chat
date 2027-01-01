@@ -1,4 +1,6 @@
 <script lang="ts" module>
+  import { buttonVariants } from "../../lib/studio/button";
+
   const enterLook = buttonVariants({ variant: "outline", size: "sm" });
 </script>
 
@@ -8,7 +10,6 @@
   import Card from "../../lib/studio/Card.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
-  import { buttonVariants } from "../../lib/studio/button";
   import { roomIconUrl } from "../../../shared/avatar";
   import { homeText, type HomeLanguage } from "./copy";
   import { opensElsewhere } from "./link";
