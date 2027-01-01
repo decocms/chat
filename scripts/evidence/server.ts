@@ -60,6 +60,8 @@ async function startOnce(options: StartOptions): Promise<EvidenceServer> {
     MODEL_CLASSIFY: "off",
     MODEL_FAST: "off",
     MODEL_JUDGE: "off",
+    // On for DEV_EMAIL without this.
+    PHONE_BOTTOM_BAR: "off",
   };
   const child = Bun.spawn(
     [
