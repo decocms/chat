@@ -22,7 +22,8 @@
     setOpen: (open: boolean) => void;
     vb: ChatBridge;
   } = $props();
-  let box: HTMLElement | null = null;
+  // State, not a plain variable: the dialog reads it back to move the focus into the sheet and keep it there.
+  let box = $state.raw<HTMLElement | null>(null);
   const setBox = (node: HTMLElement | null) => {
     box = node;
   };
