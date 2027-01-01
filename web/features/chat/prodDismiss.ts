@@ -7,7 +7,7 @@ type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
 type Prod = NonNullable<Epic["prod"]>;
 
 /** How many dismissed deploys are kept (the oldest go first). */
-export const KEPT_DISMISSALS = 200;
+const KEPT_DISMISSALS = 200;
 const key = (account: string) => `vb.prod.dismissed.${account}`;
 
 function browserStorage(): Storage | null {
@@ -19,7 +19,7 @@ function browserStorage(): Storage | null {
 }
 
 /** One deploy of one epic: a new `at` or a new stage is another key. */
-export function prodDismissKey(epic: string, prod: Prod): string {
+function prodDismissKey(epic: string, prod: Prod): string {
   return `${epic}:${prod.stage}:${prod.at ?? ""}`;
 }
 

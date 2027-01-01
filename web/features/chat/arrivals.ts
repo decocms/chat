@@ -11,7 +11,7 @@
  * share a key (composer/outbox.ts), so the copy does not pop in again.
  * Pure bookkeeping, no state of Svelte: see() gives the same answer when it is called again with the same rows.
  */
-export const ARRIVAL_BATCH = 3;
+const ARRIVAL_BATCH = 3;
 export type ArrivalRow = {
   id: number;
   key?: string | number;
