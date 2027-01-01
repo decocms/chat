@@ -35,7 +35,7 @@
   // its row.
   const phone = new MediaQuery(MOBILE_QUERY);
   const favorite = $derived(isFavorite(props.room));
-  const moving = () => !!$mutations.pending.rail;
+  const moving = () => !!mutations.current.pending.rail;
   const markRead = () => {
     props.onaction(`read:${props.room.id}`);
     props.controller.markRead(props.room.id);
