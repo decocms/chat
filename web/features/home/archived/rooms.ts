@@ -1,4 +1,7 @@
-import type { ArchivedForAll, ArchivedResult } from "../../../../shared/schemas";
+import type {
+  ArchivedForAll,
+  ArchivedResult,
+} from "../../../../shared/schemas";
 import { homeText, type HomeLanguage } from "../copy";
 
 /** The rooms you archived only for yourself: "Minhas", and your DMs and group conversations under their own heading. */
