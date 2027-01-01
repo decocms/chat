@@ -1,7 +1,4 @@
 {
-  "web/features/root-room/api.ts": {
-    "no-console": 1
-  },
   "web/features/root-room/session.ts": {
     "exports": 1,
     "prefer-runes": 1,

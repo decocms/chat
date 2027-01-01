@@ -1,6 +1,5 @@
 {
   "web/features/room-scope/controller.ts": {
-    "no-console": 2,
     "prefer-runes": 1
   }
 }

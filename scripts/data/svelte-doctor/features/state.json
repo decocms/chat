@@ -1,9 +1,5 @@
 {
-  "web/features/state/account.ts": {
-    "prefer-runes": 1
-  },
   "web/features/state/index.ts": {
-    "prefer-runes": 1,
     "unused-function-export": 1
   },
   "web/features/state/intents.ts": {

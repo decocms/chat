@@ -1,14 +1,9 @@
 {
-  "web/features/rooms/CallBadge.svelte": {
-    "no-barrel-import": 1
-  },
   "web/features/rooms/IconIdeaTile.svelte": {
-    "no-barrel-import": 1,
     "no-inline-object": 1
   },
   "web/features/rooms/RoomAvatar.svelte": {
     "component-complexity-score": 1,
-    "no-barrel-import": 1,
     "no-unnecessary-derived-dependency": 1
   },
   "web/features/rooms/RoomIconDialog.svelte": {
@@ -16,7 +11,6 @@
     "component-complexity-score": 1,
     "component-render-cost": 1,
     "input-without-label": 1,
-    "no-barrel-import": 1,
     "no-inline-event-handler": 11,
     "no-legacy-lifecycle": 1,
     "no-unnecessary-derived-dependency": 2,

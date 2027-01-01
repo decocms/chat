@@ -1,18 +1,5 @@
 {
-  "web/features/decisions/DecisionsPanel.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "excessive-reactive-subscriptions": 1,
-    "no-deep-nesting": 1,
-    "no-inline-event-handler": 3,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 4,
-    "no-unnecessary-state": 1
-  },
   "web/features/decisions/model.ts": {
-    "exports": 1,
-    "prefer-runes": 1,
-    "types": 1,
-    "unused-function-export": 1
+    "prefer-runes": 1
   }
 }

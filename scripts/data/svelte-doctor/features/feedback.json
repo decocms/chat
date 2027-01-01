@@ -1,7 +1,6 @@
 {
   "web/features/feedback/FeedbackDialog.svelte": {
     "component-complexity-score": 1,
-    "no-barrel-import": 1,
     "no-deep-nesting": 3,
     "no-giant-component": 1,
     "no-inline-event-handler": 10,

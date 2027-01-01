@@ -1,7 +1,6 @@
 {
   "web/features/waits/StateBadge.svelte": {
-    "component-render-cost": 1,
-    "no-barrel-import": 1
+    "component-render-cost": 1
   },
   "web/features/waits/doneAction.ts": {
     "exports": 2,

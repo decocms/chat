@@ -7,7 +7,6 @@
   },
   "web/features/call/CallPanel.svelte": {
     "excessive-reactive-subscriptions": 1,
-    "no-barrel-import": 1,
     "no-inline-event-handler": 4
   },
   "web/features/call/CallSidebarRow.svelte": {
@@ -20,7 +19,6 @@
     "component-complexity-score": 1,
     "component-render-cost": 1,
     "excessive-reactive-subscriptions": 1,
-    "no-barrel-import": 1,
     "no-deep-nesting": 1,
     "no-giant-component": 1,
     "no-inline-event-handler": 25,
@@ -36,7 +34,6 @@
     "component-complexity-score": 1,
     "label-without-control": 1,
     "media-has-caption": 1,
-    "no-console": 1,
     "no-inline-event-handler": 2,
     "no-inline-object": 3,
     "no-mixed-runes-and-stores": 1,
@@ -69,7 +66,6 @@
     "prefer-runes": 1
   },
   "web/features/call/session.ts": {
-    "no-console": 3,
     "prefer-runes": 1,
     "unused-function-export": 4
   }

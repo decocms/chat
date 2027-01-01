@@ -1,13 +1,11 @@
 {
   "web/features/agents/AgentAddRow.svelte": {
-    "no-barrel-import": 1,
     "no-inline-event-handler": 1
   },
   "web/features/agents/AgentAddWizard.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
     "excessive-reactive-subscriptions": 1,
-    "no-barrel-import": 1,
     "no-giant-component": 1,
     "no-inline-event-handler": 12,
     "no-inline-object": 2,
@@ -33,7 +31,6 @@
     "component-complexity-score": 1,
     "component-render-cost": 1,
     "excessive-reactive-subscriptions": 1,
-    "no-barrel-import": 1,
     "no-deep-derived-chain": 8,
     "no-deep-nesting": 1,
     "no-giant-component": 1,
@@ -45,12 +42,6 @@
   "web/features/agents/AgentFootSkeleton.svelte": {
     "no-unnecessary-derived-dependency": 1
   },
-  "web/features/agents/AgentGauge.svelte": {
-    "no-barrel-import": 1
-  },
-  "web/features/agents/AgentLogo.svelte": {
-    "no-barrel-import": 1
-  },
   "web/features/agents/AgentQueue.svelte": {
     "component-complexity-score": 1,
     "excessive-reactive-subscriptions": 1,
@@ -61,7 +52,6 @@
     "component-complexity-score": 1,
     "component-render-cost": 1,
     "effect-without-cleanup": 1,
-    "no-barrel-import": 1,
     "no-deep-nesting": 1,
     "no-giant-component": 1,
     "no-inline-event-handler": 5,
@@ -81,7 +71,6 @@
     "no-untrack-misuse": 1
   },
   "web/features/agents/AgentStatusMark.svelte": {
-    "no-barrel-import": 1,
     "no-unnecessary-derived-dependency": 1
   },
   "web/features/agents/AgentTrigger.svelte": {
@@ -91,7 +80,6 @@
     "no-inline-event-handler": 2
   },
   "web/features/agents/AgentTutorial.svelte": {
-    "no-barrel-import": 1,
     "no-legacy-lifecycle": 1
   },
   "web/features/agents/SetupInstructions.svelte": {

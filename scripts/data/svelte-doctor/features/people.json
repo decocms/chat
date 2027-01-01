@@ -3,7 +3,6 @@
     "component-complexity-score": 1,
     "component-render-cost": 1,
     "excessive-reactive-subscriptions": 1,
-    "no-barrel-import": 1,
     "no-deep-nesting": 6,
     "no-giant-component": 1,
     "no-inline-event-handler": 16,
@@ -31,9 +30,7 @@
   "web/features/people/PeoplePanel.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
-    "each-missing-key": 2,
     "excessive-reactive-subscriptions": 1,
-    "no-barrel-import": 1,
     "no-deep-nesting": 5,
     "no-giant-component": 1,
     "no-inline-event-handler": 10,

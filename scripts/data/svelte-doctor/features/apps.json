@@ -2,7 +2,6 @@
   "web/features/apps/AppFrame.svelte": {
     "component-complexity-score": 1,
     "excessive-reactive-subscriptions": 1,
-    "no-console": 1,
     "no-giant-component": 1,
     "no-inline-event-handler": 4,
     "no-inline-object": 2,
@@ -29,15 +28,11 @@
   "web/features/apps/ShareButton.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
-    "no-barrel-import": 1,
     "no-inline-event-handler": 2,
     "no-repeated-derived-allocation": 1
   },
   "web/features/apps/api.ts": {
     "exports": 1
-  },
-  "web/features/apps/bridge.ts": {
-    "no-console": 1
   },
   "web/features/apps/consent.ts": {
     "prefer-runes": 1

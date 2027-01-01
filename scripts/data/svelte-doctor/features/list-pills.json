@@ -1,11 +1,9 @@
 {
   "web/features/list-pills/ListPills.svelte": {
-    "no-barrel-import": 1,
     "no-inline-event-handler": 1,
     "no-unnecessary-state": 1
   },
   "web/features/list-pills/ListTopBar.svelte": {
-    "no-barrel-import": 1,
     "no-inline-event-handler": 1,
     "no-unnecessary-state": 1
   }

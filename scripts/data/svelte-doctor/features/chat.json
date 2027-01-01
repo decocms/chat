@@ -60,7 +60,6 @@
   "web/features/chat/Message.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
-    "no-barrel-import": 1,
     "no-deep-derived-chain": 2,
     "no-deep-nesting": 1,
     "no-expensive-derived": 1,
@@ -76,8 +75,6 @@
   "web/features/chat/MessageActions.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
-    "no-barrel-import": 1,
-    "no-console": 1,
     "no-deep-nesting": 3,
     "no-expensive-derived": 1,
     "no-giant-component": 1,
@@ -94,7 +91,6 @@
   },
   "web/features/chat/MessageEditor.svelte": {
     "component-complexity-score": 1,
-    "no-console": 1,
     "no-inline-event-handler": 6,
     "no-legacy-lifecycle": 1,
     "no-repeated-derived-allocation": 2,
@@ -130,7 +126,6 @@
   "web/features/chat/RoomSearch.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
-    "each-missing-key": 1,
     "no-deep-derived-chain": 2,
     "no-expensive-derived": 1,
     "no-giant-component": 1,
@@ -181,7 +176,6 @@
     "unused-function-export": 6
   },
   "web/features/chat/optimisticReactions.ts": {
-    "prefer-runes": 1,
     "unused-function-export": 1
   },
   "web/features/chat/privacy.ts": {

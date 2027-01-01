@@ -3,7 +3,6 @@
     "no-inline-event-handler": 1
   },
   "web/features/chat-interactive/CardChart.svelte": {
-    "each-missing-key": 7,
     "no-inline-object": 1,
     "no-repeated-derived-allocation": 1,
     "performance-budget": 1
@@ -11,7 +10,6 @@
   "web/features/chat-interactive/CardSeriesChart.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
-    "each-missing-key": 12,
     "no-deep-nesting": 4,
     "no-inline-event-handler": 1,
     "no-repeated-derived-allocation": 1,
@@ -19,16 +17,11 @@
     "performance-budget": 1
   },
   "web/features/chat-interactive/CardTable.svelte": {
-    "each-missing-key": 3,
     "no-inline-object": 1
   },
   "web/features/chat-interactive/CardView.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
-    "each-missing-key": 8,
-    "no-barrel-import": 1,
-    "no-console": 1,
-    "no-derived-side-effect": 1,
     "no-giant-component": 1,
     "no-inline-event-handler": 6,
     "no-legacy-lifecycle": 1,
@@ -39,8 +32,6 @@
   },
   "web/features/chat-interactive/ChoicesView.svelte": {
     "component-complexity-score": 1,
-    "each-missing-key": 3,
-    "no-barrel-import": 1,
     "no-deep-nesting": 1,
     "no-inline-object": 1,
     "no-legacy-lifecycle": 1,
@@ -60,7 +51,6 @@
   "web/features/chat-interactive/PermissionAsk.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
-    "each-missing-key": 1,
     "no-inline-event-handler": 4,
     "no-inline-object": 3,
     "no-legacy-lifecycle": 1,
@@ -69,7 +59,6 @@
   "web/features/chat-interactive/PollView.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
-    "each-missing-key": 1,
     "no-inline-event-handler": 3,
     "no-inline-object": 2,
     "no-legacy-lifecycle": 1,
@@ -91,11 +80,5 @@
   "web/features/chat-interactive/permissionInput.ts": {
     "types": 1,
     "unused-function-export": 3
-  },
-  "web/features/chat-interactive/pill.ts": {
-    "no-barrel-import": 1
-  },
-  "web/features/chat-interactive/session.ts": {
-    "no-console": 2
   }
 }

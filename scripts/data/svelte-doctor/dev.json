@@ -89,7 +89,6 @@
   },
   "web/dev/gallery/Gallery.svelte": {
     "component-complexity-score": 1,
-    "each-missing-key": 1,
     "no-giant-component": 1,
     "no-inline-event-handler": 6,
     "no-unnecessary-state": 6
@@ -110,7 +109,6 @@
   },
   "web/dev/gallery/RoomLayoutFixture.svelte": {
     "component-complexity-score": 1,
-    "each-missing-key": 1,
     "no-hydration-mismatch-template-values": 1,
     "no-inline-event-handler": 20,
     "no-inline-object": 5,
@@ -118,7 +116,6 @@
   },
   "web/dev/gallery/RowEndFixture.svelte": {
     "component-complexity-score": 1,
-    "no-barrel-import": 1,
     "no-inline-event-handler": 2,
     "no-unnecessary-state": 1
   },

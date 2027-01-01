@@ -8,7 +8,7 @@
     "no-hydration-mismatch-template-values": 1,
     "no-inline-event-handler": 6,
     "no-repeated-derived-allocation": 1,
-    "no-unnecessary-derived-dependency": 3,
+    "no-unnecessary-derived-dependency": 4,
     "no-unnecessary-state": 3,
     "performance-budget": 1
   },

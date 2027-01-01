@@ -17,14 +17,12 @@
     "prop-mutation": 1
   },
   "web/features/user-center/UpdateRow.svelte": {
-    "no-barrel-import": 1,
     "no-inline-event-handler": 2,
     "no-inline-object": 1,
     "no-unnecessary-derived-dependency": 1,
     "prop-mutation": 1
   },
   "web/features/user-center/WhatsNewDialog.svelte": {
-    "no-barrel-import": 1,
     "no-inline-event-handler": 2,
     "no-unnecessary-derived-dependency": 1
   }
