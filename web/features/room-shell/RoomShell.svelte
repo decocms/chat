@@ -29,8 +29,6 @@
   const authorized = $derived.by(() => {
     // `roomScope` only peeks at the two.
     void root.current;
-    // `roomScope` only peeks at the two.
-    void root.current;
     void application.current;
     return presentation.services.roomScope();
   });
