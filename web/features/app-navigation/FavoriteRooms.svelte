@@ -1,13 +1,15 @@
+<script lang="ts" module>
+  const NONE: readonly RoomSummary[] = [];
+</script>
+
 <script lang="ts">
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import { createApplicationCopy } from "../application/copy";
   import type { HomeLanguage } from "../home/copy";
-  import { favoriteRooms } from "../home/model";
+  import { favoriteRooms, type RoomSummary } from "../home/model";
   import { roomRow } from "../../../shared/state/select";
   import type { AppNavigationSession } from "./controller";
-  import FavoriteStar from "./FavoriteStar.svelte";
-  import RoomLink from "./RoomLink.svelte";
-  import { roomMenuTrigger } from "./roomMenuTrigger";
+  import FavoriteRoom from "./dms/FavoriteRoom.svelte";
   /**
    * "Favoritos": the rooms you starred, by name, on top of the desktop
    * sidebar when the Inbox is open (not in a room, a DM or Você: Pedro, #831),
@@ -22,11 +24,14 @@
     controller: AppNavigationSession;
     lang: HomeLanguage;
   } = $props();
-  const personal = $derived(controller.personal.state),
-    facts = $derived(controller.personal.facts);
+  const {
+    personal: { state: personal, facts },
+  } = $derived(controller);
   const uid = $props.id();
-  const t = $derived(createApplicationCopy(lang));
-  const rooms = $derived(favoriteRooms($personal.me?.books ?? []));
+  const title = () => createApplicationCopy(lang)("Favoritos");
+  const rooms = $derived(
+    $personal.me ? favoriteRooms($personal.me.books) : NONE,
+  );
 </script>
 
 {#if rooms.length}<section
@@ -34,30 +39,14 @@
     aria-labelledby="{uid}-favorites"
     class="flex shrink-0 flex-col max-md:hidden"
   >
-    <SectionHeader title={t("Favoritos")} id="{uid}-favorites" />
+    <SectionHeader title={title()} id="{uid}-favorites" />
     <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
-      {#each rooms as room (room.id)}{@const row = roomRow($facts, room.id)}
-        <li
-          data-favorite-room={room.id}
-          class="group/favorite relative"
-          use:roomMenuTrigger={(trigger, point) =>
-            controller.openMenu(room.id, trigger, point)}
-        >
-          <RoomLink
-            {room}
-            news={row?.news ?? null}
-            waiting={row?.red ?? 0}
-            now={$personal.now}
-            {lang}
-            selected={false}
-            onnavigate={controller.callbacks.navigate}
-          />
-          <FavoriteStar
-            {controller}
-            {lang}
-            roomId={room.id}
-            class="absolute inset-y-0 right-1.5 my-auto bg-sidebar opacity-0 group-focus-within/favorite:opacity-100 group-hover/favorite:opacity-100 [@media(hover:none)]:opacity-100"
-          />
-        </li>{/each}
+      {#each rooms as room (room.id)}<FavoriteRoom
+          {controller}
+          {room}
+          row={roomRow($facts, room.id)}
+          now={$personal.now}
+          {lang}
+        />{/each}
     </ul>
   </section>{/if}
