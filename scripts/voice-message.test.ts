@@ -773,3 +773,41 @@ test("a transcript over the limit goes whole as a file", async () => {
   // The times of the words that are in the message, not of the whole transcript.
   expect(command.voice!.words).toHaveLength(voiceWords(command.text!).length);
 });
+
+test("a tap on a word before the file is known plays from that word", async () => {
+  const { createPlayback } =
+      await import("../web/features/voice/playback.svelte"),
+    page = globalThis as unknown as Record<string, unknown>,
+    before = [page.requestAnimationFrame, page.cancelAnimationFrame];
+  let frame: (() => void) | undefined;
+  page.requestAnimationFrame = (run: () => void) => ((frame = run), 1);
+  page.cancelAnimationFrame = () => (frame = undefined);
+  try {
+    const playback = createPlayback(
+        () => ({ source: () => "/sound", ms: 9000 }) as never,
+      ),
+      audio = {
+        paused: true,
+        seeking: false,
+        readyState: 0,
+        currentTime: 0,
+        pause() {},
+        async play() {
+          audio.paused = false;
+        },
+      };
+    playback.element(audio as unknown as HTMLAudioElement);
+    playback.playFrom(5830);
+    playback.onplay();
+    // The browser changes `readyState` first, and a frame can come before its event.
+    audio.readyState = 1;
+    frame?.();
+    playback.onmetadata();
+    expect(audio.currentTime).toBe(5.83);
+    audio.currentTime = 6;
+    frame?.();
+    expect(playback.pos).toBe(6000);
+  } finally {
+    [page.requestAnimationFrame, page.cancelAnimationFrame] = before;
+  }
+});
