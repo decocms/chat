@@ -3,9 +3,9 @@
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import type { HoldMusic } from "./holdMusic";
-  import HoldMusicBars from "./HoldMusicBars.svelte";
-  import HoldMusicDisc from "./HoldMusicDisc.svelte";
-  import HoldMusicTitle from "./HoldMusicTitle.svelte";
+  import HoldMusicBars from "./music/HoldMusicBars.svelte";
+  import HoldMusicDisc from "./music/HoldMusicDisc.svelte";
+  import HoldMusicTitle from "./music/HoldMusicTitle.svelte";
   /** The hold music in the call's stage while I am alone (holdMusic.ts): deco.records' spinning disc with the song's
    * cover as its label, the song, level bars, and next / off. Before the first song: "Só você na call". */
   let {

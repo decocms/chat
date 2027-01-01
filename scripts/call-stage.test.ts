@@ -1,11 +1,6 @@
 /** The call's screens (web/features/call) without a browser: what the stage, the bar, the sidebar's panel and the hold
  *  music show in each state of a call. */
-import type { BunPlugin } from "bun";
-import { afterAll, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { compile, compileModule } from "svelte/compiler";
+import { expect, test } from "bun:test";
 import { readable } from "svelte/store";
 import { recorderEmail } from "../shared/call";
 import type { CallPeer, Room } from "../shared/room";
@@ -15,84 +10,15 @@ import type {
   CallSession,
   CallView,
 } from "../web/features/call/session";
+import { svelteHtml } from "./svelte-html";
 
-// The components as the server draws them. A bundle of its own: `bun test` compiles our `.svelte.ts` modules for the
-// browser (scripts/svelte-modules.ts), and a component drawn to HTML needs them all from one build.
-const web = `${import.meta.dir}/../web/features/call`;
-const COMPONENTS = [
-  "CallStage",
-  "CallControls",
-  "CallPanel",
-  "CallSidebarRow",
-  "HoldMusicCard",
-] as const;
-const server: BunPlugin = {
-  name: "svelte on the server",
-  setup(build) {
-    build.onResolve({ filter: /^call-components$/ }, () => ({
-      path: "call-components",
-      namespace: "entry",
-    }));
-    build.onLoad({ filter: /.*/, namespace: "entry" }, () => ({
-      contents: [
-        ...COMPONENTS.map(
-          (one) => `export { default as ${one} } from "${web}/${one}.svelte";`,
-        ),
-        `export { render } from "svelte/server";`,
-      ].join("\n"),
-      resolveDir: import.meta.dir,
-      loader: "js",
-    }));
-    build.onLoad({ filter: /\.svelte$/ }, async ({ path }) => ({
-      contents: compile(await Bun.file(path).text(), {
-        filename: path,
-        generate: "server",
-      }).js.code,
-      loader: "ts",
-    }));
-    build.onLoad({ filter: /\.svelte\.[jt]s$/ }, async ({ path }) => ({
-      contents: compileModule(
-        new Bun.Transpiler({ loader: "ts" }).transformSync(
-          await Bun.file(path).text(),
-        ),
-        { filename: path, generate: "server" },
-      ).js.code,
-      loader: "js",
-    }));
-    // Vite's addresses of a file (the icons, the call's wasm).
-    build.onResolve({ filter: /\?(url|no-inline)$/ }, ({ path }) => ({
-      path,
-      namespace: "address",
-    }));
-    build.onLoad({ filter: /.*/, namespace: "address" }, () => ({
-      contents: `export default "file"`,
-      loader: "js",
-    }));
-  },
-};
-const out = await mkdtemp(join(tmpdir(), "call-stage-"));
-afterAll(() => rm(out, { recursive: true, force: true }));
-await Bun.build({
-  entrypoints: ["call-components"],
-  outdir: out,
-  target: "bun",
-  conditions: ["svelte"],
-  plugins: [server],
-  naming: "[name].mjs",
-  throw: true,
-});
-type Drawn = { body: string };
-type Kit = Record<(typeof COMPONENTS)[number], unknown> & {
-  render(component: unknown, options: { props: object }): Drawn;
-};
-const {
-  CallStage,
-  CallControls,
-  CallPanel,
-  CallSidebarRow,
-  HoldMusicCard,
-  render,
-} = (await import(join(out, "call-components.mjs"))) as Kit;
+const draw = await svelteHtml([
+  "features/call/CallStage",
+  "features/call/CallControls",
+  "features/call/CallPanel",
+  "features/call/CallSidebarRow",
+  "features/call/HoldMusicCard",
+]);
 
 const ME = "ana@example.com",
   BRUNO = "bruno@example.com",
@@ -169,27 +95,25 @@ type StageCase = {
 };
 const stage = ({ call, peers, room, props }: StageCase = {}) =>
   clean(
-    render(CallStage, {
-      props: {
-        room: {
-          me: ME,
-          names: { [ME]: "Ana Lima", [BRUNO]: "Bruno Reis" },
-          handles: {},
-          book: { title: "Produto" },
-          callRecorded: true,
-          call: peers ?? [peer(ME), peer(BRUNO)],
-          ...room,
-        } as unknown as Room,
-        call: session(view(call)),
-        send: () => true,
-        open: () => {},
-        avatar: () => null,
-        fill: true,
-        music: music({ waiting: true }),
-        t,
-        ...props,
-      },
-    }).body,
+    draw("CallStage", {
+      room: {
+        me: ME,
+        names: { [ME]: "Ana Lima", [BRUNO]: "Bruno Reis" },
+        handles: {},
+        book: { title: "Produto" },
+        callRecorded: true,
+        call: peers ?? [peer(ME), peer(BRUNO)],
+        ...room,
+      } as unknown as Room,
+      call: session(view(call)),
+      send: () => true,
+      open: () => {},
+      avatar: () => null,
+      fill: true,
+      music: music({ waiting: true }),
+      t,
+      ...props,
+    }),
   );
 const has = (html: string, ...marks: string[]) =>
   marks.filter((mark) => html.includes(mark));
@@ -305,9 +229,7 @@ test("the controls wait for the call, and the chat's button is the desktop's", (
 
 test("the hold music's states", () => {
   const card = (more: Partial<HoldMusicView>, compact = false) =>
-    clean(
-      render(HoldMusicCard, { props: { music: music(more), compact, t } }).body,
-    );
+    clean(draw("HoldMusicCard", { music: music(more), compact, t }));
   expect(card({})).toBe("");
   expect(card({ off: true })).toContain('data-hold-music="off"');
   expect(card({ waiting: true })).toContain("Só você na call");
@@ -324,16 +246,14 @@ test("the hold music's states", () => {
 test("the sidebar's panel and row, and the top bar's button", () => {
   const panel = (call: Partial<CallView>, hold = music()) =>
     clean(
-      render(CallPanel, {
-        props: {
-          call: session(view(call)),
-          title: "Call",
-          onopen: () => {},
-          oncamera: () => {},
-          music: hold,
-          t,
-        },
-      }).body,
+      draw("CallPanel", {
+        call: session(view(call)),
+        title: "Call",
+        onopen: () => {},
+        oncamera: () => {},
+        music: hold,
+        t,
+      }),
     );
   expect(panel({ phase: "idle" })).toBe("");
   expect(panel({ phase: "joining" })).toContain("Conectando…");
@@ -342,29 +262,25 @@ test("the sidebar's panel and row, and the top bar's button", () => {
   const peers = [peer(ME), peer(BRUNO), recorder];
   const row = (phase: CallView["phase"]) =>
     clean(
-      render(CallSidebarRow, {
-        props: {
-          call: session(view({ phase })),
-          peers,
-          avatar: () => null,
-          name,
-          t,
-        },
-      }).body,
+      draw("CallSidebarRow", {
+        call: session(view({ phase })),
+        peers,
+        avatar: () => null,
+        name,
+        t,
+      }),
     );
   expect(row("in")).toBe("");
   expect(row("idle")).toContain("Na call · 2");
   expect(row("idle")).toContain('title="ana, bruno"');
   const top = clean(
-    render(CallControls, {
-      props: {
-        call: session(view({ phase: "idle" })),
-        peers,
-        name,
-        onopen: () => {},
-        t,
-      },
-    }).body,
+    draw("CallControls", {
+      call: session(view({ phase: "idle" })),
+      peers,
+      name,
+      onopen: () => {},
+      t,
+    }),
   );
   expect(top).toContain("Entrar na call: ana, bruno");
 });

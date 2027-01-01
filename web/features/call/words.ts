@@ -1,8 +1,6 @@
+import type { Translate } from "../../lib/translate";
+
 // The call's texts that have a value in them.
-export type Translate = (
-  text: string,
-  vars?: Record<string, string | number>,
-) => string;
 
 export const joinCallText = (people: string, t: Translate) =>
   t("Entrar na call: {people}", { people });

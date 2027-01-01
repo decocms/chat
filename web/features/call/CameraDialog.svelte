@@ -26,10 +26,10 @@
   import TitledDialog from "../../lib/components/TitledDialog.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Switch from "../../lib/studio/Switch.svelte";
-  import CameraBlur from "./CameraBlur.svelte";
-  import CameraChoice from "./CameraChoice.svelte";
-  import { createCameraPreview } from "./cameraPreview.svelte";
-  import { stream } from "./stream";
+  import CameraBlur from "./camera/CameraBlur.svelte";
+  import CameraChoice from "./camera/CameraChoice.svelte";
+  import { createCameraPreview } from "./camera/cameraPreview.svelte";
+  import { stream } from "./stage/stream";
   /** Before the camera goes to the call: the person sees the picture that the others will get, chooses how much
    * of the background is out of focus, and confirms. */
   let {

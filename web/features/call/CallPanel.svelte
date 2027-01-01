@@ -3,7 +3,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/cn";
   import type { CallSession } from "./session";
-  import CallPanelSong from "./CallPanelSong.svelte";
+  import CallPanelSong from "./music/CallPanelSong.svelte";
   import type { HoldMusic } from "./holdMusic";
   /** The call I am in, at the foot of the sidebar (like Discord's "Voice Connected"): it stays while I read the
    * room, the threads and the docs with the stage closed. A click on it opens the stage again; under it the
