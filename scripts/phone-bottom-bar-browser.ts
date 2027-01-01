@@ -358,6 +358,108 @@ async function run(width: number, scheme: "light" | "dark") {
     await shot("22-end");
   });
 
+  await trial("the map and the composer grow from the bar", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    const box = (await bar.boundingBox())!,
+      panel = page.locator("[data-drawer-surface]"),
+      foot = box.y + box.height;
+    /** What the map's top edge was, at each frame since now. */
+    const watch = () =>
+      page.evaluate(() => {
+        const tops: number[] = [];
+        Reflect.set(window, "mapTops", tops);
+        const look = () => {
+          if (Reflect.get(window, "mapTops") !== tops) return;
+          const node = document.querySelector("[data-drawer-surface]");
+          if (node) tops.push(Math.round(node.getBoundingClientRect().top));
+          requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      });
+    const tops = () =>
+      page.evaluate(() => Reflect.get(window, "mapTops") as number[]);
+    await page.waitForTimeout(700);
+    await watch();
+    await place.tap();
+    await expect(map).toBeVisible();
+    await page.waitForTimeout(700);
+    const up = await tops(),
+      high = (await panel.boundingBox())!;
+    assert(
+      Math.abs(up[0]! - box.y) <= 24,
+      `the map starts at ${up[0]}, the bar is at ${box.y}`,
+    );
+    assert(
+      up.every((top, i) => !i || top <= up[i - 1]! + 1),
+      `the map goes only up: ${up}`,
+    );
+    assert.deepEqual(
+      [high.x, high.width, high.y + high.height],
+      [box.x, box.width, foot],
+      "the map has the bar's place",
+    );
+    // "Chat da sala" has one line.
+    for (const text of await map
+      .locator("[data-phone-map-place]")
+      .evaluateAll((all) =>
+        all.flatMap((node) => {
+          const words = node.querySelector("span.break-words");
+          return words && words.getClientRects()[0]!.height > 30
+            ? [words.textContent]
+            : [];
+        }),
+      ))
+      assert.fail(`${text} has two lines`);
+    await watch();
+    await page.goBack();
+    await expect(map).toHaveCount(0);
+    const down = await tops();
+    assert(
+      Math.abs(down.at(-1)! - box.y) <= 12,
+      `the map ends at ${down.at(-1)}, the bar is at ${box.y}`,
+    );
+    await resting();
+    // Closed while it still comes up, and opened again at once: no piece of it stays.
+    await page.waitForTimeout(700);
+    await place.tap();
+    await map.waitFor();
+    await page.evaluate(() => history.back());
+    await expect(map).toHaveCount(0);
+    await resting();
+    await at(`/b/${room}?t=${thread}`);
+    await press(place);
+    await expect(map).toBeVisible();
+    await page.goBack();
+    await expect(map).toHaveCount(0);
+    await press(pencil);
+    await composing();
+    await page.evaluate(() => history.back());
+    await resting();
+    await press(pencil);
+    await composing();
+    await page.goBack();
+    await resting();
+    // Less motion: both are there at once.
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: scheme });
+    await page.waitForTimeout(700);
+    await watch();
+    await place.tap();
+    await expect(map).toBeVisible();
+    await page.waitForTimeout(300);
+    assert.equal(new Set(await tops()).size, 1, "the map moved");
+    await page.goBack();
+    await expect(map).toHaveCount(0);
+    await press(pencil);
+    await composing();
+    assert.equal(
+      await composer.evaluate((node) => getComputedStyle(node).animationName),
+      "none",
+    );
+    await page.goBack();
+    await resting();
+    await page.emulateMedia({ reducedMotion: null, colorScheme: scheme });
+  });
+
   await trial("Inbox, thread, back", async () => {
     await page.goto(`${base}/`);
     await page.locator(`[data-thread-inbox-row="${room}/${thread}"]`).tap();

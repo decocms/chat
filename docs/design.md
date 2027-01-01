@@ -304,6 +304,8 @@ The bar is a pill that floats over the conversation, as the site editor's bar (t
 - The chat and the threads list go on behind it. `--phone-bar` is the height of the bar with the card over it. The end of a scroll keeps that room free, and so does a jump to a message, so nothing that you can read or press stays under the bar. A pane ends above the bar.
 - Open, the composer is the same pill in the same place, 8 px over the keyboard. What takes the composer's place (an archived room, a forward selection) is a card over the bar.
 - The bar does not hide when you scroll.
+- The map grows from the bar and goes back into it, in the same place, in 260 ms (`DrawerContent` `grow`). You can close it while it still opens. Its tiles have one line each on a phone of 360 px or more.
+- The composer comes up from the bar's 60 px when it has more lines, and its surface goes back to them when it closes. With `prefers-reduced-motion` all of these are there at once.
 
 1. **Voltar** (`arrow-left`) is the history's back: a pane closes to where it opened, a thread goes to the page before it. With a direct link, which has no page before, it goes to the parent.
 2. **The middle** is the name of what is on screen, and it always opens the map. It has no other job. A second line says one thing (`barLine`): "Esperando você" when a question or a wait of this thread waits for you (the same value as the card over the bar), else why a file of the draft did not go, else "Rascunho: …", else where you are (the room and the thread's progress, or who is online).

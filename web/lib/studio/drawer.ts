@@ -64,6 +64,9 @@ export const DRAWER_OPEN_MS = 360;
 export const DRAWER_CLOSE_MS = 260;
 /** From a bar to a panel, and back (ms): a shorter way, so a shorter time. */
 export const DRAWER_GROW_MS = 260;
+/** The most that one frame moves it on (ms): the frame that draws the panel is long on a slow phone, and the start of
+ *  such a short way is then still seen. */
+const GROW_STEP_MS = 32;
 /** Pixels a finger moves before it is a drag and not a tap. */
 export const DRAWER_DRAG_THRESHOLD = 6;
 export const clamp = (value: number, min: number, max: number) =>
@@ -241,13 +244,17 @@ export function createDrawerMotion(options: {
             : to
               ? DRAWER_OPEN_MS
               : DRAWER_CLOSE_MS) * Math.max(0.4, Math.abs(to - from));
+    let last = start,
+      elapsed = 0;
     const run = () => {
       frame = null;
       if (!active || target !== to) return;
-      const fraction =
-        duration > 0
-          ? clamp((win!.performance.now() - start) / duration, 0, 1)
-          : 1;
+      const now = win!.performance.now();
+      elapsed = options.growing
+        ? elapsed + Math.min(now - last, GROW_STEP_MS)
+        : now - start;
+      last = now;
+      const fraction = duration > 0 ? clamp(elapsed / duration, 0, 1) : 1;
       position(from + (to - from) * drawerEasing(fraction));
       if (fraction < 1) frame = win!.requestAnimationFrame(run);
       else if (!to) show(false);
