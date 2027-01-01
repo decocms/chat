@@ -2,11 +2,11 @@ import { get, writable } from "svelte/store";
 import type { Decision } from "../../../shared/room";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 
-export type DecisionsState = {
+type DecisionsState = {
   pending: Record<number, boolean>;
   issues: Record<number, string>;
 };
-export type DecisionsClock = {
+type DecisionsClock = {
   schedule(callback: () => void, ms: number): unknown;
   cancel(handle: unknown): void;
 };
@@ -14,9 +14,9 @@ const defaultClock: DecisionsClock = {
   schedule: (fn, ms) => setTimeout(fn, ms),
   cancel: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
-export const DECISION_CONFIRMATION_TIMEOUT = 10_000;
+const DECISION_CONFIRMATION_TIMEOUT = 10_000;
 /** The canonical array keeps its server order; presentation reverses a copy. */
-export const decisionRows = (decisions: readonly Decision[]) =>
+const decisionRows = (decisions: readonly Decision[]) =>
   decisions.slice().reverse();
 
 /** What a log entry is; the server keeps `kind` as text, anything unknown reads as a decision. */

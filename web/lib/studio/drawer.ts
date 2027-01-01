@@ -47,9 +47,23 @@ const drawerPanel = tv({
   ],
 });
 
+/** A bottom drawer that grows from a bar 60px tall and shrinks back into it: the classes of its place (the bar's), of
+ *  its surface, and of what lifts it off the page (the shadow, which comes when it is open). */
+export type DrawerGrow = { place: string; surface: string; lift: string };
+
 /** The surface of the panel, with the owner's own classes over it. */
-export const drawerSurfaceClass = (side: DrawerSide, surfaceClass?: string) =>
-  drawerPanel({ side }).surface({ class: surfaceClass });
+export const drawerSurfaceClass = (
+  side: DrawerSide,
+  surfaceClass?: string,
+  grow?: DrawerGrow,
+) =>
+  grow
+    ? cn(
+        "flex min-h-0 w-full flex-1 animate-drawer-grow flex-col",
+        grow.surface,
+        surfaceClass,
+      )
+    : drawerPanel({ side }).surface({ class: surfaceClass });
 
 /** The paused keyframe of each side (web/styles/tailwind.css): progress 0 is closed, 1 is open. */
 const DRAWER_ANIMATION = {
@@ -60,12 +74,18 @@ const DRAWER_ANIMATION = {
 } as const;
 
 /** The panel on its edge, with the keyframe that the engine seeks. */
-export const drawerPlaceClass = (side: DrawerSide, fill: boolean) =>
-  cn(
-    drawerPanel({ side, fill }).place(),
-    "fixed z-50 outline-none",
-    DRAWER_ANIMATION[side],
-  );
+export const drawerPlaceClass = (
+  side: DrawerSide,
+  fill: boolean,
+  grow?: DrawerGrow,
+) =>
+  grow
+    ? cn("fixed inset-x-0 z-50 flex outline-none", grow.place)
+    : cn(
+        drawerPanel({ side, fill }).place(),
+        "fixed z-50 outline-none",
+        DRAWER_ANIMATION[side],
+      );
 
 /** What `Drawer` gives its content: whether it is open, and how to ask it to close. */
 export const DRAWER_CONTEXT = Symbol("drawer");
@@ -75,6 +95,11 @@ export type DrawerContext = { open: () => boolean; close: () => void };
 export const DRAWER_OPEN_MS = 360;
 /** A full close slide (ms): shorter than the open, so closing feels quick. */
 export const DRAWER_CLOSE_MS = 260;
+/** From a bar to a panel, and back (ms): a shorter way, so a shorter time. */
+const DRAWER_GROW_MS = 260;
+/** The most that one frame moves it on (ms): the frame that draws the panel is long on a slow phone, and the start of
+ *  such a short way is then still seen. */
+const GROW_STEP_MS = 32;
 /** Pixels a finger moves before it is a drag and not a tap. */
 export const DRAWER_DRAG_THRESHOLD = 6;
 const clamp = (value: number, min: number, max: number) =>
@@ -164,6 +189,9 @@ function createDrawerMotion(options: {
   side: () => DrawerSide;
   panel: HTMLElement;
   scrim: HTMLElement | null;
+  /** It grows from a bar and shrinks back, in place of the slide from its side: its surface moves inside the panel,
+   *  which cuts it (`vb-drawer-grow`), and its shadow comes when it is open (`vb-drawer-lift`). */
+  growing?: { surface: HTMLElement; lift: HTMLElement };
   request(open: boolean): void;
   presented(shown: boolean): void;
 }) {
@@ -173,10 +201,17 @@ function createDrawerMotion(options: {
   const reduced = win.matchMedia("(prefers-reduced-motion: reduce)");
   // No CSS animation (a test DOM): the slide still runs in time; there is just nothing to seek.
   const panel = createSeekPlayback(
-    options.panel,
-    () => `vb-drawer-${options.side()}`,
+    options.growing?.surface ?? options.panel,
+    () => `vb-drawer-${options.growing ? "grow" : options.side()}`,
     () => {},
   );
+  const lift = options.growing
+    ? createSeekPlayback(
+        options.growing.lift,
+        () => "vb-drawer-lift",
+        () => {},
+      )
+    : null;
   const scrim = options.scrim
     ? createSeekPlayback(
         options.scrim,
@@ -206,6 +241,7 @@ function createDrawerMotion(options: {
   function position(value: number) {
     progress = clamp(value, 0, 1);
     panel.set(progress);
+    lift?.set(progress);
     scrim?.set(progress);
   }
   function show(value: boolean) {
@@ -226,15 +262,22 @@ function createDrawerMotion(options: {
       start = win!.performance.now(),
       duration = reduced.matches
         ? 0
-        : (to ? DRAWER_OPEN_MS : DRAWER_CLOSE_MS) *
-          Math.max(0.4, Math.abs(to - from));
+        : (options.growing
+            ? DRAWER_GROW_MS
+            : to
+              ? DRAWER_OPEN_MS
+              : DRAWER_CLOSE_MS) * Math.max(0.4, Math.abs(to - from));
+    let last = start,
+      elapsed = 0;
     const run = () => {
       frame = null;
       if (!active || target !== to) return;
-      const fraction =
-        duration > 0
-          ? clamp((win!.performance.now() - start) / duration, 0, 1)
-          : 1;
+      const now = win!.performance.now();
+      elapsed = options.growing
+        ? elapsed + Math.min(now - last, GROW_STEP_MS)
+        : now - start;
+      last = now;
+      const fraction = duration > 0 ? clamp(elapsed / duration, 0, 1) : 1;
       position(from + (to - from) * drawerEasing(fraction));
       if (fraction < 1) frame = win!.requestAnimationFrame(run);
       else if (!to) show(false);
@@ -377,6 +420,7 @@ function createDrawerMotion(options: {
       release();
       for (const off of [...stops]) off();
       panel.dispose();
+      lift?.dispose();
       scrim?.dispose();
       reduced.removeEventListener("change", motionChanged);
     },

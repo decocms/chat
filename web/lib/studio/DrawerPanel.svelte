@@ -5,6 +5,7 @@
     DRAWER_CONTEXT,
     drawerPlaceClass,
     type DrawerContext,
+    type DrawerGrow,
     type DrawerSide,
   } from "./drawer";
   import { followDrawer } from "./drawerMotion.svelte";
@@ -15,6 +16,8 @@
     side,
     fill = false,
     surface,
+    lift,
+    grow,
     overlayProps = {},
     onpresented,
     onOpenAutoFocus,
@@ -25,6 +28,9 @@
     fill?: boolean;
     /** What a finger drags (DrawerSurface). */
     surface: HTMLElement | null;
+    /** The shadow of a drawer that grows (DrawerContent). */
+    lift: HTMLElement | null;
+    grow?: DrawerGrow;
     /** Test hooks and a name for the scrim (`data-room-scrim`, `aria-label`). */
     overlayProps?: Partial<Record<`data-${string}` | "aria-label", string>>;
     /** False once it is fully closed. */
@@ -39,6 +45,7 @@
     panel: () => ref,
     scrim: () => overlay,
     surface: () => surface,
+    lift: () => lift,
     presented: (shown) => onpresented(shown),
   });
   function focusOnOpen(event: Event) {
@@ -62,6 +69,6 @@
   data-side={side}
   interactOutsideBehavior="ignore"
   onOpenAutoFocus={focusOnOpen}
-  class={drawerPlaceClass(side, fill)}
+  class={drawerPlaceClass(side, fill, grow)}
   {...rest}
 />

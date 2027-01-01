@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import { copyChatText } from "../chat/clipboard";
@@ -23,7 +23,7 @@
     t: (text: string) => string;
     children: Snippet;
   } = $props();
-  let pre = $state<HTMLPreElement | null>(null),
+  let pre = $state.raw<HTMLPreElement | null>(null),
     copied = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   async function copy(event: MouseEvent) {
@@ -39,7 +39,8 @@
     clearTimeout(timer);
     timer = setTimeout(() => (copied = false), 2000);
   }
-  onDestroy(() => clearTimeout(timer));
+  const stop = () => clearTimeout(timer);
+  $effect(() => stop);
 </script>
 
 <div data-code-block class="group/code relative my-3 max-w-full">

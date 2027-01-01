@@ -1,41 +1,46 @@
 <script lang="ts">
-  import type { Facts } from "../../../shared/state/types";
+  import type { MeResult } from "../../../shared/schemas";
   import Drawer from "../../lib/studio/Drawer.svelte";
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
-  import type { DmEntry, RoomSummary, RoomTarget } from "../home/model";
+  import { roomsOnly, switcherDms, type RoomTarget } from "../home/model";
+  import type { AppNavigationSession } from "./controller";
   import { homeText, type HomeLanguage } from "../home/copy";
   import RoomList from "./RoomList.svelte";
   /**
    * The phone's room switcher: a sheet from the top with Home and every room,
    * each drawn with the same RoomAvatar as the desktop rail. Controlled: the
-   * caller owns `open` and passes the rooms, your waits and read marks.
+   * caller owns `open`.
    */
   let {
     open = $bindable(false),
-    rooms,
-    facts,
-    now,
-    current = null,
-    dms = [],
+    controller,
+    me,
     lang,
-    onhome,
-    onnavigate,
   }: {
     open?: boolean;
-    rooms: readonly RoomSummary[];
-    /** The state module's facts: the rows' red numbers are its `badge`. */
-    facts: Facts;
-    now: number;
-    /** The open room's id; null on Home. */
-    current?: string | null;
-    /** Your DMs, after the rooms. */
-    dms?: readonly DmEntry[];
+    controller: AppNavigationSession;
+    me: MeResult;
     lang: HomeLanguage;
-    onhome: () => void;
-    onnavigate: (target: RoomTarget) => void;
   } = $props();
-  let sheet = $state<HTMLElement | null>(null);
+  const {
+    personal: { state: personal, facts },
+    state: nav,
+  } = $derived(controller);
+  let sheet = $state.raw<HTMLElement | null>(null);
+  const focusSheet = (event: Event) => {
+    // Focus the sheet, not the first row: no ring on open, Tab still walks the rows.
+    event.preventDefault();
+    sheet?.focus();
+  };
+  const home = () => {
+    open = false;
+    controller.callbacks.home();
+  };
+  const navigate = (target: RoomTarget) => {
+    open = false;
+    controller.callbacks.navigate(target);
+  };
 </script>
 
 <Drawer bind:open>
@@ -43,31 +48,21 @@
     side="top"
     closeLabel={homeText(lang, "close")}
     bind:ref={sheet}
-    onOpenAutoFocus={(event) => {
-      // Focus the sheet, not the first row: no ring on open, Tab still walks the rows.
-      event.preventDefault();
-      sheet?.focus();
-    }}
+    onOpenAutoFocus={focusSheet}
     tabindex={-1}
     data-view="room-switcher"
     class="gap-2 overflow-y-auto px-3 pt-3 font-sans text-sm"
   >
     <SheetTitle class="sr-only">{homeText(lang, "switchRoom")}</SheetTitle>
     <RoomList
-      {rooms}
-      {dms}
-      {facts}
-      {now}
-      {current}
+      rooms={roomsOnly(me.books)}
+      dms={switcherDms(me)}
+      facts={facts.current}
+      now={personal.current.now}
+      current={$nav.roomId}
       {lang}
-      onhome={() => {
-        open = false;
-        onhome();
-      }}
-      onnavigate={(target) => {
-        open = false;
-        onnavigate(target);
-      }}
+      onhome={home}
+      onnavigate={navigate}
     />
   </DrawerContent>
 </Drawer>
