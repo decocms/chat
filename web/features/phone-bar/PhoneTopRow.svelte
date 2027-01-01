@@ -25,10 +25,8 @@
     onback,
     onplace,
     onsearch,
-    onnewthread,
-    newThreadPlaceholder,
+    newThread,
     loading,
-    subtitle = false,
     searchButton = $bindable(null),
   }: {
     t: (text: string, vars?: Record<string, string | number>) => string;
@@ -39,12 +37,9 @@
     /** Opens the map; without it the name is only a name (the room still loads). */
     onplace?: () => void;
     onsearch?: () => void;
-    onnewthread?: () => void;
-    newThreadPlaceholder?: boolean;
-    /** The name is not known yet: a line in its place. */
-    loading?: Snippet<[width?: string]>;
-    /** The second line is not known yet either. */
-    subtitle?: boolean;
+    newThread?: (() => void) | "placeholder";
+    /** The name or subtitle has not arrived yet. */
+    loading?: Snippet<[part: "title" | "subtitle"]>;
     searchButton?: HTMLElement | null;
   } = $props();
 </script>
@@ -59,8 +54,7 @@
         size={16}
         class="size-4 shrink-0 text-muted-foreground"
       /></span
-    >{:else}<span class="flex h-5 items-center">{@render loading("w-32")}</span
-    >{/if}{#if line.text}<span
+    >{:else}{@render loading("title")}{/if}{#if line.text}<span
       data-phone-bar-line={line.kind}
       class={[
         "flex max-w-full min-w-0 items-center gap-1 text-xs leading-4",
@@ -73,9 +67,7 @@
           size={12}
           class="size-3 shrink-0 text-success"
         />{/if}<span class="min-w-0 truncate">{line.text}</span></span
-    >{:else if subtitle && loading}<span class="flex h-4 items-center"
-      >{@render loading("w-24")}</span
-    >{/if}{/snippet}
+    >{:else if loading}{@render loading("subtitle")}{/if}{/snippet}
 
 <nav data-phone-room-top aria-label={t("Barra da sala")} class={TOP_ROW}>
   <IconButton
@@ -105,14 +97,14 @@
     onclick={onsearch}
     ><Icon icon="search-md" size={22} class="size-5.5" /></IconButton
   >
-  {#if onnewthread || newThreadPlaceholder}
+  {#if newThread}
     <IconButton
       label={t("Nova thread")}
       size="icon"
       data-phone-top-new-thread
       class={TOP_ROUND}
-      disabled={!onnewthread}
-      onclick={onnewthread}
+      disabled={newThread === "placeholder"}
+      onclick={newThread === "placeholder" ? undefined : newThread}
       ><Icon icon="plus" size={22} class="size-5.5" /></IconButton
     >
   {/if}

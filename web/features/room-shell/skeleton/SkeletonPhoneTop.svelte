@@ -38,9 +38,13 @@
   line={line()}
   searchLabel={searchLabel()}
   onback={onhome}
-  newThreadPlaceholder={threadsPage && view.member}
-  subtitle={view.roomMain && !view.channel}
-  >{#snippet loading(width = "w-32 max-w-full")}<SkeletonLine
-      {width}
-    />{/snippet}</PhoneTopRow
+  newThread={threadsPage && view.member ? "placeholder" : undefined}
 >
+  {#snippet loading(part)}
+    {#if part === "title"}
+      <span class="flex h-5 items-center"><SkeletonLine width="w-32" /></span>
+    {:else if view.roomMain && !view.channel}
+      <span class="flex h-4 items-center"><SkeletonLine width="w-24" /></span>
+    {/if}
+  {/snippet}
+</PhoneTopRow>

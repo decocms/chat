@@ -13,6 +13,10 @@
     joined?: boolean;
     onpick?(tab: "inbox" | "threads" | "chat"): void;
   } = $props();
+
+  const inbox = () => onpick?.("inbox");
+  const threads = () => onpick?.("threads");
+  const chat = () => onpick?.("chat");
 </script>
 
 <div class={joined ? "contents" : PILL_FOOT}>
@@ -33,7 +37,7 @@
       icon="cube"
       vivid
       data-phone-room-tab="inbox"
-      onclick={() => onpick?.("inbox")}
+      onclick={inbox}
     />
     <PhoneBarItem
       {t}
@@ -41,7 +45,7 @@
       icon="layers-two-01"
       active={active === "threads"}
       data-phone-room-tab="threads"
-      onclick={() => onpick?.("threads")}
+      onclick={threads}
     />
     <PhoneBarItem
       {t}
@@ -50,7 +54,7 @@
       icon="message-circle-01"
       active={active === "chat"}
       data-phone-room-tab="chat"
-      onclick={() => onpick?.("chat")}
+      onclick={chat}
     />
   </nav>
 </div>

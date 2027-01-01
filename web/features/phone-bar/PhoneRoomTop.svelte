@@ -54,7 +54,7 @@
     onback={back}
     onplace={openMap}
     onsearch={search}
-    onnewthread={props.threadsPage && props.onnewthread
+    newThread={props.threadsPage && props.onnewthread
       ? turns.press(props.onnewthread)
       : undefined}
   />{/if}
