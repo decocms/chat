@@ -1,3 +1,4 @@
+import type { Translate } from "../../lib/translate";
 import type { Blur } from "./blur";
 
 /** What is wrong with my camera's picture, if something is: nearly all black (a cover, no light), or no new frames
@@ -83,7 +84,7 @@ export function cameraSays(
     /** The blur is being prepared. */
     loading: boolean;
   },
-  t: (text: string, vars?: Record<string, string | number>) => string,
+  t: Translate,
 ): string {
   if (!camera.on) return t("Ligando a câmera…");
   if (camera.picture === "stopped")
