@@ -19,6 +19,8 @@ export type Listener = {
   me: MeData;
   progress: WelcomeProgress;
   live: WelcomeLive;
+  /** When the conversation opened: its lines have the times from here on. */
+  start: number;
 };
 /** The AI you said you use (Claude, ChatGPT) in what the guide says. */
 const clientName = ({ pick }: WelcomeProgress) => (pick ? AI_NAME[pick] : "");
@@ -63,10 +65,14 @@ export function lineText(
   }
 }
 
-const start = Date.now();
 /** The chat's message number `i`: the guide is the app's own voice (chat, the room's built-in agent; @vibe before
  *  #1320), "you" is you. One second apart, so the chat groups one speaker's lines under one face and name. */
-const messageAt = (i: number, author: string, text: string): ChatMessage => ({
+const messageAt = (
+  start: number,
+  i: number,
+  author: string,
+  text: string,
+): ChatMessage => ({
   id: i + 1,
   thread: "main",
   ts: start + i * 1000,
@@ -81,7 +87,12 @@ export const lineMessages = (
   lines.map((item, i) => {
     const text = lineText(item, listener);
     if (!text) return null;
-    return messageAt(i, item.kind === "you" ? listener.me.email : "ai", text);
+    return messageAt(
+      listener.start,
+      i,
+      item.kind === "you" ? listener.me.email : "ai",
+      text,
+    );
   });
 /** The message before a line, for the chat's grouping: a card between two of the guide's lines keeps them one group. */
 export const messageBefore = (
@@ -103,7 +114,7 @@ export function historyMessages(
   listener: Listener,
   company: Pick<Company, "open" | "joined">,
 ): ChatMessage[] {
-  const { lang, me, progress } = listener;
+  const { lang, me, progress, start } = listener;
   const say = (key: WelcomeCopyKey, vars?: Record<string, string | number>) =>
     welcomeText(lang, key, vars);
   const own = roomCards(me.books)
@@ -115,8 +126,9 @@ export function historyMessages(
     .filter((r) => company.joined.includes(r.id))
     .map((r) => r.title);
   return historyOf(lines, { rooms: own, joined: entered }).map((line, i) => {
-    if (line.who === "you") return messageAt(i, me.email, line.text);
+    if (line.who === "you") return messageAt(start, i, me.email, line.text);
     return messageAt(
+      start,
       i,
       "ai",
       line.key === "how"

@@ -3,7 +3,7 @@
   import type { ApplicationLanguage } from "../../application/copy";
   import type { Company } from "../conversation/company.svelte";
   import { welcomeText } from "../copy";
-  import { filterRooms, ORG_SEARCH_AT } from "../model";
+  import { ORG_SEARCH_AT } from "../model";
   import CompanyRoom from "./CompanyRoom.svelte";
   /** The rooms open to your company: a list that scrolls, with a search past six. */
   let {
@@ -15,8 +15,6 @@
     company: Company;
     onland: (room: { id: string; title: string }) => void;
   } = $props();
-  const find = () => filterRooms(company.open ?? [], company.query);
-  const found = $derived(find());
   let list = $state.raw<HTMLElement | null>(null),
     more = $state(false);
   /** More rooms under the list's foot: it fades there. */
@@ -24,7 +22,7 @@
     if (list) more = list.scrollTop + list.clientHeight < list.scrollHeight - 4;
   }
   $effect(() => {
-    void found.length;
+    void company.found.length;
     if (!list) return;
     measure();
     const observer = new ResizeObserver(measure);
@@ -49,7 +47,7 @@
         more && "mask-b-from-80% mask-b-to-100%",
       ]}
     >
-      {#each found as room (room.id)}<CompanyRoom
+      {#each company.found as room (room.id)}<CompanyRoom
           {lang}
           {room}
           inside={company.joined.includes(room.id)}

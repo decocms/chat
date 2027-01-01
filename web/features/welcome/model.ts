@@ -4,6 +4,7 @@
 // from what the server says now (`WelcomeLive`). Pure: the screen reads these rules (scripts/welcome-browser.ts walks the flow).
 import { isSmartInboxId } from "../../../shared/dm";
 import type {
+  OrgRoom,
   AgentGrant,
   AgentsResult,
   MeData,
@@ -357,6 +358,19 @@ export const roomCards = (books: readonly MeData["books"][number][]) =>
     .filter((b) => !b.dm && !b.group && !isSmartInboxId(b.id))
     .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
     .slice(0, 4);
+
+/** The rooms to end the welcome in: yours, then the company's that you joined here. */
+export function roomPicks(
+  books: MeData["books"],
+  company: { open: readonly OrgRoom[] | null; joined: readonly string[] },
+) {
+  const yours = roomCards(books);
+  const entered = (company.open ?? []).filter(
+    ({ id }) =>
+      company.joined.includes(id) && !yours.some((room) => room.id === id),
+  );
+  return [...yours, ...entered];
+}
 
 /** How much of the product shows around the conversation in the first run (Rafael, msg 349: it opens clean, with only
  *  the chat, and the product comes in around it). 0: only the conversation. 1: the rail, with your rooms, when the guide

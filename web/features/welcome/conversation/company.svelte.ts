@@ -1,6 +1,7 @@
 import { untrack } from "svelte";
 import type { OrgRoom } from "../../../../shared/schemas";
 import { createAccountApi } from "../../account/api";
+import { filterRooms } from "../model";
 
 /** The rooms open to your company that you did not join when the page opened, and the ones you join here. */
 export function createCompany(onrooms: () => void) {
@@ -10,6 +11,7 @@ export function createCompany(onrooms: () => void) {
     joined = $state.raw<readonly string[]>([]),
     joining = $state.raw<string | null>(null),
     query = $state.raw("");
+  const found = $derived(open ? filterRooms(open, query) : []);
   const read = () => {
     account
       .orgRooms(AbortSignal.timeout(15_000))
@@ -34,6 +36,10 @@ export function createCompany(onrooms: () => void) {
     },
     set query(next) {
       query = next;
+    },
+    /** The open ones that the search finds. */
+    get found() {
+      return found;
     },
     async join(room: string) {
       joining = room;

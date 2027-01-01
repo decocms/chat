@@ -46,6 +46,7 @@
   const progress = $derived($view.progress),
     live = $derived($view.live);
   const listener: Listener = {
+    start: Date.now(),
     get lang() {
       return props.lang;
     },
