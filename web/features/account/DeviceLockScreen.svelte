@@ -3,23 +3,26 @@
   import { untrack } from "svelte";
   import Button from "../../lib/studio/Button.svelte";
   import type { DeviceLock } from "./device";
+  import { say, type SettingsLanguage } from "./page/say";
   import { settingsText } from "./settings";
-  let { owner, lang }: { owner: DeviceLock; lang: string } = $props();
+  let { owner, lang }: { owner: DeviceLock; lang: SettingsLanguage } = $props();
   const view = untrack(() => owner.state);
-  const en = $derived(lang === "en");
-  let button: HTMLElement | null = $state(null);
+  let button = $state.raw<HTMLElement | null>(null);
+  const stayLocked = (event: Event) => event.preventDefault();
+  function focusButton(event: Event) {
+    event.preventDefault();
+    button?.focus();
+  }
+  const unlock = () => void owner.unlock();
 </script>
 
 <Dialog.Root open={$view.locked}>
   <Dialog.Portal>
     <Dialog.Content
       data-device-lock
-      onEscapeKeydown={(event) => event.preventDefault()}
-      onInteractOutside={(event) => event.preventDefault()}
-      onOpenAutoFocus={(event) => {
-        event.preventDefault();
-        button?.focus();
-      }}
+      onEscapeKeydown={stayLocked}
+      onInteractOutside={stayLocked}
+      onOpenAutoFocus={focusButton}
       class="fixed inset-0 z-[9999] m-0 grid place-content-center justify-items-center gap-4 bg-background p-6 font-sans text-foreground outline-none"
     >
       <img
@@ -33,25 +36,26 @@
         >deco.chat</Dialog.Title
       >
       <Dialog.Description class="text-sm text-muted-foreground"
-        >{en
-          ? "Unlock this device to continue."
-          : "Desbloqueie este aparelho para continuar."}</Dialog.Description
+        >{say(
+          lang,
+          "Desbloqueie este aparelho para continuar.",
+          "Unlock this device to continue.",
+        )}</Dialog.Description
       >
       <Button
         bind:ref={button}
         disabled={$view.busy || !$view.supported}
-        onclick={(event) => {
-          if (event.currentTarget.isConnected) void owner.unlock();
-        }}>{en ? "Unlock with Face ID" : "Desbloquear com Face ID"}</Button
+        onclick={unlock}
+        >{say(lang, "Desbloquear com Face ID", "Unlock with Face ID")}</Button
       >
       {#if !$view.supported}<p
           role="alert"
           class="text-sm text-destructive-text"
         >
-          {settingsText(en ? "en" : "pt", "lockUnavailable")}
+          {settingsText(lang, "lockUnavailable")}
         </p>{/if}
       {#if $view.error}<p role="alert" class="text-sm text-destructive-text">
-          {settingsText(en ? "en" : "pt", "unlockFailed")}
+          {settingsText(lang, "unlockFailed")}
         </p>{/if}
     </Dialog.Content>
   </Dialog.Portal>
