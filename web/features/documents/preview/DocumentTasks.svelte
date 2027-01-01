@@ -1,10 +1,10 @@
 <script lang="ts">
+  import type { PanelProps } from "../../../app/panels";
   import Tasks from "../../tasks/Tasks.svelte";
-  import type { DocumentScope } from "./scope.svelte";
   /** The task list inside the doc. */
-  let { scope }: { scope: DocumentScope } = $props();
+  let { tasks, epic }: { tasks: PanelProps; epic: string | null } = $props();
 </script>
 
 <section data-document-tasks class="my-3">
-  <Tasks {...scope.taskProps} thread={scope.epicId ?? "main"} />
+  <Tasks {...tasks} thread={epic ?? "main"} />
 </section>

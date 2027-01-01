@@ -5,18 +5,17 @@
   import PopoverContent from "../../../lib/studio/PopoverContent.svelte";
   /** "Citar na resposta" over the passage you selected. It does not take the focus, so the selection stays. */
   let {
-    rect,
+    place,
     lang,
     onquote,
     onclose,
   }: {
     /** Where the passage is. */
-    rect: DOMRect;
+    place: { getBoundingClientRect: () => DOMRect };
     lang: string;
     onquote: () => void;
     onclose: () => void;
   } = $props();
-  const anchorAt = (box: DOMRect) => ({ getBoundingClientRect: () => box });
   const change = (open: boolean) => {
     if (!open) onclose();
   };
@@ -25,7 +24,7 @@
 
 <Popover open onOpenChange={change}
   ><PopoverContent
-    customAnchor={anchorAt(rect)}
+    customAnchor={place}
     side="top"
     sideOffset={6}
     class="w-auto p-1"

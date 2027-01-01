@@ -28,26 +28,40 @@
       },
     },
   };
+  const BUTTONS = {
+    pt: { write: "Começar a escrever", ask: "Peça pro seu Claude" },
+    en: { write: "Start writing", ask: "Ask your Claude" },
+  };
 </script>
 
 <script lang="ts">
+  import type { ComponentProps } from "svelte";
   import PaneEmpty from "../../../lib/components/PaneEmpty.svelte";
   import Button from "../../../lib/studio/Button.svelte";
   import Icon from "../../../lib/studio/Icon.svelte";
   import { paneIcons } from "../paneIcons";
-  import type { DocumentScope } from "./scope.svelte";
   /** A doc with no text: what it is for, and who can start it (you, or your Claude). */
-  let { scope }: { scope: DocumentScope } = $props();
-  const en = $derived(scope.props.lang === "en");
-  const words = () => WORDS[scope.epicId ? "thread" : "room"][en ? "en" : "pt"];
-  const member = () => scope.props.room.members.includes(scope.props.room.me);
-  const edit = () => scope.owner.mode("edit");
+  let {
+    of,
+    lang,
+    member,
+    onedit,
+    onask,
+  }: {
+    of: "thread" | "room";
+    lang: string;
+    /** A member of the room may write. */
+    member: boolean;
+    onedit: () => void;
+    onask: ComponentProps<typeof PaneEmpty>["onask"];
+  } = $props();
+  const language = () => (lang === "en" ? "en" : "pt");
+  const words = () => WORDS[of][language()];
+  const buttons = () => BUTTONS[language()];
 </script>
 
-{#snippet write()}{#if member()}<Button onclick={edit}
-      ><Icon icon="pencil-01" size={16} />{en
-        ? "Start writing"
-        : "Começar a escrever"}</Button
+{#snippet write()}{#if member}<Button onclick={onedit}
+      ><Icon icon="pencil-01" size={16} />{buttons().write}</Button
     >{/if}{/snippet}
 <PaneEmpty
   icon={paneIcons.doc}
@@ -55,6 +69,6 @@
   description={words().description}
   action={write}
   ask={words().ask}
-  askLabel={en ? "Ask your Claude" : "Peça pro seu Claude"}
-  onask={scope.props.taskProps.ask}
+  askLabel={buttons().ask}
+  {onask}
 />

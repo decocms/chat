@@ -27,6 +27,7 @@
     owner: DocumentSession;
   } = $props();
   const uid = $props.id();
+  const write = () => owner.mode("edit");
   const scope = untrack(() => createDocumentScope(owner, epic, () => props));
   const blocks = createBlocks(() => ({ text, epic, props }), uid);
   const writer = $derived(answerWriter(props.room, epic, text));
@@ -100,7 +101,13 @@
       notes={notes() ?? []}
       lang={props.lang}
     />{/if}
-  {#if empty()}<DocumentEmpty {scope} />{:else if blocks.literal}<p
+  {#if empty()}<DocumentEmpty
+      of={scope.epicId ? "thread" : "room"}
+      lang={props.lang}
+      member={props.room.members.includes(props.room.me)}
+      onedit={write}
+      onask={props.taskProps.ask}
+    />{:else if blocks.literal}<p
       role="status"
       class="my-2 text-xs text-muted-foreground"
     >
@@ -111,6 +118,7 @@
   <div bind:this={content} data-document-text>
     <DocumentBlocks
       {scope}
+      {props}
       {blocks}
       source={text}
       tableCards={width > 0 && width < 600}
@@ -120,7 +128,7 @@
   {#if !tasksInText()}{@render writing()}{/if}
 </div>
 {#if pick}<DocumentQuote
-    rect={pick.rect}
+    place={pick.place}
     lang={props.lang}
     onquote={quote}
     onclose={forget}

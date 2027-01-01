@@ -1,5 +1,8 @@
+import { get } from "svelte/store";
 import type { PanelProps } from "../../../app/panels";
+import type { AppTarget } from "../../apps/model";
 import type { RichActions } from "../../rich-text/types";
+import { createDocumentAppAuthority } from "../appMarkers";
 import type { DocumentSession } from "../session";
 import type { DocumentProps } from "../types";
 
@@ -55,12 +58,21 @@ export function createDocumentScope(
         : Promise.resolve({ ok: false, error: "disconnected" }),
   });
   return {
-    owner,
     epicId,
     current,
+    /** Whether the app with this key is still in the live text. */
+    appCurrent: createDocumentAppAuthority(
+      () => get(owner.state).text,
+      current,
+    ),
     actions,
-    get props() {
-      return props();
+    openApp: (target: AppTarget) => {
+      if (current()) props().openApp?.(target);
+    },
+    /** `next` in place of `from`, when the live text is still `from`. */
+    rewrite: (from: string, next: string) => {
+      const target = current() ? owner.target() : null;
+      if (target) owner.rewrite(target, from, next);
     },
     get taskProps() {
       return taskProps;

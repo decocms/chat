@@ -14,14 +14,14 @@ export function selectAllIn(
   selection?.removeAllRanges();
   selection?.addRange(range);
 }
-/** The passage selected inside `content`, and where it is. */
+/** The passage selected inside `content`, and where it is, for a popover to stand on. */
 export function selectedIn(content: HTMLElement | undefined) {
   const selection = getSelection();
   if (!content || !selection || selection.isCollapsed || !selection.rangeCount)
     return null;
   const range = selection.getRangeAt(0),
     text = selection.toString().trim();
-  return text && content.contains(range.commonAncestorContainer)
-    ? { text, rect: range.getBoundingClientRect() }
-    : null;
+  if (!text || !content.contains(range.commonAncestorContainer)) return null;
+  const rect = range.getBoundingClientRect();
+  return { text, place: { getBoundingClientRect: () => rect } };
 }
