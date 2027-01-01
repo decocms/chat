@@ -4,11 +4,13 @@
   let {
     dms,
     enter,
-    children,
+    pinned,
+    list,
   }: {
     dms: boolean;
     enter: "left" | "right" | null;
-    children: Snippet;
+    pinned: Snippet | undefined;
+    list: Snippet;
   } = $props();
 </script>
 
@@ -26,5 +28,5 @@
     enter === "left" && "[--tw-enter-translate-x:-0.75rem]",
   ]}
 >
-  {@render children()}
+  {@render pinned?.()}{@render list()}
 </div>

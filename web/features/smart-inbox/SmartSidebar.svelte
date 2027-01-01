@@ -2,7 +2,6 @@
   /** The pills of the smart Inbox's sidebar on a computer (version B, list-pills/model.ts InboxPill). */
   import type { InboxPill } from "../list-pills/model";
   export type SmartSidebarTab = InboxPill;
-  const NOBODY: [] = [];
 </script>
 
 <script lang="ts">
@@ -15,7 +14,7 @@
   import ListTopBar from "../list-pills/ListTopBar.svelte";
   import ListPills from "../list-pills/ListPills.svelte";
   import { PaneSide } from "./paneSide.svelte";
-  import { plainNames, sidebarPills } from "./sidebarPills";
+  import { noPeople, sidebarPills } from "./sidebarPills";
   import SidebarPane from "./SidebarPane.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -61,6 +60,7 @@
     if (!props.search) searchValue = NO_SEARCH;
   });
   const searching = $derived(!!props.search && searchActive(searchValue));
+  const people = $derived(props.searchPeople ?? noPeople(props.t));
 </script>
 
 {#snippet barActions()}{@render props.action?.()}{#if props.onclose}<IconButton
@@ -74,9 +74,9 @@
   <ListTopBar
     bind:value={searchValue}
     label={props.searchLabel ?? props.t("Buscar no Inbox")}
-    members={props.searchPeople?.members ?? NOBODY}
-    me={props.searchPeople?.me ?? ""}
-    vb={props.searchPeople?.vb ?? plainNames(props.t)}
+    members={people.members}
+    me={people.me}
+    vb={people.vb}
     action={barActions}
   />
   {#if !searching}<ListPills
@@ -96,6 +96,7 @@
   {:else}{#key props.mode}<SidebarPane
         dms={props.mode === "dms"}
         enter={side.enter}
-        >{@render props.pinned?.()}{#if props.mode === "dms"}{@render props.dms()}{:else}{@render props.chats()}{/if}</SidebarPane
-      >{/key}{/if}
+        pinned={props.pinned}
+        list={props.mode === "dms" ? props.dms : props.chats}
+      />{/key}{/if}
 </div>

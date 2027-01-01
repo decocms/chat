@@ -32,7 +32,11 @@ export const sidebarPills = (
   },
 ];
 
-/** No room is searched, so a person is their email. */
-export const plainNames = (
+/** The people of a search with no room: a person is their email. */
+export const noPeople = (
   t: (pt: string, vars?: Record<string, string | number>) => string,
-) => ({ t, name: (email: string) => email, avatarVersion: () => null });
+) => ({
+  me: "",
+  members: [],
+  vb: { t, name: (email: string) => email, avatarVersion: () => null },
+});

@@ -2,12 +2,12 @@
   import type { Receipt } from "./brief";
 
   /** What happened to the thread. */
-  const DONE = {
-    done: { icon: "check", text: "Concluída" },
-    snoozed: { icon: "clock", text: "Adiada" },
-    kept: { icon: "x", text: "Mantida aberta" },
-    dismissed: { icon: "bell-off-01", text: "Dispensada" },
-  } as const;
+  function happened(did: Receipt["did"]) {
+    if (did === "done") return { icon: "check", text: "Concluída" } as const;
+    if (did === "snoozed") return { icon: "clock", text: "Adiada" } as const;
+    if (did === "kept") return { icon: "x", text: "Mantida aberta" } as const;
+    return { icon: "bell-off-01", text: "Dispensada" } as const;
+  }
 </script>
 
 <script lang="ts">
@@ -77,11 +77,11 @@
         class="text-muted-foreground"
         onclick={onclose}><Icon icon="x" size={16} /></IconButton
       >{:else}<Icon
-        icon={DONE[did].icon}
+        icon={happened(did).icon}
         size={16}
         class="shrink-0 text-muted-foreground"
       /><span class="min-w-0 truncate"
-        ><b class="font-medium">{t(DONE[did].text)}</b><span
+        ><b class="font-medium">{t(happened(did).text)}</b><span
           class="text-muted-foreground max-md:hidden">{` · ${title}`}</span
         ></span
       ><Button
