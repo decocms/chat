@@ -28,7 +28,10 @@
       )}
     >
       <!-- Under the chips: a press beside them goes to the input, a press on one does not. -->
-      <label for={`${ids}-q`} aria-hidden="true" class="absolute -inset-px -z-1 cursor-text rounded-lg"
+      <label
+        for={`${ids}-q`}
+        aria-hidden="true"
+        class="absolute -inset-px -z-1 cursor-text rounded-lg"
       ></label>
       {#each invite.picked as person (person.email)}<InviteChip
           {...person}
