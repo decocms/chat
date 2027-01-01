@@ -1,4 +1,5 @@
 import type { Room } from "../../../shared/room";
+import type { Translate } from "../../lib/translate";
 export type PeopleRoom = Pick<
   Room,
   | "id"
@@ -42,6 +43,11 @@ export function canAct(room: PeopleRoom, action: PeopleAction, email: string) {
     return !!room.requests?.some((r) => r.email === email);
   return isEmail(email) && !room.members.includes(email);
 }
+/** "Convidados": old never-signed-in members, then invites waiting for a yes, then the ones who said no. */
+export const invitedTo = (room: PeopleRoom) => [
+  ...room.members.filter((email) => isInvited(room, email)),
+  ...(room.invited ?? []).filter((email) => !room.members.includes(email)),
+];
 export function peopleModel(room: PeopleRoom, friends: readonly string[]) {
   const joined = room.members.filter((email) => !isInvited(room, email));
   // You first: your block in Equipe holds your agents' switches and "Adicionar agent".
@@ -51,11 +57,7 @@ export function peopleModel(room: PeopleRoom, friends: readonly string[]) {
   return {
     online,
     offline: joined.filter((email) => !online.includes(email)),
-    /** "Convidados": old never-signed-in members, then invites waiting for a yes, then the ones who said no. */
-    invited: [
-      ...room.members.filter((email) => isInvited(room, email)),
-      ...(room.invited ?? []).filter((email) => !room.members.includes(email)),
-    ],
+    invited: invitedTo(room),
     friends: friends.filter(
       (email) =>
         !room.members.includes(email) && !room.invited?.includes(email),
@@ -66,11 +68,15 @@ export function inviteMessage(
   room: PeopleRoom,
   email: string,
   origin: string,
-  t: (text: string, vars?: Record<string, string | number>) => string,
+  t: Translate,
 ) {
   const url = `${origin}/b/${room.id}`;
   return `${t('Te convidei pra sala "{title}" no deco.chat: {url}', { title: room.book.title, url })}\n\n${t("1. Entra com {email} (o convite chegou nesse email).", { email })}\n${t("2. Manda isto pro seu Claude Code:")}\n\nRead ${origin}/llms.txt and set up deco.chat for this project. Room: ${url}`;
 }
+/** Copy the invite message to send it by hand (WhatsApp); a browser with no clipboard fails like a refused copy. */
+export const writeToClipboard = (text: string) => () =>
+  navigator.clipboard?.writeText(text) ??
+  Promise.reject(new Error("clipboard unavailable"));
 /** A pasted list ("a@x.com, b@y.com; <c@z.com>", one per line too) as normalized emails, each once. */
 export function splitEmails(text: string): string[] {
   return [
@@ -91,8 +97,32 @@ export function inviteIssue(
   if (room.members.includes(email) && !isInvited(room, email)) return "member";
   return null;
 }
+/** What the invite field offers: people you share rooms with, then the typed email itself when it is a new one. */
+export type InviteOption = {
+  email: string;
+  state: "member" | "invited" | null;
+  typed: boolean;
+};
+export function inviteOptions(
+  room: PeopleRoom,
+  friends: readonly string[],
+  typed: string,
+  picked: readonly string[],
+  name: (email: string) => string,
+): InviteOption[] {
+  const found = inviteSuggestions(friends, typed, picked, name).map(
+    (email): InviteOption => ({
+      email,
+      state: suggestionState(room, email),
+      typed: false,
+    }),
+  );
+  if (isEmail(typed) && !friends.includes(typed) && !picked.includes(typed))
+    found.push({ email: typed, state: null, typed: true });
+  return found;
+}
 /** Where a suggested person stands: in the room, invited and waiting, or free to invite. */
-export function suggestionState(
+function suggestionState(
   room: PeopleRoom,
   email: string,
 ): "member" | "invited" | null {
@@ -100,8 +130,11 @@ export function suggestionState(
   if (room.members.includes(email) && !isInvited(room, email)) return "member";
   return null;
 }
+/** They said no to the invite, and no new one waits. */
+export const hasDeclined = (room: PeopleRoom, email: string) =>
+  !room.pending?.includes(email) && !!room.declined?.includes(email);
 /** The invite field's suggestions: people you share rooms with whose name or email has the typed text, not picked yet. */
-export function inviteSuggestions(
+function inviteSuggestions(
   friends: readonly string[],
   query: string,
   picked: readonly string[],

@@ -33,9 +33,7 @@ async function pixelsOf(
 }
 
 /** The color of an icon about to be uploaded; null when it cannot be read (an ICO the browser does not decode). */
-export async function iconTintOf(
-  image: Blob | HTMLImageElement,
-): Promise<RoomTint> {
+async function iconTintOf(image: Blob | HTMLImageElement): Promise<RoomTint> {
   try {
     return nearestTint(await pixelsOf(image));
   } catch {
@@ -61,7 +59,7 @@ async function loadedTint(url: string): Promise<RoomTint> {
 const guessed = new Map<string, Promise<RoomTint>>();
 
 /** An icon's color from its URL, once per URL in this page. Null when it does not load or is grey. */
-export function guessIconTint(url: string): Promise<RoomTint> {
+function guessIconTint(url: string): Promise<RoomTint> {
   let known = guessed.get(url);
   if (!known) {
     known = loadedTint(url).catch(() => null);
@@ -71,7 +69,7 @@ export function guessIconTint(url: string): Promise<RoomTint> {
 }
 
 /** A room with no icon: the color of the marble its title draws (Avatar's fallback), its background counting most. */
-export function marbleTint(title: string): RoomTint {
+function marbleTint(title: string): RoomTint {
   const m = marble(title);
   return nearestTintOfColors([
     { hex: m.background, weight: 3 },
