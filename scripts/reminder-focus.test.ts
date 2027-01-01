@@ -1,6 +1,6 @@
 // Which row takes the focus when one leaves Lembretes. scripts/reminder-focus-browser.ts is the same in a real browser.
 import { expect, test } from "bun:test";
-import { neighborRow } from "../web/features/reminders/rowFocus";
+import { neighborRow } from "../web/features/reminders/rowFocus.svelte";
 
 const order = ["a", "b", "c", "d"];
 const without =
