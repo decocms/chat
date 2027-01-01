@@ -530,6 +530,7 @@ export async function record(options: {
     await context.addInitScript(preparePage, { offset, seed: 7 });
     const page = await context.newPage();
     const waiting = new Set<Request>();
+    const asked: [at: number, path: string][] = [];
     let lastRequest = 0,
       writes: string[] = [],
       messages: string[] = [];
@@ -541,6 +542,7 @@ export async function record(options: {
         return;
       waiting.add(request);
       lastRequest = performance.now();
+      asked.push([lastRequest, clean(new URL(request.url()).pathname)]);
       for (const { write, text } of describeRequest(request, clean))
         if (write) writes.push(text);
         else reads.add(text);
@@ -629,6 +631,20 @@ export async function record(options: {
           return false;
         await Bun.sleep(40);
       }
+      const changed = await page
+        .evaluate(
+          () =>
+            performance.now() -
+            (window as unknown as { __evidence: { changed: number } })
+              .__evidence.changed,
+        )
+        .catch(() => NaN);
+      console.warn(
+        `${scenario.name}, "${steps.at(-1)?.name}" did not rest. Last change ${Math.round(changed)} ms ago, ${waiting.size} open. Asked (ms ago): ${asked
+          .filter(([at]) => at > until - REST_LIMIT_MS)
+          .map(([at, path]) => `${Math.round(performance.now() - at)} ${path}`)
+          .join(", ")}`,
+      );
       return true;
     };
     const step: Driver["step"] = async (name, action, extra) => {
@@ -710,13 +726,15 @@ export async function record(options: {
       keep: collect,
       hold: async (address) => {
         const held: Route[] = [];
-        const keep = (route: Route) => {
+        let open = false;
+        // It stays on the page: without any route, Chromium answers what waits on its own.
+        await page.route(address, (route) => {
+          if (open) return route.fallback();
           held.push(route);
           finished(route.request());
-        };
-        await page.route(address, keep);
+        });
         return async () => {
-          await page.unroute(address, keep);
+          open = true;
           for (const route of held) {
             // Its page is gone.
             if (route.request().failure()) continue;
