@@ -609,12 +609,9 @@ describe("the sheet of the home's bar", () => {
         pushState(state: unknown, _: string, path: string) {
           entries.splice(++at, Infinity, { state, path });
         },
-<<<<<<< HEAD
         replaceState(state: unknown, _: string, path: string) {
           entries[at] = { state, path };
         },
-=======
->>>>>>> origin/main
         back: () => void queued.push(-1),
       },
     } as unknown as NonNullable<Parameters<typeof createSheetBack>[1]>;
@@ -624,11 +621,8 @@ describe("the sheet of the home's bar", () => {
       at: () => at,
       depth: () => entries.length,
       go: (by: number) => void queued.push(by),
-<<<<<<< HEAD
       /** The browser drops the steps that wait. */
       lose: () => void (queued = []),
-=======
->>>>>>> origin/main
       /** The browser makes the steps that wait. */
       settle() {
         while (queued.length) {
@@ -705,7 +699,6 @@ describe("the sheet of the home's bar", () => {
     settle();
     expect(pages).toEqual(["/before"]);
   });
-<<<<<<< HEAD
   test("its Back never comes: a page waits half a second, and the next ones do not", async () => {
     const { page, at, lose, settle, navigate } = tab();
     const back = createSheetBack(() => {}, page);
@@ -736,8 +729,6 @@ describe("the sheet of the home's bar", () => {
     await Bun.sleep(600);
     expect(page.location.pathname).toBe("/b/other");
   });
-=======
->>>>>>> origin/main
   test("a load on its entry goes to the page under it", () => {
     const { page, at, settle } = tab({ vbPhoneSheet: true });
     createSheetBack(() => {}, page);
