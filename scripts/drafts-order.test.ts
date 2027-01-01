@@ -437,6 +437,27 @@ test("files, quotes, a missing reply, a long text and a poll: what the draft say
   await go(() => entry.createPoll());
   await go(() => entry.reviewPoll());
   await go(() => entry.reviewPoll());
-  expect(steps).toEqual([]);
+  expect(steps).toEqual([
+    'revision 1; ; quotes 1 reply -; |idle||; save draft main ""',
+    "same; ; quotes 1 reply -; |idle||",
+    "same; ; quotes 1 reply -; |idle||",
+    "revision 2; ; quotes 0 reply -; |idle||; forget draft main",
+    "revision 3; a.txt ready; quotes 0 reply -; |idle||",
+    "revision 4; a.txt ready, b.txt error storage; quotes 0 reply -; |idle||",
+    "revision 5; b.txt error storage; quotes 0 reply -; |idle||",
+    "revision 5; b.txt ready; quotes 0 reply -; |idle||",
+    "same; b.txt ready; quotes 0 reply -; |idle||",
+    "revision 6; b.txt ready, c.txt ready; quotes 0 reply -; attachments-pending|idle||",
+    "revision 14; b.txt ready, c.txt ready, 0.txt ready, 1.txt ready, 2.txt ready, 3.txt ready, 4.txt ready, 5.txt ready, 6.txt ready, 7.txt ready; quotes 0 reply -; attachments-limit|idle||",
+    'revision 25; ; quotes 0 reply 7; attachments-limit|idle||; save draft main ""',
+    "revision 26; ; quotes 0 reply 7; reply-missing|idle||",
+    'revision 27; ; quotes 0 reply -; reply-missing|idle||; save draft main "resposta"',
+    "revision 28; ; quotes 0 reply -; storage|idle||",
+    "revision 29; ; quotes 0 reply -; |idle||; save outbox main [ sending]; sent in main; forget draft main",
+    "revision 29; ; quotes 0 reply -; |idle|poll-invalid|",
+    "revision 29; ; quotes 0 reply -; |unconfirmed|timeout|; sent in main",
+    "revision 29; ; quotes 0 reply -; |idle||reviewed",
+    "same; ; quotes 0 reply -; |idle||reviewed",
+  ]);
   a.owner.dispose();
 });
