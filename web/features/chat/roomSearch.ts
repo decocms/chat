@@ -14,6 +14,12 @@ export const roomSearch = writable<SearchFilter & { room: string }>({
   ...NO_SEARCH,
 });
 
+/** You left `room`: its search ends. Another room's stays. */
+export const leaveSearch = (room: string) =>
+  roomSearch.update((now) =>
+    now.room === room ? { room: "", ...NO_SEARCH } : now,
+  );
+
 /** The search of `room`, or none when the store holds another room's. */
 export function searchOf(
   state: SearchFilter & { room: string },
