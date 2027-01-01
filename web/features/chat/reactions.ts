@@ -1,7 +1,7 @@
 /** The quick reactions offered by the touch reaction row (the long-press sheet). */
 export const QUICK_REACTIONS = ["👍", "❤️", "😂", "🎉", "👀", "✅", "🙏", "🔥"];
 /** The hover toolbar keeps three, like Slack and Discord: a short bar covers less. */
-export const TOOLBAR_REACTIONS = QUICK_REACTIONS.slice(0, 3);
+const TOOLBAR_REACTIONS = QUICK_REACTIONS.slice(0, 3);
 /** Your own reaction, wherever an emoji is shown as yours: the chip under the message and the hover toolbar. */
 export const OWN_REACTION =
   "border-brand-purple/60 bg-brand-purple/15 hover:bg-brand-purple/25";

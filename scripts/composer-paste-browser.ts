@@ -13,10 +13,13 @@
 //     on the room layout only
 //  g  a sent message has its "via Decochat Web" before the room answers, and nothing in its row moves when it does
 //     (a room at 1440 px, a DM at 390 px, where the label is a line of its own)
+//  h  a conversation that leaves the page while its field has the focus gives no Svelte warning: the browser sends the
+//     field a blur as it goes, and its handler must not read a prop then (`derived_inert`)
 // Every case runs; the script fails at the end if any failed, and writes results.json and a screenshot per case.
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { chromium, expect as baseExpect, type Page } from "@playwright/test";
+import { connectTestAgent } from "./test-agent";
 
 const expect = baseExpect.configure({ timeout: 30_000 });
 const base = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8797";
@@ -362,6 +365,54 @@ try {
     }
     await page.unroute("**/api/rpc");
     return seen;
+  });
+
+  await run("h-leaving-with-the-focus-in-the-field", async () => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const agent = await connectTestAgent(
+      base,
+      "ana@example.com",
+      "Claude Code",
+    );
+    await agent.switchOn(room);
+    const { epic_id: thread } = (await agent("start_thread", {
+      room_id: room,
+      title: "Leaving",
+      why: "The field's blur",
+      tasks: ["One", "Two"],
+      backlog: true,
+    })) as { epic_id?: string };
+    assert(thread, "no thread");
+    await page.addInitScript(() => {
+      const warnings: string[] = [],
+        native = console.warn;
+      Reflect.set(window, "svelteWarnings", warnings);
+      console.warn = (...args: unknown[]) => {
+        // With the event that runs: what read it.
+        if (args.join(" ").includes("svelte"))
+          warnings.push(`${window.event?.type ?? "no event"}: ${args[0]}`);
+        native(...args);
+      };
+    });
+    const warnings = () =>
+      page.evaluate(() => Reflect.get(window, "svelteWarnings") as string[]);
+    await open(page, room);
+    await page.locator(`[data-inbox-row="${thread}"]:visible`).first().click();
+    const at = (search: string) =>
+      expect.poll(() => new URL(page.url()).search).toBe(search);
+    await at(`?t=${thread}`);
+    await textarea(page).click();
+    await expect(textarea(page)).toBeFocused();
+    await page.goBack();
+    await at("");
+    await page.waitForTimeout(700);
+    await textarea(page).click();
+    await expect(textarea(page)).toBeFocused();
+    await page.goForward();
+    await at(`?t=${thread}`);
+    await page.waitForTimeout(700);
+    const seen = await warnings();
+    assert.deepEqual(seen, [], `Svelte warned: ${seen.join(", ")}`);
   });
 } finally {
   await writeFile(
