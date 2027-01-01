@@ -7,9 +7,9 @@
  * keyboard: the bar hid at once and the composer fell 58 px under the finger. The keyboard is the visual viewport
  * (zoom aside) ending well above the layout viewport while a text field has the focus.
  */
-export const KEYBOARD_MIN_PX = 150;
+const KEYBOARD_MIN_PX = 150;
 
-export function keyboardOpen(input: {
+function keyboardOpen(input: {
   layoutHeight: number;
   visualHeight: number;
   scale: number;

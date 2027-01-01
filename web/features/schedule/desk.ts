@@ -15,7 +15,7 @@ export type DeskState = {
   /** Why the last change did not happen: the server's reason and what you tried (a `t()` key). */
   problem: { reason: unknown; action: string } | null;
 };
-export const UNDO_MS = 5_000;
+const UNDO_MS = 5_000;
 
 /**
  * What the person does with the scheduled messages of a composer. Each change shows only when the room took it: a send

@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { meFlags, phoneBarOn } from "../src/flags";
 import { accountHint } from "../shared/accountHint";
 import { createViewerHistory } from "../web/features/file-viewer/history";
+import { barStyle } from "../web/features/phone-bar/barStyle";
 import { deferPast } from "../web/features/phone-bar/deferPast";
 import {
   forgetPhoneBar,
@@ -535,5 +536,45 @@ describe("a pane over the threads list", () => {
     const { history, layout } = open(false);
     history.back();
     expect(layout.read().sheet).toBeNull();
+  });
+});
+
+describe("the room that the bar takes", () => {
+  const frame = () => {
+    const set: [string, string][] = [];
+    const style = {
+      setProperty: (name: string, value: string) =>
+        void set.push([name, value]),
+    };
+    return { set, node: { style } as unknown as HTMLElement };
+  };
+  test("its height is on the room, and goes with the bar", () => {
+    const { set, node } = frame();
+    const bar = barStyle(node, 80);
+    bar.update(148);
+    bar.update(undefined);
+    bar.update(undefined);
+    expect(set).toEqual([
+      ["--phone-bar", "80px"],
+      ["--phone-bar", "148px"],
+      ["--phone-bar", ""],
+    ]);
+  });
+  test("a composer that closes leaves its height, for the way back to the bar", () => {
+    const { set, node } = frame();
+    const bar = barStyle(node, 80);
+    bar.update(168);
+    bar.update(80);
+    expect(set).toEqual([
+      ["--phone-bar", "80px"],
+      ["--phone-bar", "168px"],
+      ["--phone-bar-from", "168px"],
+      ["--phone-bar", "80px"],
+    ]);
+  });
+  test("without the bar nothing is written", () => {
+    const { set, node } = frame();
+    barStyle(node, undefined).update(undefined);
+    expect(set).toEqual([]);
   });
 });
