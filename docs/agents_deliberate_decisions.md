@@ -10907,6 +10907,19 @@ an image somewhere else.
 - Other options: A copy of the editor's colors (two palettes in one app). An empty block at the end of the chat in place of the padding (the viewport then counts it as content). A bar that hides on scroll (the editor's does not).
 - Risk: low. Without the flag, the room has the same page as before.
 - Undo: Revert the pull request.
+
+### 2026-12-31 · refactor/svelte-doctor-nav-rows · The navigation in parts, one controller for each subject
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`. In `web/features/app-navigation`, the large components held many subjects each. The request does not choose how to cut them. This entry is for the five pull requests of the navigation.
+- Decision:
+  - The components that other folders use keep their path and their props. Their parts are in subfolders: `rail`, `dialogs`, `search`, `menus`, `company`, `message`, `launcher`, `dms` and `requests`.
+  - A controller (`createX(() => props)`) has one subject, such as the room that Nova thread goes to or the message that you start. It does not give its props back. A small part takes values and functions, not a controller.
+  - What can be a pure function is one, in a `.ts` file with a unit test: what the rail draws, what a drop does, who a message is for, the rows of Pedidos.
+  - `RoomLink` and `RoomRow` lost the props that no caller gave. `flatRooms`, `altShortcut` and the call of `registerDialog` in the search dialog are gone: nothing read them.
+- Other options: One controller for the full bar (each part then depends on all of it). The large files with the findings ignored (Gimenes said no).
+- Risk: medium. The focus, the drag on the rail and the time of the effects can change with a new component. The browser evidence of each pull request compares them.
+- Undo: Revert the pull requests, the last one first.
 - Status: open
 
 ### 2026-12-31 · refactor/svelte-doctor-documents · Lot 3: the places where the tool's advice was not enough
