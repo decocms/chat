@@ -24,10 +24,10 @@
   const locale = $derived(services.locale);
   const vb: ChatBridge = $derived({
     t,
-    name: (email) => roomName(kept.room, $personal.me ?? null, email),
+    name: (email) => roomName(kept.room, personal.current.me ?? null, email),
     locale,
     avatarVersion: (email) =>
-      roomAvatarVersion(kept.room, $personal.me ?? null, email),
+      roomAvatarVersion(kept.room, personal.current.me ?? null, email),
     ago: (ts) => rowAgo(ts, Date.now(), t("agora")),
     hhmm: (ts) => chatTime(locale, ts),
     dateTime: (ts) => chatDateTime(locale, ts),
