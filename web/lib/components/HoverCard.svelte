@@ -23,18 +23,17 @@
   } = $props();
   let open = $state(false),
     touch = false;
+  function press(event: PointerEvent) {
+    touch = event.pointerType === "touch";
+  }
+  function toggle() {
+    if (touch) open = !open;
+  }
 </script>
 
 <TooltipProvider delayDuration={delay} skipDelayDuration={300}>
   <TooltipPrimitive.Root bind:open disableCloseOnTriggerClick>
-    <TooltipPrimitive.Trigger
-      onpointerdown={(event: PointerEvent) => {
-        touch = event.pointerType === "touch";
-      }}
-      onclick={() => {
-        if (touch) open = !open;
-      }}
-    >
+    <TooltipPrimitive.Trigger onpointerdown={press} onclick={toggle}>
       {#snippet child({ props })}{@render trigger(props)}{/snippet}
     </TooltipPrimitive.Trigger>
     <TooltipPrimitive.Portal>

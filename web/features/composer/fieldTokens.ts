@@ -4,7 +4,7 @@
 // and the field's mirror draws the chip over it. These helpers map the text, the caret and edits between the two.
 
 /** What goes in the chip's mark: a room's mark, the thread icon, a person's avatar, or the lock of a place you can't see. */
-export type FieldMark =
+type FieldMark =
   | Readonly<{ kind: "room"; id: string; title: string; icon: number }>
   | Readonly<{ kind: "thread" }>
   | Readonly<{ kind: "person"; email: string; avatar: number | null }>
@@ -35,12 +35,12 @@ export type FieldToken = FieldLink &
     url: string;
   }>;
 
-export type FieldView = Readonly<{ text: string; tokens: FieldToken[] }>;
+type FieldView = Readonly<{ text: string; tokens: FieldToken[] }>;
 
 /** Where the chip's mark goes: two figure spaces (the mark's width) and a narrow space (the gap), none breaking. */
-export const TOKEN_MARK = "\u2007\u2007\u202f";
+const TOKEN_MARK = "\u2007\u2007\u202f";
 
-export function tokenText(link: FieldLink) {
+function tokenText(link: FieldLink) {
   const label = link.label.replace(/\s/g, "\u00a0");
   return link.mark.kind === "mention" ? label : TOKEN_MARK + label;
 }
@@ -94,7 +94,7 @@ export function toStored(view: FieldView, at: number) {
 }
 
 /** The token a view caret sits strictly inside, if any. */
-export const tokenInside = (view: FieldView, at: number) =>
+const tokenInside = (view: FieldView, at: number) =>
   view.tokens.find((token) => at > token.from && at < token.to);
 
 /** A view selection widened so it never cuts a token: the caret can't go inside one. `back` = moving left. */

@@ -40,23 +40,22 @@
       .map((part) => part[0])
       .join("");
   }
+  const change = (next: Filter[]) => {
+    filters = next;
+  };
 </script>
 
 {#if story === "default" || story === "with-filters"}
   <div class="w-[640px]">
     <FilterBar
       {filters}
-      onFiltersChange={(next) => (filters = next)}
+      onFiltersChange={change}
       availableUsers={teamMembers}
     />
   </div>
 {:else if story === "custom-user-rendering"}
   <div class="w-[640px]">
-    <FilterBar
-      {filters}
-      onFiltersChange={(next) => (filters = next)}
-      availableUsers={teamMembers}
-    >
+    <FilterBar {filters} onFiltersChange={change} availableUsers={teamMembers}>
       {#snippet renderUserItem(user)}
         <span class="flex items-center gap-2">
           <span
