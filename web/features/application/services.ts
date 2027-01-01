@@ -51,6 +51,11 @@ import {
   type DataflowApi,
   type DataflowHub,
 } from "../ws-me-dataflow/dataflow";
+import {
+  forgetPhoneBar,
+  rememberedPhoneBar,
+  rememberPhoneBar,
+} from "../phone-bar/flag";
 import { keptThread, type KeptThread } from "../room-shell/keptThread";
 import { ringNotice } from "../call/ring";
 import {
@@ -111,6 +116,9 @@ export type ApplicationPwa = Pick<
   PwaService,
   "account" | "beforeLogout" | "dispose" | "alert"
 >;
+/** How long a page that is on its way out opens nothing. A slide starts in under 200 ms. */
+const LEAVING_MS = 1_000;
+
 export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   browser: ApplicationBrowser;
   pwa(): Pwa;
@@ -298,6 +306,39 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       ? me.flags?.dataflow === "wsme"
       : rememberedDataflow(browser.storage);
   };
+  /** The phone's bottom bar (web/features/phone-bar): the server's flag, and the last answer until /api/me comes. */
+  const phoneBar = writable(
+    rememberedPhoneBar(browser.storage, options.accountCopy?.key ?? null),
+  );
+  // Whose answer the bar has now: "email revision on". Another account starts without it, until its own answer.
+  let phoneBarOf = "",
+    { revision: phoneBarRevision } = personal.identity();
+  function dropPhoneBar() {
+    phoneBarOf = "";
+    forgetPhoneBar(browser.storage);
+  }
+  function followPhoneBar(me: MeResult | null) {
+    if (!me) return;
+    const on = me.flags?.phone_bar === true,
+      of = `${me.email} ${phoneBarRevision} ${on}`;
+    if (of === phoneBarOf) return;
+    phoneBarOf = of;
+    phoneBar.set(on);
+    if (on)
+      void rememberPhoneBar(browser.storage, me.email, () => phoneBarOf === of);
+    else forgetPhoneBar(browser.storage);
+  }
+  followPhoneBar(personal.server.peek());
+  const stopPhoneBar = [
+    personal.identified.on(({ account, revision }) => {
+      // The first answer names the account: nobody was here before it, and what the browser keeps is theirs.
+      if (revision === phoneBarRevision) return;
+      phoneBarRevision = revision;
+      dropPhoneBar();
+      if (!account) phoneBar.set(false);
+    }),
+    personal.answered.on(followPhoneBar),
+  ];
   options.dropThreadWindows?.();
   const dataflowApi: DataflowApi | null = options.contentRpc
     ? createDataflowApi(options.contentRpc)
@@ -728,6 +769,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         browser.listPlace?.leave();
       if (motion) {
         leaving = shown;
+        leavingAt = now();
         const home = to.kind === "home",
           // Back at a list as you left it. The page's own top on `up`: no list was left there.
           atList =
@@ -917,6 +959,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       options.roomCache?.clear();
       options.dropThreadWindows?.();
       clearCopy();
+      dropPhoneBar();
       browser.navigateDocument("/login?out=1");
     },
   });
@@ -939,7 +982,13 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     lastRoomId: ReturnType<typeof roomIdFromPath> = roomIdFromPath("/");
   /** The page on screen until its slide starts. On Back, the address is already the next page's: without this, an
    *  event of the room in that moment draws the room as gone, and that is the picture that slides out. */
-  let leaving: string | null = null;
+  let leaving: string | null = null,
+    leavingAt = 0;
+  const now = () => browser.clock?.now() ?? Date.now();
+  /** The page on screen is on its way out, and on Back the address is already the next page's. What opens now would
+   *  write its history entry there, and take the Back as its own. A slide that never comes stops nothing for longer
+   *  than LEAVING_MS. */
+  const leavingPage = () => leaving !== null && now() - leavingAt < LEAVING_MS;
   function currentRoomId() {
     const href = leaving ?? browser.href();
     if (href !== lastHref) {
@@ -1349,6 +1398,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     pwa,
     agents,
     personalChannel: channel,
+    phoneBar: readonly(phoneBar),
+    leavingPage,
     rootRoom: {
       state: readonly(root.state),
       read: root.read,
@@ -1539,6 +1590,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       logout.dispose();
       stopRoomFacts();
       stateModule.dispose();
+      for (const stop of stopPhoneBar) stop();
       if (callChannel) releaseCallChannel(callChannel);
       router.dispose();
       root.dispose();

@@ -17,6 +17,7 @@
     COMPOSER_BOX,
     COMPOSER_FRAME,
     COMPOSER_LINE,
+    COMPOSER_REST,
     COMPOSER_ROW,
     COMPOSER_SLOT,
   } from "../composer/shape";
@@ -26,6 +27,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import PhoneBar from "../app-navigation/PhoneBar.svelte";
   import PhoneBarItem from "../app-navigation/PhoneBarItem.svelte";
+  import PhoneBarRow from "../phone-bar/PhoneBarRow.svelte";
   import { paneIcons, paneLabel } from "../documents/paneIcons";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import PlacePill from "./PlacePill.svelte";
@@ -33,6 +35,7 @@
   import { storedRoomTint } from "../rooms/iconTint";
   import { threadsBox } from "../room-layout/threadsBox";
   import KeptThread from "./KeptThread.svelte";
+  import { barLine } from "../phone-bar/model";
   import SlotRow from "../composer/SlotRow.svelte";
   import { reviewRow, stoppedRow } from "../composer/slotRows";
   import { reviewJumps } from "../waits/doneAction";
@@ -93,6 +96,8 @@
     onhome(event: MouseEvent): void;
   } = $props();
   const personal = untrack(() => services.personal.state);
+  // Phone: the one bar at the bottom (RoomScene's barOn), for the people who have it.
+  const phoneBar = untrack(() => services.phoneBar);
   /** The picture that slides in on a phone: nothing of the computer's frame is built for it. */
   const picture = $derived(!!kept || !!panel);
   // A DM's (or a group conversation's) sidebar is your DM list, already known: draw it for real, so it stays put.
@@ -106,6 +111,7 @@
   const half = $derived(dm || beside || solo);
   // Phone: a room's main thread reads its icon and name, like RoomHeader.
   const roomMain = $derived(thread === "main" && !dm);
+  const barOn = $derived($phoneBar && !(solo && thread === "main"));
   const room = $derived(
     roomId
       ? personal.current.me?.books.find((book) => book.id === roomId)
@@ -167,7 +173,9 @@
   const phoneThread = $derived(!dm && thread !== "main");
   // Phone: the room's foot bar, the same in its main chat and its threads (RoomHeader's footBar): not a DM, a group, the
   // smart Inbox's main or the chat channel's. Its panes leave the top bar.
-  const phoneFoot = $derived(!dm && (thread !== "main" || (!solo && !channel)));
+  const phoneFoot = $derived(
+    !barOn && !dm && (thread !== "main" || (!solo && !channel)),
+  );
   // As RoomHeader's roomThreads: the smart Inbox and the chat channel have no threads list.
   const phoneThreads = $derived(!solo && !channel);
 </script>
@@ -407,9 +415,16 @@
       class="flex min-h-0 min-w-0 flex-col bg-background md:col-start-2 md:row-start-2"
     >
       <!-- Phones: RoomHeader's row, in RoomLayoutFrame's header cell. -->
+      {#if barOn}<div
+          class="pt-[env(safe-area-inset-top)] md:hidden"
+        ></div>{/if}
       <header
         data-room-skeleton-phone-header
-        class="flex min-w-0 shrink-0 items-center gap-1 border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 md:hidden"
+        hidden={barOn || undefined}
+        class={[
+          "flex min-w-0 shrink-0 items-center gap-1 border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 md:hidden",
+          barOn && "hidden!",
+        ]}
       >
         <IconButton
           label={t("Suas salas")}
@@ -547,11 +562,13 @@
         class={[
           "shrink-0",
           // The foot bar's place carries the home-bar inset (RoomLayoutFrame's composer cell with tabs).
-          !phoneFoot && "max-md:pb-[env(safe-area-inset-bottom)]",
+          !phoneFoot && !barOn && "max-md:pb-[env(safe-area-inset-bottom)]",
         ]}
       >
         <!-- The composer's own shape (composer/shape.ts), so nothing moves when it loads. -->
-        {#if !channel && !panel}<div class={["max-md:contents", COMPOSER_SLOT]}>
+        {#if !channel && !panel}<div
+            class={[barOn ? "max-md:hidden" : "max-md:contents", COMPOSER_SLOT]}
+          >
             <div class={COMPOSER_FRAME}>
               <div
                 data-chat-box-skeleton
@@ -591,6 +608,20 @@
               </div>
             </div>
           </div>{/if}
+        {#if barOn}<!-- The composer at rest (ComposerForm): only what waits for you, over the bar. -->
+          {#if waitingRow}<div class={[COMPOSER_REST, "md:hidden"]}>
+              <div
+                data-chat-box-skeleton
+                class={["flex flex-col text-muted-foreground", COMPOSER_BOX]}
+              >
+                <div
+                  data-composer-slot
+                  class="font-sans text-sm text-foreground"
+                >
+                  <SlotRow row={waitingRow} />
+                </div>
+              </div>
+            </div>{/if}{/if}
         <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its items. -->
         {#if phoneFoot}{#if !panel}<div
               class={["md:hidden", PHONE_THREAD_BAR_SPACE]}
@@ -622,6 +653,35 @@
             /></PhoneBar
           >{/if}
       </div>
+      {#if barOn}<div class="shrink-0 md:hidden">
+          <PhoneBarRow
+            {t}
+            title={panel
+              ? t("Threads")
+              : phoneThread
+                ? (kept?.title ?? "")
+                : title}
+            line={barLine(
+              {
+                waiting: !!waitingRow,
+                draft: null,
+                normal: !panel && !phoneThread ? "" : solo ? "chat" : title,
+              },
+              t,
+            )}
+            pencil={channel || !member
+              ? null
+              : {
+                  label: panel ? t("Nova thread") : t("Escrever mensagem"),
+                  draft: false,
+                }}
+            onback={onhome}
+            subtitle={roomMain && !panel && !channel}
+            >{#snippet loading(width = "w-32 max-w-full")}{@render line(
+                width,
+              )}{/snippet}</PhoneBarRow
+          >
+        </div>{/if}
     </main>
 
     <!-- The open panel has its own header, in the same column as the pane. -->
