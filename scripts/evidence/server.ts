@@ -13,6 +13,17 @@ export const VIEWER = "ana@example.test";
 /** Signs only fixture sessions of a Worker that listens on the loopback. */
 const SECRET = "evidence-run-fixture-data-only-not-a-secret";
 
+/** The cookie that a sign-in at Studio gives (src/auth.ts startSession). */
+export function sessionCookie(email: string, at: number) {
+  const payload = Buffer.from(JSON.stringify({ email, iat: at })).toString(
+    "base64url",
+  );
+  const signature = new Bun.CryptoHasher("sha256", SECRET)
+    .update(payload)
+    .digest("base64url");
+  return { name: "vb_session", value: `${payload}.${signature}`, url: ORIGIN };
+}
+
 export type EvidenceServer = {
   port: number;
   state: string;
@@ -118,7 +129,8 @@ async function startOnce(options: StartOptions): Promise<EvidenceServer> {
     const ready = await fetch(`${base}/api/me`, {
       signal: AbortSignal.timeout(20_000),
     }).then(
-      (response) => response.ok,
+      // 401: a scenario with `signedIn` has no DEV_EMAIL.
+      (response) => response.ok || response.status === 401,
       () => false,
     );
     if (ready) break;

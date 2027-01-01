@@ -9,12 +9,15 @@ const button = (t: Driver, name: RegExp) =>
 const openShop = (t: Driver) =>
   t.as("bruno").http(`/api/books/${t.world.shop}/org`, { open: true });
 
+/** Studio is the outside account service. This address answers nobody, as Studio when it is down. */
+const NO_STUDIO = { STUDIO_ORIGIN: "http://127.0.0.1:9" };
+
 export default [
   scenario({
     name: "sign-in errors",
     covers: ["features/auth"],
-    // Studio is the outside account service. This address answers nobody, as Studio when it is down.
-    variables: { STUDIO_ORIGIN: "http://127.0.0.1:9" },
+    signedIn: false,
+    variables: NO_STUDIO,
     async run(t) {
       await t.open("/login?error=studio&step=denied&next=/", "access denied");
       await t.step("its details", () =>
@@ -35,7 +38,7 @@ export default [
         );
       await t.step("the page does not get its data", async () => {
         await t.page.route("**/auth/context*", (route) => route.abort());
-        await t.page.goto(`${ORIGIN}/login?next=/`);
+        await t.page.goto(`${ORIGIN}/login?out=1&next=/`);
         await see(t, "[data-login-error]").waitFor();
       });
       await t.step("try again", async () => {
@@ -99,6 +102,10 @@ export default [
         await t.press(button(t, /^(Abrir|Open)$/));
         await see(t, "[data-welcome-landing]").waitFor();
       });
+      // The room's own welcome is on top of it.
+      await t.step("skip the tour of the room", () =>
+        t.press(button(t, /^(Pular|Skip)$/)),
+      );
       await t.step("close the welcome", () =>
         t.press(see(t, "[data-welcome-go]")),
       );
@@ -126,6 +133,8 @@ export default [
       await t.step("join a room of the company", async () => {
         await t.press(see(t, "[data-onboarding-rooms] button"));
         await see(t, "[data-onboarding-joined]").waitFor();
+        // The Inbox behind comes up with the room.
+        await t.page.waitForTimeout(2000);
       });
       await t.step("the tour", async () => {
         await t.press(button(t, /^(Continuar|Concluir|Continue|Finish|Done)$/));
@@ -142,6 +151,8 @@ export default [
   scenario({
     name: "sign out",
     covers: ["features/account", "features/auth"],
+    signedIn: true,
+    variables: NO_STUDIO,
     async run(t) {
       const out = /^(Sair|Sign out)$/;
       await t.open("/settings");
@@ -163,15 +174,36 @@ export default [
         await t.press(button(t, out));
         await t.page.waitForURL(/\/login\?out=1/);
       });
-      await t.open("/settings", "settings again");
-      await t.step("sign out everywhere: yes", async () => {
+      await t.step("nobody is signed in now", async () => {
+        await t.page.goto(`${ORIGIN}/settings`);
+        await t.page.waitForURL(/step=client/);
+      });
+    },
+  }),
+  scenario({
+    name: "sign out everywhere",
+    covers: ["features/account", "features/auth"],
+    signedIn: true,
+    variables: NO_STUDIO,
+    async run(t) {
+      const context = t.page.context(),
+        other = (await context.cookies()).filter(
+          ({ name }) => name === "vb_session",
+        );
+      await t.open("/settings");
+      await t.step("sign out everywhere", async () => {
         await t.press(button(t, /^(Sair de tudo|Sign out everywhere)$/));
         await t.press(
           t.page
             .locator("[role=alertdialog]:visible, [role=dialog]:visible")
-            .getByRole("button", { name: out }),
+            .getByRole("button", { name: /^(Sair|Sign out)$/ }),
         );
         await t.page.waitForURL(/\/login\?out=1/);
+      });
+      await t.step("another device is out too", async () => {
+        await context.addCookies(other);
+        await t.page.goto(`${ORIGIN}/settings`);
+        await t.page.waitForURL(/step=client/);
       });
     },
   }),

@@ -129,6 +129,13 @@ export default [
         await t
           .as("bruno")
           .say(his.book_id!, "Já liguei a minha.", { thread: his.thread! });
+        // The list beside has it too.
+        if (!t.phone)
+          await t.page
+            .locator("[data-thread-inbox-row]:visible")
+            .filter({ hasText: "Já liguei a minha." })
+            .first()
+            .waitFor();
         await t.page.waitForTimeout(2000);
       });
       const filter = (name: string) =>

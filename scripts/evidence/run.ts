@@ -115,7 +115,10 @@ async function once(
       server = await startServer({
         build,
         state,
-        variables: scenario.variables,
+        variables: {
+          ...scenario.variables,
+          ...(scenario.signedIn === undefined ? {} : { DEV_EMAIL: "" }),
+        },
       });
     return await record({
       scenario,

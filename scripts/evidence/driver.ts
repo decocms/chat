@@ -14,7 +14,7 @@ import {
 } from "@playwright/test";
 import { person, type Who, PEOPLE } from "./people";
 import type { World } from "./seed";
-import { ORIGIN, type EvidenceServer } from "./server";
+import { ORIGIN, sessionCookie, type EvidenceServer } from "./server";
 import type { ScriptCoverage } from "./coverage";
 
 export type Profile = {
@@ -61,6 +61,9 @@ export type Scenario = {
   /** The folders of web/features (or lib/…) that this scenario proves, for the coverage map. */
   covers: string[];
   who?: Who;
+  /** With a real session (true) or with nobody signed in (false). Without it, the local Worker's own sign-in
+   *  (`dev_as`) is on: it has no end, and `t.as` needs it. */
+  signedIn?: boolean;
   /** Only on this kind of device: the other one does not have the screen. */
   only?: "desktop" | "phone";
   /** Only in these profiles. Without it: in all. */
@@ -484,6 +487,12 @@ export async function record(options: {
       scenario.who ?? "ana",
       scenario.motion,
     );
+    if (scenario.signedIn !== undefined)
+      await context.clearCookies({ name: "dev_as" });
+    if (scenario.signedIn)
+      await context.addCookies([
+        sessionCookie(PEOPLE[scenario.who ?? "ana"], at - 60_000),
+      ]);
     if (server) await server.clock(at);
     else
       await context.route(`${ORIGIN}/**`, async (route) => {

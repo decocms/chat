@@ -74,8 +74,9 @@ If you change the comparison, run `main` against `main` two times and run each f
 - Safari, Firefox and real phones. The browser is Chromium. There is no phone keyboard, notch or haptic feedback.
 - The movement of animations. Only the state after the movement is compared. Most scenarios use reduced motion.
 - Real calls, microphones, cameras, push notifications, the service worker and the desktop app.
-- Real agents, Google sign-in, email and other outside services.
-- Work that a Durable Object alarm does later, such as a scheduled message. The Worker clock is in the future.
+- A call that you answer. The scenario "incoming call" shows the ring and refuses it. The call service is a stand-in that only gives a session (`scripts/evidence/outside.ts`).
+- Real agents, the sign-in at Studio, email and other outside services. The scenario "sign-in errors" shows what happens when Studio does not answer.
+- Work that a Durable Object alarm does later, such as a scheduled message. The Worker clock is in the future. Only the scenarios with the variable `EVIDENCE_ALARMS` (the broadcasts) have alarms.
 - Slow networks, very long rooms and hours of use.
 
 `docs/evidence-coverage.md` lists each feature and what covers it.

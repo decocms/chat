@@ -407,7 +407,7 @@ export default [
         await t.page.keyboard.press("Control+End");
         await t.page.keyboard.insertText(text);
       };
-      await t.open(`/b/${t.world.shop}`);
+      await t.open(`/b/${t.world.site}`);
       await t.step("edit the doc", async () => {
         await openPane(t, "doc");
         await edit();
