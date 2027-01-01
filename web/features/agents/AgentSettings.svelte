@@ -22,7 +22,11 @@
   const grouped = () =>
     view.grants ? grantGroups(view.grants, Date.now()) : [];
   const groups = $derived(grouped());
-  const selection = createGrantSelection(() => ({ owner, view, groups }));
+  const selection = createGrantSelection(
+    () => owner,
+    () => view,
+    () => groups,
+  );
   const refresh = () => void owner.refresh();
   const watch = () => owner.watch();
   $effect(() => untrack(watch));

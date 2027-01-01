@@ -3,32 +3,32 @@ import type { AgentAccountSession, AgentAccountState } from "../account";
 import type { grantGroups } from "../model";
 type Groups = ReturnType<typeof grantGroups>;
 
-/** Which connections you picked to disconnect, and the question before they go. */
+/**
+ * Which connections you picked to disconnect, and the question before they go. The three inputs are apart, so an effect
+ * depends only on the one that it reads.
+ */
 export function createGrantSelection(
-  input: () => {
-    owner: AgentAccountSession;
-    view: AgentAccountState;
-    groups: Groups;
-  },
+  owner: () => AgentAccountSession,
+  view: () => AgentAccountState,
+  groups: () => Groups,
 ) {
   let selected = $state.raw<readonly string[]>([]),
     asking = $state(false),
     target = $state.raw<string[]>([]),
     signature = $state("");
   let known: readonly string[] = [];
-  const busy = $derived.by(() => {
-    const { phase } = input().view;
-    return phase === "pending" || phase === "unconfirmed";
-  });
+  const busy = $derived(
+    view().phase === "pending" || view().phase === "unconfirmed",
+  );
   const identity = (ids: readonly string[]) =>
     JSON.stringify(
-      input().view.grants?.agents.filter((grant) => ids.includes(grant.id)),
+      view().grants?.agents.filter((grant) => ids.includes(grant.id)),
     );
   /** The question is about the connections as you saw them. */
   const same = $derived(identity(target) === signature);
   /** The picks that left the list go; an unused connection comes picked, once. */
-  function follow(groups: Groups) {
-    const rows = groups.flatMap((group) => group.rows);
+  function follow(now: Groups) {
+    const rows = now.flatMap((group) => group.rows);
     const ids = rows.map((row) => row.grant.id);
     const stale = rows
       .filter((row) => row.stale && !known.includes(row.grant.id))
@@ -37,8 +37,8 @@ export function createGrantSelection(
     known = ids;
   }
   $effect(() => {
-    const { groups } = input();
-    untrack(() => follow(groups));
+    const now = groups();
+    untrack(() => follow(now));
   });
   $effect(() => {
     if (asking && !same) asking = false;
@@ -63,13 +63,13 @@ export function createGrantSelection(
       return !busy && target.length > 0 && same;
     },
     pick(id: string, checked: boolean) {
-      if (!input().owner.current()) return;
+      if (!owner().current()) return;
       const others = selected.filter((other) => other !== id);
       selected = checked ? [...others, id] : others;
     },
     /** All but the last used connection of each client. */
     pickOld() {
-      selected = input().groups.flatMap((group) =>
+      selected = groups().flatMap((group) =>
         group.rows.slice(1).map((row) => row.grant.id),
       );
     },
@@ -80,15 +80,13 @@ export function createGrantSelection(
       asking = true;
     },
     revoke() {
-      const { owner } = input();
-      if (!owner.current() || !asking || busy || !same) return;
-      void owner.revoke(target);
+      if (!owner().current() || !asking || busy || !same) return;
+      void owner().revoke(target);
     },
     /** You read that the last one is not confirmed. */
     review() {
-      const { owner } = input();
-      if (!owner.current()) return;
-      owner.review();
+      if (!owner().current()) return;
+      owner().review();
       asking = false;
     },
   };
