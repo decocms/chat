@@ -157,7 +157,7 @@ Of 324 features, 235 have a check on a desktop, 217 on a phone, and 63 have none
 | File, image, video and audio cards in a message              | `composer attachments`, voice-message-browser.ts                    | `composer attachments`, composer-slot-browser.ts                    |
 | App card in a message                                        | `app card in a message`                                             | `app card in a message`                                             |
 | System lines grouped in one line                             | `system lines` (seen)                                               | `system lines` (seen)                                               |
-| The list of the grouped lines; a run of approvals            | `lines of events and of approvals`                                  | `lines of events and of approvals`                                  |
+| The list of the grouped lines; a run of approvals            | `lines of events and of answers`                                    | `lines of events and of answers`                                    |
 | A page of an agent in a message, and what it asks            | `a page of an agent in a message`                                   | `a page of an agent in a message`                                   |
 | A sound file in a message                                    | `a sound file in a message`                                         | `a sound file in a message`                                         |
 | A draft in a thread row, and the status menu                 | `thread row: a draft and its status`                                | —                                                                   |

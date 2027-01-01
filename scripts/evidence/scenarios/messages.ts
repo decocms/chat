@@ -287,7 +287,7 @@ export default [
     },
   }),
   scenario({
-    name: "lines of events and of approvals",
+    name: "lines of events and of answers",
     covers: ["features/chat", "features/composer"],
     async run(t) {
       const { site, threads } = t.world,
@@ -306,7 +306,7 @@ export default [
           t,
           agent,
           thread,
-          `⏸ Seu Claude pede permissão · **${tool}**\nAbrir example.test`,
+          `⏸ Seu Claude pede permissão: **${tool}**\nAbrir example.test`,
           ["Aprovar", "Negar"],
         );
       await t.as("bruno").say(site, "Agora as perguntas.", { thread });
@@ -343,8 +343,7 @@ export default [
       });
       const line = () => see(t, "[data-system-trigger]"),
         list = "[data-system-popover]";
-      await t.open(`/b/${site}?t=${thread}`, "the approvals and the events");
-      await see(t, "[data-ask-run]").waitFor();
+      await t.open(`/b/${site}?t=${thread}`, "the answers and the events");
       await line().waitFor();
       if (!t.phone) {
         await t.step("the list on hover", async () => {
@@ -417,6 +416,10 @@ export default [
         await t.press(await ask());
         await see(t, question).waitFor();
       });
+      // With the question the message is long: what its fold clips takes no press.
+      await t.step("open the long message", () =>
+        t.press(see(t, "[data-message-fold-toggle][aria-expanded=false]")),
+      );
       await t.step("refuse", async () => {
         await t.press(t.page.locator(`${question} button:visible`).last());
         await gone(t, question);
