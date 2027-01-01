@@ -7,7 +7,6 @@
 <script lang="ts" generics="Row extends ShareRowText">
   import type { HTMLButtonAttributes } from "svelte/elements";
   import Icon from "../../../lib/studio/Icon.svelte";
-  import { cn } from "../../../lib/studio/cn";
   /** A full-width button of the popover. Its caller says what it is: a copy, or one choice of a radio group. */
   let {
     row,
@@ -35,8 +34,8 @@
   {...rest}
   type="button"
   onclick={pick}
-  class={cn(
+  class={[
     "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent",
     className,
-  )}>{@render words()}</button
+  ]}>{@render words()}</button
 >

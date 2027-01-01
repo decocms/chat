@@ -1,6 +1,5 @@
 <script lang="ts">
   import Icon from "../../../lib/studio/Icon.svelte";
-  import { cn } from "../../../lib/studio/cn";
   import { appShareVisibility, type AppShare } from "../share";
   import type { AppLink } from "./appLink.svelte";
   import ShareRow from "./ShareRow.svelte";
@@ -35,10 +34,9 @@
         aria-checked={isOn(row.value)}
         disabled={app.locked}
         data-app-share-option={row.value}
-        class={cn(
-          "disabled:cursor-default disabled:opacity-60",
-          isOn(row.value) && "bg-accent",
-        )}
+        class={isOn(row.value)
+          ? "bg-accent disabled:cursor-default disabled:opacity-60"
+          : "disabled:cursor-default disabled:opacity-60"}
         onpick={choose}
       />{/each}
   </div>
