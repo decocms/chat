@@ -180,7 +180,7 @@ export type GroupEntry = {
   others: { email: string; name: string; version?: number | null }[];
 };
 /** Your group conversations, newest first: an ordinary room each, listed with the DMs ("Conversas"). */
-export function groupEntries(me: MeResult | null): GroupEntry[] {
+function groupEntries(me: MeResult | null): GroupEntry[] {
   if (!me) return [];
   return me.books
     .filter((room) => room.group === 1 && !room.dm)
@@ -263,8 +263,6 @@ export function callText(
         : shown,
   });
 }
-/** An ask of you by a person (m<msg>): it @s you, or a person asked you something. */
-export const asksYou = (wait: Wait) => wait.ref.startsWith("m");
 type PersonInfo = { name?: string | null; avatar?: number | null };
 // The account session replaces its snapshot when person data changes.
 const peopleBySnapshot = new WeakMap<MeResult, Map<string, PersonInfo>>();
@@ -316,7 +314,7 @@ export const personVersion = (me: MeResult | null, email: string) =>
 /** Their name when your home knows it, else their email. */
 export const personName = (me: MeResult | null, email: string) =>
   (me?.email === email ? me.name : knownPerson(me, email)?.name) || email;
-export const roomMembers = (room: RoomSummary) =>
+const roomMembers = (room: RoomSummary) =>
   (room.members ?? "").split(",").filter(Boolean);
 export const roomIcon = (room: RoomSummary) => roomIconUrl(room.id, room.icon);
 /** The room tile in the corner of a thread's row (ThreadInbox `roomIcon`), by room id: its icon, else null (the
@@ -335,7 +333,7 @@ export const fold = (value: string) =>
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
     .toLowerCase();
-export const roomMatches = (books: readonly RoomSummary[], query: string) =>
+const roomMatches = (books: readonly RoomSummary[], query: string) =>
   orderedRooms(books)
     .filter(
       (room) =>
@@ -383,15 +381,6 @@ export const messageTarget = (
 export const epicTarget = (
   epic: SearchResult["epics"][number],
 ): RoomTarget => ({ roomId: epic.room_id, thread: epic.id });
-export const tintClasses = {
-  blue: "bg-primary/15 text-primary",
-  green: "bg-success/15 text-foreground",
-  yellow: "bg-warning/15 text-foreground",
-  orange: "bg-warning/25 text-foreground",
-  pink: "bg-destructive/15 text-foreground",
-  purple: "bg-secondary text-secondary-foreground",
-  none: "bg-muted text-foreground",
-} as const;
 // A room's tint shows as a backdrop around its rail tile (22% of the tint),
 // not on the tile itself.
 const roomRailTintClasses = {
@@ -406,47 +395,8 @@ export const roomRailTint = (room: RoomSummary) =>
   room.tint && Object.hasOwn(roomRailTintClasses, room.tint)
     ? roomRailTintClasses[room.tint as keyof typeof roomRailTintClasses]
     : undefined;
-export const roomTint = (room: RoomSummary) =>
-  tintClasses[
-    room.tint && Object.hasOwn(tintClasses, room.tint)
-      ? (room.tint as keyof typeof tintClasses)
-      : "none"
-  ];
 /** A wait where your own Claude is blocked on you (a permission ask or a question). */
 export const claudeWait = (wait: Wait) => /^[ab]/.test(wait.ref);
-/**
- * The phone home's triage: waits grouped by room. Rooms where your Claude is
- * blocked come first, then the room with the newest ask; inside a room, the
- * Claude's asks first, then newest first.
- */
-export function waitGroups(waits: readonly Wait[]) {
-  const groups = new Map<
-    string,
-    { roomId: string; title: string; waits: Wait[] }
-  >();
-  for (const wait of waits) {
-    const group = groups.get(wait.book_id) ?? {
-      roomId: wait.book_id,
-      title: wait.room,
-      waits: [],
-    };
-    group.waits.push(wait);
-    groups.set(wait.book_id, group);
-  }
-  const byUrgency = (a: Wait, b: Wait) =>
-    Number(claudeWait(b)) - Number(claudeWait(a)) || b.ts - a.ts;
-  return [...groups.values()]
-    .map((group) => ({
-      ...group,
-      waits: group.waits.sort(byUrgency),
-      blocked: group.waits.some(claudeWait),
-    }))
-    .sort(
-      (a, b) =>
-        Number(b.blocked) - Number(a.blocked) ||
-        (b.waits[0]?.ts ?? 0) - (a.waits[0]?.ts ?? 0),
-    );
-}
 /** The triage filters: your Claude's asks, people's asks (and chat's), your tasks in review. */
 export type WaitKind = "claude" | "asks" | "reviews";
 export const waitKind = (wait: Wait): WaitKind =>
