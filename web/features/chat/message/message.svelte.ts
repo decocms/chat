@@ -24,7 +24,7 @@ import { echoesCard, jumboOf } from "./look";
 import { tweetIds } from "../../link-preview/tweets";
 import { createAttention } from "./attention.svelte";
 import { createThreading } from "./threading.svelte";
-import { createMessageToolbar } from "./toolbar.svelte";
+import { createMessageToolbar } from "./hover.svelte";
 import type { MessageProps } from "./types";
 
 export type MessageView = ReturnType<typeof createMessageView>;
