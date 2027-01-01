@@ -59,4 +59,3 @@ export function createHookSettings(
     },
   };
 }
-export type HookSettings = ReturnType<typeof createHookSettings>;

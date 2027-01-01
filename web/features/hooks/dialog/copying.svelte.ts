@@ -26,4 +26,3 @@ export function createHookCopying(
     },
   };
 }
-export type HookCopying = ReturnType<typeof createHookCopying>;

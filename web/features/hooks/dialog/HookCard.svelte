@@ -2,16 +2,13 @@
   import Button from "../../../lib/studio/Button.svelte";
   import Icon from "../../../lib/studio/Icon.svelte";
   import type { Hook, HookNotify } from "../api";
-  import type { HookCopying } from "./copying.svelte";
+  import type { HookCards } from "./cards.svelte";
   import HookAddress from "./HookAddress.svelte";
   import HookMentions, { type Mentionable } from "./HookMentions.svelte";
   import HookName from "./HookName.svelte";
   import HookNotifications from "./HookNotifications.svelte";
   import HookPicture from "./HookPicture.svelte";
   import HookWake from "./HookWake.svelte";
-  import type { HookPictureControl } from "./picture.svelte";
-  import type { HookQuestion } from "./question.svelte";
-  import type { HookSettings } from "./settings.svelte";
   import type { Translate } from "../../../lib/translate";
   import { curlExample } from "./text";
 
@@ -20,34 +17,28 @@
     hook,
     main,
     people,
-    settings,
-    picture,
-    copying,
-    question,
+    cards,
     t,
   }: {
     hook: Hook;
     /** Of the room's main conversation. */
     main: boolean;
     people: Mentionable[];
-    settings: HookSettings;
-    picture: HookPictureControl;
-    copying: HookCopying;
-    question: HookQuestion;
+    cards: HookCards;
     t: Translate;
   } = $props();
-  const pick = () => picture.pick(hook.id);
-  const removePicture = () => void picture.remove(hook);
-  const typeName = (value: string) => settings.typeName(hook, value);
-  const saveName = () => void settings.saveName(hook);
+  const pick = () => cards.picture.pick(hook.id);
+  const removePicture = () => void cards.picture.remove(hook);
+  const typeName = (value: string) => cards.settings.typeName(hook, value);
+  const saveName = () => void cards.settings.saveName(hook);
   const saveNotify = (value: HookNotify) =>
-    void settings.saveNotify(hook, value);
-  const saveWake = (wake: boolean) => void settings.saveWake(hook, wake);
+    void cards.settings.saveNotify(hook, value);
+  const saveWake = (wake: boolean) => void cards.settings.saveWake(hook, wake);
   const saveMention = (email: string, on: boolean) =>
-    void settings.saveMention(hook, email, on);
-  const copy = () => void copying.copy(hook);
-  const askToRotate = () => question.ask("rotate", hook);
-  const askToRevoke = () => question.ask("revoke", hook);
+    void cards.settings.saveMention(hook, email, on);
+  const copy = () => void cards.copying.copy(hook);
+  const askToRotate = () => cards.question.ask("rotate", hook);
+  const askToRevoke = () => cards.question.ask("revoke", hook);
 </script>
 
 <div class="grid gap-4" data-hook-card>
@@ -60,7 +51,7 @@
   />
   <HookName
     id={hook.id}
-    name={settings.name(hook)}
+    name={cards.settings.name(hook)}
     oninput={typeName}
     onsave={saveName}
     {t}
@@ -83,7 +74,7 @@
     id={hook.id}
     url={hook.url}
     {main}
-    copied={copying.copied === hook.id}
+    copied={cards.copying.copied === hook.id}
     oncopy={copy}
     {t}
   />

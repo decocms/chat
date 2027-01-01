@@ -52,4 +52,3 @@ export function createHookPicture(
     },
   };
 }
-export type HookPictureControl = ReturnType<typeof createHookPicture>;

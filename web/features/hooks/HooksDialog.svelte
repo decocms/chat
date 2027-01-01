@@ -2,18 +2,15 @@
   import { untrack } from "svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
-  import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
   import PaneEmpty from "../../lib/components/PaneEmpty.svelte";
   import TitledDialog from "../../lib/components/TitledDialog.svelte";
   import { createHooksApi } from "./api";
-  import { createHookCopying } from "./dialog/copying.svelte";
+  import { createHookCards } from "./dialog/cards.svelte";
   import HookCard from "./dialog/HookCard.svelte";
   import HookPictureField from "./dialog/HookPictureField.svelte";
   import HookRow from "./dialog/HookRow.svelte";
   import NewHookButtons from "./dialog/NewHookButtons.svelte";
-  import { createHookPicture } from "./dialog/picture.svelte";
-  import { createHookQuestion } from "./dialog/question.svelte";
-  import { createHookSettings } from "./dialog/settings.svelte";
+  import RotateOrRevoke from "./dialog/RotateOrRevoke.svelte";
   import { hookSummary } from "./dialog/text";
   import { createWebhooks } from "./dialog/webhooks.svelte";
 
@@ -49,16 +46,11 @@
   } = $props();
 
   const webhooks = createWebhooks(() => ({ api, t }));
-  const parts = () => ({ api, t, webhooks });
-  const settings = createHookSettings(parts),
-    picture = createHookPicture(parts),
-    copying = createHookCopying(parts),
-    question = createHookQuestion(parts);
+  const cards = createHookCards(() => ({ api, t, webhooks }));
   const load = () => void webhooks.load();
   $effect(() => untrack(load));
   const create = (scope?: "room") => void webhooks.create(scope);
-  const act = () => void question.confirm();
-  const sendPicture = (file?: File) => void picture.send(file);
+  const sendPicture = (file?: File) => void cards.picture.send(file);
 </script>
 
 {#snippet newButton()}<NewHookButtons
@@ -69,7 +61,7 @@
   />{/snippet}
 
 <HookPictureField
-  bind:input={picture.input}
+  bind:input={cards.picture.input}
   label={t("Trocar imagem")}
   onchoose={sendPicture}
 />
@@ -126,10 +118,7 @@
               {hook}
               main={thread === "main"}
               {people}
-              {settings}
-              {picture}
-              {copying}
-              {question}
+              {cards}
               {t}
             /></HookRow
           >{/each}
@@ -138,12 +127,4 @@
   </div>
 </TitledDialog>
 
-<ConfirmDialog
-  bind:open={question.open}
-  busy={question.busy}
-  title={question.title}
-  description={question.description}
-  confirmLabel={question.confirmLabel}
-  cancelLabel={t("Cancelar")}
-  onconfirm={act}
-/>
+<RotateOrRevoke question={cards.question} {t} />
