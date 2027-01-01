@@ -409,6 +409,25 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   /** You did not ask for this target's thread: if the room here does not have it, nothing waits for it. */
   const reopens = (target: RoomTarget) =>
     resumed?.roomId === target.roomId && resumed.thread === target.thread;
+  /** The room may read for you. Not before /api/me answered: an open reads the room on the server, and an answer from
+   *  after that says that everything is read, so the thread would have no unread line (openedReadPoint). Until then
+   *  room.here says that nobody looks: you are online, and nothing is read. Without an answer (an error) there is no
+   *  line to keep: the next heartbeat reads the room. */
+  const mayRead = () =>
+    browser.seen() &&
+    (stateModule.accountKnown() || !!personal.state.peek().error);
+  function listenMayRead(callback: () => void) {
+    let known = stateModule.accountKnown();
+    const stops = [
+      browser.listenSeen(callback),
+      personal.answered.on(() => {
+        const was = known;
+        known = stateModule.accountKnown();
+        if (known && !was) callback();
+      }),
+    ];
+    return () => stops.forEach((stop) => stop());
+  }
   const root = createRootRoomSession({
     // The server answers messages.getMany only with the data flow on.
     get byIds() {
@@ -432,8 +451,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
                 ...linkOptions,
                 hub: dataflow,
                 api: dataflowApi,
-                seen: browser.seen,
-                listenSeen: browser.listenSeen,
+                seen: mayRead,
+                listenSeen: listenMayRead,
                 listed(roomId) {
                   const { me, fromCopy } = personal.state.peek();
                   if (!me || fromCopy) return null;

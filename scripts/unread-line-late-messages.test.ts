@@ -149,7 +149,8 @@ function phone(read: number | undefined, row: number, client = 600) {
       read = point;
       answered = true;
       // As the room's page does it: no new state of the room comes with it.
-      if (viewport.accountAnswered()) project("stay");
+      const line = viewport.accountAnswered();
+      if (line) project(line);
       frame();
     },
     /** A `state`: the copy on this phone (live false), or the server's answer. */
@@ -504,6 +505,19 @@ test("late account: the line comes after the room is live", () => {
   });
   expect(late).toEqual({ id: 11, count: 12 });
   expect(late).toEqual(known);
+});
+test("late account: a line far above the end is drawn, and no message moves", () => {
+  // 90 unread messages, and the chat draws 8 rows (`size`): at its end, and with the reader above it.
+  for (const up of [0, 120]) {
+    const p = phone(undefined, 40, 400);
+    p.state(lines(1, 100), true);
+    if (up) p.scrollBy(-up);
+    const at = p.place(97);
+    p.account(10);
+    expect(p.unread()).toEqual({ id: 11, count: 90 });
+    expect(p.place(11)).toBeDefined(); // the row under the line is in the page
+    expect(p.place(97)).toBe(at);
+  }
 });
 test("late account: everything was read, so no line", () => {
   const { known, late } = both(22, (p) => p.state(lines(1, 22), true));

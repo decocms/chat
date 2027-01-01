@@ -11024,3 +11024,15 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-01 · fix/unread-line-notification · A room is read after the account said what you had read
+
+- Agent: claude-opus-5-6
+- Context: An open of a room reads it on the server (`room.here`). The unread line starts from the read point in the first `/api/me` answer. When the server read that answer after the open, everything was read and the thread had no unread line. The coordinator asked for the cause and a fix.
+- Decision:
+  - Until `/api/me` answers, `room.here` says `visible: false`: you are online and nothing is read. At the answer it says `visible: true` at once. If `/api/me` fails, the next heartbeat (30 s) reads the room.
+  - A line that comes late is also drawn when it is above the rows on screen. The chat stays where it is.
+- Other options: The server sends the read point of before the open in `room.here` or in the room's state. That needs a change of the protocol, and the two requests can still cross.
+- Risk: low. Before the account answers, a message that arrives in the open room is not read yet, so a phone can get its notification.
+- Undo: Revert the pull request.
+- Status: open

@@ -500,12 +500,16 @@ export function createChatViewport(options: {
   }
   /** The thread opens at its first unread message: the window draws from a little before it. */
   function openAtDivider() {
-    if (divider === null) return;
+    if (drawToDivider()) toDivider = true;
+  }
+  /** The window has the unread line and a little before it. False: no line here. */
+  function drawToDivider() {
+    if (divider === null) return false;
     const all = visibleMessages(),
       index = all.findIndex((message) => message.id === divider);
-    if (index < 0) return;
+    if (index < 0) return false;
     count = Math.min(MAX_DRAWN, Math.max(count, all.length - index + 3));
-    toDivider = true;
+    return true;
   }
   /** The unread line: its first message and how many messages from there are not yours. */
   function unreadLine(all: Message[]): ChatUnread | null {
@@ -879,14 +883,15 @@ export function createChatViewport(options: {
       return changed;
     },
     /** The account answered. If the room opened before that, the unread line comes now, over a message that was there
-     *  at the open, and the chat stays where it is. True: draw again. */
-    accountAnswered() {
-      if (!current() || !room || !askReadPoint(room.id)) return false;
+     *  at the open, and the chat stays where it is: how to draw again, or null when nothing is new. */
+    accountAnswered(): "stay" | "anchor" | null {
+      if (!current() || !room || !askReadPoint(room.id)) return null;
       const point = readUpTo(thread),
         first = firstUnread(point);
       divider = first !== null && first <= openedLast ? first : null;
       mentionFrom = point ?? mentionFrom;
-      return true;
+      drawToDivider();
+      return pinned ? "stay" : "anchor";
     },
     selection(): {
       list: Message[];

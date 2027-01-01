@@ -234,8 +234,14 @@ try {
       await route.continue().catch(() => {});
     });
     // The account (/api/me): the server answers at once, and the answer comes to the page when this lets it.
-    let accountComes: Promise<void> | null = null;
+    let accountComes: Promise<void> | null = null,
+      // ...or the request goes to the server only then, after the open.
+      accountGoes: Promise<void> | null = null;
     await context.route(/\/api\/me$/, async (route) => {
+      if (accountGoes && route.request().method() === "GET") {
+        await accountGoes;
+        return route.continue().catch(() => {});
+      }
       if (!accountComes || route.request().method() !== "GET")
         return route.continue().catch(() => {});
       const response = await route.fetch().catch(() => null);
@@ -359,9 +365,7 @@ try {
       enter: (id) => press(row(id)),
     });
     let letAccount = () => {};
-    // A phone gets no line here: it draws nothing before the room's answer, and the press marks the thread as read
-    // before the account answers. Only a read point in the room's first state can solve that.
-    const answersLate: (typeof cases)[number] = {
+    cases.push({
       entry: "inbox, app just started, the account answers late",
       unread: 12,
       lateAccount: true,
@@ -378,8 +382,7 @@ try {
         letAccount();
         accountComes = null;
       },
-    };
-    if (!phone) cases.push(answersLate);
+    });
     cases.push({
       entry: "inbox, app started after a long time",
       unread: 12,
@@ -531,6 +534,24 @@ try {
         gap: unread > 60,
         away: () => page.goto("about:blank"),
         enter: (id) => page.goto(`${base}/b/${room}?t=${id}`),
+      });
+    // The same, and the account's request reaches the server after the room is open there: the open must not count.
+    for (const unread of [12, 90])
+      cases.push({
+        entry: "notification, app closed, the account comes last",
+        unread,
+        lacks: true,
+        lateAccount: true,
+        gap: unread > 60,
+        away: () => page.goto("about:blank"),
+        enter: async (id) => {
+          accountGoes = new Promise((resolve) => (letAccount = resolve));
+          await page.goto(`${base}/b/${room}?t=${id}`);
+          await chatted();
+          await page.waitForTimeout(1_000);
+          letAccount();
+          accountGoes = null;
+        },
       });
     cases.push({
       entry: "inbox, all read",
