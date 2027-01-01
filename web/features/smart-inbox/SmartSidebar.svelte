@@ -13,7 +13,9 @@
   } from "../chat/roomSearch";
   import ListTopBar from "../list-pills/ListTopBar.svelte";
   import ListPills from "../list-pills/ListPills.svelte";
-  import { INBOX_PILLS } from "../list-pills/model";
+  import { PaneSide } from "./paneSide.svelte";
+  import { noPeople, sidebarPills } from "./sidebarPills";
+  import SidebarPane from "./SidebarPane.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { threadsBarShortcut } from "../app-navigation/shortcut";
@@ -25,21 +27,7 @@
    * is the DM list (DmNav `flat`). The rail's cube is the Inbox (the smart Inbox's room), so the sidebar has no Inbox
    * row. Only the chosen list is drawn: the other has no row in the page (no focus, no j/k, no screen reader).
    */
-  let {
-    mode,
-    t,
-    onpick,
-    action,
-    onclose,
-    top,
-    chats,
-    dms,
-    pinned,
-    search,
-    searchPeople,
-    searchLabel = t("Buscar no Inbox"),
-    counts,
-  }: {
+  const props: {
     /** "chat", the Inbox, pinned on top of every pill (ChatPinned; mock chat-inbox-v3, item 4). */
     pinned?: Snippet;
     mode: SmartSidebarTab;
@@ -66,102 +54,49 @@
     /** The numbers of Não lidas and Esperando você (list-pills/model.ts listCounts over Pra você's rows). */
     counts?: { unread: number; waiting: number };
   } = $props();
-  // Where the list comes in from when the pill changes: from the right going to a pill on the right, else the left.
-  let enter = $state<"left" | "right" | null>(null);
-  let shown: SmartSidebarTab | null = null;
-  $effect.pre(() => {
-    const next = mode;
-    if (shown && shown !== next)
-      enter =
-        INBOX_PILLS.indexOf(next) > INBOX_PILLS.indexOf(shown)
-          ? "right"
-          : "left";
-    shown = next;
-  });
+  const side = new PaneSide(() => props.mode);
   let searchValue = $state(NO_SEARCH);
   $effect(() => {
-    if (!search) searchValue = NO_SEARCH;
+    if (!props.search) searchValue = NO_SEARCH;
   });
-  const searching = $derived(!!search && searchActive(searchValue));
-  const pills = $derived([
-    {
-      id: "all" as const,
-      label: t("Pra você"),
-      tooltip: t("Threads e conversas para você, de todas as salas"),
-    },
-    {
-      id: "dms" as const,
-      label: t("DMs"),
-      tooltip: t("Suas mensagens diretas e grupos"),
-    },
-    {
-      id: "unread" as const,
-      label: t("Não lidas"),
-      tooltip: t("Só o que tem novidade para você"),
-      count: counts?.unread,
-    },
-    {
-      id: "waiting" as const,
-      label: t("Esperando você"),
-      tooltip: t("Pedem algo a você"),
-      count: counts?.waiting,
-    },
-    {
-      id: "open" as const,
-      label: t("Abertas"),
-      tooltip: t("Threads abertas, sem as DMs"),
-    },
-  ]);
+  const searching = $derived(!!props.search && searchActive(searchValue));
+  const people = $derived(props.searchPeople ?? noPeople(props.t));
 </script>
 
-{#snippet barActions()}{@render action?.()}{#if onclose}<IconButton
-      label={`${t("Recolher threads")} (${threadsBarShortcut})`}
+{#snippet barActions()}{@render props.action?.()}{#if props.onclose}<IconButton
+      label={`${props.t("Recolher threads")} (${threadsBarShortcut})`}
       tooltipSide="bottom"
       size="icon"
       data-threads-close
-      onclick={onclose}><Icon icon="layout-left" /></IconButton
+      onclick={props.onclose}><Icon icon="layout-left" /></IconButton
     >{/if}{/snippet}
-<div data-home-sidebar={mode} class="flex min-h-0 flex-1 flex-col">
+<div data-home-sidebar={props.mode} class="flex min-h-0 flex-1 flex-col">
   <ListTopBar
     bind:value={searchValue}
-    label={searchLabel}
-    members={searchPeople?.members ?? []}
-    me={searchPeople?.me ?? ""}
-    vb={searchPeople?.vb ?? {
-      t,
-      name: (email) => email,
-      avatarVersion: () => null,
-    }}
+    label={props.searchLabel ?? props.t("Buscar no Inbox")}
+    members={people.members}
+    me={people.me}
+    vb={people.vb}
     action={barActions}
   />
   {#if !searching}<ListPills
-      {pills}
-      active={mode}
-      {onpick}
-      label={t("Lista da barra lateral")}
+      pills={sidebarPills(props.t, props.counts)}
+      active={props.mode}
+      onpick={props.onpick}
+      label={props.t("Lista da barra lateral")}
       class="-mx-2 px-2 pt-2"
     />{/if}
-  {#if top && !searching}{@render top()}{/if}
-  {#if searching && search}<div
+  {#if props.top && !searching}{@render props.top()}{/if}
+  {#if searching && props.search}<div
       data-smart-search-results
       class="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain pt-3"
     >
-      {@render search(searchValue)}
+      {@render props.search(searchValue)}
     </div>
-  {:else}{#key mode}<div
-        data-home-pane={mode === "dms" ? "dms" : "all"}
-        data-active
-        data-enter={enter ?? undefined}
-        class={[
-          "flex min-h-0 flex-1 flex-col pt-3",
-          // The list comes in from the side of the pill you went to, fading in (Gimenes #12852). No motion with
-          // prefers-reduced-motion, nor on the first draw.
-          enter &&
-            "animate-in duration-200 ease-out [--tw-enter-opacity:0] motion-reduce:animate-none",
-          enter === "right" && "[--tw-enter-translate-x:0.75rem]",
-          enter === "left" && "[--tw-enter-translate-x:-0.75rem]",
-        ]}
-      >
-        {@render pinned?.()}{#if mode === "dms"}{@render dms()}{:else}{@render chats()}{/if}
-      </div>{/key}{/if}
+  {:else}{#key props.mode}<SidebarPane
+        dms={props.mode === "dms"}
+        enter={side.enter}
+        pinned={props.pinned}
+        list={props.mode === "dms" ? props.dms : props.chats}
+      />{/key}{/if}
 </div>

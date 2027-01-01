@@ -37,7 +37,7 @@ export function roomTransition(from: ApplicationRoute, to: ApplicationRoute) {
 export const listRoom = (route: ApplicationRoute) =>
   route.kind === "room" && route.target.inbox === true;
 /** The Home's list pages: the Home itself and the rooms it opened. */
-export const listPage = (route: ApplicationRoute) =>
+const listPage = (route: ApplicationRoute) =>
   route.kind === "home" || listRoom(route);
 /** A move inside the room that the list opened (a message, a pane, a file, its doc) stays beside the list: the flag
  *  goes on when the target is the same room and thread and did not say otherwise. Another thread leaves the list. */

@@ -1,7 +1,7 @@
 /** Voice messages (web/features/voice, composer/drafts.ts sendVoice) without a browser: the recording's states, the
  *  waveform, the length written into a WebM, the drag of the held microphone, and the send with its failures. */
 import { plugin } from "bun";
-import { expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import { compile } from "svelte/compiler";
 import { get } from "svelte/store";
 import type { RoomCommand } from "../shared/commands";
@@ -464,6 +464,8 @@ async function messageHtml(props: Record<string, unknown>) {
     } as never,
   }).body;
 }
+// The first import compiles the component and its parts, which is most of a test's 5 s on a busy machine.
+beforeAll(() => import("../web/features/voice/VoiceMessage.svelte"), 60_000);
 test("the transcript is in the message's card, in each of its states", async () => {
   const card = /data-voice-message[\s\S]*data-voice-transcript/;
   const said = await messageHtml({ text: "oi, tudo bem?" });
