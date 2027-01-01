@@ -2,15 +2,15 @@
 // notifications, and the count of the account page, which stays silent behind the lock. The same steps, in the same
 // order, passed when these were Svelte stores.
 //   bun test scripts/device-order.test.ts
-import { afterEach, expect, test } from "bun:test";
-import { get, type Readable } from "svelte/store";
+import { afterEach, expect, mock, test } from "bun:test";
 import { createDeviceLock } from "../web/features/account/device";
 import { settingsUsage } from "../web/features/account/page/usage";
 import type { PushApi } from "../web/features/notifications/api";
 import { createPushReconciler } from "../web/features/notifications/reconcile";
 import { tour } from "../web/features/onboarding/tour";
+import { watch, type Reading } from "../web/lib/cell.svelte";
 
-const now = <T>(state: Readable<T>) => get(state);
+const now = <T>(state: Reading<T>) => state.peek();
 
 const settle = async () => {
   for (let i = 0; i < 40; i++) await Promise.resolve();
@@ -119,6 +119,8 @@ const real = {
   window: globalThis.window,
   IntersectionObserver: globalThis.IntersectionObserver,
   fetch: globalThis.fetch,
+  matchMedia: globalThis.matchMedia,
+  MutationObserver: globalThis.MutationObserver,
   Element: globalThis.Element,
 };
 afterEach(() => void Object.assign(globalThis, real));
@@ -165,6 +167,84 @@ test("account page: nothing is observed or counted behind the lock, and it start
   void lock.unlock();
   await reply.yes(key());
   expect(await told()).toEqual([0, 1]);
+});
+
+test("Inbox cube: one set of theme listeners for all the cubes, a new picture per theme, and none after the last", async () => {
+  const classes = new Set<string>(),
+    painted: string[] = [];
+  let watching = 0,
+    theme: () => void = () => {};
+  const scheme = Object.assign(new EventTarget(), { matches: false });
+  const gl = new Proxy(
+    {},
+    { get: () => () => ({}) },
+  ) as unknown as WebGLRenderingContext;
+  Object.assign(globalThis, {
+    document: {
+      documentElement: {
+        classList: { contains: (name: string) => classes.has(name) },
+        dataset: {},
+      },
+      createElement: () => ({
+        getContext: () => gl,
+        toDataURL: () => {
+          painted.push(classes.has("dark") ? "dark" : "light");
+          return `data:${painted.at(-1)}`;
+        },
+      }),
+    },
+    matchMedia: () => scheme,
+    MutationObserver: class {
+      constructor(run: () => void) {
+        theme = run;
+      }
+      observe = () => void watching++;
+      disconnect = () => void watching--;
+    },
+  });
+  // `bun test` takes the server's build of "svelte/reactivity", where nobody can subscribe. The app has the browser's.
+  void mock.module("svelte/reactivity", () =>
+    require("../node_modules/svelte/src/reactivity/index-client.js"),
+  );
+  const { vibeCube } = await import("../web/features/home/cube");
+  const seen: unknown[][] = [[], []];
+  const stops = seen.map((list) =>
+    watch(
+      () => vibeCube.current,
+      (picture) => list.push(picture),
+    ),
+  );
+  await settle();
+  expect(watching).toBe(1);
+  // The same theme again draws nothing again.
+  theme();
+  await settle();
+  classes.add("dark");
+  theme();
+  await settle();
+  const both = ["data:light", "data:dark"];
+  expect(seen).toEqual([both, both]);
+  expect(painted).toEqual(["light", "dark"]);
+  for (const stop of stops) stop();
+  await settle();
+  expect(watching).toBe(0);
+  // The theme changed with no cube on the page: the next one has the right picture.
+  classes.delete("dark");
+  const late: unknown[] = [];
+  const end = watch(
+    () => vibeCube.current,
+    (picture) => late.push(picture),
+  );
+  await settle();
+  expect(late).toEqual(["data:light"]);
+  expect(painted.length).toBe(2);
+  end();
+  await settle();
+  expect(watching).toBe(0);
+  // The other files of this run get their own build back.
+  void mock.module("svelte/reactivity", () =>
+    require("../node_modules/svelte/src/reactivity/index-server.js"),
+  );
 });
 
 test("push: working before each request, one queue, and the last wish wins", async () => {

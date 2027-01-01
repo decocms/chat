@@ -1,4 +1,4 @@
-import { readable } from "svelte/store";
+import { createSubscriber } from "svelte/reactivity";
 import { CUBE } from "./cubeShader";
 
 // Draws the agent's cube on a canvas with WebGL. The home's big cube leans
@@ -299,12 +299,18 @@ function cubePicture(dark: boolean): string | null {
   pictures.set(dark, url);
   return url;
 }
-/** The Inbox cube picture for the current theme (null without WebGL or a DOM); follows theme changes. */
-export const vibeCube = readable<string | null>(null, (set) => {
+let picture: string | null = null;
+/** One set of listeners for all the cubes on the page, while there is one. */
+const followTheme = createSubscriber((changed) => {
   if (typeof document === "undefined" || typeof matchMedia !== "function")
     return;
-  const update = () => set(cubePicture(darkTheme()));
-  update();
+  picture = cubePicture(darkTheme());
+  const update = () => {
+    const next = cubePicture(darkTheme());
+    if (next === picture) return;
+    picture = next;
+    changed();
+  };
   const scheme = matchMedia("(prefers-color-scheme: dark)");
   const observer = new MutationObserver(update);
   observer.observe(document.documentElement, {
@@ -317,3 +323,10 @@ export const vibeCube = readable<string | null>(null, (set) => {
     scheme.removeEventListener("change", update);
   };
 });
+/** The Inbox cube picture for the current theme (null without WebGL or a DOM); follows theme changes. */
+export const vibeCube = {
+  get current() {
+    followTheme();
+    return picture;
+  },
+};

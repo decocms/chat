@@ -1,4 +1,4 @@
-import { writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import { authClock, type AuthClock } from "../auth/owner";
 export const DEVICE_LOCK_AFTER = 5 * 60_000;
 type Credentials = Pick<CredentialsContainer, "create" | "get">;
@@ -11,7 +11,7 @@ export function createDeviceLock(options: {
   now?: () => number;
   clock?: AuthClock;
 }) {
-  const state = writable({
+  const state = createCell({
     enabled: false,
     locked: false,
     busy: false,
