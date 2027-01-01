@@ -1,4 +1,5 @@
 import type { Driver } from "../driver";
+import { PEOPLE } from "../people";
 import { NOW } from "../seed";
 import { ORIGIN } from "../server";
 import {
@@ -825,6 +826,78 @@ export default [
       };
       await t.step("the public page", () => turn(true));
       await t.step("not public", () => turn(false));
+    },
+  }),
+  scenario({
+    name: "the @ you type and a new answer of the account",
+    covers: ["features/profile", "features/account"],
+    async run(t) {
+      let asked: string[] = [];
+      await t.page.route("**/auth/profile/*", async (route) => {
+        asked.push(decodeURIComponent(route.request().url().split("/").pop()!));
+        await route.fallback();
+      });
+      const same = (what: string, now: unknown, wanted: unknown) => {
+        const [a, b] = [now, wanted].map((value) => JSON.stringify(value));
+        if (a !== b) throw new Error(`${what}: ${a}, not ${b}`);
+      };
+      // You come back to the page: it reads the account again, as a new object.
+      const comeBack = async () => {
+        const account = t.page.waitForResponse(
+          (answer) => new URL(answer.url()).pathname === "/api/me",
+        );
+        await t.page.evaluate(() => {
+          for (const state of ["hidden", "visible"]) {
+            Object.defineProperty(document, "visibilityState", {
+              configurable: true,
+              get: () => state,
+            });
+            document.dispatchEvent(new Event("visibilitychange"));
+          }
+        });
+        await account;
+      };
+      const handle = see(t, "#profile-handle"),
+        typed = () =>
+          handle.evaluate((input: HTMLInputElement) => [
+            input.value,
+            input.selectionStart,
+            input.selectionEnd,
+            document.activeElement === input,
+          ]);
+      await t.open("/settings");
+      same("The profile at the start", asked, [PEOPLE.ana]);
+      await t.step("type an @", async () => {
+        await handle.fill("ana-nova");
+        await handle.evaluate((input: HTMLInputElement) =>
+          input.setSelectionRange(2, 5),
+        );
+      });
+      await t.step("the same account again", async () => {
+        // A profile is kept for a minute. After that, one more request would write over the field.
+        await t.page.evaluate(() => {
+          const now = Date.now.bind(Date);
+          Date.now = () => now() + 120_000;
+        });
+        await comeBack();
+      });
+      same("The field", await typed(), ["ana-nova", 2, 5, true]);
+      same("The profile of the same person", asked, [PEOPLE.ana]);
+      asked = [];
+      await t.page.route("**/api/me", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const me = (await (await t.forward(route)).json()) as Row;
+        await route.fulfill({ json: { ...me, email: PEOPLE.bruno } });
+      });
+      await t.step("another person", async () => {
+        await comeBack();
+        await t.page.waitForFunction(
+          () =>
+            document.querySelector<HTMLInputElement>("#profile-handle")
+              ?.value !== "ana-nova",
+        );
+      });
+      same("The profile of another person", asked, [PEOPLE.bruno]);
     },
   }),
   scenario({
