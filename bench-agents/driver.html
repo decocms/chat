@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>driver</title><body><script>
+async function frame(name) { const f = document.createElement("iframe"); f.style.cssText = "width:1280px;height:780px;border:0"; f.src = `/${name}/dev/b/bench.html`; document.body.append(f); await new Promise((r) => (f.onload = r)); for (let i = 0; i < 500 && !f.contentWindow.ready; i++) await new Promise((r) => setTimeout(r, 20)); await new Promise((r) => setTimeout(r, 300)); return f; }
+window.raw = {}; window.state = "idle";
+window.run = async (names, reps, times, sizes) => { window.state = "running"; try { for (let i = 0; i < reps; i++) for (const n of i % 2 ? [...names].reverse() : names) { const f = await frame(n); (raw[n] ??= []).push(await f.contentWindow.all(times, sizes)); f.remove(); window.state = `running ${i} ${n}`; await new Promise((r) => setTimeout(r, 100)); } window.state = "done"; } catch (e) { window.state = "error " + e.stack; } await fetch("/save/raw.json", { method: "POST", body: JSON.stringify(raw) }); };
+window.count = async (names) => { const o = {}; for (const n of names) { const f = await frame(n); o[n] = await f.contentWindow.count(); f.remove(); } await fetch("/save/count.json", { method: "POST", body: JSON.stringify(o) }); return Object.keys(o[names[0]]).length; };
+</script></body>

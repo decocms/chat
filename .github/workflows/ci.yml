@@ -1,184 +1,38 @@
 name: CI
-
-# Pull requests run `verify` (types, lint, builds, format and the repository
-# gates in `check:ci`; no unit tests). Every real-browser suite (Chromium
-# against a local Worker) runs on main and on demand ("Run workflow" on any
-# branch), where it does not hold up a merge.
-# ci-ok (https://github.com/decocms/gh-ci-ok): `gate` skips `verify` when the PR head already has the `ci-ok` status
-# (a local `gh ci-ok` run passed, or is running), and the `ci` job posts `ci-ok` = success when the jobs passed.
-on:
-  pull_request:
-  push:
-    branches: [main]
-  workflow_dispatch:
-
+# Temporary branch, never merged: the speed of the agents' parts, old and new, in turns in one browser.
+on: workflow_dispatch
 permissions:
   contents: read
-
-# On a PR, a newer push cancels the older run. On main, each commit gets its own run and none is cancelled, so
-# every merge is verified and a red run names the commit that broke main.
-concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  NODE_OPTIONS: --max-old-space-size=4096
-
 jobs:
-  # Never skips on main or on a manual run.
-  gate:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [1, 5, 30]
+    name: ${{ matrix.size }} agents
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      statuses: read
-    outputs:
-      skip: ${{ steps.gate.outputs.skip }}
-    steps:
-      - id: gate
-        uses: decocms/gh-ci-ok/gate@v1
-
-  verify:
-    needs: gate
-    if: needs.gate.outputs.skip != 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # A pull request checks out its merge commit: the first parent is the base branch, for the release gate.
-          fetch-depth: 2
-      - uses: ./.github/actions/setup
-      # A pull request that changes what ships to clients (cli/, the plugins) must raise the version
-      # (scripts/release-gate.ts). Not on main: the merge already passed it, and release-on-main.yml publishes it.
-      - name: Release gate (a change that ships to clients raises the version)
-        id: release_gate
-        if: ${{ github.event_name == 'pull_request' }}
-        run: bun scripts/release-gate.ts --base HEAD^1
-      # Also after a failed release gate, so one run reports both; not after a failed setup.
-      - name: Every repository gate
-        if: ${{ success() || steps.release_gate.outcome == 'failure' }}
-        run: bun scripts/check-ci.ts
-
-  # The real Worker, Book, D1, R2 and Application cohort (the long one).
-  browser-app:
-    if: ${{ github.event_name != 'pull_request' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       CI: "true"
-      TEST_APP_REVISION: ${{ github.sha }}
-      TEST_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/application-browser/report
+      SIZE: ${{ matrix.size }}
+      W: /home/runner/work/_temp/w
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
           browser: "true"
-      - run: bun run build:ui
-      - run: bun run build:mcp
-      - run: bun run test:application:ci
-      - name: Retain safe browser evidence
-        if: ${{ always() }}
+      - run: |
+          mkdir -p $W/src $W/out; cp bench-agents/{Host.svelte,Bench.svelte,bench.ts,bench.html} $W/src/; cp bench-agents/driver.html $W/out/
+          for p in b:4080e357f69664d05f38c0020cdf3a21b293af3a t:65091c3e571d4c1148c1f35da9514f8aabc186fc x:65091c3e571d4c1148c1f35da9514f8aabc186fc; do git worktree add -q --detach $W/${p%%:*} ${p#*:}; ln -s $PWD/node_modules $W/${p%%:*}/node_modules; done
+          python3 bench-agents/plant.py $W/x
+          for p in "b old 0" "t new 0" "b oldc 1" "t newc 1" "x planted 0"; do bash bench-agents/build.sh $p; done
+      - run: bun bench-agents/run.ts
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: application-browser-${{ github.sha }}
-          path: ${{ env.TEST_OUTPUT_DIR }}/
-          if-no-files-found: warn
-          retention-days: 7
-
-  # Room layout, app-document transport and the Studio / design-system gallery.
-  # Each step runs even if an earlier one failed, so one run reports all three.
-  browser-ui:
-    if: ${{ github.event_name != 'pull_request' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          browser: "true"
-      - run: bun run build:ui
-      - run: bun run build:mcp
-      # The component gallery is not in dist/. The room layout and gallery checks open this build.
-      - run: bun run build:gallery
-      - name: Room layout
-        run: bun run test:room-layout:browser
-        env:
-          TEST_GALLERY_ROOT: ${{ github.workspace }}/dist-gallery
-          TEST_APP_REVISION: ${{ github.sha }}
-          TEST_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/room-layout-browser
-      - name: App document transport
-        if: ${{ !cancelled() }}
-        run: bun run test:app-document:browser
-        env:
-          TEST_REVISION: ${{ github.sha }}
-          TEST_OUTPUT: ${{ github.workspace }}/.artifacts/app-document
-      - name: Design system and Studio
-        if: ${{ !cancelled() }}
-        run: bun scripts/application-ci.ts --suite design-system
-        env:
-          CI: "true"
-          TEST_APP_REVISION: ${{ github.sha }}
-          TEST_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/design-system-browser/report
-      - name: Retain browser evidence
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: browser-ui-${{ github.sha }}
-          path: |
-            .artifacts/room-layout-browser/
-            .artifacts/app-document/results.json
-            .artifacts/app-document/adversarial/results.json
-            .artifacts/app-document/file-post/results.json
-            .artifacts/design-system-browser/report/
-          if-no-files-found: warn
-          retention-days: 7
-
-  # Paste and drag & drop of images into the composer (scripts/composer-paste-browser.ts), real Chromium against a
-  # local Worker. On main only, with the other browser suites (Gimenes: e2e tests on main only, in all repos).
-  browser-composer-paste:
-    if: ${{ github.event_name != 'pull_request' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      CI: "true"
-      TEST_APP_REVISION: ${{ github.sha }}
-      TEST_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/composer-paste-browser/report
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          browser: "true"
-      - run: bun run build:ui
-      - run: bun run build:mcp
-      - run: bun scripts/application-ci.ts --suite composer-paste
-      - name: Retain browser evidence
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: composer-paste-browser-${{ github.sha }}
-          path: ${{ env.TEST_OUTPUT_DIR }}/
-          if-no-files-found: warn
-          retention-days: 7
-
-  # Green when verify (and, where they ran, the browser jobs) passed. Jobs that did not run (pull requests) count as
-  # skipped, which is fine. Then it posts the `ci-ok` status, the check to require (it never posts failure).
-  ci:
-    if: ${{ always() }}
-    needs: [gate, verify, browser-app, browser-ui, browser-composer-paste]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      statuses: write
-    steps:
-      - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
-        run: exit 1
-      - uses: decocms/gh-ci-ok/post@v1
-        with:
-          needs: ${{ toJSON(needs) }}
+          name: bench-${{ matrix.size }}
+          path: /home/runner/work/_temp/w/result-*.json
+          retention-days: 30

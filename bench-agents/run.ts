@@ -1,0 +1,16 @@
+import { chromium } from "@playwright/test";
+import { writeFile } from "node:fs/promises";
+const D = process.env.W + "/out", size = Number(process.env.SIZE);
+const server = Bun.serve({ port: 8124, async fetch(q) { const p = new URL(q.url).pathname; if (p.startsWith("/save/")) return new Response("ok"); const f = Bun.file(D + p); return (await f.exists()) ? new Response(f) : new Response("", { status: 404 }); } });
+const browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-gpu"] }), page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+page.setDefaultTimeout(0); page.on("pageerror", (e) => console.log("page error", e.message)); page.on("console", (m) => m.type() === "error" && console.log(m.text()));
+await page.goto("http://127.0.0.1:8124/driver.html");
+const go = async (names: string[], reps: number) => { const r: any = await page.evaluate(async ([n, k, s]) => { const w = window as any; w.raw = {}; await w.run(n, k, 7, [s]); return { raw: w.raw, state: w.state }; }, [names, reps, size] as const); if (r.state !== "done") throw Error(r.state); return r.raw; };
+const counts = await page.evaluate(async () => { const w = window as any, o: any = {}; for (const n of ["oldc", "newc"]) { const f = await w.frame(n); o[n] = await f.contentWindow.count(); f.remove(); } return o; });
+const main = await go(["old", "new"], 24), planted = await go(["new", "planted"], 8);
+await writeFile(process.env.W + `/result-${size}.json`, JSON.stringify({ size, counts, main, planted }));
+const med = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1]!;
+const diff = (r: any, a: string, b: string, k: string) => { const d = r[a].map((x: any, i: number) => r[b][i][k] - x[k]); let s = 1; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647; const m = Array.from({ length: 4000 }, () => med(d.map(() => d[Math.floor(rnd() * d.length)]))).sort((x, y) => x - y); return [med(d), m[100], m[3899]].map((x) => x.toFixed(3)); };
+for (const k of Object.keys(main.old[0])) console.log(["ROW", k, med(main.old.map((x: any) => x[k])).toFixed(3), med(main.new.map((x: any) => x[k])).toFixed(3), ...diff(main, "old", "new", k), "planted", ...diff(planted, "new", "planted", k)].join("|"));
+for (const k of Object.keys(counts.oldc)) if (size === 1) console.log(["COUNT", k, counts.oldc[k], counts.newc[k]].join("|"));
+await browser.close(); server.stop(true);
