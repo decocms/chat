@@ -25,18 +25,11 @@ import {
   type Receipt,
 } from "../brief";
 import type { TriageRoomPort } from "../triageReply";
+import type { BriefSource } from "./source.svelte";
 import type { UndoLast } from "./undo.svelte";
 
 export type BriefPort = InboxBriefPort &
   TriageRoomPort & { icon?: (book: string) => string | null };
-/** What the summary reads from its message and its room. */
-export type BriefSource = {
-  /** room:message. Its message is its key (InteractiveBody's {#key}): the state it starts from is read once. */
-  id: string;
-  brief: InboxBrief;
-  port: BriefPort;
-  t: Translate;
-};
 
 const refsOf = (row: BriefRow) => (row.group === "needs" ? row.refs : []);
 const target = (row: BriefRow) => ({
@@ -64,11 +57,11 @@ export class BriefSummary {
   error = $state<string | null>(null);
   /** The boxes that show all their rows. */
   more = $state({ needs: false, done: false, stuck: false });
-  #read: () => BriefSource;
+  #source: BriefSource;
   #undo: UndoLast;
-  groups = $derived.by(() => boxesOf(this.#read().brief, this.local.gone));
-  queue = $derived.by(() => triageRows(this.#read().brief, this.local.gone));
-  sweep = $derived.by(() => sweepRows(this.#read().brief, this.local.gone));
+  groups = $derived.by(() => boxesOf(this.#source.brief, this.local.gone));
+  queue = $derived.by(() => triageRows(this.#source.brief, this.local.gone));
+  sweep = $derived.by(() => sweepRows(this.#source.brief, this.local.gone));
   /** "Feito hoje: N": what you did with this summary. */
   done = $derived(doneToday(this.local.receipts));
   counts = $derived(receiptCounts(this.local.receipts));
@@ -76,17 +69,17 @@ export class BriefSummary {
   allDone = $derived(this.local.end && !this.queue.length);
   /** "Tudo em dia" was on screen: from the next time on it is one line (mock v5, note 6). */
   #endShown = false;
-  constructor(read: () => BriefSource, undo: UndoLast) {
-    this.#read = read;
+  constructor(source: BriefSource, undo: UndoLast) {
+    this.#source = source;
     this.#undo = undo;
-    this.local = structuredClone(briefLocal(untrack(() => read().id)));
-    $effect(() => saveBriefLocal(read().id, $state.snapshot(this.local)));
+    this.local = structuredClone(briefLocal(untrack(() => source.id)));
+    $effect(() => saveBriefLocal(source.id, $state.snapshot(this.local)));
     $effect(() => {
       if (this.allDone && !this.local.endSeen) this.#endShown = true;
     });
     const leave = () => {
       if (this.#endShown)
-        saveBriefLocal(read().id, {
+        saveBriefLocal(source.id, {
           ...$state.snapshot(this.local),
           endSeen: true,
         });
@@ -95,7 +88,7 @@ export class BriefSummary {
   }
   /** A row of the summary as it is now. */
   briefRow(key: string) {
-    return briefRow(this.#read().brief, key);
+    return briefRow(this.#source.brief, key);
   }
   /** A row of the summary, or as it was when you acted on it. */
   rowOf(key: string) {
@@ -160,14 +153,14 @@ export class BriefSummary {
   open = (row: BriefRow) => {
     const msg =
       row.group === "needs" && row.verb === "review" ? row.msg : undefined;
-    this.#read().port.open({
+    this.#source.port.open({
       book: row.book,
       thread: row.thread,
       ...(msg ? { msg } : {}),
     });
   };
   conclude = (row: BriefRow) => {
-    const { port, t } = this.#read();
+    const { port, t } = this.#source;
     void this.#act(
       [row.key],
       this.receipt(row, "done"),
@@ -177,7 +170,7 @@ export class BriefSummary {
     );
   };
   snooze = (row: BriefRow) => {
-    const { port, t } = this.#read();
+    const { port, t } = this.#source;
     const until = tomorrowAt9();
     void this.#act(
       [row.key],
@@ -188,7 +181,7 @@ export class BriefSummary {
     );
   };
   dismiss = (row: BriefRow) => {
-    const { port, t } = this.#read();
+    const { port, t } = this.#source;
     void this.#act(
       [row.key],
       this.receipt(row, "dismissed"),
@@ -199,7 +192,7 @@ export class BriefSummary {
   };
   /** "Não fechar": this thread is not offered as done again until a newer line. */
   keep = (row: BriefRow) => {
-    const { port, t } = this.#read();
+    const { port, t } = this.#source;
     void this.#act(
       [row.key],
       this.receipt(row, "kept"),
@@ -209,7 +202,7 @@ export class BriefSummary {
     );
   };
   concludeAll = () => {
-    const { port, t } = this.#read();
+    const { port, t } = this.#source;
     const rows = this.groups.done;
     if (!rows.length) return;
     void this.#act(
@@ -226,7 +219,7 @@ export class BriefSummary {
   };
   /** "Dispensar N paradas…": the rows you left checked. */
   dismissAll(keys: readonly string[]) {
-    const { port, t } = this.#read();
+    const { port, t } = this.#source;
     const rows = this.sweep.filter((s) => keys.includes(s.key));
     if (!rows.length) return;
     void this.#act(

@@ -1,15 +1,16 @@
 import type { BriefRow } from "../brief";
-import type { BriefSource, BriefSummary } from "./summary.svelte";
+import type { BriefSource } from "./source.svelte";
+import type { BriefSummary } from "./summary.svelte";
 
 /** "Lembrar": your short line in a stuck thread, after your confirm. */
 export class Reminder {
   /** The row that asks you to confirm. */
   asking = $state<string | null>(null);
   sending = $state(false);
-  #read: () => BriefSource;
+  #source: BriefSource;
   #summary: BriefSummary;
-  constructor(read: () => BriefSource, summary: BriefSummary) {
-    this.#read = read;
+  constructor(source: BriefSource, summary: BriefSummary) {
+    this.#source = source;
     this.#summary = summary;
   }
   ask(key: string) {
@@ -21,7 +22,7 @@ export class Reminder {
   };
   async send(row: BriefRow, text: string) {
     if (row.group !== "stuck" || !row.who || this.sending) return;
-    const { port, t } = this.#read();
+    const { port, t } = this.#source;
     const summary = this.#summary;
     this.sending = true;
     summary.error = null;

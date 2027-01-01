@@ -14,7 +14,8 @@
   import type { RowLook } from "./day/look";
   import { RowPress } from "./day/press.svelte";
   import RowSheet from "./day/RowSheet.svelte";
-  import type { BriefPort, BriefSource } from "./day/summary.svelte";
+  import { BriefSource } from "./day/source.svelte";
+  import type { BriefPort } from "./day/summary.svelte";
   import { briefWords } from "./day/words";
   import TriageFocus from "./TriageFocus.svelte";
   import UndoBar from "./UndoBar.svelte";
@@ -47,21 +48,7 @@
   const t = words.t;
   // Computer or phone: the app's one breakpoint (MOBILE_QUERY, Tailwind's md).
   const phone = new MediaQuery(MOBILE_QUERY);
-  const id = $derived(`${props.roomId}:${props.message.id}`);
-  // Each part is read on its own: a new brief does not start the triage's timer again.
-  const source: BriefSource = {
-    get id() {
-      return id;
-    },
-    get brief() {
-      return props.brief;
-    },
-    get port() {
-      return props.port;
-    },
-    t,
-  };
-  const day = new BriefDay(() => source);
+  const day = new BriefDay(new BriefSource(props, t));
   const { summary, triage, undo, dismissed } = day;
   const look: RowLook = {
     words,
