@@ -10830,6 +10830,7 @@ an image somewhere else.
 - Other options: Screens saved in the repository (each visual change must update them). Only the existing browser suites (they check their own cases and cannot see an unexpected change). A paid service for visual tests.
 - Risk: low. No product code changes. A full run uses about 13 jobs of the shared runners.
 - Undo: Delete `scripts/evidence/`, `evidence.yml` and the `evidence_*` inputs of `ci.yml`.
+- Status: open
 
 ### 2026-12-31 · ci/svelte-lint · How the Svelte linter's findings were fixed
 
