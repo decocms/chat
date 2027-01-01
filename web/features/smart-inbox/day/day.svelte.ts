@@ -1,7 +1,8 @@
 import { briefKey, ownsKeys, undoKey } from "../brief";
 import { Dismissed } from "./dismissed.svelte";
 import { Reminder } from "./reminder.svelte";
-import { BriefSummary, type BriefSource } from "./summary.svelte";
+import type { BriefSource } from "./source.svelte";
+import { BriefSummary } from "./summary.svelte";
 import { Sweep } from "./sweep.svelte";
 import { BriefTriage } from "./triage.svelte";
 import { UndoLast } from "./undo.svelte";
@@ -14,20 +15,20 @@ export class BriefDay {
   dismissed: Dismissed;
   reminder: Reminder;
   triage: BriefTriage;
-  constructor(read: () => BriefSource) {
+  constructor(source: BriefSource) {
     this.undo = new UndoLast(
-      () => read().port,
+      () => source.port,
       (key) => {
         // Open again, here and in the triage.
         this.summary.reopen(key);
         this.triage.reopened(key);
       },
     );
-    this.summary = new BriefSummary(read, this.undo);
+    this.summary = new BriefSummary(source, this.undo);
     this.sweep = new Sweep(this.summary);
-    this.dismissed = new Dismissed(read, this.summary);
-    this.reminder = new Reminder(read, this.summary);
-    this.triage = new BriefTriage(read, this.summary, this.undo);
+    this.dismissed = new Dismissed(source, this.summary);
+    this.reminder = new Reminder(source, this.summary);
+    this.triage = new BriefTriage(source, this.summary, this.undo);
   }
   startTriage = () => {
     if (!this.summary.queue.length) return;
