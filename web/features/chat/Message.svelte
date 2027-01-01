@@ -146,11 +146,13 @@
   const selecting = $derived(
     !origin &&
       !outgoing &&
-      $forwardSelection?.room === room.id &&
-      $forwardSelection.thread === m.thread,
+      forwardSelection.current?.room === room.id &&
+      forwardSelection.current.thread === m.thread,
   );
   const pickable = $derived(selecting && forwardable(m));
-  const picked = $derived(pickable && !!$forwardSelection?.ids.includes(m.id));
+  const picked = $derived(
+    pickable && !!forwardSelection.current?.ids.includes(m.id),
+  );
   function pickClick(event: MouseEvent) {
     if (!selecting) return;
     event.preventDefault();

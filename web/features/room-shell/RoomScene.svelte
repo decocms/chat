@@ -338,8 +338,8 @@
   // Selection mode of "Encaminhar" in this thread: its bar takes the composer's place, as in WhatsApp.
   const forwarding = $derived(
     !!$view?.chat?.actions.forward &&
-      $forwardSelection?.room === $view.chat.room.id &&
-      $forwardSelection.thread === $view.chat.thread,
+      forwardSelection.current?.room === $view.chat.room.id &&
+      forwardSelection.current.thread === $view.chat.thread,
   );
   // The room's call (voice and screen). It lives with this view, so threads, panes and pins keep it on; leaving
   // the room leaves the call (the room's socket closes, and the room takes the person out of the call:
@@ -1452,7 +1452,7 @@
       />{/if}{/snippet}
   {#snippet composer()}{#if $view?.composer}
       {#if forwarding}<ForwardBar
-          count={$forwardSelection?.ids.length ?? 0}
+          count={forwardSelection.current?.ids.length ?? 0}
           vb={$view.composer.vb}
           oncancel={stopForward}
           onforward={() => forwardPicking.set(true)}
