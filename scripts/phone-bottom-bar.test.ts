@@ -18,6 +18,7 @@ import {
   draftText,
   failedFile,
   mapPlaces,
+  topLine,
 } from "../web/features/phone-bar/model";
 import {
   createSheetBack,
@@ -134,6 +135,18 @@ describe("the second line", () => {
       text: "Arquivo não enviado. plan.pdf",
     });
     expect(barLine({ ...line, waiting: true }, t).kind).toBe("waiting");
+  });
+  test("at the top of a conversation: waiting, then done, then where you are; never the draft", () => {
+    const line = { done: true, room: "Produto", normal: "Produto · 1 de 2" };
+    expect(topLine({ ...line, waiting: true }, t).kind).toBe("waiting");
+    expect(topLine({ ...line, waiting: false }, t)).toEqual({
+      kind: "done",
+      text: "Feito · Produto",
+    });
+    expect(topLine({ ...line, waiting: false, done: false }, t)).toEqual({
+      kind: "normal",
+      text: "Produto · 1 de 2",
+    });
   });
   test("a draft is its text, a file, a passage or a recording", () => {
     const empty = { text: " \n", quotes: 0, attachments: [], voice: false };
@@ -410,10 +423,21 @@ describe("the history of what the bar opens", () => {
 });
 
 describe("a dialog of the composer", () => {
-  test("Back closes the dialog, then the composer", () => {
+  test("in a conversation it is alone: Back closes it and stays on the page", () => {
     const { history, layout, left } = phone();
     layout.openLayer("dialog");
+    expect(get(layout.layer)).toBe("dialog");
+    expect(history.at()).toBe(1);
+    history.back();
     expect(get(layout.layer)).toBeNull();
+    expect(left).toEqual([]);
+    // Over the map or its actions there is none.
+    layout.openLayer("map");
+    layout.openLayer("dialog");
+    expect(get(layout.layer)).toBe("map");
+  });
+  test("Back closes the dialog, then the composer", () => {
+    const { history, layout, left } = phone();
     layout.openLayer("compose");
     layout.openLayer("dialog");
     expect(history.at()).toBe(2);

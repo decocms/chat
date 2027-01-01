@@ -8,7 +8,12 @@
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
   import { barStyle } from "../phone-bar/barStyle";
-  import { PILL_CARD, PILL_CLEAR, PILL_FOOT } from "../phone-bar/look";
+  import {
+    PILL_CARD,
+    PILL_CLEAR,
+    PILL_FOOT,
+    PILL_SOLID,
+  } from "../phone-bar/look";
   import { paneFocus } from "./focus";
   import { holdNotice } from "../snackbar/store";
   import type { RoomLayoutProps, RoomLayoutCells } from "./types";
@@ -531,7 +536,11 @@
                     // Around what floats here, the conversation is to touch.
                     "pointer-events-none [&>*]:pointer-events-auto",
                     !phoneBar.writes && PILL_CARD,
-                    composing && [PILL_FOOT, "[:root[data-keyboard]_&]:pb-2"],
+                    (composing || phoneBar.talk) && [
+                      PILL_FOOT,
+                      "[:root[data-keyboard]_&]:pb-2",
+                    ],
+                    phoneBar.talk && PILL_SOLID,
                   ]
                 : tabs
                   ? "" // The bar under it carries the home-bar inset.
@@ -629,7 +638,7 @@
         data-room-tabbar
         class={[
           "pointer-events-none z-30 col-start-2 row-start-6 min-w-0 [:root[data-keyboard]_&]:hidden",
-          composing && "hidden",
+          (composing || phoneBar?.talk) && "hidden",
         ]}
       >
         {#if phoneBar}{@render phoneBar.row()}{:else}{@render props.tabbar?.()}{/if}

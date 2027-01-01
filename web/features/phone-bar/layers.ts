@@ -1,7 +1,8 @@
 import type { RoomLayoutBrowser } from "../room-layout/types";
 
-/** What the phone's bottom bar opens over a room: the map, its actions (over the map), the composer, and a dialog of the
- *  composer (over it: a poll, a time to send). */
+/** What the phone's bottom bar opens over a room: the map, its actions (over the map), the composer over a pane, and a
+ *  dialog of the composer (a poll, a time to send): over that composer, or alone in a conversation, where the field is
+ *  always open and has no entry. */
 export type PhoneLayer = "map" | "actions" | "compose" | "dialog";
 /** What opens over another layer, not in its place. */
 const OVER: Partial<Record<PhoneLayer, PhoneLayer>> = {
@@ -151,7 +152,7 @@ export function createPhoneLayers(options: {
     if (layer() === next) return;
     // The actions open over the map, and a dialog over the composer; anything else takes the place of what is open.
     const under = OVER[next];
-    if (under ? layer() !== under : entry) {
+    if (under ? layer() !== under && !(next === "dialog" && !entry) : entry) {
       if (!under) closeTo(0, () => open(next));
       return;
     }

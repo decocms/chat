@@ -11054,3 +11054,19 @@ an image somewhere else.
 - Risk: medium. Tested with a simulated visual viewport, not with a phone's real keyboard.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-01 · feat/phone-conversation-field · A conversation on a phone has its names at the top and an open field
+
+- Agent: claude-opus-5-6
+- Context: The owner accepted this design for the thread, for the people of the flag `phone_bar` only. In a conversation the bar and its pencil go away: one row at the top has Voltar, the name and the search, and the message field is always at the foot. It replaces the part of "The phone's message box closes with no button" about a conversation; over a pane that part is as before.
+- Decision:
+  - The field of a conversation has no history entry. The system's Back leaves the conversation, also with the keyboard open in a browser that gives the page that Back.
+  - The ways that closed the field only take its focus now. They keep the same rules for what is not clear.
+  - The threads list and the panes keep the search in the map. The design took it out everywhere because it expected a search field in the list, and a phone's list has none.
+  - During the search the pane's bar stays at the foot, so there are two ways back: ← beside the field and Voltar in the bar.
+  - An answer with a tap (a permission, a question) does not put the focus in the field of a conversation. The keyboard would cover what you just answered.
+  - A scroll position that the browser changed because the chat got shorter is not a person who scrolled up. The chat viewport compares the distance to the end with the height that the chat had. This is for everyone, not only for the flag.
+- Other options: The bar changes into the field (the version before). Tabs in the room's chat and in the list (they come in another pull request).
+- Risk: medium. Tested with a simulated keyboard, not with a phone's real one.
+- Undo: Revert the pull request.
+- Status: open

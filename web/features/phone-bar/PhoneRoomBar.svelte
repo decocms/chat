@@ -3,26 +3,20 @@
   import { readable } from "svelte/store";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import { recordSettingsUsage } from "../account/api";
-  import { localTimes } from "../chat/time";
   import type { ComposerProps } from "../composer/types";
-  import { docDecisionsOpen } from "../documents/decisionsInDoc";
-  import { paneLabel } from "../documents/paneIcons";
   import type { DocumentPane } from "../documents/types";
   import type { RoomLayoutController } from "../room-layout/types";
-  import { isGroupBook } from "../room-scope/groupBook";
-  import { dmPeer } from "../room-scope/model";
-  import { roomSubtitle } from "../room-shell/phoneSubtitle";
   import type { SidePanelItem } from "../room-shell/sidePanel";
-  import { threadTitle } from "../room-sidebar/model";
   import type { ThreadHeaderProps } from "../room-sidebar/types";
-  import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
   import { BAR_GUARD_MS, barLine, draftText, failedFile } from "./model";
   import PhoneBarRow from "./PhoneBarRow.svelte";
+  import { PhonePlace } from "./place.svelte";
   import PhoneRoomMap from "./PhoneRoomMap.svelte";
   /**
-   * The phone's one bar in a room (docs/design.md, "The phone's bottom bar"): Back, where you are (a tap opens the map),
-   * and the pencil. It takes the place of the room's top bar and of its foot bar, for the people who have the flag
-   * (src/flags.ts `phoneBarOn`). It floats over the conversation (look.ts): the composer opens in its place.
+   * The phone's bar at the foot of a room's list and of its panes (docs/design.md, "The phone's bottom bar"): Back, where
+   * you are (a tap opens the map), and the pencil. It takes the place of the room's top bar and of its foot bar, for the
+   * people who have the flag (src/flags.ts `phoneBarOn`). Over a pane the composer opens in its place. A conversation
+   * has its field there, and its names and Back are at the top (PhoneRoomTop). The map of both is here.
    */
   let {
     presentation,
@@ -71,74 +65,29 @@
     ComponentProps<typeof PhoneRoomMap>,
     "onstartcall" | "onstartcallplain"
   > = $props();
-  const services = untrack(() => presentation.services),
-    geometry = untrack(() => layout.state),
-    layer = untrack(() => layout.layer);
-  const en = $derived(services.language === "en");
-  const t = (text: string, vars?: Record<string, string | number>) =>
-    services.t(text, vars);
-  const room = $derived(header.room);
-  const group = $derived(!room.book.dm && isGroupBook(room.book));
-  const conversation = $derived(!!room.book.dm || group);
-  const peer = $derived(dmPeer(room));
-  /** What is on screen: the threads list, a pane, or the conversation. */
-  const here = $derived(
-    $geometry.sheet === "side"
-      ? ("threads" as const)
-      : $geometry.sheet === "doc"
-        ? $geometry.pane === "doc" && $docDecisionsOpen
-          ? ("decisions" as const)
-          : $geometry.pane
-        : ("chat" as const),
-  );
-  const epic = $derived(room.epics.find((item) => item.id === header.thread));
-  const roomTitle = $derived(solo ? CHANNEL_NAME : (room.book.title ?? ""));
-  const threadName = $derived(
-    (!conversation &&
-      (epic
-        ? localTimes(header.owner.drawn(epic).title)
-        : threadTitle(room, header.thread))) ||
-      null,
-  );
-  const place = $derived(threadName ?? roomTitle);
-  const title = $derived(
-    here === "chat"
-      ? place
-      : here === "threads"
-        ? "Threads"
-        : (panes.find((item) => item.pane === here)?.label ??
-          paneLabel(here, en)),
-  );
-  const subtitle = $derived(
-    room.book.dm
-      ? peer && room.online.includes(peer)
-        ? t("online")
-        : ""
-      : solo
-        ? t("Seu Inbox · resumo só seu")
-        : isChatChannelId(room.id)
-          ? ""
-          : roomSubtitle(room, agentsOnline, t),
-  );
-  const normal = $derived(
-    here === "threads"
-      ? roomTitle
-      : here !== "chat"
-        ? place
-        : threadName === null
-          ? subtitle
-          : [
-              roomTitle,
-              epic?.tasks.length
-                ? t("{done} de {total} tarefas", {
-                    done: epic.tasks.filter((task) => task.done).length,
-                    total: epic.tasks.length,
-                  })
-                : "",
-            ]
-              .filter(Boolean)
-              .join(" · "),
-  );
+  const layer = untrack(() => layout.layer);
+  const at = new PhonePlace({
+    get presentation() {
+      return presentation;
+    },
+    get header() {
+      return header;
+    },
+    get layout() {
+      return layout;
+    },
+    get panes() {
+      return panes;
+    },
+    get solo() {
+      return solo;
+    },
+    get agentsOnline() {
+      return agentsOnline;
+    },
+  });
+  const t = at.t;
+  const here = $derived(at.here);
 
   // What waits for you and what you left unsent, in the thread that the composer writes to.
   const draft = $derived(
@@ -166,7 +115,7 @@
         waiting: waits && here !== "threads",
         failed: $draft ? failedFile($draft.attachments, t) : null,
         draft: unsent,
-        normal,
+        normal: at.normal,
       },
       t,
     ),
@@ -266,28 +215,28 @@
   }}
 />
 
-<PhoneBarRow
-  bind:root
-  {t}
-  {title}
-  {line}
-  place={here}
-  onback={goBack}
-  onplace={openMap}
-  pencil={write
-    ? {
-        label:
-          here === "threads"
-            ? t("Nova thread")
-            : unsent !== null
-              ? t("Continuar o rascunho")
-              : t("Escrever mensagem"),
-        draft: unsent !== null,
-      }
-    : null}
-  onwrite={pencil}
-  {returns}
-/>
+{#if here !== "chat"}<PhoneBarRow
+    bind:root
+    {t}
+    title={at.title}
+    {line}
+    place={here}
+    onback={goBack}
+    onplace={openMap}
+    pencil={write
+      ? {
+          label:
+            here === "threads"
+              ? t("Nova thread")
+              : unsent !== null
+                ? t("Continuar o rascunho")
+                : t("Escrever mensagem"),
+          draft: unsent !== null,
+        }
+      : null}
+    onwrite={pencil}
+    {returns}
+  />{/if}
 <PhoneRoomMap
   {presentation}
   {header}
@@ -297,9 +246,10 @@
   {panes}
   {here}
   {solo}
-  {roomTitle}
-  {threadName}
-  {subtitle}
+  roomTitle={at.roomTitle}
+  threadName={at.threadName}
+  tasks={at.tasks}
+  subtitle={at.subtitle}
   {onPane}
   {onagents}
   {onstartcall}

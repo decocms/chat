@@ -44,6 +44,8 @@ export type ComposerRoom = Readonly<{
 export type ComposerRest = {
   /** At rest: the field and its controls are not on screen. */
   on: boolean;
+  /** The field of a conversation: it is always there, so nothing closes it, and it has no motion of its own. */
+  docked?: boolean;
   /** Something asks for the field (a reply, a prompt, a file): the composer opens. */
   wake(): void;
   /** Back to the bar (the button that only a screen reader and a keyboard find). The draft stays. */

@@ -1,6 +1,7 @@
 /**
- * The ways back from the open composer to the phone's bar, with no button on the screen: the keyboard closes, a tap on
- * the conversation, a pull down on the field. (The system's Back is layers.ts; Escape is PhoneRoomBar.)
+ * The ways out of the phone's composer, with no button on the screen: the keyboard closes, a tap on the conversation, a
+ * pull down on the field. Over a pane they go back to the bar (the system's Back is layers.ts; Escape is PhoneRoomBar).
+ * In a conversation the field stays, and only its keyboard goes (`leaveField`).
  *
  * All of them may miss a close, and then the field stays and another way works. None may take a field that you still
  * use, so what is not clear leaves it open.
@@ -222,4 +223,32 @@ export function closeField({
     follow = null;
   }
   return end;
+}
+
+/** The field of a conversation, always on screen: the same ways only take its focus, and with it the keyboard. */
+export function leaveField({
+  composer,
+  chat,
+}: {
+  composer: HTMLElement;
+  chat: HTMLElement;
+}) {
+  const doc = composer.ownerDocument;
+  let end: (() => void) | undefined;
+  const watch = () => {
+    end?.();
+    const field = doc.activeElement;
+    end =
+      field instanceof HTMLTextAreaElement && composer.contains(field)
+        ? closeField({ composer, chat, close: () => field.blur() })
+        : undefined;
+  };
+  watch();
+  composer.addEventListener("focusin", watch);
+  composer.addEventListener("focusout", watch);
+  return () => {
+    composer.removeEventListener("focusin", watch);
+    composer.removeEventListener("focusout", watch);
+    end?.();
+  };
 }

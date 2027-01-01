@@ -23,7 +23,7 @@ const PILL_BAR = `h-15 items-center gap-1 px-1.5 font-sans select-none ${PILL} $
 /** From one page to the next the pages slide, and the bar stays and changes its content (navigation/slide.ts). While the
  *  picture of a room slides in, the bar is the one in the picture. Under the home's open sheet it goes with its page, or
  *  it would be drawn over the sheet. */
-const PILL_STAYS =
+export const PILL_STAYS =
   "[:root:not(:has([data-page-preview],[data-new-message-sheet]))_&]:[view-transition-name:phone-bar] [[data-page-preview]_&]:[view-transition-name:phone-bar]";
 
 export const PILL_ROOM = `pointer-events-auto flex ${PILL_BAR} ${PILL_STAYS}`;
@@ -64,3 +64,19 @@ export const PILL_CLEAR = "pb-(--phone-bar) scroll-pb-(--phone-bar)";
 /** What takes the composer's place for good (an archived room, a forward, "Ligue seu agent"): a card over the bar. */
 export const PILL_CARD =
   "[&>:not([data-composer],[aria-hidden])]:mx-auto [&>:not([data-composer],[aria-hidden])]:mt-1 [&>:not([data-composer],[aria-hidden])]:mb-0 [&>:not([data-composer],[aria-hidden])]:w-[min(30rem,calc(100%-2rem))] [&>:not([data-composer],[aria-hidden])]:rounded-3xl [&>:not([data-composer],[aria-hidden])]:border-0 [&>:not([data-composer],[aria-hidden])]:bg-background [&>:not([data-composer],[aria-hidden])]:shadow-[var(--vb-glass-shadow),var(--vb-shadow-lg)]";
+
+/** The row at the top of a conversation: 52px, and a soft end for what scrolls under it. In landscape the keyboard leaves
+ *  too little height for it. */
+export const TOP_ROW =
+  "relative flex min-h-13 min-w-0 items-center gap-1 bg-background py-1 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] font-sans select-none after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-linear-to-b after:from-background after:to-transparent [@media(max-height:27.5rem)]:[:root[data-keyboard]_&]:hidden";
+/** Its round buttons. With very large text they stay narrow, so that the name has room. */
+export const TOP_ROUND =
+  "size-[min(2.75rem,14vw)] shrink-0 rounded-full text-foreground";
+
+/** Under the field of a conversation the page is solid, from the middle of the field to the screen's end: no piece of a
+ *  message shows there. */
+export const PILL_SOLID =
+  "relative isolate before:pointer-events-none before:absolute before:inset-x-0 before:bottom-0 before:-z-10 before:h-[calc(max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))+1.875rem)] before:bg-background";
+/** One line in the field's place: who can write here, or that it is to receive only. */
+export const PILL_LINE =
+  "m-0 flex min-h-15 items-center justify-center px-4 py-2 text-center text-sm text-muted-foreground";

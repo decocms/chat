@@ -31,6 +31,7 @@
   import { dmPeer, roomAvatarVersion } from "../room-scope/model";
   import { launcherTint, type SidePanelItem } from "../room-shell/sidePanel";
   import EpicStatusChoices from "../room-sidebar/EpicStatusChoices.svelte";
+  import { epicStatus, epicStatusLook } from "../room-sidebar/model";
   import {
     canRenameThread,
     copyThreadLink,
@@ -49,8 +50,9 @@
 
   /**
    * The map of a room, from the phone's bottom bar: only places to go, with the one you are in marked. What you do to the
-   * thread or the room (its status, link, name, calls, deleting it) is one level in, behind ⋯. Each level is a layer of
-   * the room's history (layers.ts), so the system's Back closes it.
+   * thread or the room (its status, link, name, calls, deleting it) is one level in, behind ⋯; over an open thread, behind
+   * the thread's own row, which comes first. Each level is a layer of the room's history (layers.ts), so the system's Back
+   * closes it. The search is here only over a list or a pane: a conversation has it at the top.
    */
   let {
     presentation,
@@ -63,6 +65,7 @@
     solo,
     roomTitle,
     threadName,
+    tasks,
     subtitle,
     onPane,
     onagents,
@@ -80,6 +83,8 @@
     roomTitle: string;
     /** The open thread's title; null in the room's own conversation. */
     threadName: string | null;
+    /** How many of its tasks are done. */
+    tasks: string;
     subtitle: string;
     onPane(pane: DocumentPane): void;
     /** Your agents in this room. */
@@ -131,6 +136,17 @@
   const epic = $derived(room.epics.find((item) => item.id === header.thread));
   const renamable = $derived(!!epic && canRenameThread(room, header.thread));
   const killable = $derived(!!epic && canKillThread(epic, room.me));
+  /** Over the open thread itself, its row goes to what you do to it. */
+  const inThread = $derived(here === "chat" && threadName !== null);
+  const threadLine = $derived(
+    [epic ? t(epicStatusLook(epicStatus(epic)).label) : "", tasks]
+      .filter(Boolean)
+      .join(" · "),
+  );
+  function openActions() {
+    recordSettingsUsage({ section: "phone_bar", kind: "actions" });
+    layout.openLayer("actions");
+  }
 
   // A second tap of the finger that opened a level is not a press on what came up under it.
   let quietUntil = 0;
@@ -264,6 +280,33 @@
   >
     <div class="contents" onclickcapture={guard}>
       {#if level === "map"}
+        {#if inThread}<div class="flex flex-col gap-1.5">
+            {@render label(t("Esta thread"))}<Button
+              variant="ghost"
+              data-phone-map-place="thread"
+              data-phone-map-more
+              aria-label={[threadName, threadLine, t("Ações da thread")]
+                .filter(Boolean)
+                .join(". ")}
+              class="h-auto min-h-14 w-full justify-start gap-3 rounded-xl bg-muted px-3 py-2 text-left whitespace-normal"
+              onclick={openActions}
+              ><Icon
+                icon="message-circle-01"
+                size={20}
+                class="size-5 text-muted-foreground"
+              /><span class="flex min-w-0 flex-1 flex-col"
+                ><span class="line-clamp-2 break-words">{threadName}</span
+                >{#if threadLine}<span
+                    class="truncate text-xs leading-4 font-normal text-muted-foreground"
+                    >{threadLine}</span
+                  >{/if}</span
+              ><Icon
+                icon="chevron-right"
+                size={20}
+                class="size-5 shrink-0 text-muted-foreground"
+              /></Button
+            >
+          </div>{/if}
         <div class="flex min-w-0 items-center gap-3">
           {#if group}<Avatar
               subject={{ kind: "group", people: faces, label: roomTitle }}
@@ -305,23 +348,22 @@
                 {subtitle}
               </p>{/if}
           </div>
-          <IconButton
-            label={t(epic ? "Ações da thread" : "Ações da sala")}
-            size="icon"
-            data-phone-map-more
-            class="size-11 shrink-0 rounded-full"
-            onclick={() => {
-              recordSettingsUsage({ section: "phone_bar", kind: "actions" });
-              layout.openLayer("actions");
-            }}><Icon icon="dots-horizontal" size={20} /></IconButton
-          >
+          {#if !inThread}<IconButton
+              label={t(epic ? "Ações da thread" : "Ações da sala")}
+              size="icon"
+              data-phone-map-more
+              class="size-11 shrink-0 rounded-full"
+              onclick={openActions}
+              ><Icon icon="dots-horizontal" size={20} /></IconButton
+            >{/if}
         </div>
-        {#if threadName !== null}<div class="flex flex-col gap-1.5">
+        {#if threadName !== null && !inThread}<div
+            class="flex flex-col gap-1.5"
+          >
             {@render label(t("Esta thread"))}<Button
               variant="ghost"
               data-phone-map-place="thread"
-              aria-current={here === "chat" ? "page" : undefined}
-              class="h-auto min-h-12 w-full justify-start gap-3 rounded-xl bg-muted px-3 py-2 text-left whitespace-normal aria-[current=page]:bg-accent"
+              class="h-auto min-h-12 w-full justify-start gap-3 rounded-xl bg-muted px-3 py-2 text-left whitespace-normal"
               onclick={go(() => {
                 if (layout.read().sheet) layout.closeSheet();
               })}
@@ -331,11 +373,11 @@
                 class="size-5 text-muted-foreground"
               /><span class="line-clamp-2 min-w-0 flex-1 break-words"
                 >{threadName}</span
-              >{#if here === "chat"}{@render mark()}{/if}</Button
+              ></Button
             >
           </div>{/if}
         <div class="flex flex-col gap-2">
-          {#if threadName !== null}{@render label(
+          {#if threadName !== null && !inThread}{@render label(
               solo ? CHANNEL_NAME : t("Nesta sala"),
             )}{/if}
           <div
@@ -462,18 +504,18 @@
               )}{/each}
           </div>
         </div>
-        <Button
-          variant="ghost"
-          data-phone-map-search
-          class="h-12 w-full justify-start gap-3 rounded-full bg-muted px-4 text-base font-normal text-muted-foreground"
-          onclick={go(() => {
-            recordSettingsUsage({ section: "phone_bar", kind: "search" });
-            if (here !== "search") onPane("search");
-          })}
-          ><Icon icon="search-md" size={20} class="size-5" /><span
-            class="min-w-0 truncate">{searchPlaceholder(room.book, t)}</span
-          ></Button
-        >
+        {#if here !== "chat"}<Button
+            variant="ghost"
+            data-phone-map-search
+            class="h-12 w-full justify-start gap-3 rounded-full bg-muted px-4 text-base font-normal text-muted-foreground"
+            onclick={go(() => {
+              recordSettingsUsage({ section: "phone_bar", kind: "search" });
+              if (here !== "search") onPane("search");
+            })}
+            ><Icon icon="search-md" size={20} class="size-5" /><span
+              class="min-w-0 truncate">{searchPlaceholder(room.book, t)}</span
+            ></Button
+          >{/if}
       {:else}
         <div class="flex min-w-0 items-center gap-2">
           <IconButton

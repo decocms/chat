@@ -9,9 +9,23 @@ type T = (text: string, vars?: Record<string, string | number>) => string;
 /** The bar's second line says one thing: what waits for you here, else what you left unsent (and why, when a file of it
  *  did not go), else where you are. */
 export type BarLine = {
-  kind: "waiting" | "failed" | "draft" | "normal";
+  kind: "waiting" | "failed" | "draft" | "done" | "normal";
   text: string;
 };
+/** The same line at the top of a conversation. Its field is on screen with what you left unsent, so the line does not say
+ *  that; it says that the thread is done. */
+export function topLine(
+  input: { waiting: boolean; done: boolean; room: string; normal: string },
+  t: T,
+): BarLine {
+  if (input.waiting) return { kind: "waiting", text: t("Esperando você") };
+  if (input.done)
+    return {
+      kind: "done",
+      text: [t("Feito"), input.room].filter(Boolean).join(" · "),
+    };
+  return { kind: "normal", text: input.normal };
+}
 export function barLine(
   input: {
     waiting: boolean;

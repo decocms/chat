@@ -570,7 +570,7 @@
   hidden={(bare && !searching) || undefined}
   class={[
     // With the phone's bottom bar, the search is the only thing up here: its field, over the results.
-    bare && (searching ? "px-4 pt-3 pb-1" : "hidden!"),
+    bare && (searching ? "min-h-13 px-3 py-1" : "hidden!"),
     HEADER_CONTAINER,
     "flex min-w-0 flex-1 flex-wrap items-center gap-1 font-sans text-sm text-foreground md:flex-nowrap",
   ]}
@@ -589,12 +589,7 @@
           tooltipSide="bottom"
           data-phone-back
           size="icon"
-          class={[
-            HEADER_PHONE_ICON,
-            HEADER_PHONE_TOUCH,
-            "md:hidden",
-            bare && "hidden",
-          ]
+          class={[HEADER_PHONE_ICON, HEADER_PHONE_TOUCH, "md:hidden"]
             .filter(Boolean)
             .join(" ")}
           onclick={(event) => {
@@ -629,7 +624,9 @@
       vb={header.vb}
       focus
       phone
-      class="h-11 min-w-0 flex-1 pl-3 md:hidden"
+      class={["h-11 min-w-0 flex-1 pl-3 md:hidden", bare && "rounded-full"]
+        .filter(Boolean)
+        .join(" ")}
     />{/if}
   <!-- Only the place you are in: a tap on the title opens nothing (Gimenes, df22340d msg 3135). The room's threads are
        the Threads button on the right (the room's main) and ← (a thread). In a thread the room's icon opens the room on its

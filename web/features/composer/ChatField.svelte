@@ -5,7 +5,12 @@
   import { mentionLinks } from "../../../shared/inline/mention";
   import type { Snippet } from "svelte";
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { COMPOSER_BOX, COMPOSER_ROW } from "./shape";
+  import {
+    COMPOSER_BOX,
+    COMPOSER_PILL_CONTROL,
+    COMPOSER_PILL_ROW,
+    COMPOSER_ROW,
+  } from "./shape";
   import type { HTMLTextareaAttributes } from "svelte/elements";
   import Textarea from "../../lib/studio/Textarea.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -150,7 +155,8 @@
     above?: Snippet;
     /** There is something to send: the send button shows (on phones it takes the mic's place). Defaults to text in the field. */
     ready?: boolean;
-    /** The phone home's docked ask (HomePanel): 40px controls with 22px glyphs, a 48px row, and no empty mic
+    /** The phone's field: 40px controls with 22px glyphs. In the phone's pill (`settles`) its row is 60px. The home's
+     *  docked ask (HomePanel) has a 48px row, and no empty mic
      *  slot when this browser cannot dictate. */
     dock?: boolean;
     /** Whose recent emojis the emoji picker shows first. */
@@ -805,7 +811,9 @@
   const SLOT =
     "transition-[opacity,scale,visibility] duration-150 ease-[var(--vb-ease-out-cubic)]";
   const GLYPH = $derived(dock ? 22 : 16);
-  const CONTROL = $derived(dock ? "size-10" : "");
+  const CONTROL = $derived(
+    dock ? (settles ? COMPOSER_PILL_CONTROL : "size-10") : "",
+  );
 </script>
 
 <!-- One filled field (#3692): the + on the left, emoji and the mic on the right, the reply and the
@@ -835,7 +843,11 @@
       "relative flex items-end gap-0.5",
       voiceOn && "[&>:not([data-voice-bar])]:invisible",
       resting && "hidden",
-      dock ? "min-h-12 px-1 py-1" : COMPOSER_ROW,
+      dock
+        ? settles
+          ? COMPOSER_PILL_ROW
+          : "min-h-12 px-1 py-1"
+        : COMPOSER_ROW,
     ]}
   >
     {#if dictating}<IconButton

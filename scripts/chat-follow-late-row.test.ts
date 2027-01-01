@@ -11,16 +11,15 @@ import { createChatPresentation } from "../web/features/chat-viewport/presentati
 // observer does not follow a growth under the pointer (Gui #5740), so with the mouse on the chat it stayed there.
 const CLIENT = 864;
 
-function setup() {
-  let height = 2100,
-    top = 0,
+function setup({ height = 2100, client = CLIENT } = {}) {
+  let top = 0,
     scroll = () => {},
     growth = () => {};
   const surface: ChatSurface = {
     connected: () => true,
-    metrics: () => ({ top, height, client: CLIENT }),
+    metrics: () => ({ top, height, client }),
     top(value) {
-      top = Math.max(0, Math.min(value, height - CLIENT));
+      top = Math.max(0, Math.min(value, height - client));
     },
     message: () => null,
     listen(onscroll, ongrowth) {
@@ -53,7 +52,13 @@ function setup() {
   const presentation = createChatPresentation(viewport);
   return {
     viewport,
-    gap: () => height - top - CLIENT,
+    gap: () => height - top - client,
+    /** The sizes and the top that the browser leaves, its scroll event, then the resize observer. */
+    keyboard(now: { height: number; client: number; top: number }) {
+      ({ height, client, top } = now);
+      scroll();
+      growth();
+    },
     scrollTo(value: number) {
       surface.top(value);
       scroll();
@@ -84,4 +89,24 @@ test("a stay render does not move a reader who scrolled up", () => {
   const before = chat.gap();
   chat.renderTaller(28);
   expect(chat.gap()).toBe(before + 28);
+});
+
+// A phone's keyboard (the trial "the field keeps its conversation", dark at 360px): the chat got shorter and its content
+// taller at once, and the browser moved the top 8px before the scroll event. It read that as a person who scrolled up.
+test("a chat that gets shorter at its end follows it, when the browser moves its top first", () => {
+  const phone = setup({ height: 861, client: 740 });
+  phone.scrollTo(2100);
+  expect(phone.gap()).toBe(0);
+  phone.keyboard({ height: 873, client: 420, top: 113 });
+  expect(phone.viewport.pinned()).toBe(true);
+  expect(phone.gap()).toBe(0);
+});
+
+test("the keyboard does not move a reader who scrolled up", () => {
+  const phone = setup({ height: 2100, client: 740 });
+  phone.scrollTo(2100);
+  phone.scrollTo(400);
+  phone.keyboard({ height: 2100, client: 420, top: 390 });
+  expect(phone.viewport.pinned()).toBe(false);
+  expect(phone.gap()).toBe(2100 - 390 - 420);
 });
