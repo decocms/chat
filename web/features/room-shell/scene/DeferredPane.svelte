@@ -12,8 +12,8 @@
     /** Draws the view. */
     children: Snippet<[T]>;
   } = $props();
-  const state = untrack(() => props.view.state);
-  const loaded = $derived($state);
+  const code = untrack(() => props.view.state);
+  const loaded = $derived($code);
   const retry = () => void props.view.retry();
 </script>
 
