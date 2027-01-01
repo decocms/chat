@@ -58,7 +58,7 @@ const me = (await (await fetch(`${base}/api/me`)).json()) as {
 };
 assert.equal(me.flags?.phone_bar, true, "the flag is on for DEV_EMAIL");
 const seed = await seedPhoneBar(base, me.email);
-const { room, thread, other, group, dm, archived } = seed;
+const { room, thread, long, other, group, dm, archived } = seed;
 const channel = `ch${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
 if (state) {
   const now = Date.now();
@@ -76,15 +76,68 @@ const browser = await chromium.launch({
     "--use-fake-ui-for-media-stream",
   ],
 });
+/** The bar floats over the room: what of the room is under it, where it must be over it. Empty: nothing. */
+const under = (page: Page) =>
+  page.evaluate(() => {
+    const shown = (selector: string) =>
+      [...document.querySelectorAll<HTMLElement>(selector)].filter((node) =>
+        // A closed pane keeps its place and is `visibility: hidden`.
+        node.checkVisibility({ visibilityProperty: true }),
+      );
+    const bar = shown("[data-phone-room-bar]")[0];
+    if (!bar) return ["no bar"];
+    const foot = bar.getBoundingClientRect(),
+      found: string[] = [];
+    if (foot.left < 0 || foot.right > innerWidth || foot.bottom > innerHeight)
+      found.push("the bar is out of the screen");
+    for (const selector of [
+      "[data-chat-latest]",
+      "[data-chat-mention-next]",
+      "[data-typing-indicator]",
+      "[data-composer-slot]",
+      "[data-archived-composer]",
+      "[data-receive-only]",
+      "[data-forward-bar] [role=toolbar]",
+      "[data-room-document]",
+    ])
+      for (const node of shown(selector)) {
+        const box = node.getBoundingClientRect();
+        if (box.height && box.bottom > foot.top + 0.5)
+          found.push(`${selector} ends ${box.bottom - foot.top}px under it`);
+      }
+    // At the end of the conversation the last message is all over the bar and over the card on it.
+    const chat = shown("[data-room-chat]")[0];
+    if (chat && !chat.inert) {
+      if (chat.getBoundingClientRect().bottom < innerHeight - 1)
+        found.push("the conversation does not go on behind the bar");
+      const card = document.querySelector("[data-room-composer]")!,
+        top = Math.min(foot.top, card.getBoundingClientRect().top),
+        last = [...chat.querySelectorAll("[data-chat-message]")].at(-1);
+      if (chat.scrollHeight - chat.scrollTop - chat.clientHeight < 2 && last) {
+        const end = last.getBoundingClientRect().bottom;
+        if (end > top + 0.5)
+          found.push(`the last message ends ${end - top}px under it`);
+      }
+    }
+    return found;
+  });
 const broken: string[] = [],
   pictures: string[] = [];
 
 async function phone(
   email: string,
-  look: { width: number; scheme: "light" | "dark"; lang?: "pt" | "en" },
+  look: {
+    width: number;
+    height?: number;
+    scheme: "light" | "dark";
+    lang?: "pt" | "en";
+  },
 ) {
   const context = await browser.newContext({
-    viewport: { width: look.width, height: look.width === 360 ? 740 : 844 },
+    viewport: {
+      width: look.width,
+      height: look.height ?? (look.width === 360 ? 740 : 844),
+    },
     locale: "pt-BR",
     colorScheme: look.scheme,
     deviceScaleFactor: 2,
@@ -176,6 +229,8 @@ async function run(width: number, scheme: "light" | "dark") {
         .filter((box) => box.w < 44 || box.h < 44),
     );
     assert.deepEqual(small, [], `${id}: under 44 px`);
+    if (await bar.isVisible())
+      assert.deepEqual(await under(page), [], `${id}: covered by the bar`);
     const file = `${id}-${tag}.png`;
     await page.screenshot({ path: `${output}/${file}` });
     pictures.push(file);
@@ -237,6 +292,79 @@ async function run(width: number, scheme: "light" | "dark") {
       [],
       "an old bar flashed",
     );
+  });
+
+  await trial("the bar floats and does not move", async () => {
+    // Where the bar is at each frame of a load: the room that still loads has it in the same place.
+    await page.addInitScript(() => {
+      const places = new Set<string>();
+      Reflect.set(window, "barPlaces", places);
+      const look = () => {
+        for (const node of document.querySelectorAll<HTMLElement>(
+          "[data-phone-room-bar]",
+        ))
+          if (node.checkVisibility()) {
+            const { x, y, width, height } = node.getBoundingClientRect();
+            places.add([x, y, width, height].map(Math.round).join(" "));
+          }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await open(`/b/${room}?t=${thread}`);
+    await page.waitForTimeout(1000);
+    const box = (await bar.boundingBox())!,
+      screen = page.viewportSize()!;
+    assert.deepEqual(
+      [box.x, screen.width - box.x - box.width, box.height],
+      [16, 16, 60],
+      "the sides and the height",
+    );
+    assert.equal(screen.height - box.y - box.height, 12, "the foot");
+    assert.equal(
+      await page.evaluate(
+        () => (Reflect.get(window, "barPlaces") as Set<string>).size,
+      ),
+      1,
+      "the bar moved while the room loaded",
+    );
+    // Open, the composer is in the same place, with the same size.
+    await press(pencil);
+    await composing();
+    assert.deepEqual(await composer.boundingBox(), box, "the composer's place");
+    await page.goBack();
+    await resting();
+    // Away from the end: ↓ is over the bar, it takes the tap, and the end is all in view again.
+    await open(`/b/${room}?t=${long}`);
+    for (let i = 0; i < 24; i++)
+      await seed.say(
+        room,
+        `Linha ${i + 1} da lista ${tag}, com um pouco mais de texto para ocupar outra linha.`,
+        i % 2 ? seed.bia : seed.caio,
+        long,
+      );
+    const chat = page.locator("[data-room-chat]");
+    await expect(chat).toContainText(`Linha 24 da lista ${tag}`);
+    const end = () =>
+      chat.evaluate((node) =>
+        Math.round(node.scrollHeight - node.scrollTop - node.clientHeight),
+      );
+    // The new rows open for 360 ms.
+    await expect(page.locator("[data-chat-arrive]")).toHaveCount(0);
+    await expect.poll(end).toBe(0);
+    await expect.poll(() => under(page)).toEqual([]);
+    // The older rows come as you scroll up, and ↓ comes when the end is more than one screen away.
+    const latest = page.locator("[data-chat-latest]");
+    await expect
+      .poll(async () => {
+        await chat.evaluate((node) => (node.scrollTop = 0));
+        return latest.isVisible();
+      })
+      .toBe(true);
+    await shot("21-away");
+    await latest.tap();
+    await expect.poll(end).toBe(0);
+    await shot("22-end");
   });
 
   await trial("Inbox, thread, back", async () => {
@@ -904,6 +1032,64 @@ async function run(width: number, scheme: "light" | "dark") {
   await context.close();
 }
 
+/** The narrowest phone, a phone on its side, and the largest text of the browser. */
+async function sizes() {
+  for (const [id, width, height, text] of [
+    ["320", 320, 568, 16],
+    ["landscape", 667, 375, 16],
+    ["large-text", 390, 844, 24],
+  ] as const) {
+    const { context, page } = await phone(me.email, {
+      width,
+      height,
+      scheme: "light",
+    });
+    try {
+      if (text !== 16)
+        await page.addInitScript((size) => {
+          new MutationObserver((_, watch) => {
+            if (!document.documentElement) return;
+            document.documentElement.style.fontSize = `${size}px`;
+            watch.disconnect();
+          }).observe(document, { childList: true });
+        }, text);
+      await page.goto(`${base}/b/${room}?t=${thread}`);
+      const title = page.locator("[data-phone-bar-title]:visible");
+      await expect(title).toHaveText("Lançamento de janeiro");
+      await page.waitForTimeout(1500);
+      await page.screenshot({ path: `${output}/23-${id}.png` });
+      pictures.push(`23-${id}.png`);
+      assert.deepEqual(await under(page), [], id);
+      const wide = await page.evaluate(
+        () => document.documentElement.scrollWidth - innerWidth,
+      );
+      assert(wide <= 0, `${id}: ${wide}px wider than the screen`);
+      assert(
+        (await title.boundingBox())!.width > 90,
+        `${id}: no room for the name`,
+      );
+      await page.waitForTimeout(700);
+      await page.locator("[data-phone-bar-write]:visible").tap();
+      const open = page.locator("[data-room-composer] [data-composer]");
+      await expect(open.locator("textarea").first()).toBeFocused();
+      const box = (await open.boundingBox())!;
+      assert(
+        box.x >= 0 &&
+          box.x + box.width <= width &&
+          box.y + box.height <= height,
+        `${id}: the composer is out of the screen`,
+      );
+      await page.screenshot({ path: `${output}/24-${id}-writing.png` });
+      pictures.push(`24-${id}-writing.png`);
+    } catch (error) {
+      broken.push(
+        `size ${id}: ${String(error).split("\n").slice(0, 8).join(" ")}`,
+      );
+    }
+    await context.close();
+  }
+}
+
 /** The same room for a person without the flag: today's bars, and nothing of this one in the page. */
 async function off() {
   const { context, page } = await phone(seed.bia, {
@@ -952,6 +1138,14 @@ async function off() {
         "[data-phone-room-bar], [data-phone-map], [data-composer-rest], [data-composer-close]",
       ),
     ).toHaveCount(0);
+    // Nothing floats: the room keeps no place for a bar, and the chat ends over the composer.
+    await expect(page.locator('[style*="--phone-bar"]')).toHaveCount(0);
+    assert.equal(
+      await page
+        .locator("[data-room-chat]")
+        .evaluate((node) => getComputedStyle(node).paddingBottom),
+      "0px",
+    );
     assert.deepEqual(
       await page.evaluate(() => Reflect.get(window, "seenBars")),
       [],
@@ -984,6 +1178,7 @@ async function off() {
 
 try {
   await off();
+  await sizes();
   for (const [width, scheme] of [
     [390, "light"],
     [360, "dark"],
