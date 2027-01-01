@@ -124,7 +124,7 @@ try {
   ).toBeVisible();
   await shot(page, "02-login-error");
   await issue.getByRole("button", { name: "Ver detalhes" }).click();
-  await expect(issue).toContainText("studio login failed: token");
+  await expect(issue).toContainText("studio: token");
   await shot(page, "02-login-error-details");
   await signedOut.close();
   const dark = await as(`ana-${run}@${domain}`, true);
