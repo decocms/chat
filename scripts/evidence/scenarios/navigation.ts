@@ -6,6 +6,7 @@ import { scenario, see } from "./tools";
 
 const escape = (t: Driver) => t.page.keyboard.press("Escape");
 /** A room or a folder on a computer's rail. */
+// The rail draws only the rooms with something new, an agent or a star: Site novo and Loja virtual here.
 const tile = (t: Driver, id: string) =>
   see(t, `[data-rail-item="${id}"], [data-rail-member="${id}"]`);
 const settle = (t: Driver, ms = 700) => t.page.waitForTimeout(ms);
@@ -58,7 +59,7 @@ export default [
     async run(t) {
       await t.open("/");
       await t.step("drop a room on a room", async () => {
-        await carry(t, tile(t, t.world.empty), tile(t, t.world.shop), () =>
+        await carry(t, tile(t, t.world.shop), tile(t, t.world.site), () =>
           see(t, "[data-rail-drop-hint]").waitFor(),
         );
         await see(t, "[data-folder-name-field] input").waitFor();
@@ -96,10 +97,10 @@ export default [
       await t.step("a room's menu: move", async () => {
         await tile(t, t.world.site).click({ button: "right" });
         await see(t, "[data-room-menu-move]").click();
-        await see(t, "[data-room-menu-folder]").waitFor();
+        await see(t, "[data-room-menu-take-out]").waitFor();
       });
-      await t.step("into the folder", async () => {
-        await see(t, "[data-room-menu-folder]").click();
+      await t.step("out of the folder", async () => {
+        await see(t, "[data-room-menu-take-out]").click();
         await settle(t);
       });
       await t.step("a room's menu: order", async () => {
@@ -132,6 +133,12 @@ export default [
         await t.page.keyboard.press("ControlOrMeta+Shift+KeyD");
         await settle(t);
       });
+      await t.step("the other rooms", async () => {
+        await see(t, "[data-rail-quiet-loose] [data-rail-quiet]").click();
+        await see(t, "[data-search]").waitFor();
+        await settle(t);
+      });
+      await t.step("Escape closes the search", () => escape(t));
       await t.step("the guide", () => see(t, '[data-tour="guide"]').click());
       await t.step("feedback", async () => {
         await see(t, "[data-guide-feedback]").click();
@@ -147,14 +154,14 @@ export default [
     async run(t) {
       await t.open("/");
       const menu = () => tile(t, t.world.shop).click({ button: "right" });
-      await t.step("read or unread", async () => {
-        await menu();
-        await see(t, "[data-room-menu-read]").click();
-        await settle(t);
-      });
       await t.step("a favorite", async () => {
         await menu();
         await see(t, "[data-room-menu-favorite]").click();
+        await settle(t);
+      });
+      await t.step("read or unread", async () => {
+        await menu();
+        await see(t, "[data-room-menu-read]").click();
         await settle(t);
       });
       await t.step("archive, asked", async () => {
@@ -167,7 +174,7 @@ export default [
       });
       await t.step("Escape keeps the room", () => escape(t));
       await t.step("edit the room", async () => {
-        await tile(t, t.world.empty).click({ button: "right" });
+        await tile(t, t.world.site).click({ button: "right" });
         await see(t, "[data-room-menu-edit]").click();
         await t.page.getByRole("dialog").first().waitFor();
       });

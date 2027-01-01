@@ -76,7 +76,7 @@ Of 324 features, 188 have a check on a desktop, 179 on a phone, and 108 have non
 | Leave, archive or delete a room                                              | `nav: room menu and its dialogs` (seen)      | **none**                                |
 | Room menu                                                                    | `nav: room menu and its dialogs`, `rail`     | **none**                                |
 | Folders on the rail: make, rename, color, reorder                            | `nav: rail folders`                          | **none**                                |
-| Quiet rooms folded into 'Outras salas'                                       | **none**                                     | **none**                                |
+| Quiet rooms folded into 'Outras salas'                                       | `nav: rail foot`                             | **none**                                |
 | Star a room and the Favoritos list                                           | `nav: room menu and its dialogs`             | **none**                                |
 | Accept a room invite or a message request                                    | `nav: dm list and requests`, `requests`      | `nav: dm list and requests`, `requests` |
 | Company rooms: find and join                                                 | **none**                                     | **none**                                |
