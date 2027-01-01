@@ -11,8 +11,9 @@ const fields = (state: unknown): Record<string, unknown> =>
     ? { ...state }
     : {};
 
-/** How long a page waits for the Back of the sheet's entry before it goes on without it. */
-const POP_MS = 500;
+/** How long a page waits for the Back of the sheet's entry before it goes on without it. A Back that comes after it
+ *  takes the page away, so it is far longer than a slow phone's. With no page that waits there is no limit. */
+const POP_MS = 3000;
 
 /** The home's sheet. There is one home. */
 let sheet: { pop(): boolean; defer(run: () => void): boolean } | null = null;
@@ -46,12 +47,12 @@ export function createSheetBack(close: () => void, page: Page = window) {
     if (going || !ours()) return;
     going = true;
     at = here();
-    timer = setTimeout(lost, POP_MS);
     page.history.back();
   };
   /** Our Back came, or it will not: what waits for it, for the one call. */
   const settle = () => {
     clearTimeout(timer);
+    timer = undefined;
     going = false;
     const run = next;
     next = undefined;
@@ -65,7 +66,9 @@ export function createSheetBack(close: () => void, page: Page = window) {
       delete state[MARK];
       page.history.replaceState(state, "", here());
     }
-    settle()?.();
+    const run = settle();
+    if (open && !gone) close();
+    run?.();
   };
   const mine = {
     pop() {
@@ -85,6 +88,7 @@ export function createSheetBack(close: () => void, page: Page = window) {
       if (!going && !ours()) return false;
       next = run;
       leave();
+      timer ??= setTimeout(lost, POP_MS);
       return true;
     },
   };
