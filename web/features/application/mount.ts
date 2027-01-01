@@ -10,7 +10,6 @@ import {
 } from "../deferred-view/warmChunks";
 import { clientClock } from "../../lib/client/clock";
 import { markBoot, startRum } from "../rum/browser";
-export { applicationShellVersion } from "./version";
 
 /** The single Svelte root; domain views are composed inside the component. */
 export function mountApplication(

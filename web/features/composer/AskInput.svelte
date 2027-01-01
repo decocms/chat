@@ -13,6 +13,9 @@
   let open = $state<Record<string, boolean>>({});
   const cut = (value: string) =>
     value.length > FIELD_LIMIT ? `${value.slice(0, FIELD_LIMIT - 1)}…` : value;
+  const toggle = (key: string) => () => {
+    open[key] = !open[key];
+  };
 </script>
 
 {#if input.kind === "code"}<pre
@@ -33,7 +36,7 @@
             aria-expanded={!!open[field.key]}
             title={field.value}
             class="m-0 w-full cursor-pointer border-0 bg-transparent p-0 text-left font-mono text-xs leading-5 break-all whitespace-pre-wrap text-foreground"
-            onclick={() => (open[field.key] = !open[field.key])}
+            onclick={toggle(field.key)}
             >{open[field.key] ? field.value : cut(field.value)}</button
           >{:else}{field.value}{/if}
       </dd>{/each}

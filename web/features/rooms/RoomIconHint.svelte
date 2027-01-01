@@ -4,13 +4,8 @@
   import { createApplicationCopy } from "../application/copy";
   import type { HomeLanguage } from "../home/copy";
   import IconIdeaTile from "./IconIdeaTile.svelte";
-  import {
-    hideIconHint,
-    iconHintHidden,
-    iconIdeas,
-    showsIconHint,
-    type IconHintRoom,
-  } from "./iconIdeas";
+  import { hideIconHint, iconIdeas, type IconHintRoom } from "./iconIdeas";
+  import { hintPrefs, iconHintShows } from "./iconHint";
   /**
    * "Dê uma cara pra esta sala" (Pamela, mock 4): over the conversation of a room you made a moment ago that has no
    * icon (iconIdeas.ts showsIconHint). Three of its ideas, "Ver opções" (the room's "Ícone da sala") and ✕, which
@@ -32,22 +27,19 @@
     onopen: () => void;
   } = $props();
   const t = $derived(createApplicationCopy(lang));
-  const prefs = () => {
-    try {
-      return globalThis.localStorage ?? null;
-    } catch {
-      return null;
-    }
-  };
   // The ✕ of this visit, before the storage is read again.
   let closed = $state<string | null>(null);
-  const hidden = $derived(
-    !!room &&
-      !!me &&
-      (closed === `${me} ${room.id}` || iconHintHidden(prefs(), me, room.id)),
+  const shows = $derived(
+    iconHintShows(room, me, closed === `${me} ${room?.id}`),
   );
-  const shows = $derived(showsIconHint(room, me, Date.now(), hidden));
   const ideas = $derived(iconIdeas(title, tint, 0));
+  const openIdeas = () => onopen();
+  const close = () => {
+    if (me && room) {
+      closed = `${me} ${room.id}`;
+      hideIconHint(hintPrefs(), me, room.id);
+    }
+  };
 </script>
 
 {#if shows && room && me}<div
@@ -70,7 +62,7 @@
       </div>
     </div>
     <div class="ml-auto flex shrink-0 items-center gap-1">
-      <Button data-room-icon-hint-open size="sm" onclick={() => onopen()}
+      <Button data-room-icon-hint-open size="sm" onclick={openIdeas}
         >{t("Ver opções")}</Button
       ><Button
         data-room-icon-hint-close
@@ -79,10 +71,7 @@
         class="text-muted-foreground"
         aria-label={t("Fechar")}
         title={t("Fechar")}
-        onclick={() => {
-          closed = `${me} ${room.id}`;
-          hideIconHint(prefs(), me, room.id);
-        }}><Icon icon="x" /></Button
+        onclick={close}><Icon icon="x" /></Button
       >
     </div>
   </div>{/if}

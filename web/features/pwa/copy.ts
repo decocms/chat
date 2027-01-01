@@ -6,8 +6,6 @@ const en = {
   installRowHint: "Your rooms and alerts on your phone",
   how: "How to install",
   playStore: "Get it on Google Play",
-  benefits:
-    "Receive alerts when someone mentions you or your agent asks for permission; open your rooms from the app.",
   unavailable: "Notifications unavailable here.",
   storage: "Saved for this tab only.",
   notifications: "Notifications",
@@ -37,8 +35,6 @@ const pt: Record<keyof typeof en, string> = {
   installRowHint: "Suas salas e avisos no celular",
   how: "Como instalar",
   playStore: "Baixar no Google Play",
-  benefits:
-    "Receba avisos quando alguém te marcar ou seu agent pedir permissão; abra suas salas pelo app.",
   unavailable: "Notificações indisponíveis aqui.",
   storage: "Preferência salva só nesta aba.",
   notifications: "Notificações",
@@ -60,7 +56,8 @@ const pt: Record<keyof typeof en, string> = {
   offerOff: "Desligadas aqui",
   offerLater: "Agora não",
 };
-export const pwaText = (lang: string, key: keyof typeof en) =>
+export type PwaText = keyof typeof en;
+export const pwaText = (lang: string, key: PwaText) =>
   lang.startsWith("en") ? en[key] : pt[key];
 export const pwaLogoutWarning = (lang: string) =>
   lang.startsWith("en")
