@@ -36,18 +36,20 @@
   // list is sorted again at each /api/me refresh (opening a room in another tab), and following that order
   // changed the room, and so the whole panel, while the person used it.
   let shown: string | null = null;
-  const roomId = $derived.by(() => {
+  const chooseRoom = () => {
     const id =
       [picked, room, shown, rooms[0]?.id].find(
         (id) => id && rooms.some((r) => r.id === id),
       ) ?? null;
     shown = id;
     return id;
-  });
+  };
+  const roomId = $derived(chooseRoom());
   // The scope depends on the account and room values only. A parent passes `account` as a getter that reads its
   // whole account store (`$view.binding.account`), so the effect read the store: each update of it (a /api/me
   // refresh) made a new scope and drew the panel again while the person used it.
-  const email = $derived(account);
+  const accountNow = () => account;
+  const email = $derived(accountNow());
   let scope = $state.raw<ReturnType<AgentsService["cloud"]>>(null);
   $effect(() => {
     const who = email,
