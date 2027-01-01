@@ -8,6 +8,10 @@ import { cn } from "../../lib/studio/cn";
  */
 export const PILL = "h-auto min-h-8 max-w-full py-1.5 text-left";
 
+/** A card's button keeps its whole label: it wraps inside the pill, never past the card. */
+export const CARD_WRAP = "whitespace-pre-wrap wrap-anywhere";
+export const CARD_PILL = cn(PILL, CARD_WRAP);
+
 /** A card's `style` (primary, danger) or none: the DS secondary is the outline pill. */
 export type PillTone = "primary" | "danger" | "outline";
 
