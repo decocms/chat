@@ -39,12 +39,15 @@
       const ids = new Set(
         current.flatMap((group) => group.rows.map((row) => row.grant.id)),
       );
-      const next = new Set([...selected].filter((id) => ids.has(id)));
-      for (const group of current)
-        for (const row of group.rows)
-          if (!known.has(row.grant.id) && row.stale) next.add(row.grant.id);
+      const stale = current
+        .flatMap((group) => group.rows)
+        .filter((row) => row.stale && !known.has(row.grant.id))
+        .map((row) => row.grant.id);
+      selected = new Set([
+        ...[...selected].filter((id) => ids.has(id)),
+        ...stale,
+      ]);
       known = ids;
-      selected = next;
     });
   });
   $effect(() => {
@@ -52,9 +55,8 @@
   });
   function change(id: string, checked: boolean) {
     if (!active || !owner.current()) return;
-    const next = new Set(selected);
-    checked ? next.add(id) : next.delete(id);
-    selected = next;
+    const others = [...selected].filter((other) => other !== id);
+    selected = new Set(checked ? [...others, id] : others);
   }
   function ask() {
     if (!active || busy || !selected.size) return;

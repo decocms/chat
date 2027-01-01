@@ -345,7 +345,7 @@
               <table class="w-full border-collapse text-left text-sm">
                 <thead
                   ><tr
-                    >{#each headers as cell, index}<th
+                    >{#each headers as cell, index (index)}<th
                         scope="col"
                         aria-label={cell.trim()
                           ? undefined
@@ -356,8 +356,8 @@
                   ></thead
                 >
                 <tbody
-                  >{#each rows as row}<tr
-                      >{#each row as cell}<td
+                  >{#each rows as row, index (index)}<tr
+                      >{#each row as cell, column (column)}<td
                           class="whitespace-pre-wrap border border-border p-2"
                           >{cell}</td
                         >{/each}</tr

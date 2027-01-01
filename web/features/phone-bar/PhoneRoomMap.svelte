@@ -240,7 +240,7 @@
     closeLabel={t("Fechar")}
     data-phone-map={level}
     class="gap-4 overflow-y-auto px-4 pb-4 font-sans text-sm text-foreground"
-    ><!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+  >
     <div class="contents" onclickcapture={guard}>
       {#if level === "map"}
         <div class="flex min-w-0 items-center gap-3">
