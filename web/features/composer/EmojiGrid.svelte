@@ -13,6 +13,7 @@
     EMOJI_CATEGORIES,
     emojiRows,
     fallbackCatalog,
+    foldText,
     loadEmojiCatalog,
     loadedEmojiCatalog,
     searchEmoji,
@@ -20,10 +21,15 @@
     type EmojiItem,
   } from "./emojiCatalog";
   import { recentEmojis, rememberEmoji } from "./emojiRecent";
+  import { companyEmoji, refreshCompanyEmoji } from "./companyEmoji";
+  import ReactionEmoji from "./ReactionEmoji.svelte";
+  import { settingsHref } from "../account/settings";
+  import { parseCustomEmoji } from "../../../shared/customEmoji";
   let {
     t,
     onpick,
     account,
+    company = false,
     sheet = false,
     search = $bindable(null),
     grid = $bindable(null),
@@ -32,6 +38,8 @@
     onpick: (value: string) => void;
     /** Whose recent emojis to show and keep (Recentes). Without it, the picker has no Recentes. */
     account?: string;
+    /** Also your company's custom emoji (src/customEmoji.ts): reactions only, a message's text does not draw them. */
+    company?: boolean;
     /** In the phone's sheet (its background), not the popover. */
     sheet?: boolean;
     search?: HTMLInputElement | null;
@@ -44,6 +52,7 @@
     document.documentElement.lang.startsWith("en");
   const names: Record<string, string> = $derived({
     recent: t("Recentes"),
+    company: t("Da empresa"),
     smileys: t("Rostos e emoções"),
     people: t("Pessoas"),
     nature: t("Animais e natureza"),
@@ -61,6 +70,7 @@
   const recent = $derived(recentEmojis(account));
   let alive = true;
   onMount(() => {
+    if (company) void refreshCompanyEmoji();
     if (!catalog)
       loadEmojiCatalog().then(
         (loaded) => {
@@ -78,9 +88,29 @@
     icon?: IconName;
     items: EmojiItem[];
   };
-  const results = $derived(
-    query.trim() ? searchEmoji(catalog ?? fallback, query) : null,
+  // Your company's custom emoji as picker items: the key is what a reaction carries, the :name: what you search.
+  const custom = $derived(
+    company
+      ? ($companyEmoji?.emoji ?? []).map((e): EmojiItem => ({
+          emoji: e.key,
+          pt: `:${e.name}:`,
+          en: `:${e.name}:`,
+          codes: [],
+          common: Infinity,
+          names: [foldText(e.name.replace(/_/g, " "))],
+          words: [],
+          tags: [],
+        }))
+      : [],
   );
+  const results = $derived.by(() => {
+    if (!query.trim()) return null;
+    const needle = foldText(query.replace(/[:_]/g, " ")).trim();
+    return [
+      ...custom.filter((item) => item.names[0]!.includes(needle)),
+      ...searchEmoji(catalog ?? fallback, query),
+    ];
+  });
   const sections = $derived.by((): Section[] => {
     if (!catalog) return [{ key: "all", items: fallback.all }];
     const loaded = catalog;
@@ -88,6 +118,10 @@
     return [
       ...(mine.length
         ? [{ key: "recent", icon: "clock" as const, items: mine }]
+        : []),
+      // Shown with no emoji too, so its link to add one is there.
+      ...(company && $companyEmoji?.org
+        ? [{ key: "company", icon: "users-01" as const, items: custom }]
         : []),
       ...EMOJI_CATEGORIES.flatMap((category) => {
         const group = loaded.groups.find((g) => g.key === category.key);
@@ -101,13 +135,18 @@
   // The name a screen reader says and the tooltip: the name in your language and its :shortcode:. The fixed set has
   // only the shortcode.
   const label = (item: EmojiItem) =>
-    catalog ? (english ? item.en : item.pt) : `:${item.codes[0]}:`;
+    catalog || !item.codes[0]
+      ? english
+        ? item.en
+        : item.pt
+      : `:${item.codes[0]}:`;
   const title = (item: EmojiItem) =>
     catalog && item.codes[0]
       ? `${label(item)} :${item.codes[0]}:`
       : label(item);
   function choose(item: EmojiItem) {
-    rememberEmoji(account, item.emoji);
+    // Recentes keeps only standard emoji: it is also the composer's, which has no custom ones.
+    if (!parseCustomEmoji(item.emoji)) rememberEmoji(account, item.emoji);
     onpick(item.emoji);
   }
   const sectionsInGrid = () =>
@@ -173,7 +212,8 @@
           aria-label={label(item)}
           title={title(item)}
           class={CELL}
-          onclick={() => choose(item)}>{item.emoji}</button
+          onclick={() => choose(item)}
+          ><ReactionEmoji emoji={item.emoji} class="size-6" /></button
         >{/each}
     </div>{/each}
 {/snippet}
@@ -245,5 +285,12 @@
             {names[section.key]}
           </h3>{/if}
         {@render cells(section.items)}
+        {#if section.key === "company"}<a
+            href={settingsHref("emoji")}
+            data-nav
+            data-add-custom-emoji
+            class="flex h-8 items-center px-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            >{t("Adicionar emoji da empresa")}</a
+          >{/if}
       </section>{/each}{/if}
 </div>
