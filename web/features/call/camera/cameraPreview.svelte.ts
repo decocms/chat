@@ -1,3 +1,4 @@
+import { untrack } from "svelte";
 import { asError, createLogger } from "../../../lib/logger";
 import type { Blur } from "../blur";
 import {
@@ -16,8 +17,8 @@ const log = createLogger("call");
 // The level the person chose last, for the next time they turn the camera on in this tab.
 let lastLevel: Blur = "none";
 
-const stopTracks = (camera: MediaStream | null) =>
-  camera?.getTracks().forEach((track) => track.stop());
+const stopTracks = (camera: MediaStream) =>
+  camera.getTracks().forEach((track) => track.stop());
 
 /** What the preview asks of its dialog. */
 type CameraHost = {
@@ -29,7 +30,7 @@ type CameraHost = {
 };
 
 /** My camera before it goes to the call: on while the dialog is open, with the blur that I chose. What is not confirmed
- *  is turned off when the dialog closes. */
+ *  is turned off: when another camera takes its place, when the dialog closes, and when the dialog goes away. */
 export function createCameraPreview(host: CameraHost) {
   let raw = $state.raw<MediaStream | null>(null);
   let blurred = $state.raw<{ stream: MediaStream; stop(): void } | null>(null);
@@ -38,35 +39,48 @@ export function createCameraPreview(host: CameraHost) {
   // The cameras of this machine (their names come after the browser allowed one) and the one in use.
   let cameras = $state.raw<AudioDevice[]>([]);
   let camera = $state.raw(storedDevice("videoinput"));
+  // Each request of a camera has a number. An answer to an old one (the dialog closed, or another camera was chosen,
+  // while the browser asked for the permission) is turned off when it comes.
+  let turn = 0;
+  // What is on and mine to turn off. Not `raw` and `blurred`: the cleanup of an effect reads the value that a signal
+  // had before the change, so a confirmed camera would go off in the call.
+  let turnOff = () => {};
   const shown = $derived(level !== "none" && blurred ? blurred.stream : raw);
 
   function release() {
-    blurred?.stop();
-    stopTracks(raw);
+    turn++;
+    turnOff();
+    turnOff = () => {};
     raw = blurred = null;
     loading = false;
   }
   async function start() {
+    const mine = ++turn;
+    let stream: MediaStream;
     try {
-      raw = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         video:
           camera === SYSTEM_DEVICE
             ? CAM_CAPTURE
             : { ...CAM_CAPTURE, deviceId: { ideal: camera } },
       });
     } catch {
+      if (mine !== turn) return;
       // No camera: nothing to preview, so the dialog closes and the call says why.
       host.problem(host.t("Sem acesso à câmera."));
       host.open = false;
       return;
     }
-    if (!host.open) return release();
-    cameras = audioDevices(
-      await navigator.mediaDevices.enumerateDevices().catch(() => []),
-      "videoinput",
-    );
+    if (mine !== turn) return stopTracks(stream);
+    raw = stream;
+    turnOff = () => stopTracks(stream);
+    const list = await navigator.mediaDevices
+      .enumerateDevices()
+      .catch(() => []);
+    if (mine !== turn) return;
+    cameras = audioDevices(list, "videoinput");
     // The browser gave another camera than the one stored (it is not plugged in): show the one in use.
-    const using = raw.getVideoTracks()[0]?.getSettings().deviceId ?? "";
+    const using = stream.getVideoTracks()[0]?.getSettings().deviceId ?? "";
     camera = chosenDevice(cameras, using);
     if (level !== "none") await pick(level);
   }
@@ -74,21 +88,31 @@ export function createCameraPreview(host: CameraHost) {
     level = next;
     if (next === "none" || blurred || !raw || loading) return;
     loading = true;
+    const source = raw;
     try {
       const { blurCamera } = await import("../blur");
-      const made = await blurCamera(raw, () => level);
-      if (host.open && raw) blurred = made;
-      else made.stop();
+      const made = await blurCamera(source, () => level);
+      // This camera was turned off meanwhile: its blur goes too.
+      if (raw !== source) return made.stop();
+      blurred = made;
+      turnOff = () => {
+        made.stop();
+        stopTracks(source);
+      };
     } catch (error) {
+      if (raw !== source) return;
       log.error("camera blur failed", { error: asError(error) });
       host.problem(host.t("Desfoque indisponível neste navegador."));
       level = "none";
     }
     loading = false;
   }
+  // It depends on `open` alone. `start` reads and writes the camera in use: tracked, it ran again when the browser
+  // said which one it gave, and the first stream stayed on with nobody to turn it off.
   $effect(() => {
-    if (host.open) void start();
-    else release();
+    if (!host.open) return;
+    untrack(() => void start());
+    return release;
   });
 
   return {
@@ -132,6 +156,7 @@ export function createCameraPreview(host: CameraHost) {
         stopTracks(confirmed);
       });
       // Handed over to the call: closing the dialog must not stop it.
+      turnOff = () => {};
       raw = blurred = null;
       host.open = false;
     },
