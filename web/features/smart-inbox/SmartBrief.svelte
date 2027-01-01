@@ -14,7 +14,7 @@
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { BOX_ROWS, claimKeys, triageMinutes } from "./brief";
-  import { ACTIONS, BOX, HEAD, LIST, MORE, ROW } from "./day/look";
+  import { ACTIONS, BOX, HEAD, LINK, LIST, MORE, ROW } from "./day/look";
   import { rowKey } from "./day/rowKeys";
   import { BriefDay } from "./day/day.svelte";
   import { RowPress } from "./day/press.svelte";
@@ -149,7 +149,7 @@
         class="font-medium text-foreground">{t("Tudo em dia")}</span
       >{#if counts}<span>· {counts}</span>{/if}<button
         type="button"
-        class="cursor-pointer underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        class={LINK}
         onclick={summary.back}>{t("voltar ao resumo")}</button
       >
     </p>
@@ -198,7 +198,7 @@
               <button
                 type="button"
                 data-brief-dismissed-link
-                class="cursor-pointer underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                class={LINK}
                 onclick={() => {
                   summary.back();
                   dismissed.show();
