@@ -320,7 +320,7 @@
               solo ? CHANNEL_NAME : t("Nesta sala"),
             )}{/if}
           <div
-            class="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2"
+            class="grid grid-cols-[repeat(auto-fit,minmax(7.75rem,1fr))] gap-2"
           >
             {#each places.main as place (place.id)}<Button
                 variant="ghost"
