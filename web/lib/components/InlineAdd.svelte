@@ -11,6 +11,7 @@
     cancelLabel,
     confirmDisabled = false,
     oncancel,
+    "aria-label": label,
     ...rest
   }: Omit<HTMLInputAttributes, "style" | "class" | "value" | "children"> & {
     value?: string;
@@ -20,6 +21,12 @@
     confirmDisabled?: boolean;
     oncancel: () => void;
   } = $props();
+  function cancelOnEscape(event: KeyboardEvent) {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    oncancel();
+  }
 </script>
 
 <div
@@ -33,13 +40,9 @@
   <input
     bind:this={ref}
     bind:value
+    aria-label={label}
     {...rest}
-    onkeydown={(event) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      oncancel();
-    }}
+    onkeydown={cancelOnEscape}
     class="m-0 h-9 min-w-0 flex-1 border-0 bg-transparent p-0 font-sans text-sm pointer-coarse:text-[16px] leading-5 text-sidebar-foreground shadow-none outline-none placeholder:text-muted-foreground"
   />
   <IconButton

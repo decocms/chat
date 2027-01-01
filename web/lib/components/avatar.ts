@@ -2,7 +2,7 @@ import { agentAvatarUrl, avatarKey, avatarUrl } from "../../../shared/avatar";
 import { agentMark, agentProvider, type AgentProvider } from "./agent";
 
 /** One person of a group's face: their email and their picture's version. */
-export type AvatarPerson = { email: string; version?: number | null };
+type AvatarPerson = { email: string; version?: number | null };
 
 /**
  * Who or what an avatar stands for. Every avatar in the app is an `Avatar` (Avatar.svelte) with one of these, and
@@ -35,7 +35,7 @@ export type AvatarSubject =
   | { kind: "group"; people: readonly AvatarPerson[]; label: string };
 
 /** What an avatar draws when it has no picture, or until its picture loads. */
-export type AvatarFallback =
+type AvatarFallback =
   /** The face an email draws (boring.ts beam). */
   | { kind: "face"; seed: string }
   /** Nobody: the generic person icon on grey. */
@@ -60,7 +60,7 @@ export type AvatarLook = {
 };
 
 /** chat's face: the app's icon (the PWA's, public/icon-192.png). */
-export const CHAT_PICTURE = "/icon-192.png?v=deco";
+const CHAT_PICTURE = "/icon-192.png?v=deco";
 
 const own = (picture: string | null | undefined) => picture || undefined;
 

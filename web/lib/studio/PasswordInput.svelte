@@ -31,6 +31,9 @@
   let visible = $state(false);
   let copied = $state(false);
 
+  const reveal = () => {
+    visible = !visible;
+  };
   const copy = async () => {
     if (typeof value !== "string" || !value) return;
     // Denied on insecure origins or without permission; the label just stays.
@@ -54,7 +57,7 @@
   <IconButton
     type="button"
     label={visible ? hideLabel : showLabel}
-    onclick={() => (visible = !visible)}
+    onclick={reveal}
   >
     <Icon icon={visible ? "eye-off" : "eye"} />
   </IconButton>
