@@ -1,5 +1,5 @@
 import { buttonVariants, type ButtonVariants } from "../../lib/studio/button";
-import { cn } from "../../lib/studio/utils";
+import { cn } from "../../lib/studio/cn";
 
 /**
  * Every button inside a message is the same DS pill (Valls): a card's buttons and links, an agent's choices, a

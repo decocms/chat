@@ -6,7 +6,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import RichContent from "../rich-text/RichContent.svelte";
   import { permissionParts } from "../chat-interactive/permissionInput";
   import AskInput from "./AskInput.svelte";

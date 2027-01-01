@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Command as CommandPrimitive } from "bits-ui";
   import { commandItemVariants, type CommandItemVariants } from "./command";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** `onSelect` receives the row's value, as in cmdk: the `value` prop, or else its text. */
   let {

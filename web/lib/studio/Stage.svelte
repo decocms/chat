@@ -3,7 +3,7 @@
   import type { HTMLAttributes } from "svelte/elements";
   import Icon from "./Icon.svelte";
   import { stageVariants, type StageState } from "./stage-tracker";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** One step of a flow: done (checked), current (lime) or upcoming (quiet). */
   let {

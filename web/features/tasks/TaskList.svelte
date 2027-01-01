@@ -21,7 +21,7 @@
   import Field from "../../lib/components/Field.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import { registerDialog } from "../../lib/studio/dialogController";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import {
     AGENT_NAMES,
     AGENT_WASHES,

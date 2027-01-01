@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { vibeCube } from "./cube";
   /**
    * The Inbox uses the rail's cube at rest. One WebGL draw per theme supplies

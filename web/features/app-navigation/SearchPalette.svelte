@@ -9,7 +9,7 @@
   import Spinner from "../../lib/studio/Spinner.svelte";
   import { commandItemVariants } from "../../lib/studio/command";
   import { registerDialog } from "../../lib/studio/dialogController";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { studioType } from "../../lib/components/type";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { homeText, homeIssue, type HomeLanguage } from "../home/copy";

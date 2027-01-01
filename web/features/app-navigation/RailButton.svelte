@@ -6,7 +6,7 @@
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import RailPill from "./RailPill.svelte";
   /**
    * A rail action: a ghost round icon button, or (with `children`) a 36px

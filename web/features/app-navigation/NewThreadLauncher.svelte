@@ -20,7 +20,7 @@
   import PopoverTrigger from "../../lib/studio/PopoverTrigger.svelte";
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import ComposerForm from "../composer/ComposerForm.svelte";
   import { snackbar } from "../snackbar/store";
   import type { ComposerUpload } from "../composer/types";

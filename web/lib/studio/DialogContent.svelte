@@ -3,7 +3,7 @@
   import DialogOverlay from "./DialogOverlay.svelte";
   import Icon from "./Icon.svelte";
   import { selectTextOnAutoFocus } from "./overlay";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   let {
     class: className,

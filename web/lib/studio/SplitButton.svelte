@@ -13,7 +13,7 @@
   import Tooltip from "./Tooltip.svelte";
   import TooltipContent from "./TooltipContent.svelte";
   import TooltipTrigger from "./TooltipTrigger.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** A primary action with an attached menu half. Without `items`, a plain button. */
   let {

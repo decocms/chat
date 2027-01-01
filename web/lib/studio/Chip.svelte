@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { HTMLAnchorAttributes, HTMLAttributes } from "svelte/elements";
   import { chipVariants, type ChipVariants } from "./chip";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** An entity named inline: a goal, an area, an app. `asChild` became `href` for a link and the `child` snippet for any other element. */
   let {

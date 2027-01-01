@@ -1,0 +1,3 @@
+# A unit test can import web/ modules that use runes (web/lib/cell.svelte.ts).
+[test]
+preload = ["./scripts/svelte-modules.ts"]

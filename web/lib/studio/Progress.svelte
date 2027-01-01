@@ -4,7 +4,7 @@
     progressIndicatorVariants,
     type ProgressIndicatorVariants,
   } from "./progress";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `Progress`. */
   let {

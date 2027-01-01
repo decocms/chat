@@ -1,6 +1,6 @@
 <script lang="ts">
   import { spinnerVariants, type SpinnerVariants } from "./spinner";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** The one spinner: it takes the colour of the text around it. Pass `label` only where it is the sole thing on screen. */
   let {

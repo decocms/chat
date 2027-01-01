@@ -6,7 +6,7 @@
   import { inboxAsk } from "../../features/room-sidebar/threadAsk";
   import type { Epic, Message, Room } from "../../../shared/room";
   import type { MeWait } from "../../../shared/state/types";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   // The one slot at the end of a thread row (RowEnd), in the two real lists with the same threads: a room's
   // (InboxList) and the Inbox's (ThreadInbox). A mention and an agent's question also say what they ask, in the last
   // line's place (threadAsk.ts). `dev/gallery.html?probe=row-end&theme=dark&lang=en`. The room layout

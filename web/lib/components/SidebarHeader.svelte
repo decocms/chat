@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { cn } from "../studio/utils";
+  import { cn } from "../studio/cn";
   /**
    * The top row of a sidebar (room, DM or home): on desktop the same 52px as
    * the top bar beside it, with its hairline. The sidebar's `p-2` is pulled

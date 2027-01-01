@@ -9,7 +9,7 @@
   import type { IconName } from "../../lib/studio/icons";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import { recordSettingsUsage } from "../account/api";
   import { localTimes } from "../chat/time";

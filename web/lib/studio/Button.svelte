@@ -6,7 +6,7 @@
     HTMLButtonAttributes,
   } from "svelte/elements";
   import { buttonVariants, type ButtonVariants } from "./button";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `Button`. With `href` it renders a link, which is what `asChild` was used for. */
   let {

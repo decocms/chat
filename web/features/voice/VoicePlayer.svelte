@@ -2,7 +2,7 @@
   import { onDestroy } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { soloAudio } from "./solo";
   import { BAR_STEP, fitWave, voiceClock } from "./wave";
   /** Listens to one voice message: play, the waveform with its position, and the time. In a message ("bubble") it also
