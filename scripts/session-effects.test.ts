@@ -138,8 +138,11 @@ const called: Record<string, () => Called> = {
     );
     return {
       state: one.state,
-      run: () => one.watch(30_000),
-      after: () => one.pick("claude"),
+      run() {
+        one.pick("claude");
+        return one.watch(30_000);
+      },
+      after: () => one.skip(),
     };
   },
 };
