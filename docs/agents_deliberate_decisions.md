@@ -10967,3 +10967,17 @@ an image somewhere else.
 - Risk: medium. These components are in every screen. The Svelte stores of `AvatarTile`, `roomStore.ts` and three gallery pages stay for the change of all stores.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-01 · feat/phone-bar-home · The home's tabs float as the room's bar
+
+- Agent: claude-opus-5-6
+- Context: The owner approved the floating bar for the home too, with the look and the motion of the room's bar, for the people of the flag `phone_bar` only. The request does not say what happens to the +, to "Você" or to the number of tabs.
+- Decision:
+  - The tabs stay `PhoneTabs`: the same four items, numbers and names. `pill` changes only the place and the surface (`look.ts` `PILL_TABS`).
+  - The + stays a round button over the bar. Its sheet grows from the bar, as the map does.
+  - The sheet has a history entry while it is open, so the system's Back closes it. A DM that opens from it is pushed over that entry, and the way back goes past the entry by itself (`sheetBack.ts`).
+  - The bar hides while the keyboard is open, as the room's does. The flat one does not.
+- Other options: The + in the bar, as the room's pencil (five targets in 358 px, and the + is then not where everybody has it). The room's `layers.ts` for the sheet (it belongs to a room's layout).
+- Risk: low. Without the flag, the home has the same page and the same history as before.
+- Undo: Revert the pull request.
+- Status: open

@@ -11,6 +11,7 @@
   import PopoverTrigger from "../../lib/studio/PopoverTrigger.svelte";
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
   import { homeText, type HomeLanguage } from "../home/copy";
+  import { createSheetBack } from "../phone-bar/sheetBack";
   import { createNewMessage } from "./message/newMessage.svelte";
   import NewMessagePanel from "./message/NewMessagePanel.svelte";
   /**
@@ -38,7 +39,8 @@
     side?: "bottom" | "top";
     /** Phone: a sheet from the bottom, the screen's width, in place of the popover (Gimenes #6146, #6161). */
     sheet?: boolean;
-    /** The sheet grows from the phone's floating bar and goes back into it (phone-bar/look.ts PILL_GROW). */
+    /** The sheet grows from the phone's floating bar and goes back into it (phone-bar/look.ts PILL_GROW), and the
+     *  system's Back closes it. */
     grow?: DrawerGrow;
     /** Resolves with the DM's id when it opened, or nothing when it went as a request. */
     onconnect?: (email: string, text?: string) => Promise<string | undefined>;
@@ -47,6 +49,13 @@
     ongroup?: (emails: string[]) => Promise<string>;
   } = $props();
   const message = createNewMessage(() => props);
+  const grows = $derived(!!props.grow);
+  $effect(() => {
+    if (!grows) return;
+    const back = createSheetBack(message.close);
+    $effect(() => back.sync(message.open));
+    return back.dispose;
+  });
   const openSheet = () => {
     message.open = true;
   };

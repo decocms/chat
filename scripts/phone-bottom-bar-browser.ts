@@ -270,7 +270,7 @@ async function run(width: number, scheme: "light" | "dark") {
     const small = await page.evaluate(() =>
       [
         ...document.querySelectorAll<HTMLElement>(
-          "[data-phone-room-bar] button, [data-phone-map] button:not([data-drawer-handle])",
+          "[data-phone-room-bar] button, [data-phone-tabs] button, [data-phone-map] button:not([data-drawer-handle])",
         ),
       ]
         .filter((node) => node.checkVisibility())
@@ -537,6 +537,114 @@ async function run(width: number, scheme: "light" | "dark") {
     await freshBack.tap();
     await expect.poll(() => new URL(fresh.url()).search).toBe("?threads=1");
     await fresh.close();
+  });
+
+  await trial("the home's bar", async () => {
+    const tabs = page.locator("[data-phone-tabs]"),
+      tab = (id: string) => tabs.locator(`[data-phone-tab="${id}"]`),
+      plus = page.locator("[data-home-new]"),
+      sheet = page.locator("[data-new-message-sheet]");
+    await seed.say(dm, `Viu a mensagem nova? ${tag}`, seed.bia);
+    await page.goto(`${base}/`);
+    await expect(tabs).toBeVisible();
+    await expect(plus).toBeVisible();
+    const box = (await tabs.boundingBox())!,
+      screen = page.viewportSize()!;
+    assert.deepEqual(
+      [
+        box.x,
+        screen.width - box.x - box.width,
+        box.height,
+        screen.height - box.y - box.height,
+      ],
+      [16, 16, 60, 12],
+      "the room's bar has the same place",
+    );
+    // What is unread, and where you are, for a screen reader too.
+    await expect(tab("dms").locator("[data-state-badge]")).toHaveAttribute(
+      "aria-label",
+      /\S/,
+    );
+    await expect(tab("inbox")).toHaveAttribute("aria-current", "page");
+    await shot("26-home-inbox");
+    await tab("dms").tap();
+    await expect(tab("dms")).toHaveAttribute("aria-current", "page");
+    await expect(tab("inbox")).not.toHaveAttribute("aria-current", "page");
+    await expect(page.locator("main[data-home-tab=dms]")).toBeVisible();
+    await shot("27-home-dms");
+    await tab("rooms").tap();
+    await expect(page.locator(`[data-home-chat="${room}"]`)).toBeVisible();
+    await shot("28-home-rooms");
+    // The end of the list is over the bar and the +.
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    const last = (await page
+        .locator("[data-home-chat]:visible")
+        .last()
+        .boundingBox())!,
+      over = (await plus.boundingBox())!;
+    assert(last.y + last.height <= over.y, "the + covers the last row");
+    assert(over.y + over.height <= box.y, "the + is on the bar");
+    // A room and back: the same list and the same bar.
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.locator(`[data-home-chat="${room}"]`).tap();
+    await at(`/b/${room}?threads=1`);
+    await press(back);
+    await at("/");
+    await expect(tab("rooms")).toHaveAttribute("aria-current", "page");
+    assert.deepEqual(await tabs.boundingBox(), box, "the bar moved");
+    // The keyboard takes its place (keyboard.ts sets the mark; Chromium has no keyboard here).
+    await page.evaluate(() =>
+      document.documentElement.toggleAttribute("data-keyboard", true),
+    );
+    await expect(tabs).toBeHidden();
+    await page.evaluate(() =>
+      document.documentElement.toggleAttribute("data-keyboard", false),
+    );
+    await expect(tabs).toBeVisible();
+    // The + grows from the bar, and Back closes it and stays here.
+    await plus.tap();
+    await expect(sheet).toBeVisible();
+    await page.waitForTimeout(500);
+    const grown = (await sheet.boundingBox())!;
+    assert.deepEqual(
+      [grown.x, grown.width, Math.round(grown.y + grown.height)],
+      [box.x, box.width, box.y + box.height],
+      "the sheet's place",
+    );
+    await shot("29-home-new");
+    await page.goBack();
+    await expect(sheet).toHaveCount(0);
+    await at("/");
+    await expect(tabs).toBeVisible();
+    // Closed on the scrim, it leaves no entry: the page before is one Back away.
+    await plus.tap();
+    await expect(sheet).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.touchscreen.tap(screen.width / 2, 20);
+    await expect(sheet).toHaveCount(0);
+    // A DM from it: one Back is the home, with the sheet closed.
+    await plus.tap();
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole("textbox").fill(seed.bia);
+    await sheet.getByRole("textbox").press("Enter");
+    await at(`/b/${dm}`);
+    await expect(name).toHaveText("Bia Ramos");
+    await press(back);
+    await at("/");
+    await expect(tabs).toBeVisible();
+    await expect(sheet).toHaveCount(0);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (history.state as Record<string, unknown> | null)?.vbPhoneSheet ??
+            null,
+        ),
+      )
+      .toBe(null);
+    await page.waitForTimeout(500);
+    await page.goBack();
+    await expect.poll(() => page.url()).toBe("about:blank");
   });
 
   await trial("the map goes places", async () => {
@@ -1321,6 +1429,21 @@ async function off() {
       "doc",
     );
     await page.screenshot({ path: `${output}/18-flag-off.png` });
+    // Their home: the tabs on the screen's foot, from edge to edge, and Back does not know the sheet of the +.
+    await page.goto(`${base}/`);
+    const tabs = page.locator("[data-phone-tabs]");
+    await expect(tabs).toBeVisible();
+    await expect(page.locator("[data-home-new]")).toBeVisible();
+    const flat = (await tabs.boundingBox())!;
+    assert.deepEqual([flat.x, flat.width, flat.y + flat.height], [0, 390, 844]);
+    const entries = await page.evaluate(() => history.length);
+    await page.locator("[data-home-new]").tap();
+    const sheet = page.locator("[data-new-message-sheet]");
+    await expect(sheet).toBeVisible();
+    await page.waitForTimeout(600);
+    const drawer = (await sheet.boundingBox())!;
+    assert.deepEqual([drawer.x, drawer.width], [0, 390]);
+    assert.equal(await page.evaluate(() => history.length), entries);
   } catch (error) {
     broken.push(`flag off: ${String(error).split("\n").slice(0, 8).join(" ")}`);
     await page.screenshot({ path: `${output}/broken-off.png` }).catch(() => {});

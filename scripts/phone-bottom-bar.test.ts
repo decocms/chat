@@ -19,6 +19,7 @@ import {
   failedFile,
   mapPlaces,
 } from "../web/features/phone-bar/model";
+import { createSheetBack } from "../web/features/phone-bar/sheetBack";
 import { createRoomLayout } from "../web/features/room-layout/controller";
 import type { RoomLayoutBrowser } from "../web/features/room-layout/types";
 import { sidePanelItems } from "../web/features/room-shell/sidePanel";
@@ -576,5 +577,68 @@ describe("the room that the bar takes", () => {
     const { set, node } = frame();
     barStyle(node, undefined).update(undefined);
     expect(set).toEqual([]);
+  });
+});
+
+describe("the sheet of the home's bar", () => {
+  /** A tab's history, with its popstate. */
+  function tab(first: unknown = null) {
+    const entries: unknown[] = ["before", first];
+    let at = 1;
+    const listeners = new Set<() => void>();
+    const go = (to: number) => {
+      at = to;
+      for (const listener of [...listeners]) listener();
+    };
+    const page = {
+      location: { pathname: "/", search: "", hash: "" },
+      history: {
+        get state() {
+          return entries[at];
+        },
+        pushState(state: unknown) {
+          entries.splice(++at, Infinity, state);
+        },
+        back: () => go(at - 1),
+      },
+      addEventListener: (_: string, listener: () => void) =>
+        listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) =>
+        listeners.delete(listener),
+    } as unknown as NonNullable<Parameters<typeof createSheetBack>[1]>;
+    return { page, at: () => at, listeners };
+  }
+  test("Back closes it and stays on the page", () => {
+    const { page, at, listeners } = tab();
+    let open = true;
+    const back = createSheetBack(() => back.sync((open = false)), page);
+    back.sync(true);
+    expect(at()).toBe(2);
+    page.history.back();
+    expect([open, at()]).toEqual([false, 1]);
+    back.dispose();
+    expect(listeners.size).toBe(0);
+  });
+  test("closed another way, its entry goes too", () => {
+    const { page, at } = tab();
+    const back = createSheetBack(() => {}, page);
+    back.sync(true);
+    back.sync(false);
+    expect(at()).toBe(1);
+  });
+  test("a page that opened over it: one Back is the home", () => {
+    const { page, at } = tab();
+    const back = createSheetBack(() => {}, page);
+    back.sync(true);
+    page.history.pushState({ vbInApp: true }, "", "/b/dm");
+    back.sync(false);
+    expect(at()).toBe(3);
+    page.history.back();
+    expect(at()).toBe(1);
+  });
+  test("a load on its entry goes to the page under it", () => {
+    const { page, at } = tab({ vbPhoneSheet: true });
+    createSheetBack(() => {}, page);
+    expect(at()).toBe(0);
   });
 });
