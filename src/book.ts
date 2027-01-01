@@ -22,13 +22,15 @@ const INBOX_PREVIEW_SQL = `${PARTICIPATION_SQL} AND private_to IS NULL
   AND (tag IS NULL OR tag NOT IN ('issue', 'call', 'presence'))`;
 /** One person's room open over HTTP (room.here): the thread, until when, and whether it is only a look from the Home.
  *  hidden: the tab is hidden or its window has no focus (room.here visible: false). The person is still online, and
- *  nothing is read for them until the tab shows the room again (Gimenes, deco.chat df22340d msg 3748). */
+ *  nothing is read for them until the tab shows the room again (Gimenes, deco.chat df22340d msg 3748).
+ *  covered (with hidden): the page shows, with the room's threads list over this thread (a phone). */
 type HttpHere = {
   thread: string;
   until: number;
   peek?: true;
   reads?: true;
   hidden?: true;
+  covered?: true;
 };
 /** The push of a change to "unread for you" (Book.pingUnread): its title (in each recipient's language), body and
  *  message. */
@@ -5528,16 +5530,21 @@ export class Book extends DurableObject<Env> {
     ].filter((email) => !isRecorder(email));
   }
   /** Who reads what arrives in the room now: online, except an HTTP tab that is hidden (room.here visible: false)
-   *  with no room socket of the same person (iOS, Android). */
+   *  with no room socket of the same person (iOS, Android), and except a socket whose thread is covered (isCovered). */
   private readers() {
     const viewers = this.httpHere();
-    return this.online().filter(
-      (email) =>
-        !viewers[email]?.hidden ||
+    return this.online().filter((email) => {
+      const viewer = viewers[email];
+      return (
+        (!!viewer && !viewer.peek && !viewer.hidden) ||
         this.sockets().some(
-          (ws) => !this.isPeekSocket(ws) && this.ctx.getTags(ws)[0] === email,
-        ),
-    );
+          (ws) =>
+            !this.isPeekSocket(ws) &&
+            !this.isCovered(ws) &&
+            this.ctx.getTags(ws)[0] === email,
+        )
+      );
+    });
   }
   // ---- calls (src/calls.ts): who is in the room's call, and the tracks each one publishes ----
   callPeers(): CallPeer[] {
@@ -9884,7 +9891,9 @@ export class Book extends DurableObject<Env> {
    *  online. With `reads` it reads its thread, and a DM's main thread moves the DM's read point (lookRead). It never
    *  replaces the room open in a tab of the same person; a room open replaces a look, and counts as an open.
    *  visible = false: the tab is hidden or has no focus. The person stays online, and nothing is read: the room is
-   *  read when the tab shows it again (an open). An old app sends no `visible`: true, as before. */
+   *  read when the tab shows it again (an open). An old app sends no `visible`: true, as before.
+   *  covered, with visible = false: a phone shows the room's threads list over this thread. Nothing is read either, but
+   *  the person did open the room: `opened` says so once, for members.opened_at. */
   roomHere(
     bookId: string,
     email: string,
@@ -9893,6 +9902,7 @@ export class Book extends DurableObject<Env> {
     peek = false,
     reads = false,
     visible = true,
+    covered = false,
   ) {
     this.bind(bookId);
     const before = this.online().join(",");
@@ -9932,7 +9942,12 @@ export class Book extends DurableObject<Env> {
       this.knownThread(thread) &&
       (!was || !!was.peek || !!was.hidden);
     if (here && this.knownThread(thread))
-      all[email] = { thread, until: Date.now() + HTTP_HERE_MS, ...hidden };
+      all[email] = {
+        thread,
+        until: Date.now() + HTTP_HERE_MS,
+        ...hidden,
+        ...(!visible && covered ? { covered: true as const } : {}),
+      };
     else delete all[email];
     this.set("http_here", JSON.stringify(all));
     this.hereCache = all;
@@ -9953,8 +9968,14 @@ export class Book extends DurableObject<Env> {
     }
     const online = this.online();
     if (online.join(",") !== before) this.broadcast({ t: "online", online });
-    // opened: not here a moment ago (a heartbeat is not an open).
-    return { online, opened };
+    // opened: not here a moment ago (a heartbeat is not an open). Covered: the room opened on its threads list.
+    const listed =
+      !visible &&
+      covered &&
+      here &&
+      this.knownThread(thread) &&
+      (!was || !!was.peek || (!!was.hidden && !was.covered));
+    return { online, opened: opened || listed };
   }
   /** A look that reads a DM's main thread (room.here peek + reads) read the DM: the person's read point (human_reads,
    *  /api/me read_id, the rail's DM badge) moves to its newest line, as the app's own `seen` already has it. No waits
@@ -10000,7 +10021,8 @@ export class Book extends DurableObject<Env> {
           true,
           false,
           false,
-          !this.httpHere()[email]?.hidden,
+          !command.covered && !this.httpHere()[email]?.hidden,
+          !!command.covered,
         );
       return { ok: true, events: [] };
     }
@@ -11069,6 +11091,16 @@ export class Book extends DurableObject<Env> {
       return null;
     }
   }
+  /** A phone's threads list is over this socket's thread (/ws ?covered=1, or thread.open `covered`): the person has the
+   *  room open and is online, and reads nothing until a thread.open without it. */
+  isCovered(ws: WebSocket): boolean {
+    try {
+      const a: unknown = ws.deserializeAttachment();
+      return !!a && typeof a === "object" && "covered" in a && !!a.covered;
+    } catch {
+      return false;
+    }
+  }
   /** A message went into `thread`: everyone whose tab shows that thread saw it, and so did its author. */
   readInThread(thread: string, id: number, author: string | null) {
     for (const email of new Set([
@@ -11084,6 +11116,7 @@ export class Book extends DurableObject<Env> {
         .filter(
           (ws) =>
             (!this.isPeekSocket(ws) || this.isReadingPeek(ws)) &&
+            !this.isCovered(ws) &&
             this.socketThread(ws) === thread,
         )
         .map((ws) => this.ctx.getTags(ws)[0]!),
@@ -16151,20 +16184,26 @@ export class Book extends DurableObject<Env> {
     }
     if (this.autoReview()) this.epicsChanged();
     if (!peek) this.reviewOnOpen(bookId, email);
+    // The threads list is over the thread (a phone): the room is open, and nothing of it is read (isCovered).
+    const covered = !peek && url.searchParams.get("covered") === "1";
     if (!peek) {
-      this.ctx.waitUntil(
-        this.markRead(
-          [email],
-          (this.sql.exec(`SELECT max(id) AS id FROM messages`).one()
-            .id as number) ?? 0,
-        ),
-      );
+      if (!covered)
+        this.ctx.waitUntil(
+          this.markRead(
+            [email],
+            (this.sql.exec(`SELECT max(id) AS id FROM messages`).one()
+              .id as number) ?? 0,
+          ),
+        );
       this.reconcileUnread(email);
     }
     const shown = url.searchParams.get("t") || "main";
     if ((!peek || reads) && this.knownThread(shown)) {
-      server.serializeAttachment({ thread: shown });
-      this.readThread(email, shown);
+      server.serializeAttachment({
+        thread: shown,
+        ...(covered ? { covered: true } : {}),
+      });
+      if (!covered) this.readThread(email, shown);
     }
     if (!lite) {
       const { state, resume, win } = await this.roomSnapshot(
@@ -16654,7 +16693,21 @@ export class Book extends DurableObject<Env> {
         // The tab shows another thread: it is read now, and what arrives in it while it shows is read too.
         const thread = String(m.thread);
         if (this.isPeekSocket(ws) || !this.knownThread(thread)) return;
-        ws.serializeAttachment({ thread });
+        const covered = this.isCovered(ws);
+        ws.serializeAttachment({
+          thread,
+          ...(m.covered ? { covered: true } : {}),
+        });
+        if (m.covered) return;
+        // The list closed: the room is read now, as a socket's open reads it (fetch, below).
+        if (covered)
+          this.ctx.waitUntil(
+            this.markRead(
+              [email],
+              (this.sql.exec(`SELECT max(id) AS id FROM messages`).one()
+                .id as number) ?? 0,
+            ),
+          );
         return this.readThread(email, thread);
       }
       case "thread.undismiss":

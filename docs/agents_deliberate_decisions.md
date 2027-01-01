@@ -10873,5 +10873,18 @@ an image somewhere else.
   - `bunfig.toml` loads `scripts/svelte-modules.ts` before `bun test`, so a test can import a session that uses `createCell`. A script that Bun runs without `test` does not get it.
 - Other options: The console under another name (it only hides the call from the rule). A logger with its own functions (the console then shows the logger's line for each message). The Svelte plugin in each test file (each test that imports a session, also through other files, needs it).
 - Risk: low. A test that compiles `.svelte.ts` files another way must do it in its own process.
+
+### 2027-01-01 · fix/phone-list-keeps-main-unread · A phone's threads list does not read the main chat
+
+- Agent: claude-opus-5-6
+- Context: On a phone, the room's icon and a tap on a room open the threads list (`?threads=1`). The room's open thread is then `main`, under the list, so the main chat was read and its mentions were cleared when nobody saw it. The rule of #1627 is that a read is what a person looked at in that thread.
+- Decision:
+  - While the list covers the main chat on a phone, the room is "not seen" (`roomSeen` in `application/services.ts`), as in a hidden tab. Chat shows the main chat and reads it. The screens that open do not change.
+  - `room.here` gets `covered`, with `visible: false`. The server then writes `opened_at`, because the person did open the room. Without it, a room opened on a phone would leave the active rooms of the last 24 hours.
+  - The app sends no `thread.open` for a thread that is not seen, because the `Book` reads each `thread.open`.
+  - The room socket takes the same word, for the iOS and Android apps: `/ws/:id?covered=1` at the open, and `covered` on `thread.open`. The person is online, and nothing is read until a `thread.open` without it. `room.here` alone is not enough for them: the open of the socket reads its thread, and a person with a room socket reads what arrives. No app sends it yet.
+  - `covered` is optional everywhere. A client that does not send it reads as before. A server that does not know it ignores it, and reads as before.
+- Other options: A hidden tab also counts as an open (a tab in the background would keep a room active). `peek` (the person is then not online).
+- Risk: low. The main chat stays unread for a person who opens only the list. The browser's deprecated room socket (data flow off) reads as before. A thread opened from the list still moves the read point of the whole room (`human_reads`), as each open does.
 - Undo: Revert the pull request.
 - Status: open

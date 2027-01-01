@@ -108,8 +108,13 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     tool: z.string(),
     host: z.optional(z.nullable(z.string())),
   }),
-  /** The tab now shows this thread: it is read (the sidebar's bold names). */
-  z.object({ t: z.literal("thread.open"), thread: z.string() }),
+  /** The tab now shows this thread: it is read (the sidebar's bold names). covered: the room's threads list is over it
+   *  (a phone), so nobody sees it and nothing is read until a thread.open without it. Absent: as before. */
+  z.object({
+    t: z.literal("thread.open"),
+    thread: z.string(),
+    covered: z.optional(z.boolean()),
+  }),
   // The typing indicator: you type in this thread (sent again every few seconds while you type), or you stopped.
   // Never stored: the room passes it on as typingStart / typingEnd to the others who have it open.
   z.object({ t: z.literal("typing.start"), thread: z.string() }),

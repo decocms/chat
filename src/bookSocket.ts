@@ -30,5 +30,7 @@ export function bookSocketUrl(
   if (query("peek") === "1") url += "&peek=1";
   // A look that reads its thread (Book.isReadingPeek): the Inbox's open thread.
   if (query("peek") === "1" && query("reads") === "1") url += "&reads=1";
+  // The room opens on its threads list, over the thread `t` (Book.isCovered): open and online, and nothing is read.
+  if (query("covered") === "1") url += "&covered=1";
   return url;
 }

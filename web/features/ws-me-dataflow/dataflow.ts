@@ -100,7 +100,8 @@ export type DataflowApi = {
   /** room.command: `error: "offline"` with `transport` (or null) = no answer. */
   command(roomId: string, command: RoomCommand): Promise<CommandAnswer | null>;
   /** room.here (best effort). peek: only a look from the Home (not online, reads nothing); with reads, the look reads
-   *  its thread (the Inbox's open thread). visible false: the tab is hidden or unfocused, so the room reads nothing. */
+   *  its thread (the Inbox's open thread). visible false: the tab is hidden or unfocused, so the room reads nothing.
+   *  covered, with visible false: the page shows, with the room's threads list over this thread (a phone). */
   here(
     roomId: string,
     thread: string,
@@ -108,6 +109,7 @@ export type DataflowApi = {
     peek?: boolean,
     reads?: boolean,
     visible?: boolean,
+    covered?: boolean,
   ): Promise<void>;
   /** call.get: the room's `call` event; null = it failed. "gone": you are not a member (any more). */
   call(roomId: string): Promise<CallEvent | "gone" | null>;
@@ -157,7 +159,7 @@ export function createDataflowApi(client: ContentRpcClient): DataflowApi {
             ...(errorCode(out.error) ? { code: errorCode(out.error) } : {}),
           };
     },
-    async here(roomId, thread, here, peek, reads, visible) {
+    async here(roomId, thread, here, peek, reads, visible, covered) {
       await client.call("room.here", {
         room: roomId,
         thread,
@@ -165,6 +167,7 @@ export function createDataflowApi(client: ContentRpcClient): DataflowApi {
         ...(peek ? { peek: true } : {}),
         ...(peek && reads ? { reads: true } : {}),
         ...(visible === false ? { visible: false } : {}),
+        ...(visible === false && covered ? { covered: true } : {}),
       });
     },
     async call(roomId) {
@@ -501,6 +504,8 @@ export function createHttpRoomConnection(
      *  online and reads nothing; when it is seen again room.here goes at once and the room reads then. */
     seen?: () => boolean;
     listenSeen?: (callback: () => void) => () => void;
+    /** Not seen because a phone's threads list is over the thread, not because the page is hidden. */
+    covered?: () => boolean;
     /** Your account, for a refused read: true = it lists this room (it is read again), false = it does not, null = not
      *  known yet. Only false ends the room; else the room is asked again. */
     listed?: (roomId: string) => boolean | null;
@@ -569,6 +574,7 @@ export function createHttpRoomConnection(
           options.peek,
           options.reads,
           options.seen?.() ?? true,
+          options.covered?.(),
         )
         .catch(() => {});
   }
@@ -585,6 +591,12 @@ export function createHttpRoomConnection(
       // is now (room.here reads it); one that does not waits for the next heartbeat.
       if (options.peek) {
         if (options.reads) here(true);
+        return { ok: true };
+      }
+      // Not seen (a hidden tab, a phone's threads list over main): the Book reads a thread.open, so none goes. room.here
+      // says where you are, with visible false.
+      if (!(options.seen?.() ?? true)) {
+        here(true);
         return { ok: true };
       }
     }
