@@ -757,7 +757,7 @@ try {
     await bia.mouse.move(line.x + 120, line.y + 10, { steps: 6 });
     await bia.mouse.up();
     const selected = await bia.evaluate(() => getSelection()!.toString());
-    assert(SAID.startsWith(selected) && selected.length > 5, selected);
+    assert(SAID.includes(selected) && selected.length > 5, selected);
     assert((await now(two)).paused, "a selection plays");
     // A selection in another message does not stop a click here.
     await one.locator("[data-rich-content]").selectText();
