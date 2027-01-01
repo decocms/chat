@@ -1,6 +1,23 @@
 import type { Driver } from "../driver";
+import { NOW } from "../seed";
 import { ORIGIN } from "../server";
 import { arrives, field, message, openPane, scenario, see } from "./tools";
+
+/** Changes the room's agents answer: your agents get `more`, and `removing` are on their way out. */
+const reportAgents = (t: Driver, more: object, removing?: object[]) =>
+  t.page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const answer = (await response.json()) as { mine?: object[] };
+    await route.fulfill({
+      response,
+      json: {
+        ...answer,
+        mine: answer.mine?.map((row) => ({ ...row, ...more })),
+        ...(removing ? { removing } : {}),
+      },
+    });
+  });
 
 const BAR = {
   variables: { PHONE_BOTTOM_BAR: "on" },
@@ -418,6 +435,211 @@ export default [
       await t.step("my agents", () => foot.scrollIntoViewIfNeeded());
       await t.step("add an agent", () => t.press(see(t, "[data-agent-new]")));
       await t.step("Escape closes it", () => t.page.keyboard.press("Escape"));
+    },
+  }),
+  scenario({
+    name: "agent cards",
+    covers: ["features/profile", "features/agents", "features/chat"],
+    async run(t) {
+      const { site, threads } = t.world;
+      const agent = await t.as("ana").agent();
+      await agent("read_room", { room_id: site });
+      await agent("ack", {
+        room_id: site,
+        message_id: t.world.messages.plan,
+        status: "doing",
+        note: "Revendo os preços",
+      });
+      const bot = await t
+        .as("ana")
+        .http<{ id: string; token: string }>(`/api/books/${site}/bots`, {
+          name: "avisos",
+        });
+      await t
+        .as("ana")
+        .bot(bot, `${site}/post`, { text: "O site novo está no ar." });
+      // Only a runner on a real computer says these. The app gets them as the server would send them.
+      const at = NOW;
+      await reportAgents(t, {
+        machine_name: "computador-1",
+        context: { tokens: 62_000, window: 200_000, at, limits: null },
+        usage: {
+          five_hour: { pct: 42, resets_at: Math.round(at / 1000) + 7_200 },
+          seven_day: { pct: 17, resets_at: Math.round(at / 1000) + 259_200 },
+          at,
+          account: { email: "dev@example.test", plan: "max", org: "Exemplo" },
+        },
+      });
+      const card = (key: string) =>
+        t.page.locator(`[data-card-trigger${key}]:visible`).first();
+      const content = t.page.locator("[data-card-content]:visible");
+      const close = (name: string) =>
+        t.step(name, () => t.page.keyboard.press("Escape"));
+      await t.open(`/b/${site}?t=${threads.prices}`);
+      await t.step("an agent's card", async () => {
+        await t.press(card('$="/claude"'));
+        await content.first().waitFor();
+      });
+      await t.step("its person", () =>
+        t.press(content.first().locator("[data-card-trigger]:visible").first()),
+      );
+      await close("Escape closes the person");
+      await close("Escape closes the agent");
+      if (!t.phone)
+        await t.step("open it with Enter", async () => {
+          await card('$="/claude"').focus();
+          await t.page.keyboard.press("Enter");
+          await content.first().waitFor();
+        });
+      await t.open(`/b/${site}`, "the room");
+      await t.step("a bot's card", async () => {
+        await t.press(card('^="bot/"'));
+        await content.first().waitFor();
+      });
+      await t.step("manage the bot", () =>
+        t.press(see(t, "[data-card-manage]")),
+      );
+      await t.open(`/b/${site}`, "the room again");
+      await t.step("a person's card", async () => {
+        await t.press(card('="clara@example.test"'));
+        await content.first().waitFor();
+      });
+      await t.step("write to the person", () =>
+        t.press(see(t, "[data-card-dm]")),
+      );
+    },
+  }),
+  scenario({
+    name: "the team's agents",
+    covers: ["features/profile", "features/agents", "features/room-sidebar"],
+    async run(t) {
+      const { site } = t.world;
+      const agent = await t.as("ana").agent();
+      await agent("read_room", { room_id: site });
+      const other = await t.as("bruno").agent();
+      await other.switchOn(site);
+      await other("read_room", { room_id: site });
+      const now = NOW;
+      const removed = (id: string, more: object) => ({
+        id,
+        name: id,
+        kind: "claude",
+        machine: "m1",
+        machine_name: "computador-1",
+        online: true,
+        removed_at: now,
+        server_now: now,
+        ...more,
+      });
+      await reportAgents(
+        t,
+        {
+          machine_name: "computador-1",
+          usage: {
+            five_hour: { pct: 88, resets_at: Math.round(now / 1000) + 7_200 },
+            seven_day: { pct: 61, resets_at: Math.round(now / 1000) + 259_200 },
+            at: now - 3 * 3_600_000,
+            plan: "max",
+          },
+        },
+        [
+          removed("claude-2", {}),
+          removed("claude-3", { online: false }),
+          removed("claude-4", { error: "a process still runs" }),
+        ],
+      );
+      await t.open(`/b/${site}`);
+      await t.step("the people", async () => {
+        await openPane(t, "people");
+        await see(t, "[data-pane-people]").waitFor();
+      });
+      // Your own says its usage in a card on a computer. On a phone, your own goes to your list.
+      await t.step("the agents of a person", () => {
+        const chip = see(
+          t,
+          `[data-pane-people] [data-team-chip="${t.phone ? "bruno" : "ana"}@example.test"]`,
+        );
+        return t.phone ? chip.tap() : chip.hover();
+      });
+    },
+  }),
+  scenario({
+    name: "reminders",
+    covers: ["features/reminders"],
+    async run(t) {
+      const { site } = t.world;
+      await t.open(`/b/${site}`);
+      await t.step("none yet", async () => {
+        await openPane(t, "reminders");
+        await see(t, "[data-reminders-panel]").waitFor();
+      });
+      const create = () => t.press(see(t, "#remNew"));
+      await t.step("a new one", create);
+      await t.step("cancel", () => t.press(see(t, "#remCancel")));
+      await t.step("new again", create);
+      await t.step("write it", async () => {
+        await see(t, '#remForm [name="name"]').fill("resumo-do-dia");
+        await see(t, '#remForm [name="text"]').fill(
+          "Todo dia às 8h: poste o que mudou.",
+        );
+      });
+      const row = () => see(t, "[data-rem-open]");
+      await t.step("save", async () => {
+        await t.press(see(t, "#remSave"));
+        await row().waitFor();
+      });
+      await t.step("open it with the keyboard", async () => {
+        await row().focus();
+        await t.page.keyboard.press("Enter");
+      });
+      await t.step("close it with the keyboard", () =>
+        t.page.keyboard.press("Enter"),
+      );
+      const power = see(t, "[data-rem-on]");
+      if (await power.isEnabled())
+        await t.step("turn it off", () => t.press(power));
+      await t.step("edit", () => t.press(see(t, "[data-rem-edit]")));
+      await t.step("save the new text", async () => {
+        await see(t, '#remForm [name="text"]').fill(
+          "Toda segunda às 9h: poste o que mudou.",
+        );
+        await t.press(see(t, "#remSave"));
+        await see(t, "#remForm").waitFor({ state: "hidden" });
+      });
+      await t.step("delete", () => t.press(see(t, "[data-rem-del]")));
+      await t.step("Escape keeps it", () => t.page.keyboard.press("Escape"));
+      await t.step("yes, delete it", async () => {
+        await t.press(see(t, "[data-rem-del]"));
+        await t.press(
+          t.page.locator('[role="alertdialog"]:visible').getByRole("button", {
+            name: /^(Apagar lembrete|Delete reminder)$/,
+          }),
+        );
+        await row().waitFor({ state: "hidden" });
+      });
+    },
+  }),
+  scenario({
+    name: "profile settings",
+    covers: ["features/profile", "features/account"],
+    async run(t) {
+      await t.open("/settings");
+      const form = see(t, "[data-handle-settings]"),
+        save = async (handle: string) => {
+          await form.locator("#profile-handle").fill(handle);
+          await t.page.keyboard.press("Enter");
+          await t.page.waitForTimeout(600);
+        };
+      await t.step("a wrong @", () => save("a b!"));
+      await t.step("a reserved @", () => save("todos"));
+      await t.step("another person's @", () => save("bruno-reis"));
+      await t.step("type again", () =>
+        form.locator("#profile-handle").fill("ana"),
+      );
+      await t.step("a good @", () => save("ana-l"));
+      const open = see(t, "[data-profile-settings] [role=switch]");
+      await t.step("the public page", () => t.press(open));
+      await t.step("not public", () => t.press(open));
     },
   }),
   scenario({
