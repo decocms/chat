@@ -29,7 +29,7 @@
       type="button"
       data-inbox-pinned-toggle
       aria-expanded={pins.open}
-      aria-labelledby="{uid}-name {uid}-count"
+      aria-labelledby={count ? `${uid}-name ${uid}-count` : `${uid}-name`}
       class="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-3 text-left font-sans text-[13px] leading-5 text-muted-foreground outline-none transition-colors hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
       onclick={pins.toggle}
       ><Icon icon={chevron()} size={14} /><span id="{uid}-name"

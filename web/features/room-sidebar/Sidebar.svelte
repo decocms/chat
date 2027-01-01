@@ -25,7 +25,7 @@
 
 <section data-room-sidebar-panel class={panelClass(isDm())}>
   <!-- No This room | All rooms tabs: the phone's Home lists every room (Gimenes #4071). -->
-  {#if isDm() && props.appNavigation}<!-- A DM is only a conversation: its row, no threads, views or epics under it. -->
+  {#if isDm()}<!-- A DM is only a conversation: its row, no threads, views or epics under it. -->
     <DmNav
       controller={props.appNavigation.controller}
       lang={props.appNavigation.lang}

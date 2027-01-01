@@ -99,6 +99,10 @@ export function createSidebarPanel(
     open(id: string) {
       if (active) props().onopen(id);
     },
+    /** The open thread leaves for the room's main. */
+    leave(id: string) {
+      if (active && props().thread === id) props().onopen("main");
+    },
     get menu() {
       return menu;
     },
@@ -142,8 +146,9 @@ export function createSidebarPanel(
       return announcement;
     },
     say(text: string, action?: NoticeAction) {
-      const { notice } = props().vb;
+      // First: an answer can come after the room closed, and then there are no props to read.
       if (!active) return;
+      const { notice } = props().vb;
       if (notice) notice(text, action);
       else announcement = text;
     },

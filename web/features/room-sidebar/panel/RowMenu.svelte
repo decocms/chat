@@ -26,10 +26,6 @@
   } = $props();
   const { owner, say } = $derived(panel);
   const t = $derived(at.vb.t);
-  /** The open thread leaves for the room's main. */
-  const leave = (id: string) => {
-    if (at.thread === id) panel.open("main");
-  };
   const copy = () => void copyThreadLink(at.room.id, epic.id, say, t);
   const rename = () => panel.rename(epic);
   const status = () => void toggleThreadDone(owner, epic, "menu", say, t);
@@ -37,7 +33,7 @@
   function read(asRead: boolean) {
     at.vb.markRead?.(epic.id, asRead);
     // The open thread reads what it shows: unread, it leaves, as an email does.
-    if (!asRead) leave(epic.id);
+    if (!asRead) panel.leave(epic.id);
   }
   function dismiss() {
     const { seenId, at: when } = menu;
@@ -46,7 +42,7 @@
   }
   function kill() {
     const { id } = epic;
-    void killThread(owner, { id }, "menu", say, t, () => leave(id));
+    void killThread(owner, { id }, "menu", say, t, () => panel.leave(id));
   }
   const canDismiss = () =>
     !epic.done &&
