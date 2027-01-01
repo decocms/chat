@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { untrack } from "svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { hourOf, quickTimes, shortDate, zoneName } from "./times";
@@ -19,14 +19,15 @@
     onback: () => void;
   } = $props();
   let now = $state(Date.now()),
-    first = $state<HTMLElement | null>(null);
-  onMount(() => {
+    first = $state.raw<HTMLElement | null>(null);
+  const start = () => {
     first?.parentElement
       ?.querySelector<HTMLButtonElement>("[data-schedule-at]")
       ?.focus();
     const timer = setInterval(() => (now = Date.now()), 5_000);
     return () => clearInterval(timer);
-  });
+  };
+  $effect(() => untrack(start));
   const times = $derived(quickTimes(now));
   const monday = $derived(new Date(now).getDay() === 1);
   const onkeydown = (event: KeyboardEvent) => {
@@ -35,6 +36,7 @@
     event.stopPropagation();
     onback();
   };
+  const pick = (at: number) => (event: Event) => onpick(at, event);
 </script>
 
 <p
@@ -49,7 +51,7 @@
     role="menuitem"
     data-schedule-at={time.at}
     {onkeydown}
-    onclick={(event) => onpick(time.at, event)}
+    onclick={pick(time.at)}
     ><Icon icon="clock" />{t(
       time.key === "today"
         ? "Hoje"
