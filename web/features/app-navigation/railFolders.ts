@@ -71,12 +71,8 @@ export const railItems = (shape: RailShape): RailItem[] =>
   );
 
 /** The id of a root item: the room's, or the folder's. */
-export const itemId = (item: RailShape[number]) =>
+const itemId = (item: RailShape[number]) =>
   "room" in item ? item.room : item.folder;
-
-/** Every room of the rail in its order (a folder's rooms where the folder is): the flat order other lists use. */
-export const flatRooms = (shape: RailShape) =>
-  shape.flatMap((item) => ("room" in item ? [item.room] : item.rooms));
 
 /** The folder a room is in, if any. */
 export const folderOf = (shape: RailShape, room: string) => {
@@ -116,7 +112,7 @@ const rootIndex = (shape: RailShape, id: string) =>
  * both, in the target's place, the target first. On a folder: the room joins it, last. Dropped on itself, or on the
  * folder it is in: nothing changes.
  */
-export function combine(
+function combine(
   shape: RailShape,
   room: string,
   target: string,
@@ -232,7 +228,7 @@ export function takeOut(
 }
 
 /** A root item (a room or a folder) to a new root index. */
-export function moveRoot(shape: RailShape, id: string, to: number): RailShape {
+function moveRoot(shape: RailShape, id: string, to: number): RailShape {
   const from = rootIndex(shape, id);
   if (from < 0) return shape;
   const next = [...shape];
@@ -242,11 +238,7 @@ export function moveRoot(shape: RailShape, id: string, to: number): RailShape {
 }
 
 /** A room inside its folder to a new index there. */
-export function moveInFolder(
-  shape: RailShape,
-  room: string,
-  to: number,
-): RailShape {
+function moveInFolder(shape: RailShape, room: string, to: number): RailShape {
   return shape.map((item) => {
     if (!("folder" in item) || !item.rooms.includes(room)) return item;
     const rooms = item.rooms.filter((id) => id !== room);
@@ -318,7 +310,7 @@ function anchorIn(shape: RailShape, rest: RailShape, id: string | null) {
 }
 
 /** A room or a folder onto the rail itself, before `before` (null = at the end). A room in a folder comes out of it. */
-export function placeRoot(
+function placeRoot(
   shape: RailShape,
   id: string,
   before: string | null,
@@ -334,7 +326,7 @@ export function placeRoot(
 }
 
 /** A room into a folder, before `before` (null = last): from the rail, from another folder, or within its own. */
-export function placeInFolder(
+function placeInFolder(
   shape: RailShape,
   room: string,
   folder: string,

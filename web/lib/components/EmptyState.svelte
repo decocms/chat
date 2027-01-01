@@ -15,9 +15,10 @@
     icon?: IconName | "inbox";
     children?: Snippet;
   } = $props();
-  const glyph = $derived(glyphName === "inbox" ? "inbox-01" : glyphName);
 </script>
 
 <EmptyState size="inline" {title} {description} {children}>
-  {#snippet icon()}<Icon icon={glyph} />{/snippet}
+  {#snippet icon()}<Icon
+      icon={glyphName === "inbox" ? "inbox-01" : glyphName}
+    />{/snippet}
 </EmptyState>

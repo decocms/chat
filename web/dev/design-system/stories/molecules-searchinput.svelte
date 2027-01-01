@@ -4,6 +4,7 @@
   let { story }: { story: string } = $props();
 
   let value = $state("");
+  const noop = () => {};
 </script>
 
 {#if story === "default"}
@@ -14,7 +15,7 @@
   <div class="w-72">
     <SearchInput
       value="slack"
-      onChange={() => {}}
+      onChange={noop}
       placeholder="Search connections..."
       isSearching
     />
@@ -23,7 +24,7 @@
   <div class="w-72">
     <SearchInput
       value=""
-      onChange={() => {}}
+      onChange={noop}
       placeholder="Search connections..."
       disabled
     />

@@ -4,6 +4,7 @@
 // from what the server says now (`WelcomeLive`). Pure: the screen reads these rules (scripts/welcome-browser.ts walks the flow).
 import { isSmartInboxId } from "../../../shared/dm";
 import type {
+  OrgRoom,
   AgentGrant,
   AgentsResult,
   MeData,
@@ -159,7 +160,7 @@ export const NO_LIVE: WelcomeLive = {
 };
 
 /** How long the guide waits for the agent before it says "Ainda não vi o seu agent". */
-export const LATE_MS = 60_000;
+const LATE_MS = 60_000;
 
 /** The live state from the Inbox room's agents and your connected agents (GET /api/agents). */
 export function liveOf(
@@ -202,8 +203,25 @@ export type WelcomeLine =
 /** What the guide knows about your rooms when it talks about them: how many rooms you are in (its cards) and how many
  *  are open to your company (null while it reads them). It talks only about what is there: no rooms, no line about
  *  them (Rafael: no empty sections). */
-export type WelcomeFacts = { rooms: number; org: number | null };
-export const SOME_ROOMS: WelcomeFacts = { rooms: 1, org: 1 };
+type WelcomeFacts = { rooms: number; org: number | null };
+const SOME_ROOMS: WelcomeFacts = { rooms: 1, org: 1 };
+
+/** What the guide says about your rooms follows what is there (no heading over an empty list). A room you join or make
+ *  here does not count: the lines already said stay as they are. */
+export function factsOf(
+  books: readonly MeData["books"][number][],
+  { created, landed }: WelcomeProgress,
+  company: {
+    open: readonly unknown[] | null;
+    joined: readonly string[];
+  },
+): WelcomeFacts {
+  const yours = roomCards(books).filter(
+    ({ id }) =>
+      !company.joined.includes(id) && id !== created?.id && id !== landed?.id,
+  );
+  return { rooms: yours.length, org: company.open?.length ?? null };
+}
 
 /** The conversation so far: the guide's script, from what you did and what the server says. */
 export function script(
@@ -267,7 +285,7 @@ export function script(
 }
 
 /** One line of the DM's history (the welcome, over): who said it, and the copy key or your own words. */
-export type HistoryLine =
+type HistoryLine =
   | { who: "guide"; key: WelcomeCopyKey; rooms?: string }
   | { who: "you"; text: string };
 /** The welcome as the DM's history: each line reads on its own, with no card after it (Rafael). A line that led into
@@ -341,6 +359,19 @@ export const roomCards = (books: readonly MeData["books"][number][]) =>
     .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
     .slice(0, 4);
 
+/** The rooms to end the welcome in: yours, then the company's that you joined here. */
+export function roomPicks(
+  books: MeData["books"],
+  company: { open: readonly OrgRoom[] | null; joined: readonly string[] },
+) {
+  const yours = roomCards(books);
+  const entered = (company.open ?? []).filter(
+    ({ id }) =>
+      company.joined.includes(id) && !yours.some((room) => room.id === id),
+  );
+  return [...yours, ...entered];
+}
+
 /** How much of the product shows around the conversation in the first run (Rafael, msg 349: it opens clean, with only
  *  the chat, and the product comes in around it). 0: only the conversation. 1: the rail, with your rooms, when the guide
  *  shows them. 2: the conversation's header too, when it explains how the chat works. "all": the first run is over, and
@@ -363,7 +394,7 @@ export function revealOf(
 /** The guide's pause before its next line, as if you read the one before (Rafael, msg 409): 600 ms, and 25 ms for each
  *  word of the line before, at most 1.6 s. Your own lines and cards follow at once (150 or 250 ms). With reduced
  *  motion nothing waits. */
-export const READ_BASE_MS = 600,
+const READ_BASE_MS = 600,
   READ_WORD_MS = 25,
   READ_MAX_MS = 1600,
   /** One more second before a new part of the conversation (your rooms, the company's, how it works, the room to
@@ -421,7 +452,7 @@ export const filterRooms = <T extends { title: string }>(
 /** The ways to show the wait for your agent (Rafael, msg 427), to try live with `?waiting=` on the welcome: a, a calm
  *  status; b, a live checklist; c, your agent's face that lights up; mix (the default), c's face with b's current step
  *  as its status line. */
-export type WaitingStyle = "mix" | "a" | "b" | "c";
+type WaitingStyle = "mix" | "a" | "b" | "c";
 export function waitingStyle(search: string): WaitingStyle {
   const asked = new URLSearchParams(search).get("waiting");
   return asked === "a" || asked === "b" || asked === "c" ? asked : "mix";

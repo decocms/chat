@@ -53,7 +53,7 @@ export const memoryOutbox: OutboxStore = {
 };
 const PREFIX = "vb:outbox:";
 /** At most this many unsent messages per thread are kept: a longer outbox drops its oldest. */
-export const MAX_OUTBOX = 50;
+const MAX_OUTBOX = 50;
 const parseVoice = (raw: unknown): UnsentVoice | undefined => {
   if (!raw || typeof raw !== "object") return;
   const v = raw as Partial<UnsentVoice>;

@@ -32,7 +32,7 @@ import { ownerHandle } from "../../../shared/refs/format";
 import { CHANNEL_KIND } from "../../../shared/channelBot";
 import type { LinkResolution } from "../../../shared/schemas";
 import { CALL_THREAD } from "../../../shared/call";
-export const AUDIO_EXT: Readonly<Record<string, string>> = {
+const AUDIO_EXT: Readonly<Record<string, string>> = {
   m4a: "audio/x-m4a",
   mp3: "audio/mpeg",
   wav: "audio/wav",
@@ -109,7 +109,7 @@ function wordStart(text: string, query: string) {
 }
 /** A substring match needs at least this many typed characters, not counting `.`, `_` and `-`; one character matches
  *  only at a start (`@a-` is one character). */
-export const MENTION_SUBSTRING_MIN = 2;
+const MENTION_SUBSTRING_MIN = 2;
 /** How well a typed @partial names a row of the @ list (lower is better), or null if it does not. This is the one
  *  rule of the @ list on every client: here, and its mirrors in chat-desktop (`src/composer.rs`), chat-ios and
  *  chat-android. Change them together.
@@ -127,7 +127,7 @@ export const MENTION_SUBSTRING_MIN = 2;
  *  Rows that rank the same keep the list's order (mentionPicks): the room's people as the room lists them (without
  *  you), your agents, other people's agents, @room, then the colleagues outside the room as `/api/me` sends them
  *  (by name). The first 8 rows show. */
-export function mentionRank(
+function mentionRank(
   typed: string,
   row: { handle: string; label: string; email: string; name?: string },
 ): number | null {
@@ -336,7 +336,7 @@ export function knownMention(
 }
 /** Where the known @mentions sit in a draft: [start (the @), end) pairs, the same rule that
  *  highlights them in a sent message (`(^|[\s(])@handle`), kept only when `known` names someone. */
-export function mentionSpans(
+function mentionSpans(
   text: string,
   known: (handle: string) => boolean,
 ): [number, number][] {
@@ -457,7 +457,7 @@ export const quoteSnippet = (message: Message) =>
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 120);
-export type MessageSnapshot = {
+type MessageSnapshot = {
   text: string;
   fileIds: string[];
   replyId?: number;
@@ -467,7 +467,7 @@ export type MessageSnapshot = {
   clientId?: string;
 };
 /** What a send says: its text, reply and files. Two sends with the same key are the same message. */
-export const payloadKey = (p: {
+const payloadKey = (p: {
   text: string;
   replyId?: number;
   fileIds: readonly string[];
@@ -647,7 +647,7 @@ export function appLinksIn(text: string, page: string) {
 const firstName = (name: string) => name.split(/\s+/)[0] || name;
 
 /** The chip the field draws for a link the chat's resolver answered: the same words and mark as AppLinkChip. */
-export function resolvedFieldLink(
+function resolvedFieldLink(
   start: number,
   end: number,
   value: LinkResolution,

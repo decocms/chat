@@ -10921,4 +10921,104 @@ an image somewhere else.
 - Other options: A copy of the editor's colors (two palettes in one app). An empty block at the end of the chat in place of the padding (the viewport then counts it as content). A bar that hides on scroll (the editor's does not).
 - Risk: low. Without the flag, the room has the same page as before.
 - Undo: Revert the pull request.
+
+### 2026-12-31 · refactor/svelte-doctor-nav-rows · The navigation in parts, one controller for each subject
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`. In `web/features/app-navigation`, the large components held many subjects each. The request does not choose how to cut them. This entry is for the five pull requests of the navigation.
+- Decision:
+  - The components that other folders use keep their path and their props. Their parts are in subfolders: `rail`, `dialogs`, `search`, `menus`, `company`, `message`, `launcher`, `dms` and `requests`.
+  - A controller (`createX(() => props)`) has one subject, such as the room that Nova thread goes to or the message that you start. It does not give its props back. A small part takes values and functions, not a controller.
+  - What can be a pure function is one, in a `.ts` file with a unit test: what the rail draws, what a drop does, who a message is for, the rows of Pedidos.
+  - `RoomLink` and `RoomRow` lost the props that no caller gave. `flatRooms`, `altShortcut` and the call of `registerDialog` in the search dialog are gone: nothing read them.
+- Other options: One controller for the full bar (each part then depends on all of it). The large files with the findings ignored (Gimenes said no).
+- Risk: medium. The focus, the drag on the rail and the time of the effects can change with a new component. The browser evidence of each pull request compares them.
+- Undo: Revert the pull requests, the last one first.
+- Status: open
+
+### 2026-12-31 · refactor/svelte-doctor-documents · Lot 3: the places where the tool's advice was not enough
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`, in lots by folder. Lot 3 is sign-in, onboarding, welcome, files, the file viewer, rich text, documents, schedule, sandboxes, decisions and download. The request does not choose the new shape of each screen.
+- Decision:
+  - A big screen becomes one component per thing that a person sees, and one controller per subject (the zoom, a removal, the copy of a doc). No controller serves a whole screen.
+  - Onboarding gives the focus to a step only when the step opens, or when the button that had it is gone or disabled. Before, each change of the state gave it again, and the field you typed in lost it.
+  - The tour follows its area without an effect that reads and writes the same state. Before, that effect stopped with an error.
+  - One finding stays: the sound of a file has no captions. The picture beside the chat has no known size before it loads, so its largest place waits for it.
+- Other options: One controller per screen (each part then depends on all of it). A made-up size for a picture (the page then moves when the real one comes). The old focus in onboarding (it is a bug).
+- Risk: medium. The code of many screens moved. A mistake shows as a control that does nothing or a focus in the wrong place.
+- Undo: Revert the pull request of the folder. `documents` needs the change of `rich-text`.
+- Status: open
+
+### 2027-01-01 · feat/phone-bar-growth · The map and the composer grow from the phone's bottom bar
+
+- Agent: claude-opus-5-6
+- Context: The coordinator asked that the map and the composer grow from the bar and go back into it, as in the site editor, with no lost frames. The editor changes the height of one element at each frame. Only the people of the flag `phone_bar` see it.
+- Decision:
+  - The map stays a `Drawer`, with its focus, its drag and its Back. Its surface moves (`transform`) inside a panel that has the bar's corners and cuts it, from 60 px up. The height does not change, so a frame has no layout.
+  - The map covers the bar. It is not the bar itself: a dialog must be out of the page to keep the focus in it. Its shadow comes at the end of the way.
+  - One frame moves the map on by at most 32 ms. The frame that draws it is long on a slow phone, and the start of the way was lost in it. The other drawers keep their timing.
+  - The composer is cut from 60 px up (`clip-path`) when it opens. When it closes, a surface behind the bar shrinks from the composer's height (`--phone-bar-from`, in the same file and the same exception of the style policy as `--phone-bar`).
+- Other options: The height at each frame (layout and paint of the shadow). `document.startViewTransition` (it holds the page for a moment, and iOS then does not open the keyboard with the tap). A spring as the editor's (the drawers of the chat have one curve).
+- Risk: low. Every drawer uses `DrawerContent`, but without `grow` its page and its timing are the same.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · refactor/svelte-doctor-lot1 · The shared components and the development pages in smaller pieces
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor` and to mute none. This lot is `web/lib`, `web/dev`, `web/app` and `web/build`. The request does not choose the shape of the code.
+- Decision:
+  - The props, the snippets and the classes of the shared components stay the same. The new components are parts of one component and have its name first: `AvatarTileFallback`, `CalendarMonth`, `DrawerPanel`, `FilterBarSteps`. Other code must import the whole component, not a part.
+  - The classes of a variant come from one function next to it (`buttonClass(variant, size, className)`). The variants that no other file uses are not exported.
+  - `AvatarTile` keeps one finding of the tool (its size). It is in each message and each row, and three more components made 1,000 avatars mount in 163 ms in place of 138 ms. Only the fallback, which owns a timer, is a component of its own.
+  - Each public component writes its own props. The types are in the component, and not in a file next to it.
+  - `DateTimeInput` has no error of its own: nothing set it. It shows the `error` of its owner, as before.
+  - In a `MultiSelect`, a click on a row goes to the row, and no longer to a `div` in it. The same values are selected. The row is now also the highlighted one after the click, if the pointer did not move over it before.
+  - The data of the gallery's pages is in `.ts` files, one for each page. `web/dev/gallery/fixture.ts` has what they share. The parts of the design system's stories are in `web/dev/design-system/parts`, because each file in `stories` is a page.
+  - Code that nothing used is deleted: `dismissDialogs`, `globalFailure`, `createAccountApi`, `escapeHtml`, `landing`, `drawerProgress` and types without a reader. `registerDialog` stays until the other folders no longer call it.
+- Other options: One large object of settings for each component (the parts then draw again together). A context for the parts (more code, and an order of mounts to keep).
+- Risk: medium. These components are in every screen. The Svelte stores of `AvatarTile`, `roomStore.ts` and three gallery pages stay for the change of all stores.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · fix/camera-stream-left-open · The camera dialog turns off every camera it opened
+
+- Agent: claude-opus-5-6
+- Context: The camera dialog asked the browser for the camera two times and turned off only the last one. The first stayed on after the dialog closed. The coordinator asked for a small fix from main.
+- Decision:
+  - The state of the preview moves from `CameraDialog.svelte` to `camera/cameraPreview.svelte.ts`, so that a unit test with fake streams can hold each way out. `refactor/svelte-doctor-call` has the same file, so the fix goes there with no new design.
+  - Each request has a number. An answer to an old request is turned off when it comes.
+  - In `session.ts`, a camera on its way to the call is turned off if the call ends, or if the request to send it fails.
+- Other options: A fix inside the component (a unit test cannot run it). A browser test only (slow, and it cannot choose when the browser answers).
+- Risk: low. The dialog looks and works the same. A real camera was not tested.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · fix/screen-share-left-open · A shared screen belongs to the call that asked
+
+- Agent: claude-opus-5-6
+- Context: A screen could stay captured after the call ended or after the call refused it, and it could pass to a later call. The coordinator gave the rules: the capture belongs to the call where the person pressed share, and the person sees the truth.
+- Decision:
+  - `session.ts` keeps the screen on its way to the call (`asked`). The end of the call, the browser's own "stop sharing" and an empty call turn it off at once. A second press does nothing while it is there.
+  - The picker no longer holds the queue of the call: voices and screens of other people go on while it is open.
+  - A failed share says "Não deu para compartilhar a tela.". Before, it said "Não deu para entrar na call.", with a button to try to join, to a person who was in the call. A closed picker says nothing.
+  - Each notice of a share is an object and is said once. Before, a notice came again each time that someone spoke.
+  - With no call at all when the picker answers, the capture goes off and there is no notice.
+  - Noise suppression that is ready after the call ended is stopped.
+- Other options: To stop the capture only in the error path (a late picker still passes to the next call). To share the screen in the next call (the person did not ask for it there).
+- Risk: low. Tested with fake streams, not with a real screen.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · fix/recorder-warning-timer · The wait for the recorder starts with the second person
+
+- Agent: claude-opus-5-6
+- Context: In a room whose calls are recorded, the warning "Esta call não está sendo gravada" must come 45 seconds after the recorder should be there. Each change of who speaks started the wait again, so it did not come while people talked. The coordinator asked for the fix.
+- Decision:
+  - The wait moves to `web/features/call/recorderWait.svelte.ts`, which depends only on "the recorder is missing", so that a unit test can hold it.
+  - The wait starts when the server asks for the recorder: with the second person, or when both said yes in a DM. Before, it started when I entered. With the timer fixed and the old start, a person who waited alone for 45 seconds would get a false warning as soon as a colleague came.
+- Other options: Only the timer (the false warning above). A wait that the server counts (a change of the protocol).
+- Risk: low. The stage starts the wait again when it is drawn again (the chat opens or closes the stage), as before.
+- Undo: Revert the pull request.
 - Status: open

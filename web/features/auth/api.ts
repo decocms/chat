@@ -36,7 +36,7 @@ async function json(response: ResponseBody): Promise<unknown> {
   }
   return value;
 }
-export function oauthQuery(search: string) {
+function oauthQuery(search: string) {
   const query = new Map<string, string | string[]>();
   for (const [key, value] of new URLSearchParams(search)) {
     const before = query.get(key);

@@ -15,7 +15,7 @@ import {
 import type { FetchLike } from "../../app/transport";
 
 /** A refused request: `message` is the server's text in your language when it sent one. */
-export class BroadcastFailure extends Error {
+class BroadcastFailure extends Error {
   constructor(
     message: string,
     readonly status: number,

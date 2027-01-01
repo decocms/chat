@@ -12,7 +12,7 @@
    * recalculate styles or paint, and it does not wake the main thread.
    */
   let { working = false }: { working?: boolean } = $props();
-  let canvas = $state<HTMLCanvasElement | null>(null),
+  let canvas = $state.raw<HTMLCanvasElement | null>(null),
     cube = $state<RailCube | null>(null);
   $effect(() => {
     if (!canvas) return;
