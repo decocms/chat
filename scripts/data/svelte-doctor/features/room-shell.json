@@ -2,25 +2,6 @@
   "web/features/room-shell/FocusPeek.svelte": {
     "no-mixed-runes-and-stores": 1
   },
-  "web/features/room-shell/RoomHeader.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "excessive-reactive-subscriptions": 1,
-    "no-deep-derived-chain": 8,
-    "no-deep-nesting": 3,
-    "no-expensive-derived": 2,
-    "no-giant-component": 1,
-    "no-inline-event-handler": 27,
-    "no-inline-object": 3,
-    "no-legacy-lifecycle": 1,
-    "no-mixed-runes-and-stores": 1,
-    "no-repeated-derived-allocation": 9,
-    "no-unnecessary-derived-dependency": 3,
-    "no-unnecessary-state": 1,
-    "performance-budget": 1,
-    "prefer-runes": 1,
-    "prop-mutation": 8
-  },
   "web/features/room-shell/RoomScene.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
