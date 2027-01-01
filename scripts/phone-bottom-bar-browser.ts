@@ -205,6 +205,31 @@ async function phone(
     { name: "vb_lang", value: look.lang ?? "pt", url: base },
   ]);
   const page = await context.newPage();
+  // A phone's keyboard: it covers the foot of the visual viewport only.
+  await page.addInitScript(() => {
+    const real = window.visualViewport!,
+      fake = new EventTarget();
+    let covered = 0;
+    for (const key of [
+      "width",
+      "offsetLeft",
+      "offsetTop",
+      "pageLeft",
+      "pageTop",
+      "scale",
+    ] as const)
+      Object.defineProperty(fake, key, { get: () => real[key] });
+    Object.defineProperty(fake, "height", {
+      get: () => real.height - covered,
+    });
+    for (const type of ["resize", "scroll"])
+      real.addEventListener(type, () => fake.dispatchEvent(new Event(type)));
+    Object.defineProperty(window, "visualViewport", { get: () => fake });
+    Reflect.set(window, "fakeKeyboard", (px: number) => {
+      covered = px;
+      fake.dispatchEvent(new Event("resize"));
+    });
+  });
   // setOffline leaves the open sockets open: the drop closes them too.
   let down = false;
   const sockets = new Set<WebSocketRoute>();
@@ -298,6 +323,47 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(bar).toBeHidden();
   };
   const row = page.locator(`[data-inbox-row="${thread}"]`);
+  const keyboard = (px: number) =>
+    page.evaluate(
+      (covered) => Reflect.get(window, "fakeKeyboard")(covered),
+      px,
+    );
+  /** A point of the conversation that is no control: the text of a message. */
+  const blank = async () => {
+    const point = await page.evaluate(() => {
+      const chat = document.querySelector("[data-room-chat]")!,
+        box = chat.getBoundingClientRect();
+      for (let y = box.top + 90; y < box.bottom - 360; y += 6)
+        for (const x of [90, 140, 200, box.right - 8]) {
+          const node = document.elementFromPoint(x, y);
+          if (
+            node &&
+            chat.contains(node) &&
+            !node.closest(
+              'a, button, input, img, video, audio, label, summary, iframe, [role=button], [role=link], [tabindex]:not([tabindex="-1"])',
+            )
+          )
+            return { x, y };
+        }
+      return null;
+    });
+    assert(point, "no plain point in the conversation");
+    return point;
+  };
+  /** A real finger: down at a point, then to another. */
+  const swipe = async (from: { x: number; y: number }, dy: number) => {
+    const touch = await context.newCDPSession(page),
+      send = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+        touch.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints: y === undefined ? [] : [{ x: from.x, y }],
+        });
+    await send("touchStart", from.y);
+    for (let step = 1; step <= 6; step++)
+      await send("touchMove", from.y + (dy * step) / 6);
+    await send("touchEnd");
+    await touch.detach();
+  };
   const trial = async (id: string, body: () => Promise<void>) => {
     try {
       await body();
@@ -709,12 +775,222 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(pencil);
     await composing();
     await expect(field).toHaveValue("Vou revisar hoje à tarde");
-    // Its own button closes it too, and Escape.
-    await press(composer.locator("[data-composer-close]"));
+    // A screen reader's button closes it too, and Escape. Not drawn, it is there for the focus.
+    const close = composer.getByRole("button", {
+      name: "Fechar a caixa de mensagem",
+    });
+    const unseen = (await close.boundingBox())!;
+    assert(unseen.width <= 1 && unseen.height <= 1, "the button is drawn");
+    await close.focus();
+    await page.keyboard.press("Enter");
     await resting();
+    await expect(pencil).toBeFocused();
     await press(pencil);
     await field.press("Escape");
     await resting();
+    await press(pencil);
+    await field.fill("");
+    await page.goBack();
+    await expect(line).toHaveAttribute("data-phone-bar-line", "normal");
+  });
+
+  await trial("the field closes with no button", async () => {
+    const here = `/b/${room}?t=${thread}`,
+      up = page.locator("html[data-keyboard]"),
+      draft = `Fecho o texto hoje (${tag})`;
+    const write = async () => {
+      await press(pencil);
+      await composing();
+      await keyboard(320);
+      await expect(up).toHaveCount(1);
+    };
+    /** Long enough for a close that must not come. */
+    const stays = async (why: string) => {
+      await page.waitForTimeout(600);
+      assert(await field.isVisible(), `${why}: the field closed`);
+      await at(here);
+    };
+    const shut = async () => {
+      await keyboard(0);
+      await page.goBack();
+      await resting();
+      await at(here);
+    };
+    await open(`/b/${room}?threads=1`);
+    await row.tap();
+    await at(here);
+
+    // The keyboard: of another height, for a moment, and gone.
+    await write();
+    await field.fill(draft);
+    await shot("31-field");
+    await keyboard(240);
+    await stays("a lower keyboard");
+    await keyboard(0);
+    await page.waitForTimeout(60);
+    await keyboard(320);
+    await stays("the keyboard of another field");
+    await keyboard(0);
+    await resting();
+    await expect(line).toHaveText(`Rascunho: ${draft}`);
+    await expect(page.locator("[data-phone-bar-draft]")).toBeVisible();
+    await at(here);
+    await shot("32-field-closed");
+
+    // Back to it: iOS's "Done" takes the focus too.
+    await write();
+    await expect(field).toHaveValue(draft);
+    await field.evaluate((node: HTMLElement) => node.blur());
+    await keyboard(0);
+    await resting();
+
+    // No keyboard on the screen: a hardware one.
+    await press(pencil);
+    await composing();
+    await field.press("End");
+    await stays("a hardware keyboard");
+
+    // The emoji list takes the keyboard's place; so does the + menu.
+    for (const control of ["[data-composer-emoji]", "[data-composer-more]"]) {
+      await keyboard(320);
+      await field.focus();
+      await expect(up).toHaveCount(1);
+      await composer.locator(control).tap();
+      await keyboard(0);
+      await page.waitForTimeout(900);
+      await stays(control);
+      await open(here);
+      await press(pencil);
+      await composing();
+    }
+
+    // A turn of the phone, and another app.
+    await keyboard(320);
+    await expect(up).toHaveCount(1);
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 740, height: size.width });
+    await keyboard(0);
+    await stays("a turn");
+    await page.setViewportSize(size);
+    await page.waitForTimeout(1200);
+    await keyboard(320);
+    await expect(up).toHaveCount(1);
+    const visible = (state: string) =>
+      page.evaluate((value) => {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: () => value,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, state);
+    await visible("hidden");
+    await keyboard(0);
+    await stays("another app");
+    await visible("visible");
+    await stays("the app's return");
+
+    // The @ list stays open to choose from, with its keyboard gone.
+    await page.waitForTimeout(1200);
+    await field.fill("");
+    await field.focus();
+    await keyboard(320);
+    await expect(up).toHaveCount(1);
+    await field.press("@");
+    const list = composer.locator("[data-composer-suggestions]");
+    await expect(list).toBeVisible();
+    await keyboard(0);
+    await stays("the @ list");
+    await field.fill("");
+    await expect(list).toHaveCount(0);
+
+    // A message goes, and the field stays for the next one.
+    await keyboard(320);
+    await expect(up).toHaveCount(1);
+    const text = `Sem botão (${tag})`;
+    await field.fill(text);
+    await press(send);
+    await expect(
+      page.locator("[data-chat-message]").filter({ hasText: text }),
+    ).toHaveCount(1);
+    await composing();
+    await stays("a send");
+
+    // The conversation: a scroll and a selected text stay what they are, and a tap closes the field.
+    await field.fill(draft);
+    await page.waitForTimeout(400);
+    await swipe(await blank(), 80);
+    await stays("a scroll");
+    await page.evaluate(() => {
+      const words = document
+        .querySelector("[data-room-chat]")!
+        .querySelector("[data-chat-message] p, [data-chat-message]")!;
+      getSelection()!.selectAllChildren(words);
+    });
+    const calm = await blank();
+    await page.touchscreen.tap(calm.x, calm.y);
+    await stays("a tap that drops the selection");
+    await page.evaluate(() => getSelection()!.removeAllRanges());
+    const plain = await blank();
+    await page.touchscreen.tap(plain.x, plain.y);
+    await resting();
+    await at(here);
+    await expect(line).toHaveText(`Rascunho: ${draft}`);
+    await keyboard(0);
+
+    // A control of the conversation does its own job.
+    await write();
+    await page.evaluate(() => {
+      const link = document.createElement("a");
+      link.href = "#";
+      link.textContent = "link";
+      link.dataset.trial = "";
+      link.style.cssText =
+        "position:sticky;top:120px;display:block;width:60px;height:44px";
+      link.onclick = (event) => event.preventDefault();
+      document.querySelector("[data-room-chat]")!.prepend(link);
+    });
+    await page.locator("[data-trial]").tap();
+    await keyboard(0);
+    await stays("a link");
+    await shut();
+
+    // A pull down on the field, in both motions. A short one goes back, and a long text scrolls first.
+    for (const reducedMotion of [null, "reduce"] as const) {
+      await page.emulateMedia({ reducedMotion, colorScheme: scheme });
+      await write();
+      const middle = async () => {
+        const box = (await field.boundingBox())!;
+        return { x: box.x + box.width / 2, y: box.y + 10 };
+      };
+      await swipe(await middle(), 22);
+      await stays("a short pull");
+      await field.fill(Array(30).fill("linha").join("\n"));
+      await field.evaluate((node) => (node.scrollTop = 200));
+      await swipe(await middle(), 90);
+      await stays("a long text");
+      await field.fill(draft);
+      await page.waitForTimeout(300);
+      await swipe(await middle(), 90);
+      await resting();
+      await at(here);
+      await expect(line).toHaveText(`Rascunho: ${draft}`);
+      await keyboard(0);
+    }
+    await page.emulateMedia({ reducedMotion: null, colorScheme: scheme });
+
+    // The page goes while the field is open, and while it closes: no Back of its own comes after.
+    for (const closing of [false, true]) {
+      await write();
+      if (closing) await keyboard(0);
+      await page.evaluate(() => history.go(-2));
+      await at(`/b/${room}?threads=1`);
+      await keyboard(0);
+      await page.waitForTimeout(700);
+      await at(`/b/${room}?threads=1`);
+      await row.tap();
+      await at(here);
+      await resting();
+    }
     await press(pencil);
     await field.fill("");
     await page.goBack();
@@ -772,7 +1048,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(pencil);
     await composing();
     await dictate();
-    await press(composer.locator("[data-composer-close]"));
+    await composer.locator("[data-composer-close]").dispatchEvent("click");
     await resting();
     await expect(line).toHaveText("Rascunho: amanhã eu vejo");
     await expect(field).toBeHidden();
@@ -975,12 +1251,8 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(field).toHaveValue("");
     await expect(bar).toBeHidden();
     await expect(composer.locator("[data-voice-bar]")).toHaveCount(0);
-    // The button that closes it is under the finger that then finds Back: a double tap there stays in the thread.
-    const close = (await composer
-      .locator("[data-composer-close]")
-      .boundingBox())!;
-    const cx = close.x + close.width / 2,
-      cy = close.y + close.height / 2;
+    // A double tap on the conversation closes it once, and stays in the thread.
+    const { x: cx, y: cy } = await blank();
     await page.touchscreen.tap(cx, cy);
     await page.waitForTimeout(150);
     await page.touchscreen.tap(cx, cy);

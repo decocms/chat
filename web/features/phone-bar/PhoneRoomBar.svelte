@@ -192,7 +192,15 @@
       event.key === "Escape" ||
       ((event.key === "Enter" || event.key === " ") &&
         event.target instanceof Element &&
-        !!event.target.closest("[data-composer-close], [data-phone-bar-back]"));
+        !!event.target.closest("[data-phone-bar-back]"));
+  }
+  /** A finger has no such button: a screen reader or a keyboard pressed it. */
+  function noteClose(event: MouseEvent) {
+    if (
+      event.target instanceof Element &&
+      event.target.closest("[data-composer-close]")
+    )
+      byKey = true;
   }
   $effect(() => {
     const now = { composing, searching: here === "search" },
@@ -242,6 +250,7 @@
 <svelte:window
   onkeydowncapture={noteKey}
   onpointerdowncapture={() => (byKey = false)}
+  onclickcapture={noteClose}
   onkeydown={(event) => {
     if (
       event.key !== "Escape" ||

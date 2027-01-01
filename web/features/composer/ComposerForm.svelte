@@ -732,7 +732,6 @@
     bind:this={field}
     {resting}
     settles={!!rest}
-    closes={!!rest}
     onvoicestate={rest?.onvoice}
     account={room.me}
     bind:textarea

@@ -29,17 +29,17 @@ export const COMPOSER_REST = [
   "has-[[data-composer-slot]]:pt-1 [&_[data-composer-slot]]:border-b-0 has-[[data-slot-covers]]:z-20 has-[[data-slot-covers]]:-mt-16 md:has-[[data-slot-covers]]:-mt-14",
   "has-[[data-composer-slot]]:*:data-chat-box:bg-background has-[[data-composer-slot]]:*:data-chat-box:outline-1 has-[[data-composer-slot]]:*:data-chat-box:outline-hairline has-[[data-composer-slot]]:*:data-chat-box:shadow-[var(--vb-glass-shadow),var(--vb-shadow-lg)]",
 ].join(" ");
-/** Open: the same surface as the bar, in its place, and as tall with one line. The button that closes it is at the left
- *  of the field's line, where the bar has Voltar (ChatField leaves it the room, COMPOSER_CLOSE_SPACE). */
+/** Open: the same surface as the bar, in its place, and as tall with one line. No button on the screen closes it
+ *  (phone-bar/closeField.ts). */
 export const COMPOSER_OPEN = [
   PILL,
   PILL_WIDTH,
   "animate-pill-open motion-reduce:animate-none *:data-chat-box:animate-in *:data-chat-box:[--tw-enter-opacity:0] *:data-chat-box:duration-150 motion-reduce:*:data-chat-box:animate-none",
   "bg-background *:data-chat-box:bg-transparent *:data-chat-box:shadow-none *:data-composer-suggestions:left-0 *:data-composer-suggestions:mb-2 *:data-composer-suggestions:max-w-full",
 ].join(" ");
-export const COMPOSER_CLOSE_SPACE = "pl-12!";
+/** The button that closes it is for a screen reader and a keyboard: drawn, over the field, only with the focus. */
 export const COMPOSER_CLOSE =
-  "absolute bottom-1.5 left-1 z-10 size-11 animate-in rounded-full text-muted-foreground duration-150 [--tw-enter-opacity:0] motion-reduce:animate-none";
+  "sr-only size-px rounded-full bg-background text-muted-foreground shadow-edge focus-visible:not-sr-only focus-visible:absolute focus-visible:bottom-full focus-visible:left-1 focus-visible:z-10 focus-visible:mb-2 focus-visible:size-11";
 
 /** A short result alone in the slot ("Copiado") covers the end of the conversation instead of pushing it: the strip
  *  goes up by the row and its border (SlotRow: 60px, 52px on a computer). When something that lasts takes the row, the

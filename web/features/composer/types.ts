@@ -46,7 +46,7 @@ export type ComposerRest = {
   on: boolean;
   /** Something asks for the field (a reply, a prompt, a file): the composer opens. */
   wake(): void;
-  /** The button beside the field: back to the bar. The draft stays. */
+  /** Back to the bar (the button that only a screen reader and a keyboard find). The draft stays. */
   close(): void;
   /** A recording waits in the composer. */
   onvoice?(waiting: boolean): void;

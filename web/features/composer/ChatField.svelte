@@ -5,7 +5,7 @@
   import { mentionLinks } from "../../../shared/inline/mention";
   import type { Snippet } from "svelte";
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { COMPOSER_BOX, COMPOSER_CLOSE_SPACE, COMPOSER_ROW } from "./shape";
+  import { COMPOSER_BOX, COMPOSER_ROW } from "./shape";
   import type { HTMLTextareaAttributes } from "svelte/elements";
   import Textarea from "../../lib/studio/Textarea.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -104,7 +104,6 @@
     onrecordissue,
     resting = false,
     settles = false,
-    closes = false,
     onvoicestate,
   }: {
     /** The text in the field. */
@@ -194,8 +193,6 @@
     /** The microphone takes no press right after a send or after the box opens: a second tap of the same finger would
      *  start a recording (ComposerForm `rest`). */
     settles?: boolean;
-    /** The button that closes the composer is at the left of the line (ComposerForm). */
-    closes?: boolean;
     /** A recording is on or waits here. */
     onvoicestate?: (waiting: boolean) => void;
   } = $props();
@@ -839,7 +836,6 @@
       voiceOn && "[&>:not([data-voice-bar])]:invisible",
       resting && "hidden",
       dock ? "min-h-12 px-1 py-1" : COMPOSER_ROW,
-      closes && COMPOSER_CLOSE_SPACE,
     ]}
   >
     {#if dictating}<IconButton

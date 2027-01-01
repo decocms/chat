@@ -11008,3 +11008,19 @@ an image somewhere else.
 - Risk: low. The stage starts the wait again when it is drawn again (the chat opens or closes the stage), as before.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-01 · feat/phone-bar-no-arrow · The phone's message box closes with no button
+
+- Agent: claude-opus-5-6
+- Context: The owner chose "Sem botão" of three mocks: the arrow beside the field goes away. It is for the people of the flag `phone_bar` only. The request gives the ways back (the keyboard, a tap on the conversation, a pull down, the system's Back) and asks for a choice where they can be confused with something else.
+- Decision:
+  - What is not clear leaves the field open. A field that stays too long costs one more tap. A field that closes while you use it costs more.
+  - The keyboard is read from `data-keyboard` (`app-navigation/keyboard.ts`: the visual viewport and the focus), the same value that hides the bars, and not from a second measure. Where a browser makes the page smaller for the keyboard (no visual viewport change), this way does not work, and the other three do.
+  - It waits 180 ms, because the focus that goes from one field to another drops the keyboard for a moment.
+  - A tap on a link or a picture does only that. It does not also close the field.
+  - A tap on the conversation does not close a dictation or a recording. The system's Back does, as before, and loses nothing.
+  - After you send, the field stays open with its keyboard, as before.
+- Other options: To close on the blur of the field (the emoji list, the + menu and another app take the focus too). To close with every tap outside the field.
+- Risk: medium. Tested with a simulated visual viewport, not with a phone's real keyboard.
+- Undo: Revert the pull request.
+- Status: open

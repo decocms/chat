@@ -65,6 +65,7 @@
   import { isRecorder, roomHasThread } from "../../../shared/call";
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
   import RoomHeader from "./RoomHeader.svelte";
+  import { closeField } from "../phone-bar/closeField";
   import PhoneRoomBar from "../phone-bar/PhoneRoomBar.svelte";
   import type { ComposerRest } from "../composer/types";
   import { openNewThread } from "../app-navigation/newThreadLauncher";
@@ -614,7 +615,8 @@
     if ($view && ($layer === "compose" || $layer === "dialog") && !writes)
       untrack(() => layout.closeLayer());
   });
-  let composerNode: HTMLElement | null = null;
+  let composerNode: HTMLElement | null = null,
+    chatNode: HTMLElement | null = null;
   // Closed, the field is not on screen: it does not keep the focus, or a phone's keyboard.
   $effect(() => {
     if (!barOn || composing) return;
@@ -624,6 +626,21 @@
       composerNode?.contains(focused)
     )
       focused.blur();
+  });
+  // Open, it goes back to the bar with no button: the keyboard, a tap on the conversation, a pull down.
+  $effect(() => {
+    const composer = composerNode,
+      chat = chatNode;
+    if (!barOn || !composing || !composer || !chat) return;
+    return untrack(() =>
+      closeField({
+        composer,
+        chat,
+        close: () => {
+          if (current()) layout.closeLayer();
+        },
+      }),
+    );
   });
   /** The pencil: the field takes the focus in the tap itself, or an iPhone opens no keyboard. */
   function compose() {
@@ -680,6 +697,7 @@
   }
   function edgeBack(cells: RoomLayoutCells) {
     composerNode = cells.composer;
+    chatNode = cells.chat;
     const win = cells.root.ownerDocument.defaultView;
     return attachRoomEdgeBack(cells.root, {
       current,
