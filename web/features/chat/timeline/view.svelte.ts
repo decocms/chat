@@ -31,6 +31,10 @@ export function createChatView(
     presence,
     production: createProductionCard(props),
     undo: createThreadUndo(props, stores.started),
+    /** Your unsent messages: to try again, or to discard. */
+    get outbox() {
+      return props().outbox;
+    },
     /** The thread, when it is done. */
     get done() {
       const { room, thread } = props();

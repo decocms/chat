@@ -65,7 +65,6 @@
       />{/if}
     {#each view.rows.all as message, i (rowKey(message, props.room.me))}<Row
         {message}
-        rowKey={rowKey(message, props.room.me)}
         before={i ? view.rows.all[i - 1] : props.previous}
         next={view.rows.all[i + 1]}
         unread={i === view.rows.unreadAt ? props.unread : null}
@@ -73,7 +72,6 @@
         room={props.room}
         vb={props.vb}
         actions={props.actions}
-        outbox={props.outbox}
       />{/each}
     {#if view.empty}<EmptyThread thread={props.thread} vb={props.vb} />{/if}
     {#if view.presence.alone}<LoneLine
