@@ -97,12 +97,18 @@
     />{/if}
   <ChatField
     bind:this={field.chat}
-    state={field}
     resting={form.resting}
     settles={!!props.rest}
     closes={!!props.rest}
     onvoicestate={props.rest?.onvoice}
     account={props.room.me}
+    bind:textarea={field.textarea}
+    bind:caret={field.caret}
+    bind:selectionEnd={field.selectionEnd}
+    bind:dictating={field.dictating}
+    bind:refining={field.refining}
+    bind:waiting={field.waiting}
+    bind:voiceIssue={field.voiceIssue}
     value={form.draft.text}
     revision={form.draft.revision}
     onedit={form.edit}
@@ -155,7 +161,7 @@
         allowed={gate.open}
       />
     {/snippet}
-    {#snippet menu(close, dictate)}<ComposerMenuItems
+    {#snippet menu(close, _trigger, dictate)}<ComposerMenuItems
         t={props.vb.t}
         {close}
         allowed={gate.open}

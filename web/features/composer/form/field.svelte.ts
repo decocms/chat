@@ -1,9 +1,16 @@
 import type ChatField from "../ChatField.svelte";
-import { FieldState } from "../field/state.svelte";
 
-/** The chat box of the form, and what the other parts do with it. */
-export class FormField extends FieldState {
+/** The chat box of the form, and what it says of itself: the caret, the dictation and why it stopped. */
+export class FormField {
   chat = $state.raw<ChatField | null>(null);
+  textarea = $state.raw<HTMLTextAreaElement | null>(null);
+  caret = $state.raw(0);
+  selectionEnd = $state.raw(0);
+  dictating = $state.raw(false);
+  refining = $state.raw(false);
+  /** A send waits for the dictation to end. */
+  waiting = $state.raw(false);
+  voiceIssue = $state.raw("");
   /** Puts `text` in place of what was typed from `start` to the caret. */
   replace(start: number, text: string) {
     this.selectionEnd = this.caret;
