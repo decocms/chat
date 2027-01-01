@@ -1,7 +1,7 @@
-import type { RoomRow } from "../../../shared/state/select";
-import { createApplicationCopy } from "../application/copy";
-import type { HomeLanguage } from "../home/copy";
-import { badgeLabel } from "../waits/badge";
+import type { RoomRow } from "../../../../shared/state/select";
+import { createApplicationCopy } from "../../application/copy";
+import type { HomeLanguage } from "../../home/copy";
+import { badgeLabel } from "../../waits/badge";
 
 /** A DM's name with what its red number says: "Ana · 2 não lidas". */
 export const dmLabel = (

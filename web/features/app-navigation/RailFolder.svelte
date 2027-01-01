@@ -1,10 +1,14 @@
 <script lang="ts">
   import { cn } from "../../lib/studio/cn";
-  import RailFolderButton from "./RailFolderButton.svelte";
-  import RailFolderName from "./RailFolderName.svelte";
-  import { folderLook, folderTitle } from "./railFolderLook";
-  import type { RailFolderProps } from "./railTypes";
-  import { roomMenuTrigger } from "./roomMenuTrigger";
+  import RailFolderButton from "./rail/RailFolderButton.svelte";
+  import RailFolderName from "./rail/RailFolderName.svelte";
+  import { folderLook, folderTitle } from "./rail/folderLook";
+  import type { Snippet } from "svelte";
+  import type { Facts } from "../../../shared/state/types";
+  import type { HomeLanguage } from "../home/copy";
+  import type { RoomSummary } from "../home/model";
+  import type { RailFolder } from "./railFolders";
+  import { roomMenuTrigger, type MenuPoint } from "./roomMenuTrigger";
   /**
    * A folder on the rail (like Discord's server folders). Closed: one tile with
    * the first four rooms' icons in a 2×2 grid, the red number of what waits on
@@ -16,7 +20,32 @@
    * name selected: Enter or a click outside saves, Esc cancels. A folder just
    * made opens it empty: Enter keeps its first room's name, Esc undoes it.
    */
-  const props: RailFolderProps = $props();
+  const props: {
+    folder: RailFolder;
+    rooms: readonly RoomSummary[];
+    open: boolean;
+    lang: HomeLanguage;
+    /** The state module's facts: the closed folder's red number is the `badge` of its rooms, its mark their news. */
+    facts: Facts;
+    /** The open room is in this folder: a closed folder shows the current bar. */
+    selected?: boolean;
+    /** A dragged room is over it: let go to put it in. */
+    target?: boolean;
+    ontoggle: () => void;
+    onmenu?: (trigger: HTMLElement, point?: MenuPoint) => void;
+    /** Its name field is open: `made` for a folder just made. */
+    naming?: { made: boolean } | null;
+    /** A double click or F2: open the name field. */
+    onrename?: () => void;
+    /** Enter or a click outside, with what was typed. */
+    onname?: (typed: string) => void;
+    /** Esc. */
+    oncancelname?: () => void;
+    /** The rail with names (railNames.ts): the head is a row with the folder's name, the block the rail's width. */
+    named?: boolean;
+    /** The rooms, each a rail tile (AppNavigation sorts them). */
+    children: Snippet;
+  } = $props();
   let head = $state.raw<HTMLElement | null>(null),
     button = $state.raw<HTMLButtonElement | null>(null);
   const name = $derived(folderTitle(props.folder, props.rooms, props.lang));

@@ -1,26 +1,28 @@
 <script lang="ts">
-  import { studioType } from "../../lib/components/type";
-  import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
-  import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
-  import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
-  import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
-  import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/cn";
-  import { createApplicationCopy } from "../application/copy";
-  import FeedbackDialog from "../feedback/FeedbackDialog.svelte";
-  import NewsDialog from "../feedback/NewsDialog.svelte";
-  import { homeText } from "../home/copy";
-  import { tour } from "../onboarding/tour";
-  import RailButton from "./RailButton.svelte";
-  import type { AppNavigationProps } from "./types";
+  import { studioType } from "../../../lib/components/type";
+  import DropdownMenu from "../../../lib/studio/DropdownMenu.svelte";
+  import DropdownMenuContent from "../../../lib/studio/DropdownMenuContent.svelte";
+  import DropdownMenuItem from "../../../lib/studio/DropdownMenuItem.svelte";
+  import DropdownMenuSeparator from "../../../lib/studio/DropdownMenuSeparator.svelte";
+  import DropdownMenuTrigger from "../../../lib/studio/DropdownMenuTrigger.svelte";
+  import Icon from "../../../lib/studio/Icon.svelte";
+  import { cn } from "../../../lib/studio/cn";
+  import { createApplicationCopy } from "../../application/copy";
+  import FeedbackDialog from "../../feedback/FeedbackDialog.svelte";
+  import NewsDialog from "../../feedback/NewsDialog.svelte";
+  import { homeText, type HomeLanguage } from "../../home/copy";
+  import { tour } from "../../onboarding/tour";
+  import RailButton from "../RailButton.svelte";
+  import type { AppNavigationSession } from "../controller";
   /** The guide is a room of your own (src/guide.ts): /guide makes or updates it and opens it. Its menu (the "?",
    *  Pamela in thread b4b2017f) also shows the onboarding's tour again, what is new and a way to send feedback. */
   let {
     controller,
     lang,
     named,
-  }: Pick<AppNavigationProps, "controller" | "lang"> & {
+  }: {
+    controller: AppNavigationSession;
+    lang: HomeLanguage;
     named: boolean;
   } = $props();
   const t = $derived(createApplicationCopy(lang));

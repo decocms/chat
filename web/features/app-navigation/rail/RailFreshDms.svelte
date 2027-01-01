@@ -1,29 +1,24 @@
 <script lang="ts">
-  import type { MeResult } from "../../../shared/schemas";
-  import type { Facts } from "../../../shared/state/types";
-  import { cn } from "../../lib/studio/cn";
-  import { homeText, type HomeLanguage } from "../home/copy";
-  import { freshDms } from "./barPlace";
-  import type { AppNavigationSession } from "./controller";
-  import RailDm from "./RailDm.svelte";
+  import { cn } from "../../../lib/studio/cn";
+  import { homeText, type HomeLanguage } from "../../home/copy";
+  import { freshDms } from "./place";
+  import type { AppNavigationSession } from "../controller";
+  import RailDm from "../RailDm.svelte";
   /** Desktop: DMs with something new, right under Home (like Discord); the room tiles follow. */
   let {
     controller,
-    me,
-    facts,
-    roomId,
     lang,
     named,
   }: {
     controller: AppNavigationSession;
-    me: MeResult | null;
-    facts: Facts;
-    /** The room on screen: an open DM is not news. */
-    roomId: string | null;
     lang: HomeLanguage;
     named: boolean;
   } = $props();
-  const fresh = $derived(freshDms(me, facts, roomId));
+  const {
+    personal: { state: personal, facts },
+    state: nav,
+  } = $derived(controller);
+  const fresh = $derived(freshDms($personal.me, $facts, $nav.roomId));
 </script>
 
 {#if fresh.length}<div

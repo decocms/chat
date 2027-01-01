@@ -1,15 +1,16 @@
 // A tile dragged over the rail: the tiles under the pointer, where the drop goes, and the words beside the pointer
 // (Pamela, mock "pastas-descoberta").
-import type { RoomSummary } from "../home/model";
+import type { createApplicationCopy } from "../../application/copy";
+import type { MeResult } from "../../../../shared/schemas";
 import {
   folderLabel,
   folderOf,
-  type RailFolder,
   type RailHit,
   type RailIntent,
   type RailShape,
-} from "./railFolders";
-import type { Copy } from "./types";
+} from "../railFolders";
+
+type Copy = ReturnType<typeof createApplicationCopy>;
 
 /** The tile a drop is about: what is dragged, and the rail it was lifted from. */
 export type RailDrag = {
@@ -87,50 +88,36 @@ export function dropTarget({ dragging, intent, from }: RailDrag) {
     : null;
 }
 
-function folderName(
-  id: string,
-  from: RailShape,
-  rail: {
-    books: readonly RoomSummary[];
-    folders: readonly RailFolder[];
-    t: Copy;
-  },
-) {
+function folderName(id: string, from: RailShape, me: MeResult | null, t: Copy) {
   const item = from.find((item) => "folder" in item && item.folder === id);
   const rooms =
     item && "folder" in item
       ? item.rooms.flatMap(
-          (id) => rail.books.find((room) => room.id === id) ?? [],
+          (id) => me?.books.find((room) => room.id === id) ?? [],
         )
       : [];
-  const folder = rail.folders.find((folder) => folder.id === id);
-  return (
-    (folder ? folderLabel(folder, rooms) : rooms[0]?.title) ?? rail.t("Pasta")
-  );
+  const folder = me?.folders?.find((folder) => folder.id === id);
+  return (folder ? folderLabel(folder, rooms) : rooms[0]?.title) ?? t("Pasta");
 }
 
 /** What a drop does now, said beside the pointer: on a room "Solte para criar uma pasta", on a folder "Solte para mover
  *  para <Nome>", out of its folder "Solte para tirar de <Nome>". */
 export function dropHint(
   { dragging, intent, from }: RailDrag,
-  rail: {
-    shape: RailShape;
-    books: readonly RoomSummary[];
-    folders: readonly RailFolder[];
-    t: Copy;
-  },
+  shape: RailShape,
+  me: MeResult | null,
+  t: Copy,
 ) {
   if (!dragging || !intent) return null;
-  const { t } = rail;
   const joins = (folder: string) => ({
     icon: "folder" as const,
     text: t("Solte para mover para {name}", {
-      name: folderName(folder, from, rail),
+      name: folderName(folder, from, me, t),
     }),
   });
   const home = folderOf(from, dragging);
   if (intent.kind === "combine")
-    return rail.shape.some(
+    return shape.some(
       (item) => "folder" in item && item.folder === intent.target,
     )
       ? joins(intent.target)
@@ -143,7 +130,7 @@ export function dropHint(
     return {
       icon: "log-out-01" as const,
       text: t("Solte para tirar de {name}", {
-        name: folderName(home, from, rail),
+        name: folderName(home, from, me, t),
       }),
     };
   return null;

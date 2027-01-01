@@ -10,7 +10,7 @@
   import { RAIL_COUNT, RAIL_COUNT_AT } from "../rooms/railBadges";
   import { roomMenuTrigger, type MenuPoint } from "./roomMenuTrigger";
   import { opensInPlace } from "./linkClick";
-  import { dmLabel } from "./railWords";
+  import { dmLabel } from "./rail/words";
   import type { RoomRow } from "../../../shared/state/select";
   /**
    * A DM with something new, under Home in the rail (like Discord): the person's picture with its row's red number

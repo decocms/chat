@@ -6,7 +6,7 @@
   import { cn } from "../../lib/studio/cn";
   import { createApplicationCopy } from "../application/copy";
   import type { HomeLanguage } from "../home/copy";
-  import { quietLabel } from "./railWords";
+  import { quietLabel } from "./rail/words";
   /**
    * The "+N" at the end of a folder, or of the rooms outside folders (railActivity.ts): the rooms with no activity for
    * you, folded. In a folder a click shows them in their places and the chip then folds them again; outside folders

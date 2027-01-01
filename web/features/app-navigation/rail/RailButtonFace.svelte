@@ -1,8 +1,9 @@
 <script lang="ts">
-  import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/cn";
-  import RailPill from "./RailPill.svelte";
-  import type { RailButtonProps } from "./railTypes";
+  import Icon from "../../../lib/studio/Icon.svelte";
+  import { cn } from "../../../lib/studio/cn";
+  import RailPill from "../RailPill.svelte";
+  import type { Snippet } from "svelte";
+  import type { IconName } from "../../../lib/studio/icons";
   /** What a rail action draws: its tile or icon with the bar and the badge, and its name on the rail with names. */
   let {
     icon,
@@ -11,10 +12,15 @@
     badge,
     name,
     muted,
-  }: Pick<
-    RailButtonProps,
-    "icon" | "current" | "children" | "badge" | "name" | "muted"
-  > = $props();
+  }: {
+    icon?: IconName;
+    current: boolean;
+    /** The tile, in place of an icon. */
+    children?: Snippet;
+    badge?: Snippet;
+    name?: string;
+    muted: boolean;
+  } = $props();
 </script>
 
 {#snippet mark()}{#if current}<RailPill state="selected" />{/if}{#if icon}<Icon

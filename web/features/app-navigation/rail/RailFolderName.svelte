@@ -1,16 +1,16 @@
 <script lang="ts">
-  import Icon from "../../lib/studio/Icon.svelte";
-  import InputGroup from "../../lib/studio/InputGroup.svelte";
-  import InputGroupAddon from "../../lib/studio/InputGroupAddon.svelte";
-  import InputGroupInput from "../../lib/studio/InputGroupInput.svelte";
-  import Popover from "../../lib/studio/Popover.svelte";
-  import PopoverContent from "../../lib/studio/PopoverContent.svelte";
-  import { createApplicationCopy } from "../application/copy";
-  import type { HomeLanguage } from "../home/copy";
-  import { roomCount } from "./railFolderLook";
-  import type { RailFolder } from "./railFolders";
-  import { KBD_CLASS } from "./shortcut";
-  import { knownTint, tintText } from "./tints";
+  import Icon from "../../../lib/studio/Icon.svelte";
+  import InputGroup from "../../../lib/studio/InputGroup.svelte";
+  import InputGroupAddon from "../../../lib/studio/InputGroupAddon.svelte";
+  import InputGroupInput from "../../../lib/studio/InputGroupInput.svelte";
+  import Popover from "../../../lib/studio/Popover.svelte";
+  import PopoverContent from "../../../lib/studio/PopoverContent.svelte";
+  import { createApplicationCopy } from "../../application/copy";
+  import type { HomeLanguage } from "../../home/copy";
+  import { roomCount } from "./folderLook";
+  import type { RailFolder } from "../railFolders";
+  import { KBD_CLASS } from "../shortcut";
+  import { knownTint, tintText } from "../tints";
   /** A folder's name field, beside its tile: Enter or a click outside saves, Esc cancels. */
   const props: {
     folder: RailFolder;

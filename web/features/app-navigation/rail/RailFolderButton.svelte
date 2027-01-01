@@ -1,11 +1,13 @@
 <script lang="ts">
-  import Tooltip from "../../lib/studio/Tooltip.svelte";
-  import TooltipContent from "../../lib/studio/TooltipContent.svelte";
-  import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
-  import { cn } from "../../lib/studio/cn";
+  import Tooltip from "../../../lib/studio/Tooltip.svelte";
+  import TooltipContent from "../../../lib/studio/TooltipContent.svelte";
+  import TooltipTrigger from "../../../lib/studio/TooltipTrigger.svelte";
+  import { cn } from "../../../lib/studio/cn";
   import RailFolderFace from "./RailFolderFace.svelte";
-  import type { folderLook } from "./railFolderLook";
-  import type { RailFolderProps } from "./railTypes";
+  import type { folderLook } from "./folderLook";
+  import type { HomeLanguage } from "../../home/copy";
+  import type { RoomSummary } from "../../home/model";
+  import type { RailFolder } from "../railFolders";
   /**
    * The head of a folder: a click opens or closes it, a double click or F2 renames it.
    * The tile's content takes no pointer: the first click swaps it (the 2×2
@@ -14,10 +16,16 @@
   let {
     ref = $bindable(null),
     ...folder
-  }: Pick<
-    RailFolderProps,
-    "folder" | "rooms" | "open" | "lang" | "named" | "ontoggle" | "onrename"
-  > & {
+  }: {
+    folder: RailFolder;
+    rooms: readonly RoomSummary[];
+    open: boolean;
+    lang: HomeLanguage;
+    /** The rail with names: the head is a row with the folder's name. */
+    named?: boolean;
+    ontoggle: () => void;
+    /** A double click or F2. */
+    onrename?: () => void;
     name: string;
     look: ReturnType<typeof folderLook>;
     /** It opens a menu: its keys are told to a screen reader. */

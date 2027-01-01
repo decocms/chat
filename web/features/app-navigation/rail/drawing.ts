@@ -1,8 +1,10 @@
 // What the rail draws, from its shape (railFolders.ts) and the rooms and folders it has: the tiles in order, with the
 // quiet rooms folded (railActivity.ts). Pure: RailRooms draws it.
-import { roomRailTint, type RoomSummary } from "../home/model";
-import { foldQuiet } from "./railActivity";
-import type { RailEntry, RailFolder, RailShape } from "./railFolders";
+import { roomRailTint, type RoomSummary } from "../../home/model";
+import type { MeResult } from "../../../../shared/schemas";
+import type { Facts } from "../../../../shared/state/types";
+import { foldQuiet, isActiveRoom, railRows } from "../railActivity";
+import type { RailEntry, RailFolder, RailShape } from "../railFolders";
 
 type RoomEntry = Extract<RailEntry, { kind: "room" }>;
 /** A folder as drawn: `shown` are its rooms on the rail, `quiet` the count of its "+N". */
@@ -54,18 +56,27 @@ const tintOf = (entry: RoomEntry | DrawnFolder | undefined) =>
  * end of the rooms outside folders opens Cmd+K with only them, each with "Ligar agent" (Gui, thread ee29f46e). The
  * rail's order and a drop still work on every room (`shape`); only the drawing leaves the quiet ones out.
  */
-export function railDrawing(rail: {
-  shape: RailShape;
-  books: readonly RoomSummary[];
-  folders: readonly RailFolder[];
-  isActive: (room: RoomSummary) => boolean;
-  unfolded: (folder: string) => boolean;
-}) {
-  const { shape, books, folders, isActive, unfolded } = rail;
+export function railDrawing(
+  shape: RailShape,
+  me: MeResult | null,
+  facts: Facts,
+  /** The room on screen stays on the rail. */
+  roomId: string | null,
+  unfolded: (folder: string) => boolean,
+) {
+  const rows = railRows(facts);
+  // The 24 h window (RECENT_OPEN_MS) is read against the clock each time /api/me or a room's row changes, which is
+  // often: a room leaves the rail at the next change after its window ends.
+  const isActive = (room: RoomSummary) =>
+    isActiveRoom(room, {
+      open: roomId === room.id,
+      row: rows.get(room.id),
+      now: Date.now(),
+    });
   const entries = entriesOf(
     shape,
-    new Map(books.map((room) => [room.id, room])),
-    new Map(folders.map((folder) => [folder.id, folder])),
+    new Map(me?.books.map((room) => [room.id, room])),
+    new Map(me?.folders?.map((folder) => [folder.id, folder])),
   );
   const drawn = entries.flatMap((entry): (RoomEntry | DrawnFolder)[] => {
     if (entry.kind === "room") return isActive(entry.room) ? [entry] : [];
@@ -84,6 +95,8 @@ export function railDrawing(rail: {
     };
   });
   return {
+    /** Each room's news and red number. */
+    rows,
     tiles,
     /** Every sortable id, in the order on screen: a folder, then its rooms. */
     ids: drawn.flatMap((entry) =>

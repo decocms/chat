@@ -1,16 +1,16 @@
 <script lang="ts">
-  import Avatar from "../../lib/components/Avatar.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/cn";
-  import type { HomeLanguage } from "../home/copy";
-  import { roomIcon, type RoomSummary } from "../home/model";
-  import CallBadge from "../rooms/CallBadge.svelte";
-  import { RAIL_COUNT_AT } from "../rooms/railBadges";
-  import StateBadge from "../waits/StateBadge.svelte";
-  import type { folderLook } from "./railFolderLook";
-  import type { RailFolder } from "./railFolders";
-  import RailPill from "./RailPill.svelte";
-  import { knownTint, tintText } from "./tints";
+  import Avatar from "../../../lib/components/Avatar.svelte";
+  import Icon from "../../../lib/studio/Icon.svelte";
+  import { cn } from "../../../lib/studio/cn";
+  import type { HomeLanguage } from "../../home/copy";
+  import { roomIcon, type RoomSummary } from "../../home/model";
+  import CallBadge from "../../rooms/CallBadge.svelte";
+  import { RAIL_COUNT_AT } from "../../rooms/railBadges";
+  import StateBadge from "../../waits/StateBadge.svelte";
+  import type { folderLook } from "./folderLook";
+  import type { RailFolder } from "../railFolders";
+  import RailPill from "../RailPill.svelte";
+  import { knownTint, tintText } from "../tints";
   /** A folder's tile: open, the folder icon in its color; closed, its first rooms' icons with what waits in them. */
   let {
     folder,

@@ -1,10 +1,43 @@
+<script lang="ts" module>
+  import type { Snippet } from "svelte";
+  import type { HTMLButtonAttributes } from "svelte/elements";
+  import type { IconName } from "../../lib/studio/icons";
+  /**
+   * A rail action: a ghost round icon button, or (with `children`) a 36px
+   * tile like a room's, such as the home mark. `current` draws the bar a
+   * selected room gets. `badge` draws over the icon button, e.g. a dot.
+   * `name`: the rail with names (railNames.ts): the whole row is the button, the tile or icon with this name beside it.
+   */
+  type RailButtonProps = Omit<
+    HTMLButtonAttributes,
+    "style" | "class" | "children"
+  > & {
+    label: string;
+    icon?: IconName;
+    /** Shown after the label in the tooltip, e.g. a keyboard shortcut. */
+    hint?: string;
+    current?: boolean;
+    ref?: HTMLButtonElement | null;
+    children?: Snippet;
+    /** Drawn inside the button after the icon (positioned absolutely by the caller). */
+    badge?: Snippet;
+    /** The rail with names: the row's words (no tooltip when they are the label and there is no hint). */
+    name?: string;
+    /** The name in the muted colour (a block's title, as "Salas fixadas"). */
+    muted?: boolean;
+    /** Where the tooltip opens: right of the icons' column, above the named rail's foot row. */
+    side?: "right" | "top";
+    /** A switch (◧): its state, drawn as a pressed button. */
+    pressed?: boolean;
+  };
+</script>
+
 <script lang="ts">
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { cn } from "../../lib/studio/cn";
-  import RailButtonFace from "./RailButtonFace.svelte";
-  import type { RailButtonProps } from "./railTypes";
+  import RailButtonFace from "./rail/RailButtonFace.svelte";
   let {
     label,
     icon,

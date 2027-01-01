@@ -1,12 +1,12 @@
 <script lang="ts">
-  import TitledDialog from "../../lib/components/TitledDialog.svelte";
-  import Button from "../../lib/studio/Button.svelte";
-  import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
-  import { homeText, type HomeLanguage } from "../home/copy";
+  import TitledDialog from "../../../lib/components/TitledDialog.svelte";
+  import Button from "../../../lib/studio/Button.svelte";
+  import DeferredViewStatus from "../../deferred-view/DeferredViewStatus.svelte";
+  import { homeText, type HomeLanguage } from "../../home/copy";
   import type {
     createNavigationPresentation,
     NavigationDialogIntent,
-  } from "./presentation";
+  } from "../presentation";
   /** A dialog whose code is on its way, or did not come: its title, the state, and Cancelar. When the code is here, the
    *  real dialog takes its place, so this one neither closes the opening nor moves the focus. */
   let {

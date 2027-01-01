@@ -1,33 +1,37 @@
 <script lang="ts">
-  import { corporateDomain } from "../../../shared/dm";
-  import { cn } from "../../lib/studio/cn";
-  import { homeText } from "../home/copy";
-  import { ORGS_PREVIEW } from "../orgs/flag";
-  import CompanyRooms from "./CompanyRooms.svelte";
+  import { corporateDomain } from "../../../../shared/dm";
+  import { cn } from "../../../lib/studio/cn";
+  import { homeText, type HomeLanguage } from "../../home/copy";
+  import { ORGS_PREVIEW } from "../../orgs/flag";
+  import CompanyRooms from "../CompanyRooms.svelte";
   import GuideMenu from "./GuideMenu.svelte";
-  import RailButton from "./RailButton.svelte";
+  import RailButton from "../RailButton.svelte";
   import RailNamesButton from "./RailNamesButton.svelte";
-  import { searchShortcut } from "./shortcut";
-  import type { AppNavigationProps } from "./types";
+  import { searchShortcut } from "../shortcut";
+  import type { AppNavigationSession } from "../controller";
   /** The bar's buttons: Salas da empresa, search, the guide, +, and ◧ on a computer. With names, the foot is one row
    *  with the tooltips above it; with only icons, a column. */
   let {
     controller,
     lang,
-    email,
     named,
     desktop,
     phoneBack,
-  }: Pick<AppNavigationProps, "controller" | "lang"> & {
-    /** Yours, once your account is here. */
-    email: string | null;
+  }: {
+    controller: AppNavigationSession;
+    lang: HomeLanguage;
     named: boolean;
     desktop: boolean;
     /** A phone's bar is only its back: no buttons. */
     phoneBack: boolean;
   } = $props();
-  const company = $derived(controller.company),
-    orgs = $derived(controller.orgs);
+  const {
+    company,
+    orgs,
+    personal: { state: personal },
+  } = $derived(controller);
+  // Yours, once your account is here.
+  const email = $derived($personal.me?.email);
   type Click = MouseEvent & { currentTarget: HTMLElement };
   const search = (event: Click) => {
     if (event.currentTarget.isConnected)

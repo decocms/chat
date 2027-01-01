@@ -1,39 +1,37 @@
 <script lang="ts">
-  import type { MeResult } from "../../../shared/schemas";
-  import { badge } from "../../../shared/state/select";
-  import type { Facts } from "../../../shared/state/types";
-  import { cn } from "../../lib/studio/cn";
-  import { homeText, type HomeLanguage } from "../home/copy";
-  import RailCube from "../home/RailCube.svelte";
-  import { RAIL_COUNT_AT } from "../rooms/railBadges";
-  import StateBadge from "../waits/StateBadge.svelte";
-  import { agentsWorking, atHome } from "./barPlace";
-  import type { AppNavigationSession } from "./controller";
-  import RailButton from "./RailButton.svelte";
+  import { badge } from "../../../../shared/state/select";
+  import { cn } from "../../../lib/studio/cn";
+  import { homeText, type HomeLanguage } from "../../home/copy";
+  import RailCube from "../../home/RailCube.svelte";
+  import { RAIL_COUNT_AT } from "../../rooms/railBadges";
+  import StateBadge from "../../waits/StateBadge.svelte";
+  import { agentsWorking, atHome } from "./place";
+  import type { AppNavigationSession } from "../controller";
+  import RailButton from "../RailButton.svelte";
   /** The cube opens the desktop's Home, the DM list (Início; Gimenes's Inbox v3), and carries what waits on you in the
    *  Inbox (Gimenes #3967); it turns while an agent works. */
   let {
-    callbacks,
+    controller,
     lang,
-    facts,
-    me,
-    now,
-    roomId,
     named,
+    inInbox,
     ref = $bindable(null),
   }: {
-    callbacks: AppNavigationSession["callbacks"];
+    controller: AppNavigationSession;
     lang: HomeLanguage;
-    facts: Facts;
-    me: MeResult | null;
-    now: number;
-    /** The room on screen; null on the home, and in the Inbox with a thread beside its list. */
-    roomId: string | null;
     named: boolean;
+    /** The Inbox is the open place, a thread beside its list. */
+    inInbox: boolean;
     ref?: HTMLButtonElement | null;
   } = $props();
-  const current = () => atHome(me, roomId, !!callbacks.smartInbox);
-  const working = $derived(agentsWorking(me, now));
+  const {
+    callbacks,
+    personal: { state: personal, facts },
+    state: nav,
+  } = $derived(controller);
+  const current = () =>
+    inInbox || atHome($personal.me, $nav.roomId, !!callbacks.smartInbox);
+  const working = $derived(agentsWorking($personal.me, $personal.now));
   const name = () =>
     callbacks.smartInbox ? "Inbox" : homeText(lang, "startTitle");
   const home = () => callbacks.home();
@@ -48,7 +46,7 @@
 </script>
 
 {#snippet inboxCount()}<StateBadge
-    input={{ count: badge(facts, "threads") }}
+    input={{ count: badge($facts, "threads") }}
     {lang}
     size="tray"
     class={cn("pointer-events-none", RAIL_COUNT_AT)}

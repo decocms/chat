@@ -1,17 +1,21 @@
-import type { RoomSummary } from "../home/model";
-import { dropHint, dropTarget, railHits } from "./railDrop";
+import type { MeResult } from "../../../../shared/schemas";
+import { dropTarget, railHits } from "./drop";
 import {
   applyIntent,
   dropIntent,
   folderOf,
   newFolderId,
   previewable,
+  railEntries,
   sameShape,
-  type RailFolder,
+  shapeOf,
   type RailIntent,
   type RailShape,
-} from "./railFolders";
-import type { Copy } from "./types";
+} from "../railFolders";
+
+/** The rail as the account has it. */
+const accountShape = (me: MeResult | null) =>
+  shapeOf(railEntries(me?.books ?? [], me?.folders ?? []));
 
 /**
  * Press and move a tile (a mouse moves 6 px; a finger holds 250 ms): it follows the pointer (SortableList, Gimenes
@@ -19,16 +23,13 @@ import type { Copy } from "./types";
  * before or after; out of a folder's block, it leaves the folder (like Discord). While a tile is dragged, the rail
  * shows where it would go in its own list (`shape`); a drop on a room, into a folder or out of one shows when it lands.
  */
-export function createRailDrag(rail: {
-  /** The rail as the account has it. */
-  readonly shape: RailShape;
-  readonly books: readonly RoomSummary[];
-  readonly folders: readonly RailFolder[];
-  readonly desktop: boolean;
-  readonly t: Copy;
-  isOpen(folder: string): boolean;
-  save(next: RailShape): void;
-}) {
+export function createRailDrag(
+  me: () => MeResult | null,
+  rail: {
+    isOpen(folder: string): boolean;
+    save(next: RailShape): void;
+  },
+) {
   let list: HTMLElement | null = null;
   /** The rail when the tile was lifted. */
   let base: RailShape | null = null;
@@ -37,17 +38,10 @@ export function createRailDrag(rail: {
   let dragging = $state.raw<string | null>(null);
   let pointer = $state.raw<{ x: number; y: number } | null>(null);
 
-  const shape = $derived(preview ?? rail.shape);
-  const drag = () => ({ dragging, intent, from: base ?? shape });
-  const into = $derived(dropTarget(drag()));
-  const hint = $derived(
-    dropHint(drag(), {
-      shape,
-      books: rail.books,
-      folders: rail.folders,
-      t: rail.t,
-    }),
-  );
+  const saved = $derived(accountShape(me()));
+  const shape = () => preview ?? saved;
+  const moved = () => ({ dragging, intent, from: base ?? shape() });
+  const into = $derived(dropTarget(moved()));
 
   // A zero-size box at the pointer: the hint's anchor.
   const anchor = {
@@ -69,15 +63,19 @@ export function createRailDrag(rail: {
   return {
     /** The rail as drawn: the account's, or with the dragged tile where it would go. */
     get shape() {
-      return shape;
+      return shape();
     },
     /** The room or folder a drop would go into now. */
     get into() {
       return into;
     },
-    /** What a drop does now, in words. */
-    get hint() {
-      return pointer ? hint : null;
+    /** What is dragged, where it would go, and the rail it comes from. */
+    get moved() {
+      return moved();
+    },
+    /** A tile follows the pointer now. */
+    get active() {
+      return !!pointer;
     },
     anchor,
     list(node: HTMLElement) {
@@ -89,10 +87,10 @@ export function createRailDrag(rail: {
     /** What SortableList reports. */
     manual: {
       move(id: string, x: number, y: number) {
-        base ??= shape;
+        base ??= shape();
         dragging = id;
         pointer = { x, y };
-        const folder = shape.some(
+        const folder = shape().some(
           (item) => "folder" in item && item.folder === id,
         );
         const next = dropIntent(
@@ -112,7 +110,7 @@ export function createRailDrag(rail: {
         dragging = null;
         pointer = null;
         preview = null;
-        if (canceled || !rail.desktop || !from || !last) return;
+        if (canceled || !from || !last) return;
         const next = applyIntent(from, id, last, newFolderId());
         if (sameShape(next, from)) return;
         rail.save(next);

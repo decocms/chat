@@ -1,8 +1,8 @@
-import { isDmId, isSmartInboxId } from "../../../shared/dm";
-import { roomRows } from "../../../shared/state/select";
-import type { Facts } from "../../../shared/state/types";
-import type { MeResult } from "../../../shared/schemas";
-import { conversationEntries, dmIds, isGroupRoom } from "../home/model";
+import { isDmId, isSmartInboxId } from "../../../../shared/dm";
+import { roomRows } from "../../../../shared/state/select";
+import type { Facts } from "../../../../shared/state/types";
+import type { MeResult } from "../../../../shared/schemas";
+import { conversationEntries, dmIds, isGroupRoom } from "../../home/model";
 
 /** The cube is the current place: a DM belongs to your home, and the smart Inbox (everyone, 2026-12-15) is the cube's
  *  own place. */

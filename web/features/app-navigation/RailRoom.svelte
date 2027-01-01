@@ -3,14 +3,40 @@
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { cn } from "../../lib/studio/cn";
-  import { callText, roomIcon, roomStatus, targetHref } from "../home/model";
+  import {
+    callText,
+    roomIcon,
+    roomStatus,
+    targetHref,
+    type RoomSummary,
+    type RoomTarget,
+  } from "../home/model";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { opensInPlace } from "./linkClick";
   import RailPill from "./RailPill.svelte";
-  import type { RailRoomProps } from "./railTypes";
+  import type { RoomRow } from "../../../shared/state/select";
+  import type { HomeLanguage } from "../home/copy";
   import { roomMenuTrigger, type MenuPoint } from "./roomMenuTrigger";
   /** One room in the rail: its icon or marbled tile, the edge mark (the bar when current, a dot when new), and what waits there. */
-  const props: RailRoomProps = $props();
+  const props: {
+    room: RoomSummary;
+    lang: HomeLanguage;
+    now: number;
+    /** Who wrote since you read it (the state module's `roomRow`). */
+    news?: RoomRow["news"];
+    /** The red number here (the state module's `badge`, shared/state/select.ts). */
+    waiting?: number;
+    selected?: boolean;
+    /** false: a hover opens something else beside it (the pinned rooms' list, PinnedRooms). */
+    tip?: boolean;
+    /** The rail with names (railNames.ts): the whole row is the link, the room's name beside its tile. */
+    named?: boolean;
+    /** On an open folder's block (or the pinned rooms'): the row's hover is the rail's colour, not the block's. */
+    onBlock?: boolean;
+    onnavigate: (target: RoomTarget) => void;
+    /** Opens the room's menu (a right-click, a long press, Shift+F10). */
+    onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
+  } = $props();
   const title = $derived(props.room.title ?? "deco.chat");
   const waiting = () => props.waiting ?? 0;
   const details = $derived(

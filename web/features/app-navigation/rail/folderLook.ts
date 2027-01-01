@@ -1,9 +1,9 @@
-import { badge } from "../../../shared/state/select";
-import { createApplicationCopy } from "../application/copy";
-import { homeText, type HomeLanguage } from "../home/copy";
-import type { RoomSummary } from "../home/model";
-import { folderLabel, folderSignals, type RailFolder } from "./railFolders";
-import type { RailFolderProps } from "./railTypes";
+import { badge } from "../../../../shared/state/select";
+import type { Facts } from "../../../../shared/state/types";
+import { createApplicationCopy } from "../../application/copy";
+import { homeText, type HomeLanguage } from "../../home/copy";
+import type { RoomSummary } from "../../home/model";
+import { folderLabel, folderSignals, type RailFolder } from "../railFolders";
 
 /** The one name a folder shows: its own, else its first room's, else "Pasta". */
 export const folderTitle = (
@@ -18,12 +18,14 @@ export const roomCount = (n: number, lang: HomeLanguage) =>
 
 /** What a folder's tile says of its rooms: the red number, who is in a call, the mark on its edge, and the words of
  *  its tooltip. */
-export function folderLook(
-  folder: Pick<
-    RailFolderProps,
-    "rooms" | "facts" | "open" | "selected" | "lang"
-  >,
-) {
+export function folderLook(folder: {
+  rooms: readonly RoomSummary[];
+  facts: Facts;
+  open: boolean;
+  /** The open room is in it. */
+  selected?: boolean;
+  lang: HomeLanguage;
+}) {
   const { rooms, facts, open, selected, lang } = folder;
   const waiting = badge(facts, { rooms: rooms.map((room) => room.id) });
   const signals = folderSignals(rooms, facts, waiting);
