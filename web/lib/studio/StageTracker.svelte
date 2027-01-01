@@ -2,7 +2,7 @@
   import type { HTMLOlAttributes } from "svelte/elements";
   import Icon from "./Icon.svelte";
   import Stage from "./Stage.svelte";
-  import { stageNumberVariants, stageStateAt } from "./stage-tracker";
+  import { stageNumberClass, stageStateAt } from "./stage-tracker";
   import { cn } from "./cn";
 
   /** Stages joined by hairline connectors. The line height is the one Studio pages inherit; the pills sit on that line. */
@@ -29,13 +29,14 @@
     class?: string;
     ref?: HTMLOListElement | null;
   } = $props();
+  const goTo = (index: number) => () => onStageClick?.(index);
 </script>
 
 {#snippet content(label: string, index: number)}
   {@const state = stageStateAt(index, current)}
   {#if variant === "numbered"}
     <span class="flex items-center gap-2">
-      <span class={stageNumberVariants({ state })}>
+      <span class={stageNumberClass(state)}>
         {#if state === "done"}
           <Icon icon="check" class="size-3.5" />
         {:else}
@@ -84,7 +85,7 @@
       {#if clickable}
         <button
           type="button"
-          onclick={() => onStageClick?.(index)}
+          onclick={goTo(index)}
           class="focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring focus-visible:outline-offset-2 cursor-pointer rounded-full transition-opacity hover:opacity-70 disabled:cursor-not-allowed"
         >
           {@render content(label, index)}

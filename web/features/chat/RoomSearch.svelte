@@ -138,12 +138,15 @@
       () => !controller.signal.aborted && done(null),
     );
   }
+  // One value each: the room is a new object at each of its events, and that alone must not search again.
+  const words = $derived(filter.text),
+    person = $derived(filter.person),
+    room = $derived(roomId),
+    account = $derived(me);
   $effect(() => {
-    const next = { text: filter.text.trim(), person: filter.person };
+    const next = { text: words.trim(), person };
     // Only share a first page already sent. Use global search's deadline so
     // editing a stalled query can still retry it.
-    const room = roomId,
-      account = me;
     if (
       pending &&
       pending.roomId === room &&

@@ -1,5 +1,5 @@
 /** Small validated browser boundary; no server transcription or vendor global is assumed. */
-export interface SpeechRecognizer {
+interface SpeechRecognizer {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
@@ -85,7 +85,7 @@ export type SpeechKey = {
   repeat?: boolean;
   preventDefault: () => void;
 };
-export const SPEECH_HOLD_MS = 350;
+const SPEECH_HOLD_MS = 350;
 export function createSpeechController(options: {
   factory?: SpeechFactory;
   coarse?: () => boolean;

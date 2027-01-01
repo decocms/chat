@@ -2,11 +2,10 @@
   import type { ComponentProps, Snippet } from "svelte";
   import Button from "./Button.svelte";
   import {
-    emptyStateIconVariants,
-    emptyStateVariants,
+    emptyStateClass,
+    emptyStateIconClass,
     type EmptyStateVariants,
   } from "./empty-state";
-  import { cn } from "./cn";
 
   /** Nothing here yet, nothing matched, or it failed: say why and offer the next step. */
   let {
@@ -33,11 +32,11 @@
   } = $props();
 </script>
 
-<div class={cn(emptyStateVariants({ size }), className)}>
+<div class={emptyStateClass(size, className)}>
   {#if illustration}
     {@render illustration()}
   {:else if icon}
-    <div class={emptyStateIconVariants({ tone })}>{@render icon()}</div>
+    <div class={emptyStateIconClass(tone)}>{@render icon()}</div>
   {/if}
   <div class="flex max-w-xs flex-col items-center gap-1">
     <h3 class="text-foreground text-sm font-medium text-balance">

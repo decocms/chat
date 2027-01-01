@@ -1,6 +1,6 @@
 /** Resolve CSS Color 4 for editor awareness and the private terminal renderer.
  * Canvas only reads color bytes; it never paints application presentation. */
-export function cssColorBytes(document: Document, color: string) {
+function cssColorBytes(document: Document, color: string) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
   const context = canvas.getContext("2d", { willReadFrequently: true });

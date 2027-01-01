@@ -3,7 +3,7 @@ import { CALL_THREAD } from "../../../shared/call";
 import type { RoomTarget } from "../home/model";
 
 /** How many threads you opened last go to the top of the sidebar's list. */
-export const RECENT_THREADS = 3;
+const RECENT_THREADS = 3;
 /** Rooms kept per account; the oldest visit drops out past this. */
 const ROOMS_KEPT = 200;
 
@@ -21,7 +21,7 @@ export type RecentPlace = {
   /** The thread's title ("" for main). */
   title: string;
 };
-export type RoomVisit = {
+type RoomVisit = {
   /** The thread you were in when you left the room ("main" included). */
   last: string;
   /** The threads (not main) you opened last, newest first. */
@@ -35,7 +35,7 @@ const placesKey = (account: string) => `vb.places.${account}`;
 const conversationKey = (account: string) => `vb.conversation.${account}`;
 
 /** The DM, group or smart Inbox you had on screen last, and its thread. */
-export type LastConversation = { roomId: string; thread: string };
+type LastConversation = { roomId: string; thread: string };
 
 function browserStorage(): Storage | null {
   try {
@@ -98,7 +98,7 @@ function parsePlaces(raw: string | null): RecentPlace[] {
  * The recent list changes only when a thread outside it opens: moving between
  * the three already on top keeps their order, so the row you click stays put.
  */
-export function recordRecent(recent: readonly string[], thread: string) {
+function recordRecent(recent: readonly string[], thread: string) {
   if (thread === "main" || thread === CALL_THREAD || thread.startsWith("pre:"))
     return [...recent];
   if (recent.includes(thread)) return [...recent];
@@ -123,7 +123,7 @@ export const resumableThread = (last: string | null | undefined) =>
     : null;
 
 /** A room target that names no place in the room: no thread (`main` is one), message, file, pane or threads list. */
-export const namesNoPlace = (target: RoomTarget) =>
+const namesNoPlace = (target: RoomTarget) =>
   target.thread === undefined &&
   target.messageId === undefined &&
   target.fileId === undefined &&

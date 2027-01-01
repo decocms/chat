@@ -10,7 +10,7 @@ const SELECTOR = 'meta[name="theme-color"]';
 
 /** A CSS color as `#rrggbb`. The tokens are oklch in the dark theme: a 1x1 canvas converts any color that the
  *  browser can paint. Without a canvas (or with a transparent color), the CSS value is kept as it is. */
-export function hexColor(doc: Document, color: string): string {
+function hexColor(doc: Document, color: string): string {
   try {
     const canvas = doc.createElement("canvas");
     canvas.width = canvas.height = 1;
@@ -27,7 +27,7 @@ export function hexColor(doc: Document, color: string): string {
 }
 
 /** The color of the page's top: the body's computed background. Null before the styles load (transparent). */
-export function pageTopColor(doc: Document): string | null {
+function pageTopColor(doc: Document): string | null {
   const body = doc.body;
   const view = doc.defaultView;
   if (!body || !view) return null;
@@ -38,7 +38,7 @@ export function pageTopColor(doc: Document): string | null {
 }
 
 /** Write one color into every theme-color meta, so the media of the static pair no longer matters. */
-export function applyThemeColor(doc: Document, color: string) {
+function applyThemeColor(doc: Document, color: string) {
   for (const meta of doc.querySelectorAll<HTMLMetaElement>(SELECTOR))
     if (meta.content !== color) meta.content = color;
 }
