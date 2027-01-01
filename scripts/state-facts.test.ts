@@ -544,6 +544,31 @@ describe("read points", () => {
     void state.act(intents.read(A, "main", 20));
     expect(state.openedReadPoint(A)).toBe(10);
   });
+  test("the Inbox's page, read again after this open, does not move the point of an account that comes late", () => {
+    const { clock } = fakeClock();
+    const state = createState({ clock });
+    const page = (thread: string, read_id: number) =>
+      state.setThreads([
+        {
+          book_id: A,
+          thread,
+          ts: 40,
+          done: false,
+          status: "todo",
+          read_id,
+          last: { id: 40, author: "bia@example.com" },
+        } as unknown as InboxThread,
+      ]);
+    state.setMe(fixture, true);
+    page("tLook", 17);
+    state.opened(A);
+    page("tLook", 40); // this open's read
+    page("tOther", 30); // not in the Inbox at the open: what the server says is all there is
+    state.setMe(fixture);
+    expect(state.openedReadPoint(A, "tLook")).toBe(17);
+    expect(state.openedReadPoint(A, "tOther")).toBe(30);
+    expect(state.openedReadPoint(A)).toBe(10);
+  });
 });
 
 describe("intents", () => {

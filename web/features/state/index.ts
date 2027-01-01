@@ -320,7 +320,17 @@ export function createState(
         openedAt = {
           room,
           point: readPoint(facts(value), room, "main"),
-          server: value,
+          // The threads that the Inbox had at the open keep their point: a page since then can have this open's read.
+          server:
+            openedAt?.room === room
+              ? {
+                  ...value,
+                  threads: new Map([
+                    ...value.threads,
+                    ...openedAt.server.threads,
+                  ]),
+                }
+              : value,
         };
       }
       return Math.max(
