@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { roomAgentText } from "./roomCopy";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import AgentAddRow from "./AgentAddRow.svelte";
   import {
@@ -24,15 +25,14 @@
     summary?: boolean;
     head?: boolean;
   } = $props();
-  const title = $derived(lang === "en" ? "Your agents" : "Seus agents");
 </script>
 
 {#if summary}<div data-agent-foot="loading" aria-busy="true" class={FOOT_ROW}>
     <Skeleton data-avatar="agent" class={FOOT_FACE} />
     <span class={FOOT_TEXT}
-      ><span data-foot-title class={FOOT_TITLE}>{title}</span><span
-        data-foot-sub
-        class="{FOOT_SUB} flex items-center"
+      ><span data-foot-title class={FOOT_TITLE}
+        >{roomAgentText(lang, "footAgents")}</span
+      ><span data-foot-sub class="{FOOT_SUB} flex items-center"
         ><Skeleton class="h-2.5 w-24 rounded-full" /></span
       ></span
     >
@@ -41,7 +41,7 @@
     aria-busy="true"
     class="grid min-w-0 grid-cols-[minmax(0,1fr)]"
   >
-    {#if head}<p class={FOOT_HEAD}>{title}</p>{/if}
+    {#if head}<p class={FOOT_HEAD}>{roomAgentText(lang, "footAgents")}</p>{/if}
     <div class="grid gap-px">
       {#each { length: rowsSeen(room) } as _, i (i)}<div
           data-agent-skeleton

@@ -18,3 +18,7 @@ dist-gallery
 # Local secrets: every copy of .dev.vars stays out of git, except the example.
 .dev.vars.*
 !.dev.vars.example
+
+# Before-and-after evidence (docs/evidence.md)
+.evidence/
+.evidence-build/

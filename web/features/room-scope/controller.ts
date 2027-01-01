@@ -624,7 +624,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     trigger?: HTMLElement,
     label?: string,
   ) {
-    if (!current()) return false;
+    // Back waits for its slide: the file's history entry would be at the next page's address.
+    if (!current() || services.leavingPage()) return false;
     if (
       typeof input !== "string" &&
       !knownViewerFiles(room()!).some((file) => sameFile(file, input))
