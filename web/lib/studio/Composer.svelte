@@ -1,8 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
-  import { composerVariants, type ComposerVariants } from "./composer";
-  import { cn } from "./cn";
+  import { composerClass, type ComposerVariants } from "./composer";
 
   /** Where you talk to the agent; `compact` is one line, for side panels and threads. */
   let {
@@ -24,7 +23,7 @@
   data-slot="composer"
   data-size={size ?? "full"}
   {...rest}
-  class={cn(composerVariants({ size }), className)}
+  class={composerClass(size, className)}
 >
   {@render children?.()}
 </div>

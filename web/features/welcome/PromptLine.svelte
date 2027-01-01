@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  const canShare = (label: string) =>
+    label !== "" && typeof navigator.share === "function";
+</script>
+
 <script lang="ts">
   import { tick } from "svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -27,7 +32,7 @@
   } = $props();
   const say = (key: "copyPrompt" | "copied" | "copyFailed") =>
     welcomeText(lang, key);
-  let box = $state<HTMLElement | null>(null);
+  let box = $state.raw<HTMLElement | null>(null);
   function select() {
     if (!box) return;
     const range = document.createRange();
@@ -36,7 +41,7 @@
     selection?.removeAllRanges();
     selection?.addRange(range);
   }
-  const shares = $derived(!!share && typeof navigator.share === "function");
+  const shares = $derived(canShare(share));
   async function copy() {
     if (shares) {
       try {

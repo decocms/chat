@@ -1,8 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLAnchorAttributes, HTMLAttributes } from "svelte/elements";
-  import { badgeVariants, type BadgeVariants } from "./badge";
-  import { cn } from "./cn";
+  import { badgeClass, type BadgeVariants } from "./badge";
 
   /** Ported from @decocms/ui `Badge`. `asChild` became `href` for a link and the `child` snippet for any other element. */
   let {
@@ -22,7 +21,7 @@
       child?: Snippet<[{ props: Record<string, unknown> }]>;
       children?: Snippet;
     } = $props();
-  const classes = $derived(cn(badgeVariants({ variant, size }), className));
+  const classes = $derived(badgeClass(variant, size, className));
 </script>
 
 {#if child}
