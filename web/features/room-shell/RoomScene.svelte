@@ -1661,7 +1661,7 @@
                 !open &&
                 !FileViewer &&
                 current() &&
-                get(viewerState).target === target
+                viewerState.peek().target === target
               )
                 owner.viewer.closeUser();
             }}
@@ -1696,7 +1696,8 @@
                 retry={() => {
                   void viewerModule.retry();
                 }}
-                current={() => current() && get(viewerState).target === target}
+                current={() =>
+                  current() && viewerState.peek().target === target}
               />
             </DialogContent>
           </Dialog>{/snippet}</Snapshot
