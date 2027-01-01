@@ -117,6 +117,9 @@ const REST_MS = 400;
 const LONG_REST_MS = 2000;
 /** The server keeps the "seen" marks for 2 s and then sends them together (Book.pushReceiptsSoon). */
 const OTHERS_REST_MS = 2500;
+/** The app gets its other code one file at a time, for many seconds after it opens. Code that the screen waits for
+ *  changes the page when it comes, and that starts the wait again. */
+const CODE_REST_MS = 200;
 const REST_LIMIT_MS = 9000;
 const ACTION_MS = 12_000;
 /** Heartbeats and measurements (settings-usage: a section was on the screen for a second): their number depends on the
@@ -532,8 +535,14 @@ export async function record(options: {
     const waiting = new Set<Request>();
     const asked: [at: number, path: string][] = [];
     let lastRequest = 0,
+      lastCode = 0,
       writes: string[] = [],
       messages: string[] = [];
+    const seen = (request: Request) => {
+      if (new URL(request.url()).pathname.startsWith("/assets/"))
+        lastCode = performance.now();
+      else lastRequest = performance.now();
+    };
     page.on("request", (request) => {
       if (
         request.url().startsWith("data:") ||
@@ -541,8 +550,8 @@ export async function record(options: {
       )
         return;
       waiting.add(request);
-      lastRequest = performance.now();
-      asked.push([lastRequest, clean(new URL(request.url()).pathname)]);
+      seen(request);
+      asked.push([performance.now(), clean(new URL(request.url()).pathname)]);
       for (const { write, text } of describeRequest(request, clean))
         if (write) writes.push(text);
         else reads.add(text);
@@ -550,7 +559,7 @@ export async function record(options: {
     const finished = (request: Request) => {
       // A data: or blob: address is not in the set.
       if (!waiting.delete(request)) return;
-      lastRequest = performance.now();
+      seen(request);
     };
     page.on("requestfinished", finished);
     page.on("requestfailed", finished);
@@ -624,6 +633,7 @@ export async function record(options: {
         if (
           waiting.size === 0 &&
           performance.now() - lastRequest > quiet &&
+          performance.now() - lastCode > CODE_REST_MS &&
           (await page
             .evaluate(pageRests, { quiet, dayPill })
             .catch(() => false))
@@ -641,7 +651,10 @@ export async function record(options: {
         .catch(() => NaN);
       console.warn(
         `${scenario.name}, "${steps.at(-1)?.name}" did not rest. Last change ${Math.round(changed)} ms ago, ${waiting.size} open. Asked (ms ago): ${asked
-          .filter(([at]) => at > until - REST_LIMIT_MS)
+          .filter(
+            ([at, path]) =>
+              at > until - REST_LIMIT_MS && !path.startsWith("/assets/"),
+          )
           .map(([at, path]) => `${Math.round(performance.now() - at)} ${path}`)
           .join(", ")}`,
       );
