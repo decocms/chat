@@ -9,15 +9,15 @@ import { SYSTEM_DEVICE } from "./devices";
 import { callHub, type LiveCall } from "./hub";
 
 /** Alone this long before the first song starts. */
-export const HOLD_DELAY_MS = 10_000;
+const HOLD_DELAY_MS = 10_000;
 /** Quiet: the music is company, not a party. */
-export const HOLD_VOLUME = 0.3;
-export const FADE_IN_MS = 2_000;
-export const FADE_OUT_MS = 500;
+const HOLD_VOLUME = 0.3;
+const FADE_IN_MS = 2_000;
+const FADE_OUT_MS = 500;
 const FADE_STEP_MS = 50;
 const OFF_KEY = "call:hold-music";
-export const RECORDS_ORIGIN = "https://www.decocms.com";
-export const songAudio = (song: RecordSong) =>
+const RECORDS_ORIGIN = "https://www.decocms.com";
+const songAudio = (song: RecordSong) =>
   `${RECORDS_ORIGIN}/music/${song.slug}.mp3`;
 export const songCover = (song: RecordSong) =>
   `${RECORDS_ORIGIN}/music/${song.slug}.jpg`;
@@ -43,7 +43,7 @@ type Timers = {
   set: (fn: () => void, ms: number) => unknown;
   clear: (id: unknown) => void;
 };
-export type HoldMusicOptions = {
+type HoldMusicOptions = {
   live: Readable<LiveCall | null>;
   load: () => Promise<RecordSong[]>;
   audio?: () => AudioLike;
@@ -61,7 +61,7 @@ function storedOff(storage: HoldMusicOptions["storage"]) {
 }
 
 /** The next song: at random, never the one that just played. */
-export function nextSong(
+function nextSong(
   songs: readonly RecordSong[],
   last: string,
   random: () => number,
@@ -71,7 +71,7 @@ export function nextSong(
   return pool[Math.floor(random() * pool.length) % pool.length] ?? null;
 }
 
-export function createHoldMusic(options: HoldMusicOptions) {
+function createHoldMusic(options: HoldMusicOptions) {
   const timers: Timers = options.timers ?? {
       set: (fn, ms) => setTimeout(fn, ms),
       clear: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
@@ -264,7 +264,7 @@ async function fetchRecords(): Promise<RecordSong[]> {
   }
 }
 /** deco.records' songs, once per page load (asked again after a failure). */
-export function loadRecords(): Promise<RecordSong[]> {
+function loadRecords(): Promise<RecordSong[]> {
   const now = (catalog ??= fetchRecords().then((songs) => {
     if (!songs.length) catalog = null;
     return songs;

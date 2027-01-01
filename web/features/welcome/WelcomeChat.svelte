@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import type { MeData } from "../../../shared/schemas";
   import type { ApplicationLanguage } from "../application/copy";
+  import type { ComposerDrafts } from "../composer/drafts";
   import { createCompany } from "./conversation/company.svelte";
   import type { Listener } from "./conversation/speech";
   import WelcomeDm from "./conversation/WelcomeDm.svelte";
@@ -23,6 +24,8 @@
    */
   const props: {
     session: WelcomeSession;
+    /** The app's drafts: the DM keeps there what you write (WelcomeDm). */
+    drafts: ComposerDrafts;
     me: MeData;
     lang: ApplicationLanguage;
     /** Open a room (its id). */
@@ -79,13 +82,14 @@
       hidden={false}
       over
       oninbox={props.phone ? props.oninbox : undefined}
-    /><WelcomeDm
-      {listener}
-      {lines}
-      {company}
-      toInbox={props.session.toInbox}
-      oninbox={props.oninbox}
-    />{:else}<WelcomeRun
+    />{#key props.me.email}<WelcomeDm
+        {listener}
+        {lines}
+        {company}
+        drafts={props.drafts}
+        toInbox={props.session.toInbox}
+        oninbox={props.oninbox}
+      />{/key}{:else}<WelcomeRun
       {listener}
       {lines}
       {company}

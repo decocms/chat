@@ -1524,6 +1524,7 @@ const EN: Readonly<Record<string, string>> = {
   "Ouvir de novo": "Hear again",
   "Silenciado pra você": "Muted for you",
   "Sua tela, como os outros veem": "Your screen, as the others see it",
+  "Não deu para compartilhar a tela.": "Could not share your screen.",
   "Não deu para entrar na call.": "Couldn't join the call.",
   "Você saiu da call.": "You left the call.",
   "Limite de tela do mês atingido.": "Monthly screen-share limit reached.",
@@ -1874,6 +1875,8 @@ const EN: Readonly<Record<string, string>> = {
   "Selecionar mensagem": "Select message",
   "1 mensagem selecionada": "1 message selected",
   "{n} mensagens selecionadas": "{n} messages selected",
+  "1 selecionada": "1 selected",
+  "{n} selecionadas": "{n} selected",
   "Shift+clique seleciona um intervalo": "Shift+click selects a range",
   "Encaminhar para…": "Forward to…",
   "Escolha a sala, a conversa ou a thread.":
