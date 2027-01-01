@@ -229,13 +229,10 @@
     current,
   );
   const welcome: Welcome = new Welcome(welcomeOffer, account, place, {
-    now: () => $welcomeView ?? undefined,
-    finished: (session) => get(session.state).progress.finished,
     current,
     home: goHome,
     inbox: openSmartInbox,
   });
-  const welcomeView = $derived(welcome.session?.state ?? null);
   const listBox = new ListBox(
     place,
     welcome,
@@ -385,7 +382,7 @@
 <!-- One "chat" row: once the welcome is your DM with @chat, the pinned "chat" (ChatPinned, always drawn since #1379,
      with a stand-in before the Inbox has a line) is that row, and this one goes. It used to wait for the Inbox's row in
      /api/me, so a new account (an Inbox with no line yet) had two "chat" rows. -->
-{#snippet welcomeTop()}{#if $welcomeView && welcome.row !== "dm"}<WelcomeRow
+{#snippet welcomeTop()}{#if welcome.session && welcome.row !== "dm"}<WelcomeRow
       lang={services.language}
       state={welcome.row}
       current={welcome.shown}
@@ -568,7 +565,7 @@
             onpick={desk.pick}
             onclose={listBox.beside ? listBox.toggle : undefined}
             counts={account.signedIn ? counts : undefined}
-            top={$welcomeView ? welcomeTop : undefined}
+            top={welcome.session ? welcomeTop : undefined}
             search={inboxSearch}
             searchLabel={smartRoom.inbox
               ? services.t("Buscar no Inbox")
