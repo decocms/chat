@@ -52,6 +52,8 @@ Each scenario gets a new local Worker and a new browser. The data, the clock, th
 
 The report also lists the changed lines that ran, for the phone and for the desktop. A changed line that did not run has no evidence. Add a scenario for it, or say it in the pull request. The report has the list of these lines, for each file. When the app opens a new page in the middle of a step, the lines that ran in that step before it are not in the count. `t.keep()` saves them.
 
+Known unsteady step: `agent cards`, "manage the bot". If only an age on the page changed, the result proves nothing there. A change that touches that step must run it again or compare it another way. Anything else that differs in it is a finding. The scenario is long, so a minute can pass before this step.
+
 A difference can be correct. If you want the change, say so in the pull request, next to the picture.
 
 ## Proof that it can fail

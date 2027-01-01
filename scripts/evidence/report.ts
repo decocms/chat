@@ -187,6 +187,15 @@ const NEVER = [
   "Screens that no scenario opens. The table of changed lines says which code never ran.",
 ];
 
+/** Steps that are now and then unstable on main against itself. The same words are in docs/evidence.md. */
+const KNOWN_UNSTEADY = [
+  {
+    scenario: "agent cards",
+    step: "manage the bot",
+    note: "If only an age on the page changed, the result proves nothing there. A change that touches that step must run it again or compare it another way. Anything else that differs in it is a finding.",
+  },
+];
+
 const words: Record<string, string> = {
   pixels: "Picture",
   tree: "Accessible tree",
@@ -257,6 +266,16 @@ const summary = [
   ...unstable.map(
     ({ profile, scenario, findings }) =>
       `- Not stable: ${scenario}, ${profile}: ${[...new Set(findings.map(({ step, channel }) => `${words[channel]} at "${step}"`))].slice(0, 3).join("; ")}`,
+  ),
+  ...KNOWN_UNSTEADY.filter(({ scenario, step }) =>
+    results.some(
+      (result) =>
+        result.scenario === scenario &&
+        result.findings.some((finding) => finding.step === step),
+    ),
+  ).map(
+    ({ scenario, step, note }) =>
+      `- Known unsteady step: ${scenario}, "${step}". ${note}`,
   ),
   ...broken.map(
     ({ profile, scenario, brokenAt }) =>
