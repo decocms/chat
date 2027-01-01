@@ -1,6 +1,6 @@
 import type { PanelRoom, RoomFile } from "../../app/panels";
 import { fileKind } from "../../app/panels";
-export const fileKinds = [
+const fileKinds = [
   ["all", "Tudo"],
   ["img", "Imagens"],
   ["md", "Markdown"],
@@ -10,7 +10,11 @@ export const fileKinds = [
   ["audio", "Áudios"],
   ["other", "Outros"],
 ] as const;
-export function filesModel(room: PanelRoom, kind: string, directory: string) {
+/** What the pane shows of the room's files: the kind and the folder that are open. */
+export function filesModel(
+  room: PanelRoom,
+  { kind, directory }: { kind: string; directory: string },
+) {
   const files = (room.files ?? [])
     .map((file, index) => ({ file, index }))
     .sort((a, b) => b.file.ts - a.file.ts || a.index - b.index)
@@ -67,6 +71,18 @@ export function filesModel(room: PanelRoom, kind: string, directory: string) {
     folders: [...folders].sort(([a], [b]) => a.localeCompare(b)),
   };
 }
+export type FilesView = ReturnType<typeof filesModel>;
+/** The kinds that the room has, in their fixed order. */
+export const kindsOf = (view: FilesView) =>
+  fileKinds.filter(([kind]) => view.counts[kind]);
+/** The folder over `directory`, "" at the top. */
+export const parentOf = (directory: string) =>
+  directory.includes("/") ? directory.slice(0, directory.lastIndexOf("/")) : "";
+export const isPinned = (room: PanelRoom, file: RoomFile) =>
+  room.pins?.some((pin) => pin.kind === "file" && pin.ref === file.id) ?? false;
+/** "pdf", "json": what a file with no preview shows. */
+export const extensionOf = (file: RoomFile) =>
+  (file.name.split(".").pop() ?? "").slice(0, 4);
 /** A tile targets an exact immutable upload, never a different version sharing its name. */
 export function currentFile(
   room: PanelRoom,

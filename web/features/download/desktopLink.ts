@@ -6,7 +6,7 @@ import { detectPlatform } from "./platform";
 
 const KEY = "vb.openInDesktop";
 /** The query param chat-desktop adds when it opens a room in the browser on purpose (`open_url`): no hand-off back. */
-export const STAY = "web";
+const STAY = "web";
 
 type Prefs =
   Pick<Storage, "getItem" | "setItem" | "removeItem"> | null | undefined;
