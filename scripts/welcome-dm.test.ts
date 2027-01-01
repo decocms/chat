@@ -199,21 +199,22 @@ function page(storage: Storage, inbox: Server, account = ANA) {
   const open = () => {
     const dm = createDmSend({
       drafts,
-      account,
+      room: () => dmOf(account),
       toInbox: session.toInbox,
       onaccepted: () => closed.push("closed"),
       noUpload: async () => {
         throw new Error("no upload");
       },
     });
-    dm.resume(dmOf(account));
-    return dm;
+    return { dm, close: dm.open() };
   };
-  const dm = open();
+  const { dm, close } = open();
   const entry = drafts.entry({ account, roomId: DM_ROOM, thread: "main" });
   return {
     dm,
     open,
+    /** You leave the DM; the page stays. */
+    close,
     closed,
     drafts,
     unsent: () => get(dm.outbox.items),
@@ -249,9 +250,13 @@ test("a slow answer: the message is on its way, never 'Não enviada', also when 
   expect(here.unsent()[0]?.status).toBe("sending");
   here.later();
   expect(here.unsent()[0]?.status).toBe("sending");
-  // The DM closes and opens again before the answer: no second post.
-  here.open();
+  // You leave the DM and open it again before the answer: no second post.
+  here.close();
+  const again = here.open();
+  again.close();
   await sending;
+  // You left: the Inbox does not open over what you do now.
+  expect(here.closed).toEqual([]);
   here.later();
   expect(here.unsent()).toEqual([]);
   expect(inbox.posts).toHaveLength(1);
