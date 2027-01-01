@@ -39,7 +39,11 @@ async function answered(
   })) as { id?: number; message_id?: number };
   const asked = made.id ?? made.message_id;
   if (!asked) throw new Error(`No id: ${JSON.stringify(made)}`);
-  await t.as("ana").say(room_id, choices[0]!, { thread, reply_to: asked });
+  await t
+    .as("ana")
+    .commands(room_id, [
+      { t: "msg", thread, text: choices[0]!, reply_to: asked },
+    ]);
 }
 /** One second of silence. */
 function silence() {
@@ -414,9 +418,7 @@ export default [
         await see(t, question).waitFor();
       });
       await t.step("refuse", async () => {
-        await t.press(
-          see(t, `${question} button`).locator("xpath=../button[2]"),
-        );
+        await t.press(t.page.locator(`${question} button:visible`).last());
         await gone(t, question);
       });
       await t.step("it asks again, and may", async () => {
@@ -438,14 +440,19 @@ export default [
         "audio/wav",
         silence(),
       );
-      await bruno.say(site, "O toque novo.", {
-        thread: threads.footer,
-        files: [file.id],
-      });
       await t.open(`/b/${site}?t=${threads.footer}`);
       await t.step("the player", async () => {
+        await bruno.say(site, "O toque novo.", {
+          thread: threads.footer,
+          files: [file.id],
+        });
         await arrives(t, "O toque novo.");
-        await message(t, "O toque novo.").scrollIntoViewIfNeeded();
+        // Its length shows when the browser has read the file.
+        await t.page.waitForFunction(() =>
+          [...document.querySelectorAll("audio")].some(
+            (player) => player.readyState > 0,
+          ),
+        );
       });
     },
   }),
@@ -459,7 +466,7 @@ export default [
       await t.step("write and do not send", () =>
         see(t, "[data-composer] textarea").fill("Três colunas, com"),
       );
-      await t.open(`/b/${site}?t=${threads.prices}`, "the row has the draft");
+      await t.open(`/b/${site}?t=${threads.prices}`, "another thread");
       await t.step("the statuses", async () => {
         await see(t, "[data-epic-bar-actions] button").click();
         await see(t, '[role="menu"]').waitFor();
@@ -470,6 +477,7 @@ export default [
         await t.page.keyboard.press("Enter");
         await gone(t, '[role="menu"]');
       });
+      await t.open("/", "the Inbox");
     },
   }),
 ];
