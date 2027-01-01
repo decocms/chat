@@ -1,5 +1,4 @@
 import { writable } from "svelte/store";
-import type { DocumentPane } from "../documents/types";
 import { isGroupBook } from "../room-scope/groupBook";
 
 /** What the room's search looks for: words of the text, a member's own messages, or both. */
@@ -88,40 +87,6 @@ export function mergeHits<T extends { id: number }>(
   return [...local.filter((hit) => hit.id >= frontier), ...remote]
     .filter((hit) => !seen.has(hit.id) && !!seen.add(hit.id))
     .sort((a, b) => b.id - a.id);
-}
-
-/** Which pane was beside the chat before the search opened its pane (desktop). */
-export type PaneBefore = { visible: boolean; pane: DocumentPane };
-
-/**
- * What the desktop pane does when the search changes. A search that lists something opens the Search pane. A search
- * that lists nothing gives the column back: the pane that was open before, or no pane. A closed pane goes back to
- * the pane it was (or the doc), so the panel toggle (⌥⌘B) never opens an empty Search pane. On a phone, the
- * top bar is the search's field while its pane is open, so it stays open.
- */
-export function searchPaneStep(
-  active: boolean,
-  layout: { mobile: boolean; documentVisible: boolean; pane: DocumentPane },
-  before: PaneBefore | null,
-):
-  | { kind: "none" }
-  | { kind: "open"; before: PaneBefore }
-  | { kind: "restore"; pane: DocumentPane }
-  | { kind: "close"; pane: DocumentPane } {
-  if (layout.mobile) return { kind: "none" };
-  const showing = layout.documentVisible && layout.pane === "search";
-  if (active)
-    return showing
-      ? { kind: "none" }
-      : {
-          kind: "open",
-          before: { visible: layout.documentVisible, pane: layout.pane },
-        };
-  if (!showing) return { kind: "none" };
-  const pane = before && before.pane !== "search" ? before.pane : "doc";
-  return before?.visible && pane === before.pane
-    ? { kind: "restore", pane }
-    : { kind: "close", pane };
 }
 
 /** The room's threads for a search by title, each with the time of its last message (or its start). */

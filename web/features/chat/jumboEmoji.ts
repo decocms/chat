@@ -7,7 +7,7 @@ const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
  *  with U+FE0F) with its skin tone, tag sequence and any ZWJ-joined parts. Plain ©, ™ or a digit are text. */
 const EMOJI =
   /^(?:\p{Regional_Indicator}{2}|[#*0-9]️?⃣|(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}️)\p{Emoji_Modifier}?[\u{E0020}-\u{E007F}]*(?:‍\p{Extended_Pictographic}️?\p{Emoji_Modifier}?)*)$/u;
-export const JUMBO_MAX = 3;
+const JUMBO_MAX = 3;
 /** How many emoji the text is (1–3), or 0 when it has anything else or more than three. */
 export function jumboEmojiCount(text: string): number {
   if (!text || text.length > 64) return 0;

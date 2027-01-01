@@ -1,4 +1,4 @@
-// A tile dragged over the rail: the tiles under the pointer, where the drop goes, and the words beside the pointer
+// A tile dragged over the rail: each tile's place, where the drop goes, and the words beside the pointer
 // (Pamela, mock "pastas-descoberta").
 import type { createApplicationCopy } from "../../application/copy";
 import type { MeResult } from "../../../../shared/schemas";
@@ -58,7 +58,8 @@ function rootHit(
   return [hit];
 }
 
-/** The tiles under the pointer, read from the rail as drawn now (not the dragged one, nor dnd-kit's placeholder). */
+/** Each tile's place, read from the rail as drawn now (not the dragged one, nor dnd-kit's placeholder). `dropIntent`
+ *  finds the one under the pointer. */
 export function railHits(
   list: HTMLElement | null,
   source: string,
