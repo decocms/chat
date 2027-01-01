@@ -1,10 +1,15 @@
+<script lang="ts" module>
+  import { cn } from "../../../lib/studio/cn";
+  import { MAP_PILL } from "./look";
+  const PLACE = cn(MAP_PILL, "aria-[current=page]:bg-accent");
+</script>
+
 <script lang="ts">
   import Button from "../../../lib/studio/Button.svelte";
   import Icon from "../../../lib/studio/Icon.svelte";
   import type { Translate } from "../../../lib/translate";
   import { launcherTint } from "../../room-shell/sidePanel";
   import type { MapPlace } from "../model";
-  import { MAP_PILL } from "./look";
   import MapMark from "./MapMark.svelte";
   /** Another place of the room, under the tiles. */
   let {
@@ -22,7 +27,7 @@
   variant="ghost"
   data-phone-map-place={place.id}
   aria-current={place.current ? "page" : undefined}
-  class={`${MAP_PILL} aria-[current=page]:bg-accent`}
+  class={PLACE}
   onclick={pick}
   ><span
     class={[
