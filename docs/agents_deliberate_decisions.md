@@ -10967,3 +10967,44 @@ an image somewhere else.
 - Risk: medium. These components are in every screen. The Svelte stores of `AvatarTile`, `roomStore.ts` and three gallery pages stay for the change of all stores.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-01 · fix/camera-stream-left-open · The camera dialog turns off every camera it opened
+
+- Agent: claude-opus-5-6
+- Context: The camera dialog asked the browser for the camera two times and turned off only the last one. The first stayed on after the dialog closed. The coordinator asked for a small fix from main.
+- Decision:
+  - The state of the preview moves from `CameraDialog.svelte` to `camera/cameraPreview.svelte.ts`, so that a unit test with fake streams can hold each way out. `refactor/svelte-doctor-call` has the same file, so the fix goes there with no new design.
+  - Each request has a number. An answer to an old request is turned off when it comes.
+  - In `session.ts`, a camera on its way to the call is turned off if the call ends, or if the request to send it fails.
+- Other options: A fix inside the component (a unit test cannot run it). A browser test only (slow, and it cannot choose when the browser answers).
+- Risk: low. The dialog looks and works the same. A real camera was not tested.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · fix/screen-share-left-open · A shared screen belongs to the call that asked
+
+- Agent: claude-opus-5-6
+- Context: A screen could stay captured after the call ended or after the call refused it, and it could pass to a later call. The coordinator gave the rules: the capture belongs to the call where the person pressed share, and the person sees the truth.
+- Decision:
+  - `session.ts` keeps the screen on its way to the call (`asked`). The end of the call, the browser's own "stop sharing" and an empty call turn it off at once. A second press does nothing while it is there.
+  - The picker no longer holds the queue of the call: voices and screens of other people go on while it is open.
+  - A failed share says "Não deu para compartilhar a tela.". Before, it said "Não deu para entrar na call.", with a button to try to join, to a person who was in the call. A closed picker says nothing.
+  - Each notice of a share is an object and is said once. Before, a notice came again each time that someone spoke.
+  - With no call at all when the picker answers, the capture goes off and there is no notice.
+  - Noise suppression that is ready after the call ended is stopped.
+- Other options: To stop the capture only in the error path (a late picker still passes to the next call). To share the screen in the next call (the person did not ask for it there).
+- Risk: low. Tested with fake streams, not with a real screen.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · fix/recorder-warning-timer · The wait for the recorder starts with the second person
+
+- Agent: claude-opus-5-6
+- Context: In a room whose calls are recorded, the warning "Esta call não está sendo gravada" must come 45 seconds after the recorder should be there. Each change of who speaks started the wait again, so it did not come while people talked. The coordinator asked for the fix.
+- Decision:
+  - The wait moves to `web/features/call/recorderWait.svelte.ts`, which depends only on "the recorder is missing", so that a unit test can hold it.
+  - The wait starts when the server asks for the recorder: with the second person, or when both said yes in a DM. Before, it started when I entered. With the timer fixed and the old start, a person who waited alone for 45 seconds would get a false warning as soon as a colleague came.
+- Other options: Only the timer (the false warning above). A wait that the server counts (a change of the protocol).
+- Risk: low. The stage starts the wait again when it is drawn again (the chat opens or closes the stage), as before.
+- Undo: Revert the pull request.
+- Status: open
