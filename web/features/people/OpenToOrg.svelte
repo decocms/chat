@@ -3,7 +3,7 @@
   import { untrack } from "svelte";
   import OpenSwitch from "./OpenSwitch.svelte";
   import { useRoomOrg } from "./roomOrg";
-  import type { ChatBridge } from "../../app/chatTypes";
+  import type { Translate } from "../../lib/translate";
   import { openToOrgText, orgEntersText } from "./words";
   /** "Aberta para membros da <organização>": a room of a deco organization opens to that organization's members, who
    *  then join with one click. Shown only to a member of that organization (the server names it only for them). A
@@ -15,7 +15,7 @@
     class: className,
   }: {
     roomId: string;
-    t: ChatBridge["t"];
+    t: Translate;
     /** The invite modal: a line under the label says what the switch does. */
     explain?: boolean;
     class?: string;

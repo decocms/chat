@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ChatBridge } from "../../../app/chatTypes";
+  import type { Translate } from "../../../lib/translate";
   import Button from "../../../lib/studio/Button.svelte";
   import Icon from "../../../lib/studio/Icon.svelte";
   import IconButton from "../../../lib/studio/IconButton.svelte";
@@ -16,7 +16,7 @@
   }: {
     room: PeopleRoom;
     members?: boolean;
-    t: ChatBridge["t"];
+    t: Translate;
     oninvite: (event: MouseEvent) => void;
   } = $props();
 </script>

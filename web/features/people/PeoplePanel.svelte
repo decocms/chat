@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import type { Snippet } from "svelte";
-  import type { ChatBridge } from "../../app/chatTypes";
+  import type { Translate } from "../../lib/translate";
   import type { PeopleRequest } from "./api";
   import type { PeopleRoom } from "./model";
 
@@ -8,7 +8,7 @@
     room: PeopleRoom;
     friends?: string[];
     vb: {
-      t: ChatBridge["t"];
+      t: Translate;
       name: (email: string) => string;
       ago: (ts: number) => string;
       avatarVersion: (email: string) => number | null | undefined;

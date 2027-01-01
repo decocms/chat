@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ChatBridge } from "../../../app/chatTypes";
+  import type { Translate } from "../../../lib/translate";
   import Icon from "../../../lib/studio/Icon.svelte";
   import IconButton from "../../../lib/studio/IconButton.svelte";
   import { cn } from "../../../lib/studio/cn";
@@ -20,7 +20,7 @@
     kind: "member" | "person" | "invite";
     removable: boolean;
     busy: boolean;
-    t: ChatBridge["t"];
+    t: Translate;
     onremove: (button: HTMLElement) => void;
   } = $props();
   const remove = (event: MouseEvent & { currentTarget: HTMLElement }) =>

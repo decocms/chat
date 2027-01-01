@@ -1,26 +1,26 @@
 import type { InviteOption, PeopleRoom } from "../model";
-import type { ChatBridge } from "../../../app/chatTypes";
+import type { Translate } from "../../../lib/translate";
 
 // The invite dialog's texts that have a value in them.
 
-export const inviteTitle = (room: PeopleRoom, t: ChatBridge["t"]) =>
+export const inviteTitle = (room: PeopleRoom, t: Translate) =>
   t("Convidar para #{room}", { room: room.book.title });
-export const pendingInvitesText = (n: number, t: ChatBridge["t"]) =>
+export const pendingInvitesText = (n: number, t: Translate) =>
   t("Convites pendentes · {n}", { n });
-export const cancelInviteText = (email: string, t: ChatBridge["t"]) =>
+export const cancelInviteText = (email: string, t: Translate) =>
   t("Cancelar convite de {email}", { email });
-export const nobodyText = (q: string, t: ChatBridge["t"]) =>
+export const nobodyText = (q: string, t: Translate) =>
   t("Ninguém com “{q}”.", { q });
-export const inviteByEmailText = (email: string, t: ChatBridge["t"]) =>
+export const inviteByEmailText = (email: string, t: Translate) =>
   t("Convidar {email} por email", { email });
-export const typeNameText = (room: PeopleRoom, t: ChatBridge["t"]) =>
+export const typeNameText = (room: PeopleRoom, t: Translate) =>
   t("Digite “{room}” para confirmar", { room: room.book.title ?? "" });
-export const failuresText = (n: number, t: ChatBridge["t"]) =>
+export const failuresText = (n: number, t: Translate) =>
   n === 1 ? t("Convite não enviado.") : t("{n} convites não enviados.", { n });
 export const sentText = (
   sent: readonly string[],
   label: (email: string) => string,
-  t: ChatBridge["t"],
+  t: Translate,
 ) =>
   sent.length === 1
     ? t("Convite enviado para {name}", { name: label(sent[0]!) })
@@ -29,7 +29,7 @@ export const sentText = (
 export const historyText = (
   people: readonly string[],
   label: (email: string) => string,
-  t: ChatBridge["t"],
+  t: Translate,
 ) =>
   people.length === 1
     ? t("{name} vai ler todo o histórico desta sala privada.", {
@@ -38,7 +38,7 @@ export const historyText = (
     : t("{n} pessoas vão ler todo o histórico desta sala privada.", {
         n: people.length,
       });
-export function selectedText(n: number, t: ChatBridge["t"]) {
+export function selectedText(n: number, t: Translate) {
   if (n === 0) return t("Nenhuma pessoa selecionada");
   return n === 1
     ? t("1 pessoa selecionada")
@@ -51,7 +51,7 @@ export function sendText(
     readonly failures: Readonly<Record<string, string>>;
     readonly ready: readonly string[];
   },
-  t: ChatBridge["t"],
+  t: Translate,
 ) {
   if (state.reviewing) return t("Confirmar convite");
   if (Object.keys(state.failures).length) return t("Tentar de novo");
@@ -63,7 +63,7 @@ export function sendText(
 export function suggestionText(
   option: InviteOption,
   selected: boolean,
-  t: ChatBridge["t"],
+  t: Translate,
 ) {
   if (option.state === "member") return t("já está na sala");
   if (option.state === "invited") return t("já convidado");
@@ -73,7 +73,7 @@ export function suggestionText(
 export function inviteHint(
   picked: readonly { email: string; issue: string | null }[],
   friends: readonly string[],
-  t: ChatBridge["t"],
+  t: Translate,
 ) {
   const bad = picked.filter((person) => person.issue);
   const [first] = bad;

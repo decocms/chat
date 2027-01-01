@@ -3,14 +3,14 @@
   import type { PeopleRoom } from "../model";
   import OpenToCompany from "../OpenToCompany.svelte";
   import OpenToOrg from "../OpenToOrg.svelte";
-  import type { ChatBridge } from "../../../app/chatTypes";
+  import type { Translate } from "../../../lib/translate";
 
   /** The switches that open the room to your company's domain and to its organization. */
   let {
     room,
     t,
     class: className,
-  }: { room: PeopleRoom; t: ChatBridge["t"]; class: string } = $props();
+  }: { room: PeopleRoom; t: Translate; class: string } = $props();
   const domain = $derived(companyDomain(room));
 </script>
 

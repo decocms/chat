@@ -1,12 +1,10 @@
 <script lang="ts">
-  import type { ChatBridge } from "../../../app/chatTypes";
+  import type { Translate } from "../../../lib/translate";
   import Icon from "../../../lib/studio/Icon.svelte";
 
   /** Only you here: invite someone, like Pinned's and Epics' empty rows. */
-  let {
-    t,
-    oninvite,
-  }: { t: ChatBridge["t"]; oninvite: (event: MouseEvent) => void } = $props();
+  let { t, oninvite }: { t: Translate; oninvite: (event: MouseEvent) => void } =
+    $props();
   const ids = $props.id();
 </script>
 

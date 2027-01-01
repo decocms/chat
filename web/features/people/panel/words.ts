@@ -1,18 +1,18 @@
 import { isInvited, type PeopleRoom } from "../model";
-import type { ChatBridge } from "../../../app/chatTypes";
+import type { Translate } from "../../../lib/translate";
 import type { PersonToRemove } from "../model";
 
 // The people panel's texts that have a value in them.
 
-export const openChatText = (name: string, t: ChatBridge["t"]) =>
+export const openChatText = (name: string, t: Translate) =>
   t("Abrir conversa com {name}", { name });
-export const moreActionsText = (name: string, t: ChatBridge["t"]) =>
+export const moreActionsText = (name: string, t: Translate) =>
   t("Mais ações para {name}", { name });
-export const refusePersonText = (email: string, t: ChatBridge["t"]) =>
+export const refusePersonText = (email: string, t: Translate) =>
   t("Recusar {email}", { email });
-export const askedText = (ago: string, t: ChatBridge["t"]) =>
+export const askedText = (ago: string, t: Translate) =>
   t("pediu {ago}", { ago });
-export const copiedInviteText = (name: string, t: ChatBridge["t"]) =>
+export const copiedInviteText = (name: string, t: Translate) =>
   t(
     "Copiei a mensagem com o link da sala e o setup do agent para {name}: cola no WhatsApp.",
     { name },
@@ -21,7 +21,7 @@ export const copiedInviteText = (name: string, t: ChatBridge["t"]) =>
 export function removalTitle(
   room: PeopleRoom,
   person: PersonToRemove | null,
-  t: ChatBridge["t"],
+  t: Translate,
 ) {
   const email = person?.email ?? "";
   if (person?.action === "deny")

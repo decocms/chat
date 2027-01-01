@@ -1,5 +1,5 @@
 import type { Room } from "../../../shared/room";
-import type { ChatBridge } from "../../app/chatTypes";
+import type { Translate } from "../../lib/translate";
 export type PeopleRoom = Pick<
   Room,
   | "id"
@@ -70,7 +70,7 @@ type MemberGroup = { key: string; title: string; list: string[] };
 export function memberGroups(
   room: PeopleRoom,
   hideSelf: boolean,
-  t: ChatBridge["t"],
+  t: Translate,
 ): MemberGroup[] {
   const model = peopleModel(room, []);
   const shown = (email: string) => !hideSelf || email !== room.me;
@@ -91,7 +91,7 @@ export function inviteMessage(
   room: PeopleRoom,
   email: string,
   origin: string,
-  t: ChatBridge["t"],
+  t: Translate,
 ) {
   const url = `${origin}/b/${room.id}`;
   return `${t('Te convidei pra sala "{title}" no deco.chat: {url}', { title: room.book.title, url })}\n\n${t("1. Entra com {email} (o convite chegou nesse email).", { email })}\n${t("2. Manda isto pro seu Claude Code:")}\n\nRead ${origin}/llms.txt and set up deco.chat for this project. Room: ${url}`;

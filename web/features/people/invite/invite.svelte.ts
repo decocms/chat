@@ -1,4 +1,5 @@
 import { tick, untrack } from "svelte";
+import type { Translate } from "../../../lib/translate";
 import { confirmsRoomName } from "../../../../shared/privateRoom";
 import { createPeopleRequest } from "../api";
 import {
@@ -10,7 +11,7 @@ import {
   type InviteOption,
 } from "../model";
 import { createPeopleSession } from "../session";
-import type { ChatBridge } from "../../../app/chatTypes";
+import type { InviteDialogProps } from "../InviteDialog.svelte";
 import { issueText } from "../words";
 import { sentText } from "./words";
 
@@ -23,7 +24,7 @@ export function createInvite(
   const friends = () => props().friends ?? [];
   const session = untrack(() => createPeopleSession(props().room.id));
   const http = untrack(() => createPeopleRequest(props().room.id));
-  const t: ChatBridge["t"] = (text, vars) => props().vb.t(text, vars);
+  const t: Translate = (text, vars) => props().vb.t(text, vars);
   const origin = typeof location === "undefined" ? "" : location.origin;
   let alive = true;
   let input: HTMLInputElement | null = null;

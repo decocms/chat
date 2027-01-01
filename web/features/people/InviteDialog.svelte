@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { ChatBridge } from "../../app/chatTypes";
+  import type { Translate } from "../../lib/translate";
   import type { PeopleRequest } from "./api";
   import type { PeopleRoom } from "./model";
 
@@ -9,7 +9,7 @@
     /** People you already share rooms with (`/api/me` people): the suggestions. */
     friends?: readonly string[];
     vb: {
-      t: ChatBridge["t"];
+      t: Translate;
       name: (email: string) => string;
       avatarVersion: (email: string) => number | null | undefined;
       /** The room's notice at the foot of the screen, for "Convite enviado". */

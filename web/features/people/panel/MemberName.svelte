@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ChatBridge } from "../../../app/chatTypes";
+  import type { Translate } from "../../../lib/translate";
   import { cn } from "../../../lib/studio/cn";
   import { openChatText } from "./words";
 
@@ -21,7 +21,7 @@
     you?: string;
     /** A button is stretched under this text (SelfAgents): the text lets the click through. */
     under?: boolean;
-    t: ChatBridge["t"];
+    t: Translate;
     /** Your DM with them is opening. */
     opening?: boolean;
     /** Opens it. None: the name is only text. */

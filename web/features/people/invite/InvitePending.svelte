@@ -7,8 +7,8 @@
 
   /** "Convites pendentes": who was invited and is not in yet. */
   let { invite }: { invite: Invite } = $props();
-  const state = $derived(invite.session);
-  const view = $derived($state);
+  const session = $derived(invite.session);
+  const view = $derived($session);
   const invited = $derived(invitedTo(invite.room));
 </script>
 

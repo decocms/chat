@@ -1,9 +1,9 @@
 <script lang="ts">
   import Icon from "../../../lib/studio/Icon.svelte";
-  import type { ChatBridge } from "../../../app/chatTypes";
+  import type { Translate } from "../../../lib/translate";
 
   /** A Sala privada, for a member who is not its owner: why there is no field. */
-  let { t }: { t: ChatBridge["t"] } = $props();
+  let { t }: { t: Translate } = $props();
 </script>
 
 <div

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { ChatBridge } from "../../../app/chatTypes";
+  import type { Translate } from "../../../lib/translate";
   import { teamWide } from "../../room-layout/teamWide";
   import { memberGroups, type PeopleRoom } from "../model";
   import MemberCards from "./MemberCards.svelte";
@@ -14,7 +14,7 @@
   }: {
     room: PeopleRoom;
     hideSelf?: boolean;
-    t: ChatBridge["t"];
+    t: Translate;
     /** One person's row. */
     member: Snippet<[string]>;
   } = $props();

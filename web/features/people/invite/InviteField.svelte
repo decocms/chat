@@ -20,14 +20,16 @@
     >{t("Pessoas")}</label
   >
   <div class="relative">
-    <!-- A press beside the chips goes to the input. --><label
-      for={`${ids}-q`}
+    <div
       data-invite-field
       class={cn(
-        "flex min-h-11 cursor-text flex-wrap items-center gap-1.5 rounded-lg border border-input bg-card px-2 py-1.5 transition-[border-color,box-shadow] focus-within:border-foreground focus-within:ring-3 focus-within:ring-foreground/10",
+        "relative isolate flex min-h-11 cursor-text flex-wrap items-center gap-1.5 rounded-lg border border-input bg-card px-2 py-1.5 transition-[border-color,box-shadow] focus-within:border-foreground focus-within:ring-3 focus-within:ring-foreground/10",
         bad && "border-destructive focus-within:border-destructive",
       )}
     >
+      <!-- Under the chips: a press beside them goes to the input, a press on one does not. -->
+      <label for={`${ids}-q`} aria-hidden="true" class="absolute -inset-px -z-1"
+      ></label>
       {#each invite.picked as person (person.email)}<InviteChip
           {...person}
           {invite}
@@ -58,7 +60,7 @@
         onkeydown={invite.key}
         onblur={invite.closeList}
       />
-    </label>
+    </div>
     {#if invite.listOpen}<InviteSuggestions {ids} {invite} />{/if}
   </div>
   <p

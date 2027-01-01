@@ -1,14 +1,13 @@
 <script lang="ts">
   import Icon from "../../../lib/studio/Icon.svelte";
-  import type { ChatBridge } from "../../../app/chatTypes";
+  import type { Translate } from "../../../lib/translate";
   import { failuresText } from "./words";
 
   /** The invites that did not go out, and why. */
   let {
     failures,
     t,
-  }: { failures: Readonly<Record<string, string>>; t: ChatBridge["t"] } =
-    $props();
+  }: { failures: Readonly<Record<string, string>>; t: Translate } = $props();
   const failed = $derived(Object.entries(failures));
 </script>
 

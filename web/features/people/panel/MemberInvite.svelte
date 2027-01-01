@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ChatBridge } from "../../../app/chatTypes";
+  import type { Translate } from "../../../lib/translate";
   import Badge from "../../../lib/studio/Badge.svelte";
   import Button from "../../../lib/studio/Button.svelte";
   import { cn } from "../../../lib/studio/cn";
@@ -18,7 +18,7 @@
     /** They said no. */
     declined: boolean;
     busy: boolean;
-    t: ChatBridge["t"];
+    t: Translate;
     oncopy: (email: string) => void;
     onresend: (email: string) => void;
   } = $props();

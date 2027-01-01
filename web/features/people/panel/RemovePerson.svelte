@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ChatBridge } from "../../../app/chatTypes";
+  import type { Translate } from "../../../lib/translate";
   import ConfirmDialog from "../../../lib/components/ConfirmDialog.svelte";
   import type { PeopleRoom } from "../model";
   import type { PeopleState } from "../session";
@@ -17,7 +17,7 @@
     room: PeopleRoom;
     removal: Removal;
     view: PeopleState;
-    t: ChatBridge["t"];
+    t: Translate;
   } = $props();
   const person = $derived(removal.person);
   const issue = () => (person ? view.issues[person.email] : undefined);

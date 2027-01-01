@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { ChatBridge } from "../../../app/chatTypes";
+  import type { Translate } from "../../../lib/translate";
   import SectionHeader from "../../room-sidebar/SectionHeader.svelte";
   import { invitedTo, type PeopleRoom } from "../model";
 
@@ -13,7 +13,7 @@
   }: {
     joined: readonly string[];
     room: PeopleRoom;
-    t: ChatBridge["t"];
+    t: Translate;
     /** One person's row. */
     member: Snippet<[string]>;
   } = $props();

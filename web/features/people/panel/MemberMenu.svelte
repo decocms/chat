@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ChatBridge } from "../../../app/chatTypes";
+  import type { Translate } from "../../../lib/translate";
   import DropdownMenu from "../../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuContent from "../../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../../lib/studio/DropdownMenuItem.svelte";
@@ -24,7 +24,7 @@
     label: string;
     removable: boolean;
     busy: boolean;
-    t: ChatBridge["t"];
+    t: Translate;
     /** Opens your DM with them. None: no such action. */
     onopen?: () => void;
     /** `button`: the ⋮. The menu's item is gone when the question closes, so the focus goes back to the ⋮. */
