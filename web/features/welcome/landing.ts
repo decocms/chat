@@ -8,7 +8,7 @@ import type { WelcomeAgent } from "./model";
 /** Your agent in the room you landed in. calling: the app is asking the server for its seat and posting your request;
  *  called: your request is in the room and your agent has a seat there that is on; away: your request is in the room but
  *  no computer of yours can open your agent there now (it reads the request once you turn it on); failed: no request. */
-export type LandingAgentStatus = "calling" | "called" | "away" | "failed";
+type LandingAgentStatus = "calling" | "called" | "away" | "failed";
 export type Landing = {
   room: string;
   title: string;
@@ -33,6 +33,11 @@ export type Landing = {
   closed: boolean;
 };
 export const welcomeLanding = writable<Landing | null>(null);
+/** You closed the card of `room`: its landing is over. */
+export const closeLanding = (room: string) =>
+  welcomeLanding.update((l) =>
+    l && l.room === room ? { ...l, closed: true } : l,
+  );
 
 /** How long the room waits for your agent's answer before it says your agent is reading the room. */
 export const READING_AFTER_MS = 20_000;
