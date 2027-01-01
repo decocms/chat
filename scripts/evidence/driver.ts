@@ -117,9 +117,6 @@ const REST_MS = 400;
 const LONG_REST_MS = 1500;
 /** The server keeps the "seen" marks for 2 s and then sends them together (Book.pushReceiptsSoon). */
 const OTHERS_REST_MS = 2500;
-/** The app gets its other code one file after the other, for many seconds after it opens. A step waits for code only
- *  while something else happened this short ago. Code that the screen needs changes the page when it comes. */
-const CODE_MS = 1000;
 const REST_LIMIT_MS = 9000;
 const ACTION_MS = 12_000;
 /** Heartbeats and measurements (settings-usage: a section was on the screen for a second): their number depends on the
@@ -628,20 +625,20 @@ export async function record(options: {
     }
 
     let quiet = REST_MS;
-    const rest = async (dayPill: boolean) => {
+    const rest = async (dayPill: boolean, behind: boolean) => {
       const until = performance.now() + REST_LIMIT_MS;
       while (performance.now() < until) {
+        // The app gets its other code one file after the other, for many seconds after it opens, so a longer wait would
+        // not end. A step with `behind` does not count it: nothing else may happen for OTHERS_REST_MS there. The other
+        // steps do, because a page can still be empty while it waits for its code.
         const now = performance.now(),
-          code = [...waiting].filter(isCode).length,
-          codeRests = code === 0 && now - lastCode > quiet;
+          code = behind ? [...waiting].filter(isCode).length : 0;
         if (
           waiting.size === code &&
-          now - lastRequest > (codeRests ? quiet : Math.max(quiet, CODE_MS)) &&
+          now - (behind ? lastRequest : Math.max(lastRequest, lastCode)) >
+            quiet &&
           (await page
-            .evaluate(pageRests, {
-              quiet: codeRests ? quiet : Math.max(quiet, CODE_MS),
-              dayPill,
-            })
+            .evaluate(pageRests, { quiet, dayPill })
             .catch(() => false))
         )
           return false;
@@ -700,17 +697,20 @@ export async function record(options: {
       // A read behind can start, and end, around the picture. So a step with `behind` is read two times, and both must
       // be the same. Not the others: a word such as "Copied" stays for a moment only.
       const look = async () => {
-        entry.tree = await accessibleTree(cdp, clean);
         entry.picture = await page.screenshot({
           animations: "disabled",
           caret: "hide",
           scale: "css",
           ...(extra?.mask ? { mask: extra.mask } : {}),
         });
+        entry.tree = await accessibleTree(cdp, clean);
         return { tree: entry.tree.join("\n"), picture: entry.picture };
       };
       for (let take = 1; take <= 3; take++) {
-        entry.restless = await rest(extra?.dayPill ?? false);
+        entry.restless = await rest(
+          extra?.dayPill ?? false,
+          extra?.behind ?? false,
+        );
         const first = await look();
         if (!extra?.behind) break;
         const second = await look();

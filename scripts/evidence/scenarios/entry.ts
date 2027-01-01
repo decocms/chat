@@ -144,10 +144,18 @@ export default [
     covers: ["features/onboarding"],
     async run(t) {
       await beforeEva(t);
-      await t.open("/?preview=welcome-off", "the name and the handle");
       const handle = see(t, "#onboarding-handle");
-      // A saved name makes the page behind read the account again, with a line that comes and goes ("home: no agent").
+      // The page behind reads the account again, when it opens and after a saved name, with a line that comes and goes
+      // ("home: no agent").
       const behind = { behind: true };
+      await t.step(
+        "the name and the handle",
+        async () => {
+          await t.page.goto(`${ORIGIN}/?preview=welcome-off`);
+          await handle.waitFor();
+        },
+        behind,
+      );
       await t.step(
         "a name",
         () => see(t, "#onboarding-name").fill("Eva Melo"),
@@ -208,8 +216,15 @@ export default [
       await Bun.sleep(2000);
       // Her first steps are done, so nothing is on top of the home.
       await t.page.addInitScript(() => localStorage.setItem("vb.obDone", "1"));
-      await t.open("/?preview=welcome-off", "the home");
       const line = see(t, "[data-home-actions] > p[role=status]");
+      await t.step(
+        "the home",
+        async () => {
+          await t.page.goto(`${ORIGIN}/?preview=welcome-off`);
+          await see(t, "[data-home-connect]").waitFor();
+        },
+        { behind: true },
+      );
       let answer = async () => {};
       await t.step(
         "the account is read again, with no answer yet",
