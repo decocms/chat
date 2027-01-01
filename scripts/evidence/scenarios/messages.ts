@@ -39,12 +39,10 @@ export default [
           "text/html",
           "<!doctype html><title>Enquete</title><body style='margin:0;background:#fff;color:#111'><h1>Enquete</h1>",
         );
-      await t
-        .as("bruno")
-        .say(site, "Respondam a enquete.", {
-          thread: threads.footer,
-          files: [app.id],
-        });
+      await t.as("bruno").say(site, "Respondam a enquete.", {
+        thread: threads.footer,
+        files: [app.id],
+      });
       await t.open(`/b/${site}?t=${threads.footer}`);
       await arrives(t, "Respondam a enquete.");
       const card = (mark: string) =>
@@ -64,8 +62,11 @@ export default [
       };
       await t.step("the card", () => card("open").scrollIntoViewIfNeeded());
       await t.step("open it", () => open("open"));
-      await t.open(`/b/${site}?t=${threads.footer}`, "the thread again");
-      await t.step("open it beside", () => open("beside"));
+      // A phone has no "beside".
+      if (!t.phone) {
+        await t.open(`/b/${site}?t=${threads.footer}`, "the thread again");
+        await t.step("open it beside", () => open("beside"));
+      }
       await t.open(`/b/${site}?t=${threads.footer}`, "the thread once more");
       await t.step("expand it", () => open("expand"));
     },
@@ -101,7 +102,7 @@ export default [
       });
       // The server refuses the person's own join: no sound or camera in this check.
       let asked = 0;
-      await t.page.route("**/call/join", async (route) => {
+      await t.page.route(/\/call\/join(\?|$)/, async (route) => {
         asked++;
         await route.fulfill({ status: 500, json: { error: "no" } });
       });
