@@ -223,6 +223,17 @@ A newer intent with the same key draws before the older one goes (`hold`), so th
 
 **One read point.** Your read point in a room is `readPoint(facts, room, thread)` (`shared/state/select.ts`): the room's read point (its main's `readId`: /api/me `read_id`, moved at once by a `read` or `readRoom` intent), or a thread's own when a copy has a further one. Every view reads it: a room's row and its news (`roomRows`), the unread line and the ↓ button's count (`chat-viewport/controller.ts`, through `room-scope/controller.ts`), and a room's own threads list, for its rows' unread count and read mentions (`room-sidebar/inbox.ts`, through the sidebar bridge's `readPoint`). The unread line goes where your read point was when the room opened: the root room session's `onOpen` calls the store's `opened(room)` before that open reads anything, and the viewport takes `openedReadPoint(room)`. So a read a moment ago counts (the line does not come back over lines you read when you come back before /api/me has the read), and this open's own read does not hide the line. A room opened before /api/me came (a reload) takes the server's read point.
 
+### State in the web app
+
+A session (`session.ts`) owns its state. Code outside components does not subscribe to a value. There are four parts. Use the first one that is sufficient.
+
+- **A cell** (`createCell`, `web/lib/cell.svelte.ts`) holds one value that its owner writes.
+- **A computed value** (`computed`, same file) is made from cells and other computed values when somebody reads it. A read immediately after a change has the change. Example: `me` of the personal session is `/api/me` with the waits overlay, the intents and the rooms of the state module over it. Do not copy one state into another when a computed value is possible.
+- **An event** (`createEvent`, `web/lib/event.ts`) says that something occurred: at once, in order, and each time. It holds no value. The owner changes all of its state first and then tells. The personal session has `identified` (another account), `answered` (the server's copy changed) and `followed`. When the owner knows who must act, use a call (`onServer`, `onIdentityChange`), not an event.
+- **A watch** (`watch`, `web/lib/cell.svelte.ts`) does work with the latest value, one time per flush. It can miss values between two flushes. Use it to draw a presentation again, or to start a read that is due. Do not use it for an account change, for a send or for data that must not be lost.
+
+Read with `current` in a template, a `$derived` or a `computed`. Read with `peek()` in all other code: `current` in code that an effect calls makes the effect run again.
+
 ### One send, one message
 
 A send can become "not confirmed" (a timeout, a dropped socket, a server error) after the `Book` stored it. A second send of it must not make a second message.

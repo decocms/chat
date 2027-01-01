@@ -86,14 +86,14 @@
     facts = $derived(controller.personal.facts),
     nav = $derived(controller.state),
     company = $derived(controller.company);
-  const dms = $derived(dmEntries($personal.me));
+  const dms = $derived(dmEntries(personal.current.me));
   const current = $derived($nav.roomId ?? null);
   // The DMs and groups as every list has them (the state module's `roomRows`: which ones, their order, bold). Here
   // "Você" is its own row on top (it opens before anything was written there), but in the Inbox's DMs tab (`flat`).
   // Newest first, in the Inbox's DMs pill (`flat`) too (msg 4594).
   const conversations = $derived.by(() => {
-    const entries = conversationEntries($personal.me);
-    const rows = roomRows($facts, "dms", current);
+    const entries = conversationEntries(personal.current.me);
+    const rows = roomRows(facts.current, "dms", current);
     return rows.flatMap((row) => {
       const item = entries.get(row.room.id);
       return item && (flat || !("dm" in item && item.dm.self))
@@ -114,11 +114,11 @@
     void order;
     untrack(flip.play);
   });
-  const archivedDms = $derived($personal.me?.archived_dms ?? 0);
+  const archivedDms = $derived(personal.current.me?.archived_dms ?? 0);
 </script>
 
 {#snippet dm(entry: DmEntry)}
-  {@const online = entry.self || $personal.online[entry.email] === true}
+  {@const online = entry.self || personal.current.online[entry.email] === true}
   <li
     data-dm={entry.room.id}
     data-presence={online ? "online" : "offline"}
@@ -128,10 +128,10 @@
   >
     <ConversationRow
       conversation={{ dm: entry }}
-      me={$personal.me}
-      facts={$facts}
-      online={$personal.online}
-      now={$personal.now}
+      me={personal.current.me}
+      facts={facts.current}
+      online={personal.current.online}
+      now={personal.current.now}
       selected={current === entry.room.id}
       {lang}
       onopen={() => controller.callbacks.navigate({ roomId: entry.room.id })}
@@ -150,10 +150,10 @@
   >
     <ConversationRow
       conversation={{ group: entry }}
-      me={$personal.me}
-      facts={$facts}
-      online={$personal.online}
-      now={$personal.now}
+      me={personal.current.me}
+      facts={facts.current}
+      online={personal.current.online}
+      now={personal.current.now}
       selected={current === entry.room.id}
       {lang}
       onopen={() => controller.callbacks.navigate({ roomId: entry.room.id })}
@@ -178,8 +178,8 @@
       ><h2 class="m-0 min-w-0 flex-1 truncate text-sm font-semibold">
         {homeText(lang, "dms")}
       </h2>
-      {#if $personal.me}<NewMessage
-          me={$personal.me}
+      {#if personal.current.me}<NewMessage
+          me={personal.current.me}
           {lang}
           onconnect={controller.callbacks.connect}
           ondismiss={controller.callbacks.dismiss}
@@ -206,7 +206,9 @@
       <!-- With an Inbox row under it, the count is on the Inbox (like a room's), not on Home. -->
       <HomeRow
         selected={!current && !$nav.inbox}
-        waiting={controller.callbacks.inbox ? 0 : badge($facts, "threads")}
+        waiting={controller.callbacks.inbox
+          ? 0
+          : badge(facts.current, "threads")}
         {lang}
         onhome={controller.callbacks.home}
       />
@@ -214,7 +216,7 @@
     {#if controller.callbacks.inbox}<li data-home-inbox-row class="md:hidden">
         <InboxRow
           selected={!current && $nav.inbox}
-          waiting={badge($facts, "threads")}
+          waiting={badge(facts.current, "threads")}
           {lang}
           oninbox={controller.callbacks.inbox}
         />

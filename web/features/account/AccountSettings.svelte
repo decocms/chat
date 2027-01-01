@@ -31,7 +31,7 @@
   } = $props();
   const view = untrack(() => panel.owner.state);
   const rooms = $derived(
-    [...roomsOnly($view.me?.books ?? [])]
+    [...roomsOnly(view.current.me?.books ?? [])]
       .sort((a, b) => (b.opened_at ?? 0) - (a.opened_at ?? 0))
       .map((book) => ({ id: book.id, title: book.title || book.id })),
   );
@@ -44,9 +44,9 @@
       {...classes}
     />{/snippet}
   {#snippet agentSettings()}
-    {#if $view.me && $view.binding}{#key $view.binding.account}
+    {#if view.current.me && view.current.binding}{#key view.current.binding.account}
         <AccountAgentSettings
-          account={$view.binding.account}
+          account={view.current.binding.account}
           {agents}
           {origin}
           {lang}
@@ -55,10 +55,10 @@
       {/key}{/if}
   {/snippet}
   {#snippet cloud()}
-    {#if $view.me && $view.binding}{#key $view.binding.account}
+    {#if view.current.me && view.current.binding}{#key view.current.binding.account}
         <CloudSettings
           {agents}
-          account={$view.binding.account}
+          account={view.current.binding.account}
           {rooms}
           {room}
           {lang}

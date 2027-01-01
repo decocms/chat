@@ -23,7 +23,6 @@ export function createOptimisticWaits(clock?: ClientClock) {
     { room: string; thread: string; armed: boolean }
   >();
   return {
-    subscribe: overlay.subscribe,
     mark: overlay.mark,
     sync: overlay.sync,
     clear() {
@@ -46,7 +45,7 @@ export function createOptimisticWaits(clock?: ClientClock) {
       const key = unreadKey(room, thread);
       return (
         arrived.get(key)?.armed === true &&
-        !overlay.values().some((keys) => keys.has(key))
+        !overlay.peek().some((keys) => keys.has(key))
       );
     },
     /** /api/me answered (a read that began after the last poke) with these counts: they replace the armed guesses
