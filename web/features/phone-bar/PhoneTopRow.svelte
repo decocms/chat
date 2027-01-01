@@ -25,6 +25,8 @@
     onback,
     onplace,
     onsearch,
+    onnewthread,
+    newThreadPlaceholder,
     loading,
     subtitle = false,
     searchButton = $bindable(null),
@@ -37,6 +39,8 @@
     /** Opens the map; without it the name is only a name (the room still loads). */
     onplace?: () => void;
     onsearch?: () => void;
+    onnewthread?: () => void;
+    newThreadPlaceholder?: boolean;
     /** The name is not known yet: a line in its place. */
     loading?: Snippet<[width?: string]>;
     /** The second line is not known yet either. */
@@ -101,4 +105,15 @@
     onclick={onsearch}
     ><Icon icon="search-md" size={22} class="size-5.5" /></IconButton
   >
+  {#if onnewthread || newThreadPlaceholder}
+    <IconButton
+      label={t("Nova thread")}
+      size="icon"
+      data-phone-top-new-thread
+      class={TOP_ROUND}
+      disabled={!onnewthread}
+      onclick={onnewthread}
+      ><Icon icon="plus" size={22} class="size-5.5" /></IconButton
+    >
+  {/if}
 </nav>

@@ -85,7 +85,9 @@ const under = (page: Page) =>
         // A closed pane keeps its place and is `visibility: hidden`.
         node.checkVisibility({ visibilityProperty: true }),
       );
-    const own = shown("[data-phone-room-bar]")[0],
+    const own = shown(
+        "[data-room-tabbar] :is([data-phone-room-bar], [data-phone-room-tabs])",
+      )[0],
       bar =
         own ??
         shown(
@@ -296,7 +298,10 @@ async function run(width: number, scheme: "light" | "dark") {
     field = composer.locator("textarea").first(),
     send = composer.locator("[data-composer-send]"),
     slot = page.locator("[data-room-composer] [data-composer-slot]"),
-    layout = page.locator("[data-room-layout]");
+    layout = page.locator("[data-room-layout]"),
+    roomTabs = page.locator("[data-phone-room-tabs]:not([inert]):visible");
+  const roomTab = (id: string) =>
+    roomTabs.locator(`[data-phone-room-tab="${id}"]`);
   const at = (path: string) =>
     expect
       .poll(() => {
@@ -325,7 +330,7 @@ async function run(width: number, scheme: "light" | "dark") {
     const small = await page.evaluate(() =>
       [
         ...document.querySelectorAll<HTMLElement>(
-          "[data-phone-room-bar] button, [data-phone-room-top] button, [data-phone-tabs] button, [data-phone-map] button:not([data-drawer-handle])",
+          "[data-phone-room-bar] button, [data-phone-room-top] button, [data-phone-room-tabs] button, [data-phone-tabs] button, [data-phone-map] button:not([data-drawer-handle])",
         ),
       ]
         .filter((node) => node.checkVisibility())
@@ -704,7 +709,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await page.locator('[data-phone-tab="rooms"]').tap();
     await page.locator(`[data-home-chat="${room}"]`).tap();
     await at(`/b/${room}?threads=1`);
-    await expect(name).toHaveText("Threads");
+    await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
     await shot("02-threads");
     await row.tap();
     await at(`/b/${room}?t=${thread}`);
@@ -753,7 +758,6 @@ async function run(width: number, scheme: "light" | "dark") {
     // The round button is where a room has its pencil, and nothing floats over the list.
     await expect(tabs.locator("[data-home-new]")).toHaveCount(1);
     await expect(page.locator("[data-home-fab]")).toHaveCount(0);
-    const round = (await plus.locator("span").boundingBox())!;
     await shot("26-home-inbox");
     await tab("dms").tap();
     await expect(tab("dms")).toHaveAttribute("aria-current", "page");
@@ -774,15 +778,12 @@ async function run(width: number, scheme: "light" | "dark") {
     await page.evaluate(() => scrollTo(0, 0));
     await page.locator(`[data-home-chat="${room}"]`).tap();
     await at(`/b/${room}?threads=1`);
-    await expect(pencil).toBeVisible();
+    await expect(page.locator("[data-phone-top-new-thread]")).toBeVisible();
     await page.waitForTimeout(700);
     assert.deepEqual(
-      [
-        await bar.boundingBox(),
-        await pencil.locator("span").first().boundingBox(),
-      ],
-      [box, round],
-      "the room's bar is another object",
+      await roomTabs.boundingBox(),
+      box,
+      "the room's tabs use the home's pill",
     );
     await press(back);
     await at("/");
@@ -988,7 +989,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(map.locator('[data-phone-map-place="files"]'));
     await expect(name).toHaveText("Arquivos");
     await press(back);
-    await expect(name).toHaveText("Threads");
+    await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
     await expect(row).toBeVisible();
     await press(place);
     await press(map.locator("[data-phone-map-search]"));
@@ -1004,7 +1005,7 @@ async function run(width: number, scheme: "light" | "dark") {
     ).toBeVisible();
     await shot("19-search");
     await press(arrow);
-    await expect(name).toHaveText("Threads");
+    await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
     await expect(row).toBeVisible();
     await press(place);
     await press(map.locator("[data-phone-map-search]"));
@@ -1019,7 +1020,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(map.locator("[data-phone-map-search]"));
     await expect(words).toBeFocused();
     await page.goBack();
-    await expect(name).toHaveText("Threads");
+    await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
     await press(place);
     await press(map.locator(`[data-phone-map-room="${other}"]`));
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/b/${other}`);
@@ -1687,7 +1688,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(place).toBeVisible();
     await expect(layout).toHaveAttribute("data-sheet", "doc");
     await page.goBack();
-    await expect(name).toHaveText("Threads");
+    await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
     await expect(row).toBeVisible();
     await at(`/b/${room}?threads=1`);
   });
@@ -1885,7 +1886,7 @@ async function run(width: number, scheme: "light" | "dark") {
 
   await trial("where nobody writes there is no field", async () => {
     /** A card in the field's place, as wide and at least as tall. */
-    const reading = async (at: string) => {
+    const reading = async (at: string, showsRoomTabs: boolean) => {
       await expect(top).toBeVisible();
       await expect(bar).toBeHidden();
       await expect(field).toBeHidden();
@@ -1898,28 +1899,67 @@ async function run(width: number, scheme: "light" | "dark") {
         `${at}: the sides`,
       );
       assert(box.height >= 60, `${at}: ${box.height}px tall`);
-      assert.equal(screen.height - box.y - box.height, 12, `${at}: the foot`);
+      await expect(roomTabs).toHaveCount(showsRoomTabs ? 1 : 0);
+      const foot = showsRoomTabs ? (await roomTabs.boundingBox())! : box;
+      if (showsRoomTabs)
+        assert(box.y + box.height <= foot.y, `${at}: overlaps room tabs`);
+      assert.equal(screen.height - foot.y - foot.height, 12, `${at}: the foot`);
     };
     await open(`/b/${archived}`);
     await expect(page.locator("[data-archived-composer]")).toBeVisible();
-    await reading("[data-archived-composer]");
+    await reading("[data-archived-composer]", true);
     await shot("14-archived");
     if (state) {
       await open(`/b/${channel}`);
       await expect(page.locator("[data-receive-only]")).toBeVisible();
-      await reading("[data-receive-only]");
+      await reading("[data-receive-only]", false);
       await shot("15-receive-only");
     }
   });
 
-  await once("the pencil over the threads list starts a thread", async () => {
+  await once("the button above the threads list starts a thread", async () => {
     await open(`/b/${room}?threads=1`);
     await expect(page.locator("[data-room-fab]:visible")).toHaveCount(0);
-    await expect(pencil).toHaveAccessibleName("Nova thread");
-    await press(pencil);
+    const start = page.locator("[data-phone-top-new-thread]");
+    await expect(start).toHaveAccessibleName("Nova thread");
+    await press(start);
     await expect(page.getByRole("dialog")).toBeVisible();
     await expect(page.getByRole("dialog").locator("textarea")).toBeVisible();
   });
+
+  await trial(
+    "the room's tabs stay on the main chat and the threads list",
+    async () => {
+      await open(`/b/${room}?threads=1`);
+      await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
+      await shot("room-tabs-list");
+      await press(roomTab("chat"));
+      await at(`/b/${room}`);
+      await expect(roomTab("chat")).toHaveAttribute("aria-current", "page");
+      await expect(composer.locator("[data-phone-room-tabs]")).toBeVisible();
+      await shot("room-tabs-chat");
+      await press(field);
+      const keyboard = (covered: number) =>
+        page.evaluate((px) => Reflect.get(window, "fakeKeyboard")(px), covered);
+      await keyboard(300);
+      await expect(field).toBeVisible();
+      await expect(roomTabs).toBeHidden();
+      await keyboard(0);
+      await expect(roomTab("chat")).toHaveAttribute("aria-current", "page");
+      await press(roomTab("threads"));
+      await at(`/b/${room}?threads=1`);
+      await press(row);
+      await at(`/b/${room}?t=${thread}`);
+      await expect(roomTabs).toBeHidden();
+      await expect(field).toBeVisible();
+      await shot("room-tabs-open-thread");
+      await press(back);
+      await at(`/b/${room}?threads=1`);
+      await press(roomTab("inbox"));
+      await at("/");
+      await expect(page.locator("[data-phone-tabs]")).toBeVisible();
+    },
+  );
 
   await context.close();
 }

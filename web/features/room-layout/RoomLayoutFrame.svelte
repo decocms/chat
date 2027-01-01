@@ -543,7 +543,8 @@
                     // Around what floats here, the conversation is to touch.
                     "pointer-events-none [&>*]:pointer-events-auto",
                     !phoneBar.writes && PILL_CARD,
-                    (composing || phoneBar.talk) && [
+                    (composing ||
+                      (phoneBar.talk && !phoneBar.rowInConversation)) && [
                       PILL_FOOT,
                       "[:root[data-keyboard]_&]:pb-2",
                     ],
@@ -648,7 +649,8 @@
         data-room-tabbar
         class={[
           "pointer-events-none z-30 col-start-2 row-start-6 min-w-0 [:root[data-keyboard]_&]:hidden",
-          (composing || searching || phoneBar?.talk) && "hidden",
+          (composing || searching || (phoneBar?.talk && !phoneBar.rowInConversation)) &&
+            "hidden",
         ]}
       >
         {#if phoneBar}{@render phoneBar.row()}{:else}{@render props.tabbar?.()}{/if}

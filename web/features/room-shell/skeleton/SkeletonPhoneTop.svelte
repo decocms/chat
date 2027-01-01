@@ -10,8 +10,11 @@
     view,
     kept,
     onhome,
-  }: { view: RoomSkeletonView } & Pick<RoomSkeletonProps, "kept" | "onhome"> =
-    $props();
+    threadsPage = false,
+  }: { view: RoomSkeletonView; threadsPage?: boolean } & Pick<
+    RoomSkeletonProps,
+    "kept" | "onhome"
+  > = $props();
   const title = () => (view.phoneThread ? (kept?.title ?? "") : view.title);
   const line = () => {
     const room = view.solo ? "chat" : view.title;
@@ -35,6 +38,7 @@
   line={line()}
   searchLabel={searchLabel()}
   onback={onhome}
+  newThreadPlaceholder={threadsPage && view.member}
   subtitle={view.roomMain && !view.channel}
   >{#snippet loading(width = "w-32 max-w-full")}<SkeletonLine
       {width}

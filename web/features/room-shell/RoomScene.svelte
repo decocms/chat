@@ -70,6 +70,8 @@
   import { PILL_LINE } from "../phone-bar/look";
   import PhoneRoomTop from "../phone-bar/PhoneRoomTop.svelte";
   import PhoneRoomBar from "../phone-bar/PhoneRoomBar.svelte";
+  import PhoneRoomTabs from "../phone-bar/PhoneRoomTabs.svelte";
+  import { recordSettingsUsage } from "../account/api";
   import type { ComposerRest } from "../composer/types";
   import { openNewThread } from "../app-navigation/newThreadLauncher";
   import { holdNotice } from "../snackbar/store";
@@ -607,6 +609,27 @@
   const talk = () => barOn && !$geometry.sheet;
   const field = $derived(fieldPlace(writes, talk(), $geometry.sheet, $layer));
   const composing = () => field === "open";
+  const roomTabsPage = $derived(
+    barOn &&
+      !conversation &&
+      !smartRoom &&
+      !channelRoom &&
+      !forwarding &&
+      $view?.header.thread === "main" &&
+      $geometry.sheet !== "doc"
+      ? $geometry.sheet === "side"
+        ? ("threads" as const)
+        : ("chat" as const)
+      : null,
+  );
+  function pickRoomTab(tab: "inbox" | "threads" | "chat") {
+    const active = roomTabsPage;
+    const header = get(owner.state)?.header;
+    if (!current() || !active || !header || tab === active) return;
+    recordSettingsUsage({ section: "phone_bar", kind: "tabs" });
+    if (tab === "inbox") presentation.oninbox?.();
+    else header.onopenside(tab === "threads");
+  }
   // What took the composer's place (a forward, an archived room) ends its layer too, and so does the conversation: its
   // field has no layer.
   $effect(() => {
@@ -663,6 +686,7 @@
       ? {
           on: !field,
           docked: field === "docked",
+          tabs: roomTabsPage === "chat" && field === "docked" ? joinedRoomTabs : undefined,
           wake: () => {
             if (current() && writes && field !== "docked")
               layout.openLayer("compose");
@@ -1224,6 +1248,17 @@
     data-phone-thread-bar-space
     class={PHONE_THREAD_BAR_SPACE}
   ></div>{/snippet}
+{#snippet joinedRoomTabs()}<PhoneRoomTabs
+    t={services.t}
+    active="chat"
+    joined
+    onpick={pickRoomTab}
+  />{/snippet}
+{#snippet standaloneRoomTabs()}{#if roomTabsPage}<PhoneRoomTabs
+      t={services.t}
+      active={roomTabsPage}
+      onpick={pickRoomTab}
+    />{/if}{/snippet}
 {#snippet phoneBarRow()}{#if $view}<PhoneRoomBar
       {presentation}
       header={$view.header}
@@ -1234,6 +1269,7 @@
       composer={$view.composer}
       {writes}
       composing={composing()}
+      roomTabs={roomTabsPage ? standaloneRoomTabs : undefined}
       {recording}
       waits={waitsForYou}
       solo={smartRoom}
@@ -1273,7 +1309,13 @@
   onCells={edgeBack}
   tabbar={threadBarSpace && !barOn ? threadBarRow : undefined}
   phoneBar={barOn
-    ? { row: phoneBarRow, composing: !!field, writes, talk: talk() }
+    ? {
+        row: phoneBarRow,
+        composing: !!field,
+        writes,
+        talk: talk(),
+        rowInConversation: roomTabsPage === "chat" && !field,
+      }
     : undefined}
 >
   {#snippet sidebar()}{#if $view}<Sidebar
@@ -1341,6 +1383,11 @@
         panes={panelItems}
         solo={smartRoom}
         waits={waitsForYou}
+        threadsPage={roomTabsPage === "threads"}
+        onnewthread={!archived &&
+        $view.sidebar.room.members.includes($view.sidebar.room.me)
+          ? newThread
+          : undefined}
         agentsOnline={$view.sidebar.presence?.agents.filter(
           (agent) => agent.listening,
         ).length ?? 0}

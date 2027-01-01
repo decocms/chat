@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack, type ComponentProps } from "svelte";
+  import { tick, untrack, type ComponentProps, type Snippet } from "svelte";
   import { readable } from "svelte/store";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import { recordSettingsUsage } from "../account/api";
@@ -41,6 +41,7 @@
     onagents,
     onstartcall,
     onstartcallplain,
+    roomTabs,
   }: {
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
@@ -64,6 +65,7 @@
     onnewthread?: () => void;
     onPane(pane: DocumentPane): void;
     onagents?: () => void;
+    roomTabs?: Snippet;
   } & Pick<
     ComponentProps<typeof PhoneRoomMap>,
     "onstartcall" | "onstartcallplain"
@@ -219,7 +221,7 @@
   }}
 />
 
-{#if here !== "chat" && here !== "search"}<PhoneBarRow
+{#if roomTabs}{@render roomTabs()}{:else if here !== "chat" && here !== "search"}<PhoneBarRow
     bind:root
     {t}
     title={at.title}

@@ -297,9 +297,11 @@ A test, only for the people of the flag `phone_bar` (`src/flags.ts`; [architectu
 
 A phone has one of three shapes (`web/features/phone-bar`). `RoomHeader` stays mounted with nothing drawn (`bare`): it keeps the page's title, the icon's dot and ⌘⇧E, and it draws the search's field.
 
-- **A conversation** (a room's main chat, a thread, a DM, a group, "chat") has one row at the top and its field at the foot, always open. It has no bar and no pencil.
+- **A conversation** (a room's main chat, a thread, a DM, a group, "chat") has one row at the top and its field at the foot, always open. It has no pencil.
 - **The search** has only its field at the top.
-- **A list or a pane** (the threads list, the Doc, Equipe, Arquivos and the others) has the bar at the foot and no row at the top.
+- **A list or a pane** (the threads list, the Doc, Equipe, Arquivos and the others) has the bar at the foot.
+
+The room's main chat and its threads list share **Inbox · Threads · Chat** in the pilot (Gimenes, room b1e9be13fb69, messages 12863 and 12883). Inbox opens the home Inbox. Threads and Chat replace the room's current main view. The field and tabs share the pill in the main chat. The threads list keeps search, the room map and New thread at the top. A thread, DM or group keeps its own conversation header and composer. When the keyboard shows, the room tabs give their space to the conversation.
 
 **A conversation** (the owner's decision, 2027-01-01):
 
