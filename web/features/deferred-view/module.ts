@@ -1,4 +1,4 @@
-import { createCell } from "../../lib/cell.svelte";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { isStaleChunk, reloadForNewBuild } from "./staleBuild";
 
@@ -76,7 +76,7 @@ export function createDeferredModule<T>(
     return pending;
   }
   return {
-    state,
+    state: state as Reading<DeferredModuleState<T>>,
     ensure() {
       return state.peek().phase === "idle" ? start() : pending;
     },
