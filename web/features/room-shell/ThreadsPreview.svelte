@@ -30,7 +30,7 @@
   const ROWS = 12;
   const personal = untrack(() => services.personal.state),
     facts = untrack(() => services.personal.facts);
-  const me = $derived($personal.me ?? null);
+  const me = $derived(personal.current.me ?? null);
   const none = () => {};
   const vb: SidebarBridge = $derived({
     t: services.t,
@@ -42,17 +42,17 @@
       (me?.waits ?? []).filter(
         (wait) => wait.book_id === room.id && wait.thread === thread,
       ),
-    readPoint: () => readPoint($facts, room.id, "main"),
-    needsYouIn: (thread) => badge($facts, { room: room.id, thread }),
+    readPoint: () => readPoint(facts.current, room.id, "main"),
+    needsYouIn: (thread) => badge(facts.current, { room: room.id, thread }),
     boldIn: (thread) => {
-      const one = $facts.conversations.get(`${room.id}/${thread}`);
+      const one = facts.current.conversations.get(`${room.id}/${thread}`);
       return !!one && threadBold(one);
     },
     notificationLevel: () => me?.notification_level ?? "mentions",
   });
   const dismissed = $derived(
     new Set(
-      [...$facts.conversations.values()]
+      [...facts.current.conversations.values()]
         .filter((one) => one.room === room.id && one.dismissed)
         .map((one) => one.thread),
     ),
