@@ -47,15 +47,21 @@ export const nameColor = (message: ChatMessage, plain: string) =>
   message.kind === "agent"
     ? AGENT_NAMES[agentProvider(agentVia(message))]
     : plain;
-/** Whose card a press opens: a bot's own (its name, its picture and, for a channel bot, who made it), or an agent's
- *  own (older messages, with no @name, their person's). */
-export function cardAgent(room: string, message: ChatMessage, vb: ChatBridge) {
-  if (isBot(message))
-    return { name: authorName(room, message, vb), kind: agentVia(message) };
-  return message.kind === "agent" && message.agent_name
+/** Whose card a press on a bot's message opens: the bot's own (its name, its picture and, for a channel bot, who made
+ *  it). */
+export const cardBot = (
+  room: string,
+  message: ChatMessage,
+  vb: ChatBridge,
+) => ({
+  name: authorName(room, message, vb),
+  kind: agentVia(message),
+});
+/** And on an agent's: the agent's own (older messages, with no @name, their person's). */
+export const cardAgent = (message: ChatMessage) =>
+  message.kind === "agent" && message.agent_name
     ? { name: message.agent_name, kind: agentVia(message) }
     : undefined;
-}
 /** In the Inbox ("chat", the smart Inbox): chat's copy of a notice of the chat channel is an "Aviso oficial"; chat's
  *  other lines there (the summary of the day) are the person's own, "só você vê" (mock chat-inbox-v3). */
 export function chatMark(room: string, message: ChatMessage) {
