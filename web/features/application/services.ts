@@ -406,6 +406,27 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   // A room opened from the Home's list (`?inbox=1`) is the Inbox's look, as the old task workspace was: its thread is
   // read, the rest of the room is not and you are not online there (Book peek + reads, PO #5569). Set per open.
   let rootLook = false;
+  // A phone's threads list (`?threads=1`) is the page over the room's main thread: main is the thread the room has open,
+  // and nobody sees it. It is read when it shows (Chat), as a tab that is seen again. It follows the thread of `root`,
+  // not the address: from the list to a thread, main is not read on the way.
+  let listOver = false;
+  const listCovers = new Set<() => void>();
+  const coversMain = (target: RoomTarget) =>
+    !!target.threads &&
+    (target.thread ?? "main") === "main" &&
+    !isSmartInboxId(target.roomId) &&
+    !isConversationRoom(get(personal.state).me ?? null, target.roomId);
+  /** The thread on screen is seen: the page is, and no list covers it. A computer draws the list beside the thread. */
+  const roomCovered = () => listOver && browser.phone?.() !== false;
+  const roomSeen = () => browser.seen() && !roomCovered();
+  const listenRoomSeen = (callback: () => void) => {
+    const stop = browser.listenSeen(callback);
+    listCovers.add(callback);
+    return () => {
+      stop();
+      listCovers.delete(callback);
+    };
+  };
   /** The thread that a computer reopened by itself (roomHome, the rail's cube) for the navigation under way. */
   let resumed: RoomTarget | null = null;
   /** You did not ask for this target's thread: if the room here does not have it, nothing waits for it. */
@@ -434,8 +455,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
                 ...linkOptions,
                 hub: dataflow,
                 api: dataflowApi,
-                seen: browser.seen,
-                listenSeen: browser.listenSeen,
+                seen: roomSeen,
+                listenSeen: listenRoomSeen,
+                covered: () => browser.seen() && roomCovered(),
                 listed(roomId) {
                   const { me, fromCopy } = get(personal.state);
                   if (!me || fromCopy) return null;
@@ -484,8 +506,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         }
       : {}),
     // The one read (docs/architecture.md, "The state module"): only when the page is seen, as room.here `visible`.
-    seen: browser.seen,
-    listenSeen: browser.listenSeen,
+    seen: roomSeen,
+    listenSeen: listenRoomSeen,
     onRead: (roomId, thread, upto) => {
       // An alert's guess for it goes; the Inbox's look reads the thread, not the room's read point (Book peek + reads).
       optimisticWaits.forget(roomId, thread);
@@ -1117,7 +1139,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       )
         return;
     }
+    const covered = listOver;
+    listOver = coversMain({ ...value.target, thread });
     root.selectThread(thread);
+    if (listOver !== covered) for (const changed of [...listCovers]) changed();
     visits.enter(scope.account, scope.roomId, thread, {
       room: room.book.title,
       title: room.epics.find((epic) => epic.id === thread)?.title,
@@ -1192,6 +1217,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       // brings the new /api/me; a second fetch here was a duplicate on each room change.
       personal.ensure();
       rootLook = route.target.inbox === true;
+      listOver = coversMain(route.target);
       root.open(
         route.target.roomId,
         route.target.thread || "main",

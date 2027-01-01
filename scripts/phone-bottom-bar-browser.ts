@@ -982,8 +982,84 @@ async function off() {
   await context.close();
 }
 
+/** The room's threads list, over its main chat, does not read that chat; Chat does. The same with the bar (flag on) and
+ *  with today's bars (flag off). What counts is what the page asks of the server: room.here and thread.open. */
+async function listReads(email: string, flag: boolean) {
+  const { context, page } = await phone(email, { width: 390, scheme: "light" });
+  const main: string[] = [];
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/api/rpc")) return;
+    const sent = [JSON.parse(request.postData() ?? "[]")].flat() as {
+      method?: string;
+      params?: {
+        room?: string;
+        thread?: string;
+        here?: boolean;
+        peek?: boolean;
+        visible?: boolean;
+        covered?: boolean;
+        command?: { t?: string; thread?: string };
+      };
+    }[];
+    for (const { method, params } of sent) {
+      if (params?.room !== room) continue;
+      if (method === "room.here" && params.here !== false && !params.peek)
+        if ((params.thread ?? "main") === "main")
+          main.push(
+            params.visible !== false
+              ? "read"
+              : params.covered
+                ? "covered"
+                : "hidden",
+          );
+      if (
+        method === "room.command" &&
+        params.command?.t === "thread.open" &&
+        params.command.thread === "main"
+      )
+        main.push("read");
+    }
+  });
+  const goes = async (to: "threads" | "chat") => {
+    await page.waitForTimeout(700);
+    if (flag) {
+      await page.locator("[data-phone-bar-place]").tap();
+      await page.waitForTimeout(700);
+      await page.locator(`[data-phone-map-place="${to}"]`).tap();
+    } else await page.locator(`[data-phone-thread-item="${to}"]`).tap();
+  };
+  try {
+    await page.goto(`${base}/b/${room}?t=${thread}`);
+    await expect(
+      page.locator(flag ? "[data-phone-room-bar]" : "[data-phone-thread-bar]"),
+    ).toBeVisible();
+    // A person's first room opens the welcome over the page; this browser may not know that it was skipped.
+    const skip = page.getByRole("button", { name: "Pular" });
+    await page.waitForTimeout(1_500);
+    if (await skip.isVisible()) await skip.tap();
+    await goes("threads");
+    await expect.poll(() => new URL(page.url()).search).toBe("?threads=1");
+    await expect.poll(() => main.includes("covered")).toBe(true);
+    await page.waitForTimeout(1_000);
+    assert(!main.includes("read"), `the list read main: ${main.join(", ")}`);
+    main.length = 0;
+    await goes("chat");
+    await expect.poll(() => main.includes("read")).toBe(true);
+  } catch (error) {
+    broken.push(
+      `list reads, flag ${flag ? "on" : "off"}: ${String(error).split("\n").slice(0, 8).join(" ")}`,
+    );
+    await page
+      .screenshot({ path: `${output}/broken-list-${flag ? "on" : "off"}.png` })
+      .catch(() => {});
+  }
+  await context.close();
+}
+
 try {
   await off();
+  await listReads(seed.bia, false);
+  await listReads(me.email, true);
   for (const [width, scheme] of [
     [390, "light"],
     [360, "dark"],

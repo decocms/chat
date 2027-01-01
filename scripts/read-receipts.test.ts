@@ -82,17 +82,25 @@ function d1() {
   };
 }
 
+/** A room socket of the phone apps: its tags (the person) and what the room keeps on it. */
+type Tab = { tags: string[]; kept: unknown };
 function book() {
+  const tabs: Tab[] = [];
   const waits: Promise<unknown>[] = [];
   const ctx = {
     storage: {
       sql: sqlStorage(new Database(":memory:")),
       setAlarm: async () => {},
       getAlarm: async () => null,
+      kv: { get: () => undefined },
     },
     waitUntil: (p: Promise<unknown>) => void waits.push(p.catch(() => {})),
-    getWebSockets: () => [],
-    getTags: () => [],
+    acceptWebSocket: (tab: Tab, tags: string[]) => {
+      tab.tags = tags;
+      tabs.push(tab);
+    },
+    getWebSockets: () => tabs,
+    getTags: (tab: Tab) => tab.tags,
     blockConcurrencyWhile: (f: () => Promise<unknown>) => f(),
   };
   const D1 = d1();
@@ -205,6 +213,145 @@ describe("a person's Lido is what they looked at", () => {
     expect(legacyOf(t.b, ANA)).toBe(0);
   });
 
+  test("a phone's threads list over the main chat reads nothing, and is one open of the room", async () => {
+    const t = book();
+    const list = () =>
+      t.b.roomHere(ROOM, ANA, "main", true, false, false, false, true);
+    // The app reads the room as it opens (room.get), which sets where Ana's unread starts.
+    expect(t.b.unreadThreads(ANA, "")).toEqual([]);
+    expect(list().opened).toBe(true);
+    // Its heartbeat is not an open.
+    expect(list().opened).toBe(false);
+    await post(t, BIA, "main");
+    expect(seenOf(t.b, ANA)).toEqual({});
+    expect(t.humanReads.some(([email]) => email === ANA)).toBe(false);
+    expect(t.b.unreadThreads(ANA, "")).toContain("main");
+    // Chat: the main chat shows.
+    expect(t.b.roomHere(ROOM, ANA, "main", true).opened).toBe(true);
+    await t.settle();
+    expect(Object.keys(seenOf(t.b, ANA))).toEqual(["main"]);
+    // From a thread to the list: the room was open already.
+    t.b.roomHere(ROOM, ANA, "t1", true);
+    expect(list().opened).toBe(false);
+  });
+  test("a hidden tab is not an open of the room", () => {
+    const t = book();
+    expect(
+      t.b.roomHere(ROOM, ANA, "main", true, false, false, false).opened,
+    ).toBe(false);
+  });
+  /** The apps' room socket (/ws/:id), light: `query` as the app sends it. */
+  async function socket(t: ReturnType<typeof book>, query: string) {
+    const tab = {
+      tags: [] as string[],
+      kept: null as unknown,
+      readyState: 1,
+      send() {},
+      close() {},
+      serializeAttachment: (v: unknown) => void (tab.kept = v),
+      deserializeAttachment: () => tab.kept,
+    };
+    const world = globalThis as Record<string, unknown>,
+      before = { pair: world.WebSocketPair, response: world.Response };
+    world.WebSocketPair = class {
+      0 = {};
+      1 = tab;
+    };
+    // Only workerd makes a 101 answer.
+    world.Response = class {};
+    try {
+      const { bookSocketUrl } = await import("../src/bookSocket");
+      const asked = new URLSearchParams(query);
+      await t.b.fetch(
+        new Request(
+          bookSocketUrl(ROOM, (name) => asked.get(name) ?? undefined),
+          {
+            headers: { upgrade: "websocket", "x-email": ANA },
+          },
+        ),
+      );
+    } finally {
+      world.WebSocketPair = before.pair;
+      world.Response = before.response;
+    }
+    await t.settle();
+    return async (thread: string, covered?: boolean) => {
+      await t.b.webSocketMessage(
+        tab as never,
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "thread.open",
+          params: { thread, ...(covered === undefined ? {} : { covered }) },
+        }),
+      );
+      await t.settle();
+    };
+  }
+  const roomRead = (t: ReturnType<typeof book>) =>
+    t.humanReads.filter(([email]) => email === ANA).length;
+
+  test("a phone app that opens the room on its threads list reads nothing, and is online", async () => {
+    const t = book();
+    const open = await socket(t, "t=main&lite=1&covered=1");
+    t.b.unreadThreads(ANA, "");
+    await post(t, BIA, "main");
+    expect(t.b.online()).toContain(ANA);
+    expect(seenOf(t.b, ANA)).toEqual({});
+    expect(roomRead(t)).toBe(0);
+    expect(t.b.unreadThreads(ANA, "")).toContain("main");
+    // Chat, on the same socket: the main chat shows, and what comes in it is read.
+    await open("main");
+    expect(Object.keys(seenOf(t.b, ANA))).toEqual(["main"]);
+    expect(roomRead(t)).toBe(1);
+    expect(t.b.unreadThreads(ANA, "")).not.toContain("main");
+    const next = await post(t, BIA, "main");
+    expect(seenOf(t.b, ANA).main).toBe(next);
+  });
+  test("a phone app, in a thread: the room's icon reads neither the main chat nor what then comes in the thread", async () => {
+    const t = book();
+    const open = await socket(t, "t=t1&lite=1");
+    t.b.unreadThreads(ANA, "");
+    await open("main", true);
+    await post(t, BIA, "main");
+    await post(t, BIA, "t1");
+    expect(seenOf(t.b, ANA)).toEqual({});
+    expect(t.b.unreadThreads(ANA, "").sort()).toEqual(["main", "t1"]);
+    // To a thread of the list: that one is read, and the main chat is not.
+    await open("t1");
+    expect(Object.keys(seenOf(t.b, ANA))).toEqual(["t1"]);
+    expect(t.b.unreadThreads(ANA, "")).toEqual(["main"]);
+  });
+  test("an app that sends no covered reads as before", async () => {
+    const t = book();
+    const open = await socket(t, "t=main&lite=1");
+    const first = await post(t, BIA, "main");
+    expect(seenOf(t.b, ANA)).toEqual({ main: first });
+    expect(roomRead(t)).toBe(2);
+    await post(t, BIA, "t1");
+    await open("t1");
+    expect(Object.keys(seenOf(t.b, ANA)).sort()).toEqual(["main", "t1"]);
+    // room.here: shown reads, hidden does not, and neither says covered.
+    const web = book();
+    expect(web.b.roomHere(ROOM, ANA, "main", true).opened).toBe(true);
+    expect(Object.keys(seenOf(web.b, ANA))).toEqual(["main"]);
+  });
+  test("a server that does not know covered ignores it", async () => {
+    const { ContentMethods } = await import("../shared/contentRpc");
+    const { RoomCommandSchema } = await import("../shared/commands");
+    const asked = { room: ROOM, thread: "main", here: true, visible: false };
+    // The schemas drop a field they do not know, as the server before this one does with covered.
+    expect(
+      ContentMethods["room.here"].params.parse({ ...asked, unknown: true }),
+    ).toEqual(asked);
+    expect(
+      RoomCommandSchema.parse({
+        t: "thread.open",
+        thread: "main",
+        unknown: true,
+      }),
+    ).toEqual({ t: "thread.open", thread: "main" });
+  });
   test("the author saw their own post", async () => {
     const t = book();
     const id = await post(t, BIA, "t2");

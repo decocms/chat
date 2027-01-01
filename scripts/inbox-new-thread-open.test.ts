@@ -103,6 +103,7 @@ async function app(
   globalThis.setTimeout = ((fn: () => void, ms = 0) =>
     ms < 200 ? realTimeout(fn, ms) : put(fn, ms)) as typeof setTimeout;
   const reads: { thread: string; resume?: unknown }[] = [],
+    looks: string[] = [],
     saved = new Map<string, Room>(),
     intents: ApplicationRoomIntent[] = [];
   const services = createApplicationServices({
@@ -172,6 +173,19 @@ async function app(
           ok: false,
           error: { code: -32603, message: "network" },
         };
+        // What the room reads for you: room.here while the thread is seen, and every thread.open.
+        const sent = params as unknown as {
+          here?: boolean;
+          visible?: boolean;
+          covered?: boolean;
+          command?: { t: string; thread: string };
+        };
+        if (method === "room.here" && sent.here)
+          looks.push(
+            `${params.thread}${sent.visible === false ? (sent.covered ? " covered" : " hidden") : ""}`,
+          );
+        if (method === "room.command" && sent.command?.t === "thread.open")
+          looks.push(sent.command.thread);
         if (method !== "room.get") return failed;
         reads.push({ thread: params.thread, resume: params.resume });
         if (!online) return failed;
@@ -309,6 +323,7 @@ async function app(
     server,
     saved,
     reads,
+    looks,
     intents,
     later,
     go,
@@ -695,6 +710,45 @@ test("a room opened by itself after one of its threads: its threads list on a ph
       phone ? `/b/${ROOM}?threads=1` : `/b/${ROOM}?t=${OLD}`,
     );
     expect(a.room().thread).toBe(phone ? "main" : OLD);
+    a.end();
+  }
+});
+
+// The phone's threads list covers the main chat: main is the room's open thread, and nobody looks at it.
+test("a phone's threads list does not read the room's main chat; Chat reads it", async () => {
+  const a = await app({ scope: true, phone: true });
+  // From a thread, by the room's icon.
+  await a.go({ roomId: ROOM, thread: OLD });
+  expect(new Set(a.looks)).toEqual(new Set([OLD]));
+  a.looks.length = 0;
+  await a.go({ roomId: ROOM, threads: true });
+  expect(a.room().thread).toBe("main");
+  expect(new Set(a.looks)).toEqual(new Set(["main covered"]));
+  // The heartbeat too.
+  a.looks.length = 0;
+  await a.later(60_000);
+  expect(a.looks).not.toContain("main");
+  // To a thread: it is read, and main is not read on the way.
+  a.looks.length = 0;
+  await a.go({ roomId: ROOM, thread: OLD });
+  expect(a.looks).toContain(OLD);
+  expect(a.looks).not.toContain("main");
+  // Chat: main shows, and it is read.
+  await a.go({ roomId: ROOM, threads: true });
+  a.looks.length = 0;
+  await a.go({ roomId: ROOM, thread: "main" });
+  expect(a.looks).toContain("main");
+  a.end();
+});
+
+test("a room opened on its threads list: a phone does not read main, a computer does (its list is beside main)", async () => {
+  for (const phone of [true, undefined] as const) {
+    const a = await app({ phone });
+    await a.go({ roomId: ROOM, threads: true });
+    expect(a.room().thread).toBe("main");
+    expect(new Set(a.looks)).toEqual(
+      new Set([phone ? "main covered" : "main"]),
+    );
     a.end();
   }
 });

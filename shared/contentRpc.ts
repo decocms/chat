@@ -161,7 +161,9 @@ export const ContentMethods = {
    *  what is there and what arrives is read for you, and no push comes for it; you are still not online and the rest
    *  of the room stays unread.
    *  visible (default true): false while the tab is hidden or its window has no focus. You stay online and nothing is
-   *  read for you; send room.here again with visible true when the room shows again, and the room is read then. */
+   *  read for you; send room.here again with visible true when the room shows again, and the room is read then.
+   *  covered (with visible false): the page shows, and another page of the room is over this thread (a phone's threads
+   *  list over the main chat). Nothing is read, as above, but you did open the room (members.opened_at). */
   "room.here": {
     params: z.object({
       room,
@@ -170,6 +172,7 @@ export const ContentMethods = {
       peek: z.optional(z.boolean()),
       reads: z.optional(z.boolean()),
       visible: z.optional(z.boolean()),
+      covered: z.optional(z.boolean()),
     }),
     result: z.object({ online: z.array(z.string()) }),
   },
