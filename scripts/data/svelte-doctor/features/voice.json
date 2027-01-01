@@ -1,34 +1,8 @@
 {
-  "web/features/voice/VoiceBar.svelte": {
-    "component-complexity-score": 1,
-    "no-inline-event-handler": 2,
-    "no-legacy-lifecycle": 1,
-    "no-unnecessary-state": 1
-  },
-  "web/features/voice/VoiceMessage.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "no-inline-event-handler": 2,
-    "no-inline-object": 1,
-    "no-repeated-derived-allocation": 1,
-    "prop-mutation": 5
-  },
   "web/features/voice/VoicePlayer.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "media-has-caption": 1,
-    "no-inline-event-handler": 11,
-    "no-inline-object": 2,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 1
+    "media-has-caption": 1
   },
   "web/features/voice/heard.ts": {
     "prefer-runes": 1
-  },
-  "web/features/voice/hold.ts": {
-    "exports": 3
-  },
-  "web/features/voice/store.ts": {
-    "unused-function-export": 1
   }
 }

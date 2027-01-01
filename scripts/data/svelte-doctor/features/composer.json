@@ -1,23 +1,4 @@
 {
-  "web/features/composer/AskCard.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "no-giant-component": 1,
-    "no-inline-event-handler": 5,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 2,
-    "no-unnecessary-derived-dependency": 1,
-    "no-unnecessary-state": 1,
-    "no-untrack-misuse": 1,
-    "performance-budget": 1
-  },
-  "web/features/composer/AskInput.svelte": {
-    "no-inline-event-handler": 1
-  },
-  "web/features/composer/AttachmentCards.svelte": {
-    "no-inline-event-handler": 2,
-    "performance-budget": 1
-  },
   "web/features/composer/ChatField.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
@@ -30,17 +11,6 @@
     "no-untrack-misuse": 1,
     "performance-budget": 1,
     "prop-mutation": 14
-  },
-  "web/features/composer/Composer.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "excessive-reactive-subscriptions": 1,
-    "no-deep-derived-chain": 5,
-    "no-giant-component": 1,
-    "no-inline-event-handler": 6,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 12,
-    "no-untrack-misuse": 4
   },
   "web/features/composer/ComposerForm.svelte": {
     "component-complexity-score": 1,
@@ -66,117 +36,11 @@
     "prefer-runes": 1,
     "prop-mutation": 6
   },
-  "web/features/composer/ComposerMenuItems.svelte": {
-    "component-complexity-score": 1,
-    "no-inline-event-handler": 9
-  },
-  "web/features/composer/ComposerSlot.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "excessive-reactive-subscriptions": 1,
-    "no-deep-derived-chain": 7,
-    "no-giant-component": 1,
-    "no-inline-event-handler": 2,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 3,
-    "no-unnecessary-derived-dependency": 5,
-    "no-unnecessary-state": 1,
-    "prop-mutation": 2
-  },
-  "web/features/composer/EmojiGrid.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "no-inline-event-handler": 4,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 2,
-    "no-unnecessary-derived-dependency": 1,
-    "prop-mutation": 1
-  },
-  "web/features/composer/EmojiPicker.svelte": {
-    "component-complexity-score": 1,
-    "no-legacy-lifecycle": 1,
-    "no-unnecessary-state": 1
-  },
-  "web/features/composer/MentionOptions.svelte": {
-    "no-inline-event-handler": 2
-  },
-  "web/features/composer/OrphanDrafts.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "no-expensive-derived": 1,
-    "no-inline-event-handler": 1,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 1
-  },
-  "web/features/composer/PollCreateDialog.svelte": {
-    "component-complexity-score": 1,
-    "excessive-reactive-subscriptions": 1,
-    "label-without-control": 1,
-    "no-inline-event-handler": 9,
-    "no-inline-object": 4,
-    "no-legacy-lifecycle": 1,
-    "no-mixed-runes-and-stores": 1
-  },
-  "web/features/composer/SlotRow.svelte": {
-    "no-inline-event-handler": 2
-  },
   "web/features/composer/askMarks.ts": {
     "prefer-runes": 1
   },
-  "web/features/composer/asks.ts": {
-    "exports": 1,
-    "unused-function-export": 2
-  },
-  "web/features/composer/draftStore.ts": {
-    "exports": 1,
-    "types": 1
-  },
   "web/features/composer/drafts.ts": {
-    "exports": 4,
-    "prefer-runes": 1,
-    "types": 1,
-    "unused-function-export": 2
-  },
-  "web/features/composer/emojiCatalog.ts": {
-    "types": 1,
-    "unused-function-export": 4
-  },
-  "web/features/composer/emojiRecent.ts": {
-    "exports": 1
-  },
-  "web/features/composer/fieldTokens.ts": {
-    "exports": 1,
-    "types": 1,
-    "unused-function-export": 2
-  },
-  "web/features/composer/fireAudio.ts": {
-    "exports": 2
-  },
-  "web/features/composer/markdownShortcuts.ts": {
-    "types": 2,
-    "unused-function-export": 8
-  },
-  "web/features/composer/model.ts": {
-    "exports": 2,
-    "unused-function-export": 4
-  },
-  "web/features/composer/outbox.ts": {
-    "exports": 1
-  },
-  "web/features/composer/sendMetrics.ts": {
-    "exports": 1,
-    "types": 1,
-    "unused-function-export": 2
-  },
-  "web/features/composer/slotMachine.ts": {
-    "types": 1
-  },
-  "web/features/composer/slotRows.ts": {
-    "types": 1
-  },
-  "web/features/composer/speech.ts": {
-    "exports": 1,
-    "types": 1
+    "prefer-runes": 1
   },
   "web/features/composer/typing.ts": {
     "exports": 1

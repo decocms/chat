@@ -1,234 +1,68 @@
 {
-  "web/lib/studio/Accordion.svelte": {
-    "prop-mutation": 1
-  },
-  "web/lib/studio/Alert.svelte": {
-    "no-inline-object": 1
-  },
-  "web/lib/studio/AlertDialogAction.svelte": {
-    "no-inline-event-handler": 1,
-    "no-inline-object": 1
-  },
-  "web/lib/studio/AlertDialogCancel.svelte": {
-    "no-inline-object": 1
-  },
-  "web/lib/studio/AvatarSkeleton.svelte": {
-    "no-inline-object": 1
+  "web/lib/studio/AlertDialogPortal.svelte": {
+    "files": 1
   },
   "web/lib/studio/AvatarTile.svelte": {
     "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "effect-without-cleanup": 1,
-    "no-inline-event-handler": 1,
-    "no-inline-object": 2,
     "no-mixed-runes-and-stores": 1,
-    "prefer-runes": 1,
-    "prop-mutation": 2
+    "prefer-runes": 1
   },
-  "web/lib/studio/Badge.svelte": {
-    "no-repeated-derived-allocation": 1
+  "web/lib/studio/ContextMenuGroup.svelte": {
+    "files": 1
   },
-  "web/lib/studio/Button.svelte": {
-    "no-repeated-derived-allocation": 1
+  "web/lib/studio/ContextMenuPortal.svelte": {
+    "files": 1
   },
-  "web/lib/studio/ButtonGroup.svelte": {
-    "no-inline-object": 1
+  "web/lib/studio/DialogPortal.svelte": {
+    "files": 1
   },
-  "web/lib/studio/Calendar.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "no-giant-component": 1,
-    "no-inline-event-handler": 4,
-    "no-inline-object": 2,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 3,
-    "no-unnecessary-derived-dependency": 1,
-    "no-untrack-misuse": 1,
-    "prop-mutation": 3
+  "web/lib/studio/DropdownMenuPortal.svelte": {
+    "files": 1
   },
-  "web/lib/studio/Card.svelte": {
-    "no-repeated-derived-allocation": 1
+  "web/lib/studio/SidebarGroupAction.svelte": {
+    "files": 1
   },
-  "web/lib/studio/Checkbox.svelte": {
-    "no-on-directive": 1
+  "web/lib/studio/SidebarGroupLabel.svelte": {
+    "files": 1
   },
-  "web/lib/studio/Chip.svelte": {
-    "no-repeated-derived-allocation": 1
+  "web/lib/studio/SidebarInput.svelte": {
+    "files": 1
   },
-  "web/lib/studio/Combobox.svelte": {
-    "component-complexity-score": 1,
-    "no-inline-event-handler": 2
+  "web/lib/studio/SidebarMenuAction.svelte": {
+    "files": 1
   },
-  "web/lib/studio/Command.svelte": {
-    "no-inline-event-handler": 1
+  "web/lib/studio/SidebarMenuBadge.svelte": {
+    "files": 1
   },
-  "web/lib/studio/CommandDialog.svelte": {
-    "no-inline-event-handler": 1
+  "web/lib/studio/SidebarMenuSub.svelte": {
+    "files": 1
   },
-  "web/lib/studio/CommandGroup.svelte": {
-    "no-unnecessary-state": 1
+  "web/lib/studio/SidebarMenuSubButton.svelte": {
+    "files": 1
   },
-  "web/lib/studio/CommandInput.svelte": {
-    "no-inline-event-handler": 1,
-    "no-unnecessary-derived-dependency": 2
+  "web/lib/studio/SidebarMenuSubItem.svelte": {
+    "files": 1
   },
-  "web/lib/studio/CommandItem.svelte": {
-    "no-inline-event-handler": 1,
-    "no-inline-object": 1
+  "web/lib/studio/SidebarSeparator.svelte": {
+    "files": 1
   },
-  "web/lib/studio/Composer.svelte": {
-    "no-inline-object": 1
+  "web/lib/studio/button-group.ts": {
+    "exports": 1
   },
-  "web/lib/studio/ComposerAttachment.svelte": {
-    "performance-budget": 1
-  },
-  "web/lib/studio/ComposerInput.svelte": {
-    "input-without-label": 1
-  },
-  "web/lib/studio/ComposerMode.svelte": {
-    "no-inline-object": 1
-  },
-  "web/lib/studio/DateTimeInput.svelte": {
-    "component-complexity-score": 1,
-    "no-inline-event-handler": 3,
-    "no-unnecessary-derived-dependency": 1,
-    "no-unnecessary-state": 1
-  },
-  "web/lib/studio/DialogContent.svelte": {
-    "no-inline-event-handler": 1
-  },
-  "web/lib/studio/DrawerContent.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "no-inline-event-handler": 4,
-    "no-inline-object": 1,
-    "no-repeated-derived-allocation": 1,
-    "no-unnecessary-state": 1
-  },
-  "web/lib/studio/EmptyState.svelte": {
-    "no-inline-object": 2
-  },
-  "web/lib/studio/FilterBar.svelte": {
-    "component-complexity-score": 1,
-    "no-giant-component": 1,
-    "no-inline-event-handler": 9,
-    "no-repeated-derived-allocation": 1,
-    "no-unnecessary-state": 1,
-    "performance-budget": 1
-  },
-  "web/lib/studio/FormControl.svelte": {
-    "no-repeated-derived-allocation": 1
-  },
-  "web/lib/studio/Input.svelte": {
-    "no-repeated-derived-allocation": 1
-  },
-  "web/lib/studio/InputGroupInput.svelte": {
-    "input-without-label": 1
-  },
-  "web/lib/studio/ListRow.svelte": {
-    "component-complexity-score": 1,
-    "no-inline-object": 1,
-    "no-repeated-derived-allocation": 1,
-    "no-unnecessary-derived-dependency": 1
-  },
-  "web/lib/studio/MultiSelect.svelte": {
-    "click-needs-keyboard": 1,
-    "component-complexity-score": 1,
-    "no-inline-event-handler": 4,
-    "no-unnecessary-derived-dependency": 1
-  },
-  "web/lib/studio/PaginationLink.svelte": {
-    "no-inline-object": 1
-  },
-  "web/lib/studio/PasswordInput.svelte": {
-    "no-inline-event-handler": 1
-  },
-  "web/lib/studio/PopoverContent.svelte": {
-    "no-inline-event-handler": 1
-  },
-  "web/lib/studio/Progress.svelte": {
-    "no-inline-object": 1
-  },
-  "web/lib/studio/ProjectIcon.svelte": {
-    "no-inline-object": 1
-  },
-  "web/lib/studio/SheetContent.svelte": {
-    "no-inline-event-handler": 1
-  },
-  "web/lib/studio/SidebarMenuButton.svelte": {
-    "no-repeated-derived-allocation": 1
-  },
-  "web/lib/studio/SidebarProvider.svelte": {
-    "no-unnecessary-derived-dependency": 1
-  },
-  "web/lib/studio/SidebarTrigger.svelte": {
-    "no-inline-event-handler": 1
-  },
-  "web/lib/studio/Slider.svelte": {
-    "component-complexity-score": 1,
-    "no-inline-event-handler": 2
-  },
-  "web/lib/studio/Spinner.svelte": {
-    "no-inline-object": 1
-  },
-  "web/lib/studio/SplitButton.svelte": {
-    "component-complexity-score": 1,
-    "no-deep-nesting": 1,
-    "no-inline-event-handler": 1
-  },
-  "web/lib/studio/Stage.svelte": {
-    "no-inline-object": 1
-  },
-  "web/lib/studio/StageTracker.svelte": {
-    "no-inline-event-handler": 1,
-    "no-inline-object": 1
-  },
-  "web/lib/studio/TabsList.svelte": {
-    "no-unnecessary-derived-dependency": 1
-  },
-  "web/lib/studio/TabsTrigger.svelte": {
-    "no-unnecessary-derived-dependency": 1
-  },
-  "web/lib/studio/TagsInput.svelte": {
-    "component-complexity-score": 1,
-    "input-without-label": 1,
-    "no-inline-event-handler": 4
-  },
-  "web/lib/studio/Textarea.svelte": {
-    "input-without-label": 1
-  },
-  "web/lib/studio/TimeRangePicker.svelte": {
-    "component-complexity-score": 1,
-    "no-inline-event-handler": 2
-  },
-  "web/lib/studio/Toggle.svelte": {
-    "no-inline-object": 1
-  },
-  "web/lib/studio/ToggleGroup.svelte": {
-    "no-unnecessary-derived-dependency": 1
-  },
-  "web/lib/studio/ToggleGroupItem.svelte": {
-    "component-render-cost": 1,
-    "no-repeated-derived-allocation": 1
-  },
-  "web/lib/studio/avatar.ts": {
-    "exports": 1,
-    "types": 1
-  },
-  "web/lib/studio/calendar.ts": {
-    "types": 1
-  },
-  "web/lib/studio/dialogController.ts": {
-    "unused-function-export": 1
-  },
-  "web/lib/studio/drawer.ts": {
-    "unused-function-export": 4
-  },
-  "web/lib/studio/icons.ts": {
+  "web/lib/studio/composer.ts": {
     "exports": 2
   },
-  "web/lib/studio/seekPlayback.ts": {
-    "exports": 1,
-    "types": 1
+  "web/lib/studio/project-icon.ts": {
+    "exports": 1
+  },
+  "web/lib/studio/sidebar.ts": {
+    "exports": 1
+  },
+  "web/lib/studio/stage-tracker.ts": {
+    "exports": 2
+  },
+  "web/lib/studio/time-expressions.ts": {
+    "types": 2,
+    "unused-function-export": 7
   }
 }

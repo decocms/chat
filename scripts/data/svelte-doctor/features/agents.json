@@ -23,10 +23,6 @@
     "no-inline-event-handler": 4,
     "prop-mutation": 1
   },
-  "web/features/agents/AgentFolderField.svelte": {
-    "no-inline-event-handler": 2,
-    "no-unnecessary-state": 1
-  },
   "web/features/agents/AgentFoot.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
@@ -42,12 +38,6 @@
   "web/features/agents/AgentFootSkeleton.svelte": {
     "no-unnecessary-derived-dependency": 1
   },
-  "web/features/agents/AgentQueue.svelte": {
-    "component-complexity-score": 1,
-    "excessive-reactive-subscriptions": 1,
-    "no-inline-event-handler": 6,
-    "no-repeated-derived-allocation": 2
-  },
   "web/features/agents/AgentRows.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
@@ -61,15 +51,6 @@
     "no-untrack-misuse": 1,
     "performance-budget": 1
   },
-  "web/features/agents/AgentSettings.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "excessive-reactive-subscriptions": 1,
-    "no-inline-event-handler": 5,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 1,
-    "no-untrack-misuse": 1
-  },
   "web/features/agents/AgentStatusMark.svelte": {
     "no-unnecessary-derived-dependency": 1
   },
@@ -78,14 +59,6 @@
     "excessive-reactive-subscriptions": 1,
     "no-deep-derived-chain": 1,
     "no-inline-event-handler": 2
-  },
-  "web/features/agents/AgentTutorial.svelte": {
-    "no-legacy-lifecycle": 1
-  },
-  "web/features/agents/SetupInstructions.svelte": {
-    "no-inline-event-handler": 2,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 1
   },
   "web/features/agents/account.ts": {
     "prefer-runes": 1

@@ -1,13 +1,5 @@
 {
-  "web/features/pwa/InstallCard.svelte": {
-    "no-inline-event-handler": 3,
-    "no-legacy-lifecycle": 1,
-    "performance-budget": 1
-  },
   "web/features/pwa/service.ts": {
     "prefer-runes": 1
-  },
-  "web/features/pwa/themeColor.ts": {
-    "unused-function-export": 3
   }
 }

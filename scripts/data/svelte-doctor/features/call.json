@@ -26,12 +26,11 @@
     "no-repeated-derived-allocation": 6,
     "no-unnecessary-derived-dependency": 1,
     "no-unnecessary-state": 3,
-    "no-untrack-misuse": 1,
+    "no-untrack-misuse": 2,
     "performance-budget": 1,
     "prop-mutation": 1
   },
   "web/features/call/CameraDialog.svelte": {
-    "component-complexity-score": 1,
     "label-without-control": 1,
     "media-has-caption": 1,
     "no-inline-event-handler": 2,
@@ -49,6 +48,12 @@
   "web/features/call/IncomingCall.svelte": {
     "no-inline-object": 1,
     "no-legacy-lifecycle": 1
+  },
+  "web/features/call/blur.ts": {
+    "exports": 1
+  },
+  "web/features/call/camera/cameraPreview.svelte.ts": {
+    "types": 1
   },
   "web/features/call/holdMusic.ts": {
     "exports": 5,

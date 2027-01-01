@@ -1,29 +1,5 @@
 {
-  "web/features/notifications/DeviceAlerts.svelte": {
-    "component-render-cost": 1,
-    "excessive-reactive-subscriptions": 1,
-    "label-without-control": 2,
-    "no-deep-derived-chain": 1,
-    "no-inline-event-handler": 1,
-    "no-legacy-lifecycle": 1,
-    "no-unnecessary-derived-dependency": 1
-  },
-  "web/features/notifications/NotifyOffer.svelte": {
-    "no-inline-event-handler": 4,
-    "no-legacy-lifecycle": 1
-  },
-  "web/features/notifications/device.ts": {
-    "exports": 1
-  },
-  "web/features/notifications/favicon.ts": {
-    "exports": 1,
-    "unused-function-export": 1
-  },
   "web/features/notifications/reconcile.ts": {
-    "prefer-runes": 1,
-    "types": 1
-  },
-  "web/features/notifications/title.ts": {
-    "exports": 1
+    "prefer-runes": 1
   }
 }

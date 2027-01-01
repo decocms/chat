@@ -10,21 +10,5 @@
     "no-repeated-derived-allocation": 1,
     "no-unnecessary-state": 1,
     "performance-budget": 1
-  },
-  "web/features/hooks/HooksDialog.svelte": {
-    "component-complexity-score": 1,
-    "input-without-label": 1,
-    "no-deep-nesting": 5,
-    "no-giant-component": 1,
-    "no-inline-event-handler": 16,
-    "no-inline-object": 2,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 1,
-    "no-unnecessary-derived-dependency": 1,
-    "no-unnecessary-state": 1,
-    "performance-budget": 1
-  },
-  "web/features/hooks/api.ts": {
-    "exports": 3
   }
 }

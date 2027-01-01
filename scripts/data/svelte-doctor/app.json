@@ -1,19 +1,5 @@
 {
-  "web/app/panels.ts": {
-    "types": 2,
-    "unused-function-export": 1
-  },
-  "web/app/roomConnection.ts": {
-    "exports": 1
-  },
   "web/app/roomStore.ts": {
-    "exports": 2,
     "prefer-runes": 1
-  },
-  "web/app/transport.ts": {
-    "unused-function-export": 1
-  },
-  "web/app/types.ts": {
-    "types": 2
   }
 }

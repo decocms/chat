@@ -21,7 +21,7 @@
     "prefer-runes": 1
   },
   "web/features/room-layout/model.ts": {
-    "exports": 7,
+    "exports": 5,
     "unused-function-export": 1
   },
   "web/features/room-layout/teamWide.ts": {

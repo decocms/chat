@@ -44,6 +44,7 @@
   "web/features/room-sidebar/InboxSearchResults.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
+    "no-deep-derived-chain": 2,
     "no-expensive-derived": 1,
     "no-inline-event-handler": 2,
     "no-inline-object": 1,

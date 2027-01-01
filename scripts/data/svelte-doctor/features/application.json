@@ -23,11 +23,17 @@
   "web/features/application/dmFoot.ts": {
     "prefer-runes": 1
   },
+  "web/features/application/homeInboxLists.ts": {
+    "files": 1
+  },
   "web/features/application/inbox.ts": {
     "prefer-runes": 1
   },
   "web/features/application/pinnedThreads.ts": {
     "prefer-runes": 1
+  },
+  "web/features/application/roomInboxModel.ts": {
+    "files": 1
   },
   "web/features/application/services.ts": {
     "prefer-runes": 1,
