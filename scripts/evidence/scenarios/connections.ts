@@ -92,7 +92,6 @@ export default [
         await see(t, '[data-hook-toggle]:has-text("Loja")').waitFor();
       });
       await t.step("a file that is not a picture", async () => {
-        await t.page.locator("[data-hook-file]").setInputFiles([]);
         const choose = t.page.waitForEvent("filechooser");
         await t.press(see(t, "[data-hook-image]"));
         await (
@@ -135,6 +134,9 @@ export default [
           ':is([aria-label="Copiado"], [aria-label="Copied"])[data-hook-copy]',
         ).waitFor();
       });
+      await t.step("the check goes away", () =>
+        see(t, '[data-hook-copy][aria-label$="URL"]').waitFor(),
+      );
       const confirm = (name: RegExp) =>
         t.page.getByRole("alertdialog").getByRole("button", { name }).last();
       await t.step("a new address", () =>

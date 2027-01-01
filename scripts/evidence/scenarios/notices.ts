@@ -184,27 +184,44 @@ export default [
       });
     },
   }),
+  // One page each: on a phone a second visit to the settings draws its "back" button sooner or later.
   scenario({
-    name: "alerts of this device: not possible",
+    name: "alerts blocked",
     covers: ["features/notifications", "features/pwa"],
     async run(t) {
-      const device = await alertsOf(t, { permission: "denied" });
-      await pushServer(t);
-      const details = () => t.press(see(t, `${alerts} summary`));
+      await alertsOf(t, { permission: "denied" });
       await openAlerts(t, "blocked");
-      await t.step("how to allow", details);
-      await device.as({ unsupported: true });
+      await t.step("how to allow", () => t.press(see(t, `${alerts} summary`)));
+    },
+  }),
+  scenario({
+    name: "alerts with no support",
+    covers: ["features/notifications"],
+    async run(t) {
+      await alertsOf(t, { unsupported: true });
       await openAlerts(t, "no support");
-      // On the phone the page moves while it loads, now in this step and now in the next.
-      if (!t.phone) {
-        await device.as({
-          userAgent:
-            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
-        });
-        await openAlerts(t, "an iPhone");
-        await t.step("how to install", details);
-      }
-      await device.as({ answer: "denied" });
+    },
+  }),
+  scenario({
+    name: "alerts on an iPhone",
+    covers: ["features/notifications", "features/pwa"],
+    async run(t) {
+      await alertsOf(t, {
+        userAgent:
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+      });
+      await openAlerts(t, "an iPhone");
+      await t.step("how to install", () =>
+        t.press(see(t, `${alerts} summary`)),
+      );
+    },
+  }),
+  scenario({
+    name: "alerts refused",
+    covers: ["features/notifications"],
+    async run(t) {
+      await alertsOf(t, { answer: "denied" });
+      await pushServer(t);
       await openAlerts(t, "never asked");
       await t.step("say no to the browser", async () => {
         await t.press(see(t, `${alerts} [role=switch]`));
@@ -306,16 +323,21 @@ export default [
         en_desc: ["One tap goes to the conversation.", ""],
       };
       let has = true;
-      await t.page.route("**/auth/app", (route) =>
-        route.fulfill({
+      // The row comes in a step of its own: it moves what is under it.
+      let show = () => {};
+      const hold = () => new Promise<void>((open) => (show = open));
+      let ready = hold();
+      await t.page.route("**/auth/app", async (route) => {
+        await ready;
+        await route.fulfill({
           json: {
             version: notes.version,
             tag: `v${notes.version}`,
             assets: {},
             notes: has ? [notes] : [],
           },
-        }),
-      );
+        });
+      });
       await account(t, (me) => ({ ...me, v: "evidence-next" }));
       const place = t.phone ? "/" : `/b/${t.world.site}`,
         dialog = '[data-view="whats-new"]';
@@ -328,6 +350,7 @@ export default [
       };
       await t.open(place, "the row");
       await t.step("its notes", async () => {
+        show();
         await toggle().waitFor();
       });
       await t.step("what is new", read);
@@ -349,7 +372,12 @@ export default [
         await see(t, "[data-update-now]").waitFor();
       });
       has = false;
+      ready = hold();
       await t.open(place, "a version with no notes");
+      await t.step("the row with no notes", async () => {
+        show();
+        await see(t, "[data-update-now]").waitFor();
+      });
       await t.step("the whole row updates", async () => {
         await Promise.all([
           t.page.waitForEvent("load"),
@@ -366,6 +394,7 @@ export default [
       "features/user-center",
       "features/waits",
       "features/notifications",
+      "features/agents",
     ],
     motion: true,
     async run(t) {
@@ -374,6 +403,19 @@ export default [
       const shortcut = "[data-inbox-shortcut]";
       await agent("read_room", { room_id: site });
       await t.open(`/b/${shop}`, "another room");
+      // The first visit to a room of another person, with an agent.
+      const welcome = t.page.getByRole("dialog");
+      await t.step("the welcome", () => welcome.first().waitFor());
+      for (const page of [2, 3, 4])
+        await t.step(`the welcome, page ${page}`, () =>
+          welcome.getByRole("button", { name: /^(Próximo|Next)$/ }).click(),
+        );
+      await t.step("go in", async () => {
+        await welcome
+          .getByRole("button", { name: /^(Entrar na sala|Enter the room)$/ })
+          .click();
+        await welcome.first().waitFor({ state: "hidden" });
+      });
       const ask = (thread: string, text: string) =>
         agent("post", {
           room_id: site,
@@ -398,17 +440,6 @@ export default [
           .waitFor();
       });
       await t.step("open the Inbox", async () => {
-        const over = await see(t, shortcut).evaluate((node) => {
-          const box = node.getBoundingClientRect();
-          const top = document.elementFromPoint(
-            box.x + box.width / 2,
-            box.y + box.height / 2,
-          );
-          return node.contains(top)
-            ? ""
-            : `${JSON.stringify(box)} ${top?.outerHTML.slice(0, 400)}`;
-        });
-        if (over) throw new Error(over);
         await see(t, shortcut).click();
         await t.page.locator(`${shortcut}:visible`).waitFor({
           state: "hidden",
