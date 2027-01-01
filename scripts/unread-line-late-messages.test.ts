@@ -148,7 +148,8 @@ function phone(read: number | undefined, row: number, client = 600) {
     account(point: number | undefined) {
       read = point;
       answered = true;
-      sync(false);
+      // As the room's page does it: no new state of the room comes with it.
+      if (viewport.accountAnswered()) project("stay");
       frame();
     },
     /** A `state`: the copy on this phone (live false), or the server's answer. */

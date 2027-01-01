@@ -2344,7 +2344,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       ({ me, facts }) => {
         if (!current()) return;
         syncAgent();
-        if (me !== drawnMe || facts !== drawnFacts) project("stay");
+        const line = viewport.accountAnswered();
+        if (line || me !== drawnMe || facts !== drawnFacts) project("stay");
       },
     ),
   );

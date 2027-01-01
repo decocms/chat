@@ -487,6 +487,13 @@ export function createChatViewport(options: {
           seen.get(target) ?? 0,
           (readRoom && options.readPoint?.(readRoom, target)) || 0,
         );
+  /** The read point as the room opened, from the account's first answer and never a later one. False: nothing new. */
+  function askReadPoint(roomId: string) {
+    if (!readAsked || !(options.accountKnown?.() ?? true)) return false;
+    readAsked = false;
+    readFrom = options.readPoint?.(roomId);
+    return readFrom !== undefined;
+  }
   /** The thread opens at its first unread message: the window draws from a little before it. */
   function openAtDivider() {
     if (divider === null) return;
@@ -765,13 +772,8 @@ export function createChatViewport(options: {
           seen.clear();
         }
       }
-      // The read point, and the unread line with it, come with the account's first answer: at once, or after the open.
-      let learned = false;
-      if (readAsked && (options.accountKnown?.() ?? true)) {
-        readAsked = false;
-        readFrom = options.readPoint?.(next.id);
-        learned = readFrom !== undefined;
-      }
+      // At once, or after the open (`accountAnswered`).
+      askReadPoint(next.id);
       if (changed || fresh) {
         scope++;
         detach();
@@ -845,12 +847,11 @@ export function createChatViewport(options: {
       // Where the unread line goes: over the first unread message of the copy, then of the server's answer, and kept
       // while the thread is open. The thread opens there. Only a thread that has drawn nothing goes to it later: the
       // messages that the copy lacked join the ones on screen, and the ↓ button counts the ones under them.
-      if ((opening && (changed || fresh)) || learned) {
+      if (opening && (changed || fresh)) {
         const point = readUpTo(selected),
           now = visibleMessages();
         divider = firstUnread(point);
-        if (opening) openedLast = messages().at(-1)?.id ?? 0;
-        else if (divider !== null && divider > openedLast) divider = null;
+        openedLast = messages().at(-1)?.id ?? 0;
         mentionFrom = point ?? messages().at(-1)?.id ?? 0;
         // A whole state after a long time can have none of them: the thread opens anew.
         const last = now.find((message) => message.id === lastDrawn)?.id;
@@ -872,6 +873,16 @@ export function createChatViewport(options: {
       live = authoritative;
       if (searching !== null) goSoon(searching, 0);
       return changed;
+    },
+    /** The account answered. If the room opened before that, the unread line comes now, over a message that was there
+     *  at the open, and the chat stays where it is. True: draw again. */
+    accountAnswered() {
+      if (!current() || !room || !askReadPoint(room.id)) return false;
+      const point = readUpTo(thread),
+        first = firstUnread(point);
+      divider = first !== null && first <= openedLast ? first : null;
+      mentionFrom = point ?? mentionFrom;
+      return true;
     },
     selection(): {
       list: Message[];
