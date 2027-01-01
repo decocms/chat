@@ -2,7 +2,7 @@ import { get, writable, type Readable } from "svelte/store";
 import type { AppNavigationSession } from "./controller";
 import type { ClientClock } from "../../lib/client/clock";
 import { createDeferredModule } from "../deferred-view/module";
-export type NavigationDialogKind =
+type NavigationDialogKind =
   "search" | "create" | "archive" | "leave" | "delete" | "rename" | "icon";
 export type NavigationDialogIntent = Readonly<{
   kind: NavigationDialogKind;
