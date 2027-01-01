@@ -1,5 +1,5 @@
 import type { Room } from "../../../shared/room";
-import type { PersonToRemove, Translate } from "./types";
+import type { ChatBridge } from "../../app/chatTypes";
 export type PeopleRoom = Pick<
   Room,
   | "id"
@@ -70,7 +70,7 @@ type MemberGroup = { key: string; title: string; list: string[] };
 export function memberGroups(
   room: PeopleRoom,
   hideSelf: boolean,
-  t: Translate,
+  t: ChatBridge["t"],
 ): MemberGroup[] {
   const model = peopleModel(room, []);
   const shown = (email: string) => !hideSelf || email !== room.me;
@@ -91,7 +91,7 @@ export function inviteMessage(
   room: PeopleRoom,
   email: string,
   origin: string,
-  t: Translate,
+  t: ChatBridge["t"],
 ) {
   const url = `${origin}/b/${room.id}`;
   return `${t('Te convidei pra sala "{title}" no deco.chat: {url}', { title: room.book.title, url })}\n\n${t("1. Entra com {email} (o convite chegou nesse email).", { email })}\n${t("2. Manda isto pro seu Claude Code:")}\n\nRead ${origin}/llms.txt and set up deco.chat for this project. Room: ${url}`;
@@ -182,3 +182,6 @@ function inviteSuggestions(
     )
     .slice(0, limit);
 }
+
+/** A person that the panel asks about before it takes them out, or refuses them. */
+export type PersonToRemove = { email: string; action: "remove" | "deny" };

@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import OpenSwitch from "./OpenSwitch.svelte";
   import { useRoomOrg } from "./roomOrg";
-  import type { Translate } from "./types";
+  import type { ChatBridge } from "../../app/chatTypes";
   import { askToEnterText, domainEntersText, openToDomainText } from "./words";
   /** "Aberta pra @<domain>": a member with a company email opens the room to that domain (never a DM). */
   let {
@@ -14,7 +14,7 @@
   }: {
     roomId: string;
     domain: string;
-    t: Translate;
+    t: ChatBridge["t"];
     /** The invite modal: a line under the label says what the switch does. */
     explain?: boolean;
     class?: string;
