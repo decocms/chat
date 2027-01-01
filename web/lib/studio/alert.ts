@@ -1,6 +1,7 @@
+import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
-export const alertVariants = tv(
+const alertVariants = tv(
   {
     base: "relative w-full rounded-lg border border-border px-4 py-3 text-sm flex items-start gap-3 [&>svg]:size-4 [&>svg]:flex-shrink-0 [&>svg]:mt-0.5 [&>svg]:text-current",
     variants: {
@@ -21,3 +22,8 @@ export const alertVariants = tv(
 );
 
 export type AlertVariants = VariantProps<typeof alertVariants>;
+
+export const alertClass = (
+  variant: AlertVariants["variant"],
+  className?: string,
+) => cn(alertVariants({ variant }), className);

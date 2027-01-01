@@ -24,7 +24,7 @@ export type Snack = SlotResult & {
   onend?: () => void;
 };
 /** A notice's button: its label (a `t()` key) and what it does. */
-export type SnackAction = { label: string; run: () => void };
+type SnackAction = { label: string; run: () => void };
 const TICK_MS = 250;
 type SnackClock = ClientClock & { now(): number };
 /** The results, the newest first. The slot shows one at a time and says which one is on screen (`watch`). */
@@ -165,7 +165,6 @@ export function createSnackbar(
     },
   };
 }
-export type Snackbar = ReturnType<typeof createSnackbar>;
 /** The app's results. An action anywhere calls `show`, `fail` or `notice`; the slot on screen draws them. */
 export const snackbar = createSnackbar();
 /** The slots on screen that can draw the results and the connection: a composer's, the call's stage. The newest one

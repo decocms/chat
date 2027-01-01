@@ -6,12 +6,7 @@ import { writable, get } from "svelte/store";
 import type { Room, RoomEvent } from "../../shared/room";
 import { reduceRoom } from "../../shared/replica/reduce";
 export type * from "../../shared/room";
-export {
-  countsAsUnread,
-  mergeFiles,
-  readThread,
-  reduceRoom,
-} from "../../shared/replica/reduce";
+export { readThread, reduceRoom } from "../../shared/replica/reduce";
 
 export function createRoomStore() {
   const store = writable<Room | null>(null);

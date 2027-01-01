@@ -14,24 +14,24 @@
     size?: "xs" | "sm" | "lg" | "xl";
     class?: string;
   } = $props();
+  const tileClass = () =>
+    cn(
+      avatarVariants({ shape: "square", size }),
+      tintDot(idea.tint),
+      tintInk(idea.tint),
+      "grid shrink-0 place-items-center leading-none font-semibold select-none",
+      idea.kind === "emoji" &&
+        (size === "xl"
+          ? "text-4xl"
+          : size === "lg"
+            ? "text-2xl"
+            : size === "sm"
+              ? "text-base"
+              : "text-xs"),
+      className,
+    );
 </script>
 
-<span
-  aria-hidden="true"
-  data-icon-idea={idea.kind}
-  class={cn(
-    avatarVariants({ shape: "square", size }),
-    tintDot(idea.tint),
-    tintInk(idea.tint),
-    "grid shrink-0 place-items-center leading-none font-semibold select-none",
-    idea.kind === "emoji" &&
-      (size === "xl"
-        ? "text-4xl"
-        : size === "lg"
-          ? "text-2xl"
-          : size === "sm"
-            ? "text-base"
-            : "text-xs"),
-    className,
-  )}>{idea.text}</span
+<span aria-hidden="true" data-icon-idea={idea.kind} class={tileClass()}
+  >{idea.text}</span
 >

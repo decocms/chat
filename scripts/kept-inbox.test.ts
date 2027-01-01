@@ -99,6 +99,18 @@ describe("the kept Inbox list", () => {
     // The next page follows the last row.
     expect(get(list.owner.state).next).toBe(after(120, 91));
   });
+  test("once read, it stays read while it reads again", async () => {
+    const list = inbox(0);
+    const read = () => get(list.owner.state).read;
+    list.owner.open();
+    expect(read()).toBe(false);
+    await list.settle();
+    expect(read()).toBe(true);
+    const again = list.owner.refresh(list.binding());
+    expect(get(list.owner.state).phase).toBe("loading");
+    expect(read()).toBe(true);
+    await again;
+  });
   test("a very long list reads at most four pages", async () => {
     const list = inbox(400);
     await list.scroll(24);
