@@ -165,7 +165,7 @@ export type RailCube = {
 /** Frames in one turn of the rail cube's strip: 16 a second at one turn every 6 s. `RailCube.svelte` makes the strip this many tiles wide. */
 export const RAIL_FRAMES = 96;
 /** One turn of the rail cube, in ms. */
-export const RAIL_TURN_MS = 6000;
+const RAIL_TURN_MS = 6000;
 
 /**
  * Turns the strip (one turn of the cube, frame by frame) with a transform
@@ -173,7 +173,7 @@ export const RAIL_TURN_MS = 6000;
  * thread, so no style, layout or paint of the page runs while the cube turns.
  * It pauses while the tab is hidden. With reduced motion it never starts.
  */
-export function turnStrip(
+function turnStrip(
   strip: Element,
   frames: number = RAIL_FRAMES,
   duration: number = RAIL_TURN_MS,
