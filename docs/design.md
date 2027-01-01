@@ -299,7 +299,7 @@ In a room's main chat, its threads list, a thread, a DM, a group and each pane, 
 
 The bar is a pill that floats over the conversation, as the site editor's bar (the owner's decision, 2027-01-01). Its look is in one file (`web/features/phone-bar/look.ts`), for the bar, the open composer and the room that still loads:
 
-- It is 60 px tall, with a radius of 30 px, 16 px from the sides (12 px on a screen narrower than 360 px) and at most 480 px wide. It is 12 px from the foot, or the home-bar inset less 6 px when that is more.
+- It is 60 px tall, with a radius of 30 px, 16 px from the sides (14 px on a screen of 320 px) and at most 480 px wide. It is 12 px from the foot, or the home-bar inset less 6 px when that is more.
 - Its surface is the page's background at 93%, so the messages show a little through it. What you read or write in is opaque: the composer, and a card over the bar.
 - The chat and the threads list go on behind it. `--phone-bar` is the height of the bar with the card over it. The end of a scroll keeps that room free, and so does a jump to a message, so nothing that you can read or press stays under the bar. A pane ends above the bar.
 - Open, the composer is the same pill in the same place, 8 px over the keyboard. What takes the composer's place (an archived room, a forward selection) is a card over the bar.

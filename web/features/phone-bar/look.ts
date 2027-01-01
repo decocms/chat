@@ -9,9 +9,9 @@ export const PILL =
 export const PILL_GLASS =
   "bg-background/93 backdrop-blur-xl backdrop-saturate-150";
 
-/** Its place: 16px from the sides (12px on the narrowest phones), never wider than 480px, in the middle. */
+/** Its place: 16px from the sides (14px on a 320px phone), never wider than 480px, in the middle. */
 export const PILL_WIDTH =
-  "mx-auto w-[min(30rem,calc(100%-2rem))] max-[359px]:w-[calc(100%-1.5rem)]";
+  "mx-auto w-[min(30rem,calc(100%-clamp(1.5rem,8.9vw,2rem)))]";
 
 /** Under it: 12px, or a little into a phone's home-bar inset, which is taller than it needs. */
 export const PILL_FOOT =
