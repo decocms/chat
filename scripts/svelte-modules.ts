@@ -12,9 +12,12 @@ plugin({
   setup(build) {
     build.onLoad({ filter: /\.svelte\.[jt]s$/ }, async ({ path }) => {
       const ours = !path.includes("/node_modules/");
-      const source = new Bun.Transpiler({ loader: "ts" }).transformSync(
-        await Bun.file(path).text(),
-      );
+      const source = new Bun.Transpiler({
+        loader: "ts",
+        // An effect or a `$derived` follows a value with a bare `void value;`. Bun takes that line out as dead code.
+        // The app's build keeps it.
+        deadCodeElimination: false,
+      }).transformSync(await Bun.file(path).text());
       const { code } = compileModule(source, {
         filename: path,
         generate: ours ? "client" : "server",

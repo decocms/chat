@@ -92,11 +92,99 @@ Each change that a person can see gets screens from local development before its
 2. If `check:guidelines` fails, read its output. It shows each new violation of the rules in `stack.md`, `folder-map.md` and `writing.md`.
    - Fix the new violation. Do not add it to the baseline.
    - If you removed old violations, the check also fails. Run `bun scripts/guidelines-check.ts --update`. Commit `scripts/data/guidelines-baseline.json`.
-3. If `check:legacy-names` fails, a file has the old product name. Use the deco.chat name (see "The old name").
-4. If you changed the browser, run the browser tests for that area (`test:*:browser` scripts in `package.json`). They need Playwright Chromium (`bunx playwright install chromium`).
-5. If you changed the agent tools, run `bun scripts/agent-check.ts` against local development.
+3. If `check:svelte-doctor` fails, read its output. It shows each new finding of Svelte Doctor in `web/` (see "Svelte Doctor").
+4. If `check:legacy-names` fails, a file has the old product name. Use the deco.chat name (see "The old name").
+5. If you changed the browser, run the browser tests for that area (`test:*:browser` scripts in `package.json`). They need Playwright Chromium (`bunx playwright install chromium`).
+6. If you changed the agent tools, run `bun scripts/agent-check.ts` against local development.
    If you changed a channel bot's image post (`botImageRoute`), run `bun scripts/bot-image-check.ts` against local development too.
-6. If you changed the router, the "Router bench" workflow runs `bun scripts/router-bench.ts` on main and on your branch and comments the scores on the pull request. Put the scores before and after the change in the pull request. This is a hard rule (AGENTS.md, rule 14). Every case must pass, also the production cases in D1 (table `router_feedback`: wake and every router action, each its own part), and a score must not go down. A case that fails runs two more times and passes if both pass. New behavior gets new cases in `scripts/router-cases.json` or `scripts/router-action-cases.json`.
+7. If you changed the router, the "Router bench" workflow runs `bun scripts/router-bench.ts` on main and on your branch and comments the scores on the pull request. Put the scores before and after the change in the pull request. This is a hard rule (AGENTS.md, rule 14). Every case must pass, also the production cases in D1 (table `router_feedback`: wake and every router action, each its own part), and a score must not go down. A case that fails runs two more times and passes if both pass. New behavior gets new cases in `scripts/router-cases.json` or `scripts/router-action-cases.json`.
+
+### Svelte Doctor
+
+`bun run check:svelte-doctor` runs [Svelte Doctor](https://github.com/Pimatis/svelte-doctor) on `web/` with every rule. It is part of `bun run check` and of `verify`.
+
+The tool has known false positives. Gimenes knows this and chose to satisfy every rule. Do not turn a rule off, change its severity, add a configuration, or hide a finding with a comment. The check fails on each of these.
+
+The code had findings before the check. The check scans your tree and the tree of the base branch, and compares the counts. It fails when your change adds a finding:
+
+- **A file that is on the base branch:** its count for a rule must not go up, also when another file or another rule goes down.
+- **A new file:** the total of its folder for that rule must not go up. Thus you can split a file, and its old findings can move to the parts. A finding that you fix in another folder pays for nothing.
+- **A file that you rename** keeps its counts, also in another folder. The check finds the rename as `git diff -M` does. Run `git add` on the file first.
+
+A folder here is one folder in `web/features/` or `web/lib/` with all its subfolders, or one other folder of `web/`. If you move only a part of a file to another folder, fix the findings in that part.
+
+The check compares counts, not findings. In one folder, a new finding in a new file passes if the same change fixes one of the same rule there. In one file, it passes if the same change fixes one of the same rule in that file.
+
+The base branch is `main`, or the branch that the pull request goes to. On a manual run ("Run workflow"), the check gets from GitHub the commit of `main` that the branch starts from.
+
+`scripts/data/svelte-doctor/` records the findings that are left, for each file and rule, in one JSON file for each folder:
+
+- When you fix findings, you do not have to change the record. The check passes and shows the two totals. A fixed finding cannot come back, because the check compares with the base branch and not with the record.
+- To lower the record, run `bun run check:svelte-doctor --lower` and commit the files. It writes all the records again. When the record is not exact, the log of `verify` has the counts: save the log of that job in a file, and `bun run check:svelte-doctor --lower --log <file>` writes them without a scan. Do this in a pull request of its own, or after the last fix of a folder. Two pull requests that lower the same record can conflict.
+- The total of each rule in the record does not go up. The check and `--lower` refuse it.
+- If a record has a merge conflict, merge `main`, resolve the conflicts in the code, then run `--lower`.
+- When no record is left, the check fails on each finding of a change.
+
+The version of `svelte-doctor` is exact, because another version can find more. Before you change it, or the check, lower the record on `main`. Then the findings must not be more than the record, and you fix the ones that are new.
+
+If you change the check, run `bun run test:svelte-doctor`. It runs the check on the branches of a small repository: a fix, a split file, a finding that comes back, a manual run. CI does not run it, because it scans many times. CI runs the unit tests of the check.
+
+#### When the rule is wrong
+
+Some rules are almost always wrong on our code. Change the code to one of these forms. Each one does the same as before. Do not follow the tool's advice here: it removes an update that the page needs.
+
+| Rule and message                                                                         | What the tool reads                                       | The form that passes                                                                                                                                                                    |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prop-mutation`: "`onthread` is reassigned here", on `!onthread` or `!!onthread`         | Each `!` before the name of a prop, in the script         | `const props: Props = $props();`, then `!props.onthread`. Or turn the branch around: `if (onthread) … else …`                                                                           |
+| `no-unnecessary-derived-dependency`, on `$derived(email)` or `$derived(a + 2)` of a prop | A `$derived` on one line with only plain names and values | `const props: Props = $props();`, then `$derived(props.email)` or `$derived(props.a + 2)`. If you need `$bindable()`: `$derived.by(() => email)`. Not a plain `const`: it never changes |
+| `no-untrack-misuse`, on `untrack(() => …)` that reads a `$state` or a `$derived`         | The names inside the arrow function                       | A function with the reason in its name: `untrack(sentSoFar)`, or `untrack(() => sayNotice(notice))`                                                                                     |
+| `no-unnecessary-state`, on a `$state` that only `bind:value` or `bind:this` writes       | Only a write in the script                                | `$state.raw("")`. Not for an object when `bind:` writes one of its fields: make one state for each field                                                                                |
+
+```svelte
+<script lang="ts">
+  const props: Props = $props();
+  // One value: the account is a new object each time, and that alone must not load the profile again.
+  const person = $derived(props.email);
+  const notices = $derived(noticesIn(props.lang));
+  const sayNotice = (notice: Notice) => showToast(notices[notice.why]);
+  $effect(() => {
+    void load(person);
+  });
+  $effect(() => {
+    const notice = props.notice;
+    if (notice) untrack(() => sayNotice(notice));
+  });
+</script>
+```
+
+- Keep the `$derived` when an `$effect` reads it, and keep the `untrack`. Without them, the effect runs too many times.
+- `!x` is not `x === false` and not `x == null`: an optional prop can be `undefined`, `""` or `0`.
+- With `const props`, a default goes to the point of use: `props.lang ?? "pt"`. `??` also replaces `null`.
+
+Two rules have no small clean form. They count, and they do not know if the code is slow:
+
+- `no-deep-derived-chain` (4 `$derived` values that read each other). Put the cheap steps in one pure function in a `.ts` file, with a name that says the result. All the steps then run again at each change. If a step is slow, or an `$effect` needs its equal value, move the last steps to a child component.
+- `component-render-cost` (3 for each `$derived`, 2 for each `$effect`, 4 for a list operation near a `$derived`; the limit is 11). Move one subject to a child component or to a `.svelte.ts` file. If this makes the code worse, ask a human.
+
+An `exports`, `types` or `files` finding is real in most cases: the `export` or the file is not necessary. To remove `export` does not change what a person sees.
+
+#### What the check does not see
+
+A reviewer must look for these:
+
+- Code that goes from `web/` to `shared/` or to another folder. The rules read only `web/`.
+- A file of `web/` in `exports`, `main` or a script of `package.json`. knip then sees all its exports as used.
+- A `<script>` in an HTML page that is not a module. The check refuses a module there, but `web/index.html` needs its two small scripts before the first paint.
+- A change of `scripts/svelte-doctor-check.ts` itself: its list of entry points (the HTML pages, `import.meta.glob`, `scripts/build-*.ts` and the type tests), the names that it refuses, and the comparison.
+
+#### When `main` is red, or the check stops all the work
+
+The check compares a push to `main` with the commit before it. Thus, only the commit that added the finding is red. The next pull requests pass, and their output names the rule that is above the record.
+
+1. Read the output of the red run. It shows the file, the line and the rule.
+2. Fix the finding in a new pull request, or revert the commit.
+3. If the tool itself does not run (it hangs, or its package is broken), run the job again one time.
+4. If the check still stops the work of all, a human decides to turn it off. Open a pull request that removes `bun run check:svelte-doctor && ` from `check:ci` in `package.json`, and nothing else. `main` is then without the check. Put it back with the fix. The record stays. If findings came in without the check, the output of each pull request names their rules until someone fixes them.
 
 ## CI
 
