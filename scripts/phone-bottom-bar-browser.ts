@@ -1324,16 +1324,22 @@ async function run(width: number, scheme: "light" | "dark") {
       link.textContent = "link";
       link.dataset.trial = "";
       link.style.cssText =
-        "position:sticky;top:120px;display:block;width:60px;height:44px";
+        "position:sticky;top:120px;z-index:50;display:block;width:60px;height:44px";
       link.onclick = (event) => event.preventDefault();
       document.querySelector("[data-room-chat]")!.prepend(link);
     });
     // Playwright's own tap scrolls to it first, and a sticky link never comes to rest under that.
     const link = (await page.locator("[data-trial]").boundingBox())!;
-    await page.touchscreen.tap(
-      link.x + link.width / 2,
-      link.y + link.height / 2,
+    const middle = { x: link.x + link.width / 2, y: link.y + link.height / 2 };
+    assert(
+      await page.evaluate(
+        ({ x, y }) =>
+          !!document.elementFromPoint(x, y)?.closest("[data-trial]"),
+        middle,
+      ),
+      "a message is over the trial's link",
     );
+    await page.touchscreen.tap(middle.x, middle.y);
     await page.waitForTimeout(300);
     await expect(field).toBeVisible();
     await at(here);
