@@ -28,7 +28,10 @@
   const clock = createDoingClock(() => list?.tasks);
   const renaming = createOpenTask(() => list?.tasks);
   const dating = createOpenTask(() => list?.tasks);
-  const commands = createTaskCommands(() => ({ send, t: vb.t }));
+  const commands = createTaskCommands(
+    (command) => send(command),
+    () => vb.t,
+  );
   function rename(task: Task, title: string) {
     if (!renaming.is(task)) return;
     const same = !title.trim() || title === task.title;

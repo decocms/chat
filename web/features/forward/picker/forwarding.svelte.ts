@@ -1,17 +1,15 @@
-import type { ChatMessage } from "../../../app/chatTypes";
 import type { Translate } from "../../../lib/translate";
 import type { ForwardDestination } from "../destinations";
 import type { ForwardPort } from "../types";
 
-/** Takes the messages to the destination that you choose, one at a time. */
+/**
+ * Takes the messages to the destination that you choose, one at a time. Sending opens the destination, so after it the
+ * room that this came from can be gone: only `ongone` is called then, and `t` only for an error.
+ */
 export function createForwarding(
-  input: () => {
-    port: ForwardPort;
-    messages: readonly ChatMessage[];
-    ranged: boolean;
-    t: Translate;
-    ongone: () => void;
-  },
+  deliver: (row: ForwardDestination) => ReturnType<ForwardPort["send"]>,
+  ongone: () => void,
+  t: () => Translate,
 ) {
   let busy = $state.raw(""),
     error = $state.raw("");
@@ -34,18 +32,16 @@ export function createForwarding(
       if (busy) return;
       busy = row.key;
       error = "";
-      const { port, messages, ranged } = input();
-      const outcome = await port.send(row, messages, ranged);
+      const outcome = await deliver(row);
       busy = "";
-      const { t, ongone } = input();
       if (outcome.ok) ongone();
       else
         error =
           outcome.error === "file"
-            ? t("Não deu para encaminhar {name}.", {
+            ? t()("Não deu para encaminhar {name}.", {
                 name: outcome.name ?? "",
               })
-            : t("Não deu para encaminhar.");
+            : t()("Não deu para encaminhar.");
     },
   };
 }

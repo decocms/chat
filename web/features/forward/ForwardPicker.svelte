@@ -38,13 +38,11 @@
     () => query,
     () => port,
   );
-  const forwarding = createForwarding(() => ({
-    port,
-    messages,
-    ranged,
-    t: vb.t,
-    ongone: finish,
-  }));
+  const forwarding = createForwarding(
+    (row) => port.send(row, messages, ranged),
+    finish,
+    () => vb.t,
+  );
   function finish() {
     open = false;
     ondone();
