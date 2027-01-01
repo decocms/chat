@@ -1,6 +1,6 @@
 // The phone's bottom bar (web/features/phone-bar): who has it, what its second line says, where its map goes, and the
 // history of what it opens (the map, its actions, the composer).
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { get, writable } from "svelte/store";
 import { createHash } from "node:crypto";
 import { meFlags, phoneBarOn } from "../src/flags";
@@ -633,6 +633,9 @@ describe("the sheet of the home's bar", () => {
         pushState(state: unknown, _: string, path: string) {
           entries.splice(++at, Infinity, { state, path });
         },
+        replaceState(state: unknown, _: string, path: string) {
+          entries[at] = { state, path };
+        },
         back: () => void queued.push(-1),
       },
     } as unknown as NonNullable<Parameters<typeof createSheetBack>[1]>;
@@ -642,6 +645,8 @@ describe("the sheet of the home's bar", () => {
       at: () => at,
       depth: () => entries.length,
       go: (by: number) => void queued.push(by),
+      /** The browser drops the steps that wait. */
+      lose: () => void (queued = []),
       /** The browser makes the steps that wait. */
       settle() {
         while (queued.length) {
@@ -717,6 +722,68 @@ describe("the sheet of the home's bar", () => {
     go(-2);
     settle();
     expect(pages).toEqual(["/before"]);
+  });
+  describe("a Back that is late, or does not come", () => {
+    beforeEach(() => void jest.useFakeTimers());
+    afterEach(() => void jest.useRealTimers());
+    test("late, with a page that waits: the page comes after it, and stays", () => {
+      const { page, at, depth, settle, navigate, pages } = tab();
+      const back = createSheetBack(() => back.sync(false), page);
+      back.sync(true);
+      navigate("/b/dm");
+      jest.advanceTimersByTime(600);
+      expect(page.location.pathname).toBe("/");
+      settle();
+      expect([at(), depth(), page.location.pathname]).toEqual([2, 3, "/b/dm"]);
+      jest.advanceTimersByTime(10_000);
+      expect([at(), page.location.pathname, pages]).toEqual([2, "/b/dm", []]);
+    });
+    test("late, with a dialog open and no page: the app never sees it", () => {
+      const { page, at, settle, pages } = tab();
+      const back = createSheetBack(() => {}, page);
+      back.sync(true);
+      back.sync(false);
+      for (const wait of [600, 10_000]) {
+        jest.advanceTimersByTime(wait);
+        expect(page.history.state).toMatchObject({ vbPhoneSheet: true });
+      }
+      settle();
+      expect([at(), pages]).toEqual([1, []]);
+    });
+    test("never: the page comes after the limit, the sheet closes, and the next pages do not wait", () => {
+      const { page, at, lose, settle, navigate } = tab();
+      let open = true;
+      const back = createSheetBack(() => back.sync((open = false)), page);
+      back.sync(true);
+      navigate("/b/one");
+      lose();
+      jest.advanceTimersByTime(2900);
+      expect([open, page.location.pathname]).toEqual([true, "/"]);
+      jest.advanceTimersByTime(200);
+      expect([open, at(), page.location.pathname]).toEqual([
+        false,
+        3,
+        "/b/one",
+      ]);
+      navigate("/b/two");
+      expect(page.location.pathname).toBe("/b/two");
+      settle();
+      // The entry that stayed is a plain one of the home.
+      expect(sheetPop()).toBe(false);
+    });
+    test("the home goes while a page waits: the page still comes, once", () => {
+      const { page, at, depth, settle, navigate } = tab();
+      const back = createSheetBack(() => {}, page);
+      back.sync(true);
+      navigate("/b/dm");
+      back.dispose();
+      settle();
+      expect([at(), depth(), page.location.pathname]).toEqual([2, 3, "/b/dm"]);
+      expect(sheetPop()).toBe(false);
+      navigate("/b/other");
+      jest.advanceTimersByTime(10_000);
+      expect(page.location.pathname).toBe("/b/other");
+    });
   });
   test("a load on its entry goes to the page under it", () => {
     const { page, at, settle } = tab({ vbPhoneSheet: true });

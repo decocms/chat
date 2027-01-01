@@ -767,15 +767,29 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(back);
     await at("/");
     await expect(tabs).toBeVisible();
-    // The keyboard takes its place (keyboard.ts sets the mark; Chromium has no keyboard here).
-    await page.evaluate(() =>
-      document.documentElement.toggleAttribute("data-keyboard", true),
-    );
-    await expect(tabs).toBeHidden();
-    await page.evaluate(() =>
-      document.documentElement.toggleAttribute("data-keyboard", false),
-    );
-    await expect(tabs).toBeVisible();
+    // Focus alone leaves the bar visible. The app owns data-keyboard and measures the visual viewport.
+    const keyboardField = "input[data-test-home-keyboard]";
+    await page.evaluate(() => {
+      const input = document.createElement("input");
+      input.setAttribute("data-test-home-keyboard", "");
+      input.style.cssText = "position:fixed;top:0;left:0;width:1px;opacity:0";
+      document.body.append(input);
+      input.focus({ preventScroll: true });
+    });
+    const keyboard = (covered: number) =>
+      page.evaluate((px) => Reflect.get(window, "fakeKeyboard")(px), covered);
+    try {
+      await expect(page.locator(keyboardField)).toBeFocused();
+      await expect(tabs).toBeVisible();
+      await keyboard(300);
+      await expect(tabs).toBeHidden();
+      await keyboard(0);
+      await expect(page.locator(keyboardField)).toBeFocused();
+      await expect(tabs).toBeVisible();
+    } finally {
+      await keyboard(0);
+      await page.locator(keyboardField).evaluate((input) => input.remove());
+    }
     // The + grows from the bar, and Back closes it and stays here.
     await plus.tap();
     await expect(sheet).toBeVisible();

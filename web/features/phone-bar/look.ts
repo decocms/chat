@@ -6,8 +6,7 @@ export const PILL =
   "rounded-[1.875rem] text-foreground outline-1 outline-hairline shadow-[var(--vb-glass-shadow),var(--vb-shadow-lg)]";
 
 /** At rest the messages show a little through it. What you read or write in is opaque. */
-export const PILL_GLASS =
-  "bg-background/93 backdrop-blur-xl backdrop-saturate-150";
+const PILL_GLASS = "bg-background/93 backdrop-blur-xl backdrop-saturate-150";
 
 /** Its place: 16px from the sides (14px on a 320px phone), never wider than 480px, in the middle. */
 export const PILL_WIDTH =
