@@ -29,6 +29,7 @@
     filter?: CommandPrimitive.RootProps["filter"];
     shouldFilter?: CommandPrimitive.RootProps["shouldFilter"];
   } = $props();
+  const keepFocus = (event: Event) => event.preventDefault();
 </script>
 
 <Dialog bind:open {...rest}>
@@ -39,7 +40,7 @@
   <DialogContent
     class={cn("overflow-hidden p-0", className)}
     closeButtonClassName="hidden"
-    onCloseAutoFocus={(event) => event.preventDefault()}
+    onCloseAutoFocus={keepFocus}
   >
     <Command
       {filter}

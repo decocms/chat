@@ -39,6 +39,9 @@ export type InboxSnapshot = {
   /** This binding's first page came. Before it the list draws no row (ThreadInbox `loading`): /api/me's waits alone
    *  are not the list, and a row drawn from them would move when the page comes. */
   loaded: boolean;
+  /** A whole refresh of this binding ended well once: no row now means an empty Inbox, also while it reads again.
+   *  `loaded` is true for the saved copy too. */
+  read: boolean;
   error: string | null;
   /** The server has reconciled the room projection. Its page cursor is independent. */
   scopeComplete: boolean;
@@ -109,6 +112,7 @@ export function createApplicationInbox(
     phase: "idle",
     error: null,
     loaded: false,
+    read: false,
     scopeComplete: false,
   });
   const timers = clock ?? clientClock;
@@ -186,6 +190,7 @@ export function createApplicationInbox(
       phase: "idle",
       error: null,
       loaded: false,
+      read: false,
       scopeComplete: false,
     }));
   }
@@ -346,7 +351,7 @@ export function createApplicationInbox(
         }
       }, AUTH_REQUEST_TIMEOUT);
       if (!mineStill()) return;
-      state.update((value) => ({ ...value, phase: "ready" }));
+      state.update((value) => ({ ...value, phase: "ready", read: true }));
       if (!room)
         services.accountCopy?.inbox(binding.account, get(state).threads);
     } catch (error) {
@@ -489,6 +494,7 @@ export function createApplicationInbox(
         phase: saved ? "loading" : "idle",
         error: null,
         loaded: !!saved,
+        read: false,
         scopeComplete: false,
       }));
       if (owns(binding)) void refresh(binding);
@@ -559,6 +565,7 @@ export function createApplicationInbox(
         phase: "idle",
         error: null,
         loaded: false,
+        read: false,
         scopeComplete: false,
       }));
     },
