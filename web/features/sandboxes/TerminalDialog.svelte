@@ -124,7 +124,7 @@
         class="min-h-64 flex-1 overflow-hidden bg-background font-mono text-sm text-foreground selection:bg-primary/30"
       ></div>
       <div class="flex flex-wrap gap-2">
-        {#each keys as key}<Button
+        {#each keys as key (key)}<Button
             variant="outline"
             size="sm"
             disabled={$view.phase !== "connected"}

@@ -309,7 +309,7 @@
       ]
     : "contents"}
 >
-  {#if (row || closing) && drawn}<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+  {#if (row || closing) && drawn}
     <div
       bind:this={slot}
       inert={!row}

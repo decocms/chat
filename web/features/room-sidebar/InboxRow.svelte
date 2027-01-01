@@ -106,6 +106,8 @@
     } | null;
     [key: `data-${string}`]: string | undefined;
   } = $props();
+  /** Between the place and the preview. A text at the edge of an {#if} loses its spaces; an expression keeps them. */
+  const DOT = " · ";
   // A time in the text ("… 17:30 UTC", a call thread's title) reads in this device's time zone.
   const oneLine = (text: string) =>
     localTimes(text).replace(/\s+/g, " ").trim();
@@ -179,7 +181,7 @@
           >{#if place}<span
               data-inbox-place
               class="font-medium text-foreground/70">{place}</span
-            >{" · "}{/if}{#if ask}<span
+            >{DOT}{/if}{#if ask}<span
               data-inbox-reason
               class="font-medium text-foreground/80">{ask.reason}</span
             >{:else if draft}<span data-inbox-draft

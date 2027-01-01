@@ -206,7 +206,7 @@
   const detachVoice = untrack(() =>
     ownedVoicePort?.beforeLeave(() => field?.cancel()),
   );
-  const previews = new Map<number, { file: File; url: string }>();
+  let previews: readonly { id: number; file: File; url: string }[] = [];
   const allowed = $derived(
     $draft.error !== "draft-limit" &&
       entry.available() &&
@@ -309,24 +309,26 @@
   $effect(() => {
     const items = $draft.attachments;
     untrack(() => {
-      for (const [id, preview] of previews)
-        if (
-          !items.some((item) => item.id === id && item.file === preview.file)
-        ) {
-          URL.revokeObjectURL(preview.url);
-          previews.delete(id);
-        }
+      const kept = previews.filter(({ id, file }) =>
+        items.some((item) => item.id === id && item.file === file),
+      );
+      for (const preview of previews)
+        if (!kept.includes(preview)) URL.revokeObjectURL(preview.url);
+      previews = kept;
     });
   });
   function preview(item: PendingAttachment) {
     if (item.meta && previewImage(item.type))
       return `/api/books/${encodeURIComponent(room.id)}/files/${encodeURIComponent(item.meta.id)}`;
     if (!item.file || !previewImage(item.type)) return undefined;
-    const previous = previews.get(item.id);
+    const previous = previews.find(({ id }) => id === item.id);
     if (previous?.file === item.file) return previous.url;
     if (previous) URL.revokeObjectURL(previous.url);
     const url = URL.createObjectURL(item.file);
-    previews.set(item.id, { file: item.file, url });
+    previews = [
+      ...previews.filter((other) => other !== previous),
+      { id: item.id, file: item.file, url },
+    ];
     return url;
   }
   /** The field, from somewhere else: a phone's composer at rest opens first. */
@@ -353,8 +355,8 @@
     detachVoice?.();
     clearTimeout(blurTimer);
     detachFocus();
-    for (const preview of previews.values()) URL.revokeObjectURL(preview.url);
-    previews.clear();
+    for (const { url } of previews) URL.revokeObjectURL(url);
+    previews = [];
   });
   function canInteract(event?: Event) {
     return (
@@ -395,7 +397,7 @@
     const pick = mentions?.items[index];
     if (!mentions || !pick) return;
     if (pick.invite)
-      invitePicks = new Map(invitePicks).set(pick.handle, pick.email);
+      invitePicks = new Map([...invitePicks, [pick.handle, pick.email]]);
     // Replace the typed "@par" (from its @ to the caret) with the mention: the link to who was picked, by id
     // (mentions-as-links plan, PR 2), which the field draws as the purple @name. Read before the caret moves: the open
     // @ list is derived from it.
@@ -635,7 +637,7 @@
           ? "absolute bottom-full left-3 z-20 mb-2 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
           : "absolute bottom-full left-3 z-20 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"}
     >
-      {#if emojis}{#each emojis.items as item, index}<button
+      {#if emojis}{#each emojis.items as item, index (item.emoji)}<button
             id={`${uid}-mention-${index}`}
             type="button"
             role="option"
@@ -652,7 +654,7 @@
             ><span aria-hidden="true" class="w-6 text-center text-lg"
               >{item.emoji}</span
             ><span class="text-muted-foreground">:{item.name}:</span></button
-          >{/each}{:else if places}{#each places.items as item, index}<button
+          >{/each}{:else if places}{#each places.items as item, index (item.url)}<button
             id={`${uid}-mention-${index}`}
             type="button"
             role="option"

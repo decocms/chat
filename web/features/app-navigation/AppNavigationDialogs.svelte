@@ -335,7 +335,7 @@
                           ? t("Trocar ícone")
                           : t("Escolher ícone")}{#if !createIcon}<span
                             class="text-muted-foreground"
-                            >{" · "}{t("opcional")}</span
+                            >{` · ${t("opcional")}`}</span
                           >{/if}</span
                       ></button
                     >
