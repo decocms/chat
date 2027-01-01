@@ -3,7 +3,7 @@
   import type { Room } from "../../../shared/room";
   import type { RoomSearchResult } from "../../../shared/schemas";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { SidebarBridge } from "../../app/sidebar";
   import { isBot } from "../chat/model";
   import {

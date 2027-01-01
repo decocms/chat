@@ -13,7 +13,7 @@
   import { localTimes } from "../chat/time";
   import { canKillThread } from "../../../shared/threadKill";
   import { broadcastCardState, doneLabel, dueLabel } from "../broadcasts/model";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import {
     roomMenuTrigger,
     type MenuPoint,

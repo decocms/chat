@@ -13,7 +13,7 @@
   import AvatarTile from "../studio/AvatarTile.svelte";
   import type { AvatarSize } from "../studio/avatar";
   import Icon from "../studio/Icon.svelte";
-  import { cn } from "../studio/utils";
+  import { cn } from "../studio/cn";
   import Self from "./Avatar.svelte";
   import { AGENT_TILES } from "./agent";
   import { avatarOf, type AvatarSubject } from "./avatar";

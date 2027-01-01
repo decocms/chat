@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from "../studio/Button.svelte";
   import Icon from "../studio/Icon.svelte";
-  import { cn } from "../studio/utils";
+  import { cn } from "../studio/cn";
   let {
     title,
     description,

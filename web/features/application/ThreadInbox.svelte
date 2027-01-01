@@ -12,7 +12,7 @@
   import { FOOT_AT_REST, nearEnd } from "../room-sidebar/nearEnd";
   import Button from "../../lib/studio/Button.svelte";
   import ThreadInboxSkeleton from "./ThreadInboxSkeleton.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { untrack, type Snippet } from "svelte";
   import { DIGIT_ROWS, inboxDiff } from "../room-sidebar/inbox";
   import {

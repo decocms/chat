@@ -51,7 +51,7 @@
   import Popover from "./Popover.svelte";
   import PopoverContent from "./PopoverContent.svelte";
   import PopoverTrigger from "./PopoverTrigger.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** A date and time typed as "now-2d" or "2022-05-01 02:00:00", or picked from a calendar. `value` binds; `onChange` reports the same change. */
   let {

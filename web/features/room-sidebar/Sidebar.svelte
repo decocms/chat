@@ -11,7 +11,7 @@
   import { studioType } from "../../lib/components/type";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import StateBadge from "../waits/StateBadge.svelte";
   import Count from "../../lib/components/Count.svelte";
   import AgentPresenceRows from "./AgentPresenceRows.svelte";

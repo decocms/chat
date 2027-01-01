@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { HTMLLiAttributes } from "svelte/elements";
   import Icon from "./Icon.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   let {
     class: className,
