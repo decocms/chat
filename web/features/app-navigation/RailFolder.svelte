@@ -43,7 +43,7 @@
     oncancelname?: () => void;
     /** The rail with names (railNames.ts): the head is a row with the folder's name, the block the rail's width. */
     named?: boolean;
-    /** The rooms, each a rail tile (AppNavigation sorts them). */
+    /** The rooms, each a rail tile (rail/drawing.ts sorts them, rail/RailFolderTile draws them). */
     children: Snippet;
   } = $props();
   let head = $state.raw<HTMLElement | null>(null),

@@ -1,16 +1,9 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
-  import Embed from "./Embed.svelte";
-  import type { SetQuestion } from "./embed/questions";
   import type { Attachment } from "../../../shared/room";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
-  import { kb } from "../../app/panels";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import IconButton from "../../lib/studio/IconButton.svelte";
-  import AttachmentCard, { cardIconClass } from "./AttachmentCard.svelte";
-  import AppCard from "./AppCard.svelte";
-  import { previewImage } from "../../../shared/composition";
   import { soloAudio } from "../voice/solo";
+  import type { SetQuestion } from "./embed/questions";
+  import MessageFile from "./attachments/MessageFile.svelte";
   let {
     roomId,
     files = [],
@@ -23,181 +16,23 @@
     messageThread: string;
     files?: Attachment[];
     actions: ChatActions;
+    /** What an app of these files asks now: the message draws it. */
     setQuestion: SetQuestion;
     vb: ChatBridge;
   } = $props();
   soloAudio();
-  let active = true;
-  onDestroy(() => {
-    active = false;
-  });
-  const url = (file: Attachment) =>
-    `/api/books/${encodeURIComponent(roomId)}/files/${encodeURIComponent(file.id)}`;
-  /** Read beside the chat (HTML, Markdown, text): open there by default, so you can keep chatting while you read. */
-  const beside = (file: Attachment) =>
-    file.type === "text/html" ||
-    file.type === "text/markdown" ||
-    file.type === "text/plain" ||
-    /\.(md|markdown|txt)$/i.test(file.name);
-  const extension = (file: Attachment) =>
-    (file.name.split(".").pop() ?? "").toUpperCase();
-  const fileMeta = (file: Attachment) =>
-    `${extension(file)} · ${kb(file.size)}`;
-  /** Text you read (Markdown, plain text) gets the page icon; anything else the plain file. */
-  const fileIcon = (file: Attachment) =>
-    file.type === "text/markdown" ||
-    file.type === "text/plain" ||
-    /\.(md|markdown|txt)$/i.test(file.name)
-      ? ("file-06" as const)
-      : ("file-02" as const);
-  function open(event: MouseEvent, file: Attachment) {
-    if (
-      !active ||
-      !(event.currentTarget instanceof HTMLElement) ||
-      !event.currentTarget.isConnected
-    ) {
-      event.preventDefault();
-      return;
-    }
-    if (
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    )
-      return;
-    event.preventDefault();
-    event.stopPropagation();
-    actions.openFile(file);
-  }
 </script>
-
-<!-- Expand is always the rightmost action, on files and on apps. -->
-{#snippet fileActions(file: Attachment)}<IconButton
-    label={vb.t("Baixar")}
-    data-file-download
-    href={url(file)}
-    download={file.name}
-    size="icon"
-    class={cardIconClass}><Icon icon="download-01" size={18} /></IconButton
-  ><IconButton
-    label={vb.t("Abrir em tela cheia")}
-    data-file-expand
-    href={url(file)}
-    size="icon"
-    class={cardIconClass}
-    onclick={(event) => open(event, file)}
-    ><Icon icon="expand-01" size={18} /></IconButton
-  >{/snippet}
 
 {#if files.length}<div
     data-message-attachments
     class="mt-2 flex flex-wrap gap-2"
   >
-    {#each files as file (file.id)}
-      {#if !file.embed && file.type === "text/html" && /^apps\/[\w.-]+\.html$/.test(file.name)}{@const tool =
-          file.name.slice(
-            5,
-            -5,
-          )}<!-- A room app: the shared card; the body opens it beside the chat, the icons open it beside or expand it. -->
-        <AppCard
-          data-room-app-card={tool}
-          target={{ connection: "room", tool }}
-          name={tool}
-          meta={vb.t("App · {who}", { who: vb.name(file.author) })}
-          fileId={file.id}
-          {actions}
-          {vb}
-        />
-      {:else if file.embed}<Embed
-          url={url(file)}
-          {file}
-          {messageThread}
-          {actions}
-          {setQuestion}
-          {vb}
-        />
-      {:else if beside(file) && actions.openSideFile}<!-- The same card: the body opens the file beside the chat; full screen and download are icons, so it holds at any width. -->
-        <AttachmentCard
-          data-html-file-card
-          icon={fileIcon(file)}
-          name={file.name}
-          meta={actions.sideFileName === file.name
-            ? vb.t("aberto ao lado")
-            : fileMeta(file)}
-          openData={{ "data-file-open-beside": true }}
-          open={(event) => {
-            if (active && event.currentTarget.isConnected)
-              actions.openSideFile?.(file);
-          }}
-        >
-          {#snippet trailing()}{@render fileActions(file)}{/snippet}
-        </AttachmentCard>
-      {:else if file.type.startsWith("audio/")}<div
-          class="max-w-full space-y-1"
-        >
-          <audio
-            controls
-            data-message-audio
-            preload="metadata"
-            src={url(file)}
-            class="max-w-full"
-          ></audio><a
-            href={url(file)}
-            target="_blank"
-            rel="noopener"
-            download={file.name}
-            class="block break-words text-xs text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current"
-            >{file.name} · {kb(file.size)}</a
-          >
-        </div>
-      {:else if file.type.startsWith("video/")}<div
-          data-message-video
-          class="max-w-[min(420px,100%)] space-y-1"
-        >
-          <!-- svelte-ignore a11y_media_has_caption -->
-          <video
-            controls
-            preload="metadata"
-            src={url(file)}
-            class="block max-h-[320px] max-w-full rounded-control border border-border"
-          ></video><a
-            href={url(file)}
-            target="_blank"
-            rel="noopener"
-            download={file.name}
-            class="block break-words text-xs text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current"
-            >{file.name} · {kb(file.size)}</a
-          >
-        </div>
-      {:else if previewImage(file.type)}<a
-          data-message-image
-          href={url(file)}
-          target="_blank"
-          rel="noopener"
-          onclick={(event) => open(event, file)}
-          class="block min-w-[min(220px,100%)] max-w-[min(320px,100%)] rounded-control focus-visible:outline-2 focus-visible:outline-ring"
-          ><img
-            src={url(file)}
-            alt={file.name}
-            loading="lazy"
-            class="box-border block max-h-[260px] min-w-full max-w-full rounded-control border border-border object-cover object-top"
-          /></a
-        >
-      {:else}<!-- Any other file: the same card; the body opens it (the viewer, or the browser for what it can't show). -->
-        <AttachmentCard
-          data-file-card
-          icon={fileIcon(file)}
-          name={file.name}
-          meta={fileMeta(file)}
-          openData={{ "data-file-open": true }}
-          open={(event) => {
-            if (active && event.currentTarget.isConnected)
-              actions.openFile(file);
-          }}
-        >
-          {#snippet trailing()}{@render fileActions(file)}{/snippet}
-        </AttachmentCard>{/if}
-    {/each}
+    {#each files as file (file.id)}<MessageFile
+        {roomId}
+        {file}
+        {messageThread}
+        {actions}
+        {setQuestion}
+        {vb}
+      />{/each}
   </div>{/if}
