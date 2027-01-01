@@ -1,4 +1,4 @@
-import { writable } from "svelte/store";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 /** The voice messages that you played on this device: the others' have the "not heard" dot until then. A list of file
  *  ids in localStorage, the newest KEEP. */
 const KEY = "vb:heard",
@@ -13,10 +13,10 @@ function saved(): string[] {
     return [];
   }
 }
-const store = writable<ReadonlySet<string>>(new Set(saved()));
-export const heardVoices = { subscribe: store.subscribe };
+const played = createCell<ReadonlySet<string>>(new Set(saved()));
+export const heardVoices: Reading<ReadonlySet<string>> = played;
 export function hearVoice(id: string) {
-  store.update((ids) => {
+  played.update((ids) => {
     if (ids.has(id)) return ids;
     const next = [...ids, id].slice(-KEEP);
     try {
