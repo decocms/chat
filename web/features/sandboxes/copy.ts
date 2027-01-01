@@ -197,3 +197,53 @@ export function sandboxStateText(
     ? `${sandboxText(lang, "unknown")} (${state})`
     : sandboxText(lang, "unknown");
 }
+
+/** An estimate's money, with the cents. */
+export const dollars = (value: number, lang: SandboxLocale) =>
+  new Intl.NumberFormat(lang, { style: "currency", currency: "USD" }).format(
+    value,
+  );
+
+/** What did not work. */
+export function operationFailedKey(
+  operation: "create" | "start" | "pause" | "setup" | "remove" | null,
+): SandboxCopyKey {
+  switch (operation) {
+    case "create":
+      return "createFailed";
+    case "start":
+      return "startFailed";
+    case "pause":
+      return "pauseFailed";
+    case "setup":
+      return "setupFailed";
+    default:
+      return "removeFailed";
+  }
+}
+
+export function terminalPhaseKey(
+  phase:
+    | "idle"
+    | "loading"
+    | "connecting"
+    | "connected"
+    | "exited"
+    | "disconnected"
+    | "error",
+): SandboxCopyKey {
+  switch (phase) {
+    case "loading":
+      return "terminalLoading";
+    case "connecting":
+      return "terminalConnecting";
+    case "connected":
+      return "terminalConnected";
+    case "exited":
+      return "terminalExited";
+    case "error":
+      return "terminalFailed";
+    default:
+      return "terminalDisconnected";
+  }
+}
