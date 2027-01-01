@@ -1,29 +1,18 @@
-<script lang="ts" module>
-  const DEFAULT_DELIMITERS = [",", ";", "\n"];
-  const defaultRemoveLabel = (tag: string) => `Remove ${tag}`;
-</script>
-
 <script lang="ts">
   import type { HTMLInputAttributes } from "svelte/elements";
-  import Badge from "./Badge.svelte";
-  import Icon from "./Icon.svelte";
+  import TagsInputField from "./TagsInputField.svelte";
+  import TagsInputTag from "./TagsInputTag.svelte";
   import { cn } from "./cn";
 
   /** Free text that turns into tags: emails, keywords, labels. `bind:value` replaces React's `defaultValue`/`value` pair. */
   let {
     value = $bindable([]),
     onValueChange,
-    delimiters = DEFAULT_DELIMITERS,
     validate,
-    removeLabel = defaultRemoveLabel,
-    placeholder,
-    disabled,
+    removeLabel = (tag) => `Remove ${tag}`,
     class: className,
-    onkeydown,
-    onblur,
-    onpaste,
     ref = $bindable(null),
-    ...rest
+    ...field
   }: Omit<
     HTMLInputAttributes,
     "value" | "style" | "class" | "children" | "files"
@@ -40,32 +29,11 @@
     ref?: HTMLInputElement | null;
   } = $props();
 
-  let draft = $state("");
-
   function setTags(next: string[]) {
     value = next;
     onValueChange?.(next);
   }
-
-  function add(text: string) {
-    const pattern = new RegExp(
-      `[${delimiters.map((d) => d.replace(/[\\^\]-]/g, "\\$&")).join("")}]`,
-    );
-    const next = text
-      .split(pattern)
-      .map((part) => part.trim())
-      .filter((part) => part && !value.includes(part));
-    if (next.length > 0) setTags([...value, ...new Set(next)]);
-  }
-
-  function remove(tag: string) {
-    setTags(value.filter((t) => t !== tag));
-  }
-
-  function commitDraft() {
-    add(draft);
-    draft = "";
-  }
+  const remove = (tag: string) => setTags(value.filter((t) => t !== tag));
 </script>
 
 <div
@@ -76,54 +44,13 @@
   )}
 >
   {#each value as tag (tag)}
-    {@const valid = validate?.(tag) ?? true}
-    <Badge
-      variant={valid ? "outline" : "destructive"}
-      size="lg"
-      class={cn("gap-1 bg-card pr-1", !valid && "bg-destructive/10")}
-    >
+    <TagsInputTag
       {tag}
-      <button
-        type="button"
-        onclick={() => remove(tag)}
-        aria-label={removeLabel(tag)}
-        {disabled}
-        class="flex size-4 cursor-pointer items-center justify-center rounded-full hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid disabled:cursor-not-allowed"
-      >
-        <Icon icon="x" class="size-3" />
-      </button>
-    </Badge>
+      valid={validate?.(tag) ?? true}
+      label={removeLabel(tag)}
+      disabled={field.disabled}
+      onremove={remove}
+    />
   {/each}
-  <input
-    bind:this={ref}
-    data-slot="tags-input-input"
-    {...rest}
-    bind:value={draft}
-    onkeydown={(event) => {
-      onkeydown?.(event);
-      if (event.defaultPrevented) return;
-      if (event.key === "Enter" || delimiters.includes(event.key)) {
-        if (!draft.trim()) return;
-        event.preventDefault();
-        commitDraft();
-      } else if (event.key === "Backspace" && !draft && value.length > 0) {
-        remove(value[value.length - 1]!);
-      }
-    }}
-    onblur={(event) => {
-      onblur?.(event);
-      if (draft.trim()) commitDraft();
-    }}
-    onpaste={(event) => {
-      onpaste?.(event);
-      if (event.defaultPrevented) return;
-      const text = event.clipboardData?.getData("text") ?? "";
-      if (!delimiters.some((d) => text.includes(d))) return;
-      event.preventDefault();
-      add(text);
-    }}
-    placeholder={value.length === 0 ? placeholder : undefined}
-    {disabled}
-    class="min-w-[8ch] flex-1 bg-transparent px-1.5 outline-none placeholder:text-subtle-foreground"
-  />
+  <TagsInputField {...field} bind:ref tags={value} ontags={setTags} />
 </div>
