@@ -58,7 +58,7 @@ const me = (await (await fetch(`${base}/api/me`)).json()) as {
 };
 assert.equal(me.flags?.phone_bar, true, "the flag is on for DEV_EMAIL");
 const seed = await seedPhoneBar(base, me.email);
-const { room, thread, other, group, dm, archived } = seed;
+const { room, thread, long, other, group, dm, archived } = seed;
 const channel = `ch${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
 if (state) {
   const now = Date.now();
@@ -81,7 +81,8 @@ const under = (page: Page) =>
   page.evaluate(() => {
     const shown = (selector: string) =>
       [...document.querySelectorAll<HTMLElement>(selector)].filter((node) =>
-        node.checkVisibility(),
+        // A closed pane keeps its place and is `visibility: hidden`.
+        node.checkVisibility({ visibilityProperty: true }),
       );
     const bar = shown("[data-phone-room-bar]")[0];
     if (!bar) return ["no bar"];
@@ -334,21 +335,24 @@ async function run(width: number, scheme: "light" | "dark") {
     await page.goBack();
     await resting();
     // Away from the end: ↓ is over the bar, it takes the tap, and the end is all in view again.
+    await open(`/b/${room}?t=${long}`);
     for (let i = 0; i < 24; i++)
       await seed.say(
         room,
-        `Linha ${i + 1} da lista de conferência do lançamento, com um pouco mais de texto.`,
+        `Linha ${i + 1} da lista ${tag}, com um pouco mais de texto para ocupar outra linha.`,
         i % 2 ? seed.bia : seed.caio,
-        thread,
+        long,
       );
     const chat = page.locator("[data-room-chat]");
-    await expect(chat).toContainText("Linha 24 da lista");
+    await expect(chat).toContainText(`Linha 24 da lista ${tag}`);
     const end = () =>
       chat.evaluate((node) =>
         Math.round(node.scrollHeight - node.scrollTop - node.clientHeight),
       );
+    // The new rows open for 360 ms.
+    await expect(page.locator("[data-chat-arrive]")).toHaveCount(0);
     await expect.poll(end).toBe(0);
-    assert.deepEqual(await under(page), [], "at the end");
+    await expect.poll(() => under(page)).toEqual([]);
     await chat.evaluate((node) => (node.scrollTop = 0));
     const latest = page.locator("[data-chat-latest]");
     await expect(latest).toBeVisible();
