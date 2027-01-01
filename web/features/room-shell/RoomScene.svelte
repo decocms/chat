@@ -366,10 +366,10 @@
     untrack(() => {
       if (!hub.isLive(call)) call.setPeers(peers, me);
       // The room's recorder is not a person: its page joins by itself, to record (joinsByItself).
-      if (me && joinsByItself(me, peers, get(call.state))) call.join(true);
+      if (me && joinsByItself(me, peers, call.state.peek())) call.join(true);
     });
   });
-  const inCall = $derived($callView.phase !== "idle");
+  const inCall = $derived(callView.current.phase !== "idle");
   // In the call, the stage is on show until a click elsewhere (a thread, a pane, a pin) closes it: the call goes on
   // (the voices keep playing) and the sidebar's call panel or the top bar's green phone open it again.
   let stageOpen = $state(false);
@@ -475,7 +475,9 @@
   // The call I am in, in this room or another one: the sidebar's panel shows it. In another room, opening it goes
   // back to the call's room, whose view opens the stage.
   const elsewhere = $derived(
-    $liveCall && $liveCall.room !== captured.roomId ? $liveCall : null,
+    liveCall.current && liveCall.current.room !== captured.roomId
+      ? liveCall.current
+      : null,
   );
   function openLiveCall(camera = false) {
     if (!elsewhere) {
@@ -490,7 +492,7 @@
   const callIdle = $derived(
     !!$view?.header.room.call &&
       !$view.header.room.call.some((peer) => !isRecorder(peer.email)) &&
-      $callView.phase === "idle",
+      callView.current.phase === "idle",
   );
   // The top bar's call button: the room has calls, and the stage is not on show (it has its own controls). In the
   // call with the stage closed, it opens the stage again.
