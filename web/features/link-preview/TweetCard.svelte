@@ -76,7 +76,6 @@
         {tweet.text}
       </p>{/if}
     {#if clip}<!-- X gives no caption file for the video. -->
-      <!-- svelte-ignore a11y_media_has_caption -->
       <video
         data-tweet-video={clip.kind}
         src={clip.url}

@@ -5242,37 +5242,42 @@ try {
         clip: { x: 0, y: 0, width: 390, height: 420 },
       });
       shots.push(`phone-threads-panel-top-${scheme}-390.png`);
-      // The phone home's search field and floating + (Gimenes, df22340d msg 5184): the same components (HomeSearch,
-      // the home's + shapes), not the computer's bar. The field filters this room's threads; × clears it; the + opens
-      // Nova thread with the room fixed.
+      // The list starts at the pills: its one search is the top bar's magnifier, which finds thread titles and
+      // messages, and closes to the same list. The home's floating + opens Nova thread with the room fixed.
       assert.equal(
-        await panel.locator("[data-home-search]").count(),
-        1,
-        "threads panel: not the home's search field",
-      );
-      assert.equal(
-        await panel.locator("[data-list-top-bar]").count(),
+        await panel
+          .locator(
+            "[data-home-search], [data-list-top-bar], [data-room-search-field]",
+          )
+          .count(),
         0,
-        "threads panel: the computer's top bar shows on a phone",
+        "threads panel: a search field shows in the list",
       );
-      const search = panel.locator("[data-home-search] input");
+      await page.locator("[data-phone-search]").click();
+      const search = page.locator(
+        "[data-room-bar] [data-room-search-field] input",
+      );
       await search.fill("Figma");
-      const hit = panel.locator("[data-inbox-hit-thread]", {
-        hasText: "Ícones do design system no Figma",
-      });
-      await hit.first().waitFor();
-      await page.waitForTimeout(300);
+      await page
+        .locator("[data-search-thread]", {
+          hasText: "Ícones do design system no Figma",
+        })
+        .first()
+        .waitFor();
+      await page.waitForTimeout(700);
       await page.screenshot({
         path: join(out, `phone-threads-panel-search-${scheme}-390.png`),
       });
       shots.push(`phone-threads-panel-search-${scheme}-390.png`);
-      await panel.locator("[data-home-search-clear]").click();
-      await panel.locator("[data-list-pill]").first().waitFor();
+      await page.locator("[data-search-clear]").click();
       assert.equal(
         await search.inputValue(),
         "",
         "threads panel: × kept the words",
       );
+      await page.locator("[data-phone-back]").click();
+      await panel.locator("[data-list-pill]").first().waitFor();
+      await page.waitForTimeout(500);
       const fab = page.locator("[data-room-fab] [data-room-new-thread-open]");
       const fabBox = (await fab.boundingBox())!;
       const barBox = (await bar.boundingBox())!;
@@ -8129,14 +8134,14 @@ async function searchScreens(
     .first()
     .waitFor();
   await phone.locator("[data-phone-search]").tap();
-  await phone.locator("[data-room-search] [data-room-search-field]").waitFor();
+  await phone.locator("[data-room-bar] [data-room-search-field]").waitFor();
   await shot(phone, "search-phone-390.png");
-  await phone.locator("[data-room-search] [data-search-people]").tap();
+  await phone.locator("[data-room-bar] [data-search-people]").tap();
   await phone.locator(`[data-search-person-option="${bruno}"]`).tap();
   await settled(phone, 4);
   await shot(phone, "search-phone-person-390.png");
   await phone
-    .locator("[data-room-search] [data-room-search-field] input")
+    .locator("[data-room-bar] [data-room-search-field] input")
     .fill("deploy");
   await settled(phone, 2);
   await shot(phone, "search-phone-text-person-390.png");
@@ -8235,12 +8240,10 @@ async function searchEmptyScreens(
       .locator("[data-chat-message]", { hasText: "deploy" })
       .first()
       .waitFor();
-    const scope = phone ? "[data-room-search] " : "";
+    const scope = phone ? "[data-room-bar] " : "";
     if (phone) {
       await page.locator("[data-phone-search]").tap();
-      await page
-        .locator("[data-room-search] [data-room-search-field]")
-        .waitFor();
+      await page.locator("[data-room-bar] [data-room-search-field]").waitFor();
     }
     const field = page.locator(`${scope}[data-room-search-field] input`);
     const line = page.locator(
@@ -9183,7 +9186,7 @@ async function webhookMessageScreens(
         await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
         await page.locator("[data-phone-search]").tap();
         await page
-          .locator("[data-room-search] [data-room-search-field] input")
+          .locator("[data-room-bar] [data-room-search-field] input")
           .fill("conciliado");
         const hit = page.locator("[data-search-hit]").first();
         await (
@@ -9826,7 +9829,7 @@ async function webhookIdentityScreens(
         await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
         await page.locator("[data-phone-search]").tap();
         await page
-          .locator("[data-room-search] [data-room-search-field] input")
+          .locator("[data-room-bar] [data-room-search-field] input")
           .fill("conciliado");
         const hit = page.locator("[data-search-hit]").first();
         await hit.waitFor();
@@ -16043,9 +16046,13 @@ async function phoneClsScreens(
       release();
       await page.waitForLoadState("networkidle");
       await page.waitForTimeout(2000);
-      // The pane shows: the phone's bar names it, with the room under it (RoomHeader's sheetPane).
+      // The pane shows: the phone's bar names it, with the room under it (RoomHeader's sheetPane), or is its search field.
       await page
-        .locator("[data-room-bar]:visible [data-phone-room]")
+        .locator(
+          pane === "search"
+            ? "[data-room-bar] [data-room-search-field]"
+            : "[data-room-bar]:visible [data-phone-room]",
+        )
         .first()
         .waitFor();
       if (scheme === "light") {

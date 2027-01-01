@@ -137,7 +137,7 @@
       {text("readFailed")}
     </p>{/if}
   {#if $view.data}
-    {#each ["key", "token"] as kind}
+    {#each ["key", "token"] as kind (kind)}
       {@const configured =
         kind === "key" ? $credentialView.connected : $credentialView.claude}
       <div class="space-y-2 rounded-surface border border-border p-3">

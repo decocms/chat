@@ -785,6 +785,8 @@ const EN: Readonly<Record<string, string>> = {
   "Ninguém com esse nome": "No one with that name",
   "Tirar {name} da busca": "Remove {name} from the search",
   "Buscar palavras": "Search words",
+  "Busque por threads e mensagens, ou escolha uma pessoa.":
+    "Search threads and messages, or pick a person.",
   "Busque por palavras ou escolha uma pessoa.":
     "Search for words or pick a person.",
   Link: "Link",
@@ -1224,6 +1226,19 @@ const EN: Readonly<Record<string, string>> = {
   DMs: "DMs",
   "Lista da barra lateral": "Sidebar list",
   "Abas do início": "Home tabs",
+  // The phone's bottom bar (web/features/phone-bar).
+  "Barra da sala": "Room bar",
+  "Abrir o mapa da sala": "Open the room map",
+  "Continuar o rascunho": "Continue the draft",
+  "Escrever mensagem": "Write a message",
+  "Rascunho: {text}": "Draft: {text}",
+  "Você está aqui": "You are here",
+  "Esta thread": "This thread",
+  "Seus agents": "Your agents",
+  "Ir para": "Go to",
+  "Chat da sala": "Room chat",
+  "Mensagem em {name}…": "Message in {name}…",
+  "Fechar a caixa de mensagem": "Close the message box",
   "Barra da thread": "Thread bar",
   Busca: "Search",
   Mais: "More",

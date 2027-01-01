@@ -12,6 +12,7 @@
   import Spinner from "../../lib/studio/Spinner.svelte";
   import type { RoomSearchResult } from "../../../shared/schemas";
   import {
+    matchesQuery,
     matchesSearch,
     mergeHits,
     NO_SEARCH,
@@ -20,7 +21,6 @@
     searchOf,
     type SearchFilter,
   } from "./roomSearch";
-  import RoomSearchField from "./RoomSearchField.svelte";
   import BotTag from "../hooks/BotTag.svelte";
   import { isBot } from "./model";
   import { botAvatarUrl } from "../../../shared/avatar";
@@ -28,7 +28,8 @@
   /**
    * The room's message search, in the pane beside the chat (like Discord's): by words, by a person, or both. It lists
    * the matches this room has loaded and the server's pages of the room's history, newest first, with "Mostrar mais"
-   * for the next page. A click jumps to the message. A phone draws the field at the top (the top bar has no space).
+   * for the next page. A click jumps to the message. On a phone it is the room's one search: the field is in the top bar
+   * (RoomHeader), and the threads whose title matches come first, as in the computer's sidebar (InboxSearchResults).
    */
   type Hit = {
     id: number;
@@ -49,10 +50,10 @@
   let {
     roomId,
     messages,
-    members,
     me,
-    placeholder,
     phone = false,
+    threads = [],
+    onopen,
     epicTitle,
     vb,
     agentsById,
@@ -61,11 +62,12 @@
   }: {
     roomId: string;
     messages: readonly Hit[];
-    members: readonly string[];
     me: string;
-    placeholder: string;
-    /** A phone: the pane draws the field, and says what to do while the search is empty. */
+    /** A phone: the pane says what to do while the search is empty, and what to do when the server's search failed. */
     phone?: boolean;
+    /** The room's threads, found by their title (a phone; a person has no titles). */
+    threads?: readonly { id: string; title: string; at: number }[];
+    onopen?: (thread: string) => void;
     epicTitle: (thread: string) => string | null;
     vb: {
       t: (text: string, vars?: Record<string, string | number>) => string;
@@ -89,6 +91,7 @@
     more = $state(false),
     loading = $state(false),
     paging = $state(false),
+    failed = $state<{ before?: number } | null>(null),
     timer: ReturnType<typeof setTimeout> | undefined,
     abort: AbortController | null = null;
   let pending:
@@ -99,6 +102,14 @@
     active ? messages.filter((m) => matchesSearch(m, filter)) : [],
   );
   const hits = $derived(mergeHits(local, remote, more));
+  const titles = $derived(
+    active && filter.text.trim() && !filter.person
+      ? threads
+          .filter((thread) => matchesQuery(thread.title, filter.text))
+          .sort((a, b) => b.at - a.at)
+      : [],
+  );
+  const found = $derived(titles.length + hits.length);
   const toHit = (m: RoomSearchResult["messages"][number]): Hit => ({
     id: m.id,
     thread: m.thread,
@@ -148,35 +159,52 @@
     remote = [];
     more = false;
     paging = false;
+    failed = null;
     if (!searchActive(next)) {
       loading = false;
       return;
     }
     loading = true;
-    timer = setTimeout(() => {
-      pending = {
-        ...next,
-        roomId: room,
-        me: account,
-        until: performance.now() + AUTH_REQUEST_TIMEOUT,
-      };
-      ask(next, undefined, (result) => {
-        pending = undefined;
-        loading = false;
-        searched = next;
-        if (!result) return;
-        remote = result.messages.map(toHit);
-        more = result.more;
-      });
-    }, 300);
+    timer = setTimeout(() => first(next, room, account), 300);
   });
+  function first(next: SearchFilter, room: string, account: string) {
+    loading = true;
+    failed = null;
+    pending = {
+      ...next,
+      roomId: room,
+      me: account,
+      until: performance.now() + AUTH_REQUEST_TIMEOUT,
+    };
+    ask(next, undefined, (result) => {
+      pending = undefined;
+      loading = false;
+      searched = next;
+      if (!result) {
+        failed = {};
+        return;
+      }
+      remote = result.messages.map(toHit);
+      more = result.more;
+    });
+  }
+  /** "Tentar de novo": the page that failed, the first or the next one. */
+  function retry() {
+    if (failed?.before) showMore();
+    else first({ text: filter.text.trim(), person: filter.person }, roomId, me);
+  }
   function showMore() {
     if (paging || !remote.length) return;
     const next = { text: filter.text.trim(), person: filter.person };
+    const before = Math.min(...remote.map((hit) => hit.id));
     paging = true;
-    ask(next, Math.min(...remote.map((hit) => hit.id)), (result) => {
+    failed = null;
+    ask(next, before, (result) => {
       paging = false;
-      if (!result) return;
+      if (!result) {
+        failed = { before };
+        return;
+      }
       remote = [...remote, ...result.messages.map(toHit)];
       more = result.more;
     });
@@ -204,7 +232,16 @@
   /** What a row shows: the text, or the names of the files of a message without text. */
   const line = (hit: Hit) =>
     hit.text || (hit.files ?? []).map((file) => file.name).join(", ");
+  /** A group's name, when the list has threads and messages. */
+  const GROUP =
+    "px-2.5 pt-2 pb-0.5 text-xs font-semibold text-muted-foreground";
 </script>
+
+{#snippet marked(
+  text: string,
+)}{#each parts(text, filter.text) as piece, at (at)}{#if piece.hit}<mark
+        class="rounded-sm bg-brand/30 px-px text-inherit">{piece.text}</mark
+      >{:else}{piece.text}{/if}{/each}{/snippet}
 
 <section
   data-room-search
@@ -212,33 +249,42 @@
   class="flex min-h-0 flex-1 flex-col font-sans text-sm text-foreground"
 >
   <!-- Desktop: the field is in the top bar; here only how many it found (like Discord's "N Results"). -->
-  {#if phone}<RoomSearchField
-      value={filter}
-      onchange={(next) => roomSearch.set({ room: roomId, ...next })}
-      {members}
-      {me}
-      {placeholder}
-      vb={{ t: vb.t, name: vb.name, avatarVersion: vb.avatarVersion }}
-      focus
-      class="mx-3 mt-3 h-10 px-3"
-    />{/if}
   {#if active}<p
       role="status"
       class="m-0 flex shrink-0 items-center gap-2 px-4 pt-3 pb-1 text-xs font-semibold text-muted-foreground"
     >
       {more
-        ? vb.t("{n}+ resultados", { n: hits.length })
-        : vb.t(hits.length === 1 ? "1 resultado" : "{n} resultados", {
-            n: hits.length,
+        ? vb.t("{n}+ resultados", { n: found })
+        : vb.t(found === 1 ? "1 resultado" : "{n} resultados", {
+            n: found,
           })}{#if loading}<Spinner size="xs" />{/if}
     </p>{:else if phone}<p
       class="m-0 px-4 py-10 text-center text-sm text-muted-foreground"
     >
-      {vb.t("Busque por palavras ou escolha uma pessoa.")}
+      {vb.t(
+        threads.length
+          ? "Busque por threads e mensagens, ou escolha uma pessoa."
+          : "Busque por palavras ou escolha uma pessoa.",
+      )}
     </p>{/if}
   <ol
     class="m-0 flex min-h-0 flex-1 list-none flex-col gap-1 overflow-y-auto p-2"
   >
+    {#if titles.length}<li class={GROUP}>{vb.t("Threads")}</li>
+      {#each titles as thread (thread.id)}<li>
+          <button
+            type="button"
+            data-search-thread={thread.id}
+            class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left font-sans text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+            onclick={() => onopen?.(thread.id)}
+            ><span class="min-w-0 flex-1 truncate font-medium"
+              >{@render marked(thread.title)}</span
+            ><span class="shrink-0 text-xs text-muted-foreground"
+              >{thread.at ? vb.ago(thread.at) : ""}</span
+            ></button
+          >
+        </li>{/each}
+      {#if hits.length}<li class={GROUP}>{vb.t("Mensagens")}</li>{/if}{/if}
     {#each hits as hit (hit.id)}<li>
         <button
           type="button"
@@ -310,15 +356,21 @@
                   >› {epicTitle(hit.thread)}</span
                 >{/if}</span
             ><span class="line-clamp-3 break-words leading-5"
-              >{#each parts(line(hit), filter.text) as piece}{#if piece.hit}<mark
-                    class="rounded-sm bg-brand/30 px-px text-inherit"
-                    >{piece.text}</mark
-                  >{:else}{piece.text}{/if}{/each}</span
+              >{@render marked(line(hit))}</span
             ></span
           ></button
         >
       </li>{/each}
-    {#if more && !loading}<li class="flex justify-center p-2">
+    {#if phone && failed}<li
+        data-search-error
+        class="flex flex-col items-center gap-2 px-4 py-4 text-center"
+      >
+        <span role="status" class="text-muted-foreground"
+          >{vb.t("Não deu para buscar.")}</span
+        ><Button variant="outline" class="h-11" onclick={retry}
+          >{vb.t("Tentar de novo")}</Button
+        >
+      </li>{:else if more && !loading}<li class="flex justify-center p-2">
         <Button
           variant="ghost"
           size="sm"
@@ -329,7 +381,7 @@
           >{#if paging}<Spinner size="xs" />{/if}{vb.t("Mostrar mais")}</Button
         >
       </li>{/if}
-    {#if active && !loading && !hits.length}<li
+    {#if active && !loading && !found && !(phone && failed)}<li
         class="px-4 py-10 text-center text-muted-foreground"
       >
         <span class="line-clamp-2 break-words"
