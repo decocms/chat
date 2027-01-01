@@ -776,6 +776,8 @@ export default [
       });
       await t.step("take it out", async () => {
         await t.press(see(t, "[data-pin-unpin]"));
+        // The menu was over a message, which has its own hover bar.
+        await t.page.mouse.move(2, 2);
         await pin.waitFor({ state: "hidden" });
       });
     },
@@ -817,7 +819,9 @@ export default [
         await see(t, "[data-room-archive]").waitFor();
       });
       await t.step("archive", async () => {
-        await t.press(see(t, "[data-room-archive] button >> nth=1"));
+        await t.press(
+          see(t, "[data-room-archive]").locator("button").last(),
+        );
         await t.page
           .locator("[data-room-archive]")
           .waitFor({ state: "hidden" });
