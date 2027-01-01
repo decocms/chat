@@ -11,7 +11,7 @@
 
   const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
   const ROWS = ["TagsInput"] as const;
-  let emails = $state(["ana@acme.com", "bruno@acme"]);
+  let emails = $state.raw(["ana@acme.com", "bruno@acme"]);
 </script>
 
 {#if story === "playground"}
