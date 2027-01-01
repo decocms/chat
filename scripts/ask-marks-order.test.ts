@@ -2,8 +2,8 @@
 // the slider and "Enviar tudo" read it in the same press. The same steps passed when the marks were a Svelte store.
 //   bun test scripts/ask-marks-order.test.ts
 import { afterEach, expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { Message, Room } from "../shared/room";
+import type { Reading } from "../web/lib/cell.svelte";
 import { AskAnswers } from "../web/features/composer/ask/answers.svelte";
 import {
   askMarkKey,
@@ -11,7 +11,7 @@ import {
   createAskMarks,
 } from "../web/features/composer/askMarks";
 
-const now = get;
+const now = <T>(state: Reading<T>) => state.peek();
 const me = "ana@example.test",
   room = { id: "room", me } as unknown as Room;
 const question = (id: number, multi = false) =>
