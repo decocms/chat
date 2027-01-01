@@ -8,6 +8,7 @@ import { libraryScenarios, type Stories } from "./library";
 import notices from "./notices";
 import others from "./others";
 import places from "./places";
+import flaws from "./flaws";
 import tasks from "./tasks";
 
 export const allScenarios = (stories: Stories) => [
@@ -20,6 +21,7 @@ export const allScenarios = (stories: Stories) => [
   ...connections,
   ...others,
   ...notices,
+  ...flaws,
   ...tasks,
   ...libraryScenarios(stories),
 ];
