@@ -70,7 +70,7 @@ const TRANSIENT = new Set<RoomEvent["t"]>([
   "threadActivity",
 ]);
 /** How long a thread that the kept room does not have shows as opening before the page says that it could not open. */
-export const STALLED_MS = 10_000;
+const STALLED_MS = 10_000;
 /** The room here does not have this thread. Only a state read after you asked for it says that the thread is gone: a
  *  saved room takes new messages while it is closed, not new threads (ws-me-dataflow `prefetch`). */
 export const lacksThread = (room: Room, thread: string) =>
@@ -189,6 +189,12 @@ export function createRootRoomSession(options: {
     !!read().room?.epics.some((epic) => epic.id === id && !drawn.has(epic));
   const pendingEpics = createOverlay<Epic>({
     confirmed: (epic) => serverHas(epic.id),
+    changed: () => {
+      const room = read().room,
+        next = draw(room);
+      if (next !== room)
+        state.update((current) => ({ ...current, room: next }));
+    },
   });
   /** The creates not answered yet, by epic id: a command about that thread waits for its create. */
   const creating = new Map<string, Promise<unknown>>();
@@ -200,18 +206,13 @@ export function createRootRoomSession(options: {
     const base = canonical(room);
     const extra = base
       ? pendingEpics
-          .values()
+          .peek()
           .filter((epic) => !base.epics.some((have) => have.id === epic.id))
       : [];
     return base && extra.length
       ? { ...base, epics: [...base.epics, ...extra] }
       : base;
   }
-  pendingEpics.subscribe(() => {
-    const room = read().room,
-      next = draw(room);
-    if (next !== room) state.update((current) => ({ ...current, room: next }));
-  });
   const owns = (ticket: number, connection: RootConnection) =>
     active && ticket === generation && read().connection === connection;
   // The typers with their times, for the room of `ticket`. The snapshot gets only who types where (TypersShown), so a
@@ -245,7 +246,7 @@ export function createRootRoomSession(options: {
     generation++;
     state.set(blank(generation));
     // After the blank state: nothing is drawn over a room that is gone.
-    if (pendingEpics.values().length) pendingEpics.clear();
+    if (pendingEpics.peek().length) pendingEpics.clear();
     connection?.dispose();
   }
   function terminal(
@@ -820,4 +821,3 @@ export function createRootRoomSession(options: {
     },
   };
 }
-export type RootRoomSession = ReturnType<typeof createRootRoomSession>;

@@ -22,7 +22,7 @@
   /**
    * The phone's one bar in a room (docs/design.md, "The phone's bottom bar"): Back, where you are (a tap opens the map),
    * and the pencil. It takes the place of the room's top bar and of its foot bar, for the people who have the flag
-   * (src/flags.ts `phoneBarOn`). It is a row of the room's layout, under the composer's: the composer opens in its place.
+   * (src/flags.ts `phoneBarOn`). It floats over the conversation (look.ts): the composer opens in its place.
    */
   let {
     presentation,
@@ -73,8 +73,7 @@
   > = $props();
   const services = untrack(() => presentation.services),
     geometry = untrack(() => layout.state),
-    layer = untrack(() => layout.layer),
-    edits = untrack(() => header.owner.edits);
+    layer = untrack(() => layout.layer);
   const en = $derived(services.language === "en");
   const t = (text: string, vars?: Record<string, string | number>) =>
     services.t(text, vars);
@@ -94,16 +93,13 @@
   );
   const epic = $derived(room.epics.find((item) => item.id === header.thread));
   const roomTitle = $derived(solo ? CHANNEL_NAME : (room.book.title ?? ""));
-  const threadName = $derived.by(() => {
-    void $edits;
-    return (
-      (!conversation &&
-        (epic
-          ? localTimes(header.owner.drawn(epic).title)
-          : threadTitle(room, header.thread))) ||
-      null
-    );
-  });
+  const threadName = $derived(
+    (!conversation &&
+      (epic
+        ? localTimes(header.owner.drawn(epic).title)
+        : threadTitle(room, header.thread))) ||
+      null,
+  );
   const place = $derived(threadName ?? roomTitle);
   const title = $derived(
     here === "chat"
@@ -178,10 +174,13 @@
 
   // Back in the composer's place, under the same finger: its second tap is not a press.
   let quietUntil = 0,
-    wasComposing = untrack(() => composing);
+    wasComposing = untrack(() => composing),
+    returns = $state.raw(false);
   $effect(() => {
-    if (wasComposing && !composing)
+    if (wasComposing && !composing) {
       quietUntil = performance.now() + BAR_GUARD_MS;
+      returns = true;
+    }
     wasComposing = composing;
   });
   // Closed with the keyboard, the composer and the search leave the focus on what opens them again.
@@ -278,6 +277,7 @@
       }
     : null}
   onwrite={pencil}
+  {returns}
 />
 <PhoneRoomMap
   {presentation}

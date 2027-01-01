@@ -18,9 +18,9 @@
 
   let { story }: { story: string } = $props();
 
-  let showTools = $state(true);
-  let showResources = $state(false);
-  let sortBy = $state("name");
+  let showTools = $state.raw(true);
+  let showResources = $state.raw(false);
+  let sortBy = $state.raw("name");
 </script>
 
 {#if story === "default"}

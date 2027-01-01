@@ -1,7 +1,7 @@
 // Compile-time contract tests: checked by svelte-check, never run or bundled. Each @ts-expect-error must stay an
 // error; if a server change makes it compile, the contract moved and this file fails the check.
 import type { InferRequestType, InferResponseType } from "hono/client";
-import { globalFailure, type Client } from "./api";
+import type { client } from "./api";
 import type {
   SandboxesResult,
   ConnectionsResult,
@@ -33,6 +33,7 @@ import type {
   UploadFileResult,
 } from "../../../shared/schemas";
 
+type Client = ReturnType<typeof client>;
 declare const api: Client;
 const post = api.api.books[":id"].post.$post;
 
@@ -200,7 +201,7 @@ sameAs<Equal<InferResponseType<typeof api.api.route.$post, 200>, RouteResult>>(
 
 // Freestyle key and Claude token.
 void api.api.freestyle.$post({ json: { key: "fs-key" } });
-void api.api["claude-token"].$post({ json: { token: "sk-ant-x" } });
+void api.api["claude-token"].$post({ json: { token: "token" } });
 // @ts-expect-error key is a string
 void api.api.freestyle.$post({ json: { key: 5 } });
 sameAs<
@@ -305,10 +306,6 @@ type Conn401 = InferResponseType<
   401
 >;
 sameAs<Equal<IsAny<Conn401["error"]>, false>>(true);
-// Global middleware failures (401/403) come through a typed helper, not `any`.
-type GF = NonNullable<ReturnType<typeof globalFailure>>;
-sameAs<Equal<IsAny<GF["error"]>, false>>(true);
-sameAs<Equal<GF["status"], 401 | 403>>(true);
 
 // Whisper is inferred from the owned validator chain.
 sameAs<

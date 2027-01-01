@@ -2,7 +2,7 @@ import { get, writable, type Readable } from "svelte/store";
 import type { AppNavigationSession } from "./controller";
 import type { ClientClock } from "../../lib/client/clock";
 import { createDeferredModule } from "../deferred-view/module";
-export type NavigationDialogKind =
+type NavigationDialogKind =
   "search" | "create" | "archive" | "leave" | "delete" | "rename" | "icon";
 export type NavigationDialogIntent = Readonly<{
   kind: NavigationDialogKind;
@@ -13,7 +13,7 @@ export type NavigationDialogIntent = Readonly<{
   scopeRoomId: string | null;
   trigger: HTMLElement | null;
 }>;
-export type NavigationDialogBindings = Readonly<
+type NavigationDialogBindings = Readonly<
   Record<NavigationDialogKind, NavigationDialogIntent | null>
 >;
 export type NavigationDialogOwners = {
@@ -57,7 +57,7 @@ export function createNavigationPresentation<T>(
   const bindings = writable(values),
     state = writable<NavigationDialogIntent | null>(null);
   const module = createDeferredModule(load, { current: () => active, clock });
-  const identity = () => get(controller.personal.state);
+  const identity = () => controller.personal.state.peek();
   const owns = (intent: NavigationDialogIntent) => {
     const person = identity();
     return (
@@ -141,7 +141,7 @@ export function createNavigationPresentation<T>(
     if (active && Object.values(values).some(Boolean)) void module.ensure();
   };
   const stops = [
-    controller.personal.state.subscribe(sync),
+    controller.personal.identified.on(sync),
     controller.search.state.subscribe(sync),
     controller.creator.state.subscribe(sync),
     controller.state.subscribe(sync),
@@ -150,6 +150,8 @@ export function createNavigationPresentation<T>(
     state,
     bindings,
     module,
+    /** The dialogs' code is not here yet: the loading dialog is the one on screen. */
+    loading: () => get(module.state).phase !== "ready",
     owns,
     close(intent: NavigationDialogIntent) {
       if (!owns(intent)) return;

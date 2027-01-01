@@ -1,19 +1,16 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import type { Epic } from "../../../shared/room";
   import { epicStatus, epicStatusLook, threadDoneKeys } from "./model";
   import EpicStatusChoices from "./EpicStatusChoices.svelte";
+  import EpicStatusPill from "./thread/EpicStatusPill.svelte";
   import type { RoomMutations } from "./session";
   import { studioType } from "../../lib/components/type";
   import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuLabel from "../../lib/studio/DropdownMenuLabel.svelte";
-  import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
-  import { buttonVariants } from "../../lib/studio/button";
   import { cn } from "../../lib/studio/cn";
   /**
    * The epic's status: a pill that opens the list of statuses (A fazer …
@@ -37,55 +34,33 @@
     /** "Feito" was picked here (beside the Home's list it moves the list on at once). */
     ondone?: () => void;
   } = $props();
-  const edits = untrack(() => owner.edits);
-  const drawn = $derived.by(() => {
-    void $edits;
-    return owner.drawn(epic);
-  });
-  const current = $derived(epicStatus(drawn));
-  const look = $derived(epicStatusLook(current));
-  // RoomBarTitle resolves the top bar's query before its own size container.
-  const statusDetail = "[display:var(--epic-status-detail,inline)]";
+  const current = $derived(epicStatus(owner.drawn(epic)));
   // The tooltip names ⌘⇧E (RoomHeader): it marks the thread done, or opens it again.
   const keys = threadDoneKeys();
-  const hint = $derived(
+  const hint = () =>
     t(
       current === "done"
         ? "Reabrir thread ({keys})"
         : "Marcar como feita ({keys})",
       { keys },
-    ),
-  );
+    );
 </script>
 
-{#snippet pill()}<DropdownMenu>
+<!-- Right after the epic's title (Gimenes #3975). -->
+<span data-epic-bar-actions class="flex shrink-0 items-center gap-1">
+  <DropdownMenu>
     <Tooltip>
       <TooltipTrigger>
-        {#snippet child({ props })}<DropdownMenuTrigger
+        {#snippet child({ props })}<EpicStatusPill
             {...props}
-            data-epic-status={current}
-            aria-label={`${t("Status")}: ${t(look.label)}`}
-            aria-keyshortcuts={keys.includes("⌘")
-              ? "Meta+Shift+E"
-              : "Control+Shift+E"}
-            class={cn(
-              buttonVariants({ variant: "ghost", size: "default" }),
-              "rounded-full text-xs font-semibold",
-              "text-(--epic-status-ink) hover:bg-foreground/8 hover:text-(--epic-status-ink) data-[state=open]:bg-foreground/8",
-              "w-[var(--epic-status-width,auto)] px-[var(--epic-status-padding,calc(var(--spacing)*2.5))]!",
-              look.ink,
-            )}
-            ><Icon icon={look.icon} class="size-3.5" /><span
-              class={statusDetail}>{t(look.label)}</span
-            ><Icon
-              icon="chevron-down"
-              class={["size-3.5 opacity-70", statusDetail].join(" ")}
-            /></DropdownMenuTrigger
-          >{/snippet}
+            status={current}
+            {keys}
+            {t}
+          />{/snippet}
       </TooltipTrigger>
       <TooltipContent data-epic-status-hint>
-        <span class="block">{t(look.label)}</span>
-        <span class="block opacity-75">{hint}</span>
+        <span class="block">{t(epicStatusLook(current).label)}</span>
+        <span class="block opacity-75">{hint()}</span>
       </TooltipContent>
     </Tooltip>
     <DropdownMenuContent align="end" class={cn(studioType, "w-52")}>
@@ -94,9 +69,5 @@
       >
       <EpicStatusChoices {epic} {owner} {t} {ondone} />
     </DropdownMenuContent>
-  </DropdownMenu>{/snippet}
-
-<!-- Right after the epic's title (Gimenes #3975). -->
-<span data-epic-bar-actions class="flex shrink-0 items-center gap-1">
-  {@render pill()}
+  </DropdownMenu>
 </span>

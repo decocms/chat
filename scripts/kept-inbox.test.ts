@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { get, writable } from "svelte/store";
 import { decodeCursor, encodeCursor } from "../shared/inboxCursor";
 import type { InboxThread } from "../shared/schemas";
+import { fakePersonal } from "./fake-personal";
 import { createApplicationInbox } from "../web/features/application/inbox";
 
 const ME = "ana@example.com";
@@ -18,41 +19,37 @@ function inbox(total: number) {
   const reads: { limit: number; cursor?: string | null }[] = [],
     timers: { run: () => void; ms: number }[] = [];
   const me = { email: ME, waits: [] };
+  const account = fakePersonal(me, {
+    api: {
+      inboxThreads: async (
+        _signal: AbortSignal,
+        page: { limit: number; cursor?: string | null },
+      ) => {
+        reads.push(page);
+        const place = decodeCursor(page.cursor);
+        const rest = rows.filter((row) => !place || row.ts < place.ts);
+        const threads = rest.slice(0, page.limit),
+          last = threads.at(-1)!;
+        return {
+          threads,
+          next:
+            rest.length > page.limit
+              ? encodeCursor({
+                  ts: last.ts,
+                  book: last.book_id,
+                  thread: last.thread,
+                })
+              : null,
+        };
+      },
+    },
+  });
   const owner = createApplicationInbox(
     {
       active: () => true,
       state: writable({ route: { kind: "home" }, navigationGeneration: 1 }),
       stateModule: { setThreads() {} },
-      personal: {
-        state: writable({ me, identityRevision: 1 }),
-        server: writable(me),
-        followingProjected: writable(null),
-        peek: () => me,
-        invalidate() {},
-        api: {
-          inboxThreads: async (
-            _signal: AbortSignal,
-            page: { limit: number; cursor?: string | null },
-          ) => {
-            reads.push(page);
-            const place = decodeCursor(page.cursor);
-            const rest = rows.filter((row) => !place || row.ts < place.ts);
-            const threads = rest.slice(0, page.limit),
-              last = threads.at(-1)!;
-            return {
-              threads,
-              next:
-                rest.length > page.limit
-                  ? encodeCursor({
-                      ts: last.ts,
-                      book: last.book_id,
-                      thread: last.thread,
-                    })
-                  : null,
-            };
-          },
-        },
-      },
+      personal: account.personal,
       actions: { sessionLost() {} },
       rootRoom: { state: writable(null) },
       roomScope: () => null,
@@ -101,6 +98,18 @@ describe("the kept Inbox list", () => {
     expect(new Set(list.shown()).size).toBe(list.shown().length);
     // The next page follows the last row.
     expect(get(list.owner.state).next).toBe(after(120, 91));
+  });
+  test("once read, it stays read while it reads again", async () => {
+    const list = inbox(0);
+    const read = () => get(list.owner.state).read;
+    list.owner.open();
+    expect(read()).toBe(false);
+    await list.settle();
+    expect(read()).toBe(true);
+    const again = list.owner.refresh(list.binding());
+    expect(get(list.owner.state).phase).toBe("loading");
+    expect(read()).toBe(true);
+    await again;
   });
   test("a very long list reads at most four pages", async () => {
     const list = inbox(400);
