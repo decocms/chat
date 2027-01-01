@@ -1,3 +1,11 @@
+<script lang="ts" module>
+  import { PILL_OVER } from "../phone-bar/look";
+  /** Where a result shows with no composer on screen: over the phone's tabs, or over its bottom bar in a room. */
+  const FOOT_OVER_TABS =
+    "fixed bottom-22 z-60 max-md:bottom-[calc(4.375rem+env(safe-area-inset-bottom))]";
+  const FOOT_OVER_PILL = `fixed bottom-22 z-60 ${PILL_OVER}`;
+</script>
+
 <script lang="ts">
   import { prefersReducedMotion } from "svelte/motion";
   import { railNames } from "../app-navigation/railNames";
@@ -140,6 +148,7 @@
     personal = untrack(() => services.personal.state),
     facts = untrack(() => services.personal.facts),
     room = untrack(() => services.rootRoom.state),
+    phoneBar = untrack(() => services.phoneBar),
     appInstalled = untrack(() => services.navigation.appInstalled);
   // The call I am in is the app's (callHub): off a room (Home, the archive, the settings), the DM list's foot shows
   // its panel; opening it goes back to the call's room, whose view opens the stage.
@@ -1397,10 +1406,13 @@
         </div>{/if}
     </div>
   {/if}
-  {#snippet threadsPicture()}{#if $pagePreview?.list}<ThreadsPreview
+  {#snippet threadsPicture(
+    underBar: boolean,
+  )}{#if $pagePreview?.list}<ThreadsPreview
         room={$pagePreview.list}
         {services}
         {drafts}
+        {underBar}
       />{/if}{/snippet}
   <!-- A phone: the picture of the thread that slides in, over the page that it leaves. The thread
     itself is built under it and takes its place (services `pagePreview`). -->
@@ -1479,6 +1491,8 @@
   <ComposerSlot
     t={services.t}
     place="foot"
-    class="fixed bottom-22 z-60 max-md:bottom-[calc(4.375rem+env(safe-area-inset-bottom))]"
+    class={$phoneBar && $application.route.kind === "room"
+      ? FOOT_OVER_PILL
+      : FOOT_OVER_TABS}
   />
 </div>
