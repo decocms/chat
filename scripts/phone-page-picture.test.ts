@@ -138,14 +138,18 @@ test("a slide that the browser refuses still brings the page", async () => {
 });
 
 test("the picture is one to look at: nothing in it takes text, and the messages are inert", async () => {
-  const read = (name: string) =>
-    Bun.file(`web/features/room-shell/${name}.svelte`).text();
-  const [skeleton, thread] = await Promise.all([
-    read("RoomSkeleton"),
-    read("KeptThread"),
-  ]);
-  expect(skeleton).not.toMatch(/<(input|textarea)|contenteditable|<Composer/);
-  expect(thread).toMatch(/use:land\s+inert/);
+  const folder = "web/features/room-shell",
+    read = (name: string) => Bun.file(`${folder}/${name}`).text();
+  const thread = await read("KeptThread.svelte");
+  const parts = [...new Bun.Glob("skeleton/*.svelte").scanSync(folder)];
+  expect(parts.length).toBeGreaterThan(5);
+  for (const part of ["RoomSkeleton.svelte", ...parts])
+    expect(await read(part)).not.toMatch(
+      /<(input|textarea)|contenteditable|<Composer/,
+    );
+  expect(thread).toMatch(/use:place\.land\s+inert/);
   // The chat gets actions that do nothing: no command leaves from here.
-  expect(thread).not.toMatch(/services\.(actions|rootRoom)/);
+  expect(thread + (await read("preview/bridge.ts"))).not.toMatch(
+    /services\.(actions|rootRoom)/,
+  );
 });
