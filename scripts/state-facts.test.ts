@@ -535,7 +535,12 @@ describe("read points", () => {
     const state = createState({ clock });
     state.opened(A);
     expect(state.openedReadPoint(A)).toBeUndefined();
+    expect(state.accountKnown()).toBe(false);
+    state.setMe(fixture, true); // the saved copy: its read points can be old
+    expect(state.openedReadPoint(A)).toBeUndefined();
+    expect(state.accountKnown()).toBe(false);
     state.setMe(fixture);
+    expect(state.accountKnown()).toBe(true);
     void state.act(intents.read(A, "main", 20));
     expect(state.openedReadPoint(A)).toBe(10);
   });

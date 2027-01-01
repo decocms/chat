@@ -4,7 +4,7 @@
 import type { IconName } from "../../lib/studio/icons";
 import { EMOJI } from "../../../shared/emoji";
 
-export type EmojiCategory =
+type EmojiCategory =
   | "smileys"
   | "people"
   | "nature"
@@ -48,14 +48,14 @@ export type EmojiItem = {
   words: readonly string[];
   tags: readonly string[];
 };
-export type EmojiGroup = { key: EmojiCategory; items: EmojiItem[] };
+type EmojiGroup = { key: EmojiCategory; items: EmojiItem[] };
 export type EmojiCatalog = {
   groups: EmojiGroup[];
   all: EmojiItem[];
   byEmoji: ReadonlyMap<string, EmojiItem>;
 };
 /** emojiData.json: [emoji, Portuguese name, English name, search words, Slack shortcodes, version?]. */
-export type EmojiData = {
+type EmojiData = {
   source: string;
   groups: {
     key: string;
@@ -67,7 +67,7 @@ export type EmojiData = {
 };
 
 /** Lower case, no accents: "Coração" and "coracao" are the same word. */
-export const foldText = (text: string) =>
+const foldText = (text: string) =>
   text
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
@@ -113,7 +113,7 @@ function item(
   };
 }
 
-export function buildCatalog(
+function buildCatalog(
   data: EmojiData,
   supported: (emoji: string) => boolean = () => true,
 ): EmojiCatalog {
@@ -189,7 +189,7 @@ export function emojiRows<T>(items: readonly T[], size: number) {
 
 /** Can this system draw the emoji as one color picture? Off for a newer emoji than its font (an empty box, or two
  *  pictures for a joined one). Without a canvas (tests), every emoji passes. */
-export function emojiSupport(doc: Document | undefined = globalThis.document) {
+function emojiSupport(doc: Document | undefined = globalThis.document) {
   const width = 20,
     height = 25;
   let context: CanvasRenderingContext2D | null = null;
@@ -251,9 +251,4 @@ export function loadEmojiCatalog(
     },
   );
   return pending;
-}
-/** Tests: forget the loaded list. */
-export function resetEmojiCatalog() {
-  loaded = null;
-  pending = null;
 }
