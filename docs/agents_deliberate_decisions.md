@@ -10814,6 +10814,8 @@ an image somewhere else.
   - `overThreads` in the room layout remembers that the search opened over the list. Other panes opened from the list still close to the chat, as before.
 - Other options: The search only in the threads list (the magnifier would then do two things). A new results screen (a second copy of the pane).
 - Risk: low to medium. The list's search was visible without a tap; now it is one tap away.
+- Undo: Revert the pull request.
+- Status: open
 
 ### 2026-12-31 · fix/svelte-doctor-pilot · A state cell for sessions, and `cn` in its own file
 
@@ -10842,6 +10844,8 @@ an image somewhere else.
   - Nine `svelte-ignore` comments changed. The parts that the Svelte compiler does not need are gone. The reasons are now in parentheses.
 - Other options: `SvelteMap` and `SvelteSet` at each finding (an effect that reads and writes one runs again, and can loop). The position as the key in every list (it hides the identity of a row). The `typescript-eslint` package (only its parser is necessary). A cache of ESLint in CI (it needs a change of the workflow).
 - Risk: low. A keyed row moves with its data, where before its element stayed and its content changed.
+- Undo: Revert the pull request.
+- Status: open
 
 ### 2026-12-31 · refactor/svelte-doctor-lot0 · A logger, and runes in the unit tests
 
