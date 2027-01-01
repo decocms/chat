@@ -141,11 +141,11 @@ export default [
       const handle = see(t, "#onboarding-handle");
       // A saved name makes the page behind read its lists again, with a line that moves them while it reads.
       const settled = async () => {
-        await t.page.waitForTimeout(1000);
-        await t.page
-          .getByText(/^(Atualizando…|Updating…|Refreshing…)$/)
-          .first()
-          .waitFor({ state: "hidden", timeout: 25_000 });
+        const reading = t.page.getByText(/^(Atualizando…|Updating…)$/);
+        for (let quiet = 0, left = 80; quiet < 12 && left; left--) {
+          await t.page.waitForTimeout(250);
+          quiet = (await reading.count()) ? 0 : quiet + 1;
+        }
       };
       await t.step("a name", () => see(t, "#onboarding-name").fill("Eva Melo"));
       await t.step("a handle with a space", () => handle.fill("eva melo!"));

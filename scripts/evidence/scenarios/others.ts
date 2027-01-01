@@ -160,8 +160,10 @@ export default [
       await t.step("remind them", async () => {
         await t.press(see(t, "[data-broadcast-panel] [data-broadcast-nudge]"));
         await see(t, "[data-broadcast-nudge-next]").waitFor();
-        // The alarm writes the reminders.
+        // The alarm writes the reminders, and then the conversation is newer than its thread again.
         await t.page.waitForTimeout(3000);
+        await t.as("ana").say(his.book_id!, "Me chama se precisar.");
+        await t.page.waitForTimeout(1500);
       });
       await t.step("close the list", () => t.page.keyboard.press("Escape"));
       await t.step("end the broadcast", async () => {

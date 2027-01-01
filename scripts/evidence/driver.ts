@@ -272,9 +272,16 @@ async function accessibleTree(
 }
 
 /** Runs in the page before any of its code. */
-export function preparePage({ at, seed }: { at: number; seed: number }) {
-  const RealDate = Date,
-    offset = at - RealDate.now();
+export function preparePage({
+  offset,
+  seed,
+}: {
+  /** From the real time to the run's. One number for all the pages of a scenario, as in the Worker: a page that
+   *  counted from its own start would be behind what the server wrote before it. */
+  offset: number;
+  seed: number;
+}) {
+  const RealDate = Date;
   class EvidenceDate extends RealDate {
     constructor(...args: [] | [number]) {
       if (args.length === 0) super(RealDate.now() + offset);
@@ -495,6 +502,7 @@ export async function record(options: {
       await context.addCookies([
         sessionCookie(PEOPLE[scenario.who ?? "ana"], at - 60_000),
       ]);
+    const offset = at - Date.now();
     if (server) await server.clock(at);
     else
       await context.route(`${ORIGIN}/**`, async (route) => {
@@ -512,7 +520,7 @@ export async function record(options: {
           });
         else await route.fulfill({ status: 404, body: "" });
       });
-    await context.addInitScript(preparePage, { at, seed: 7 });
+    await context.addInitScript(preparePage, { offset, seed: 7 });
     const page = await context.newPage();
     const waiting = new Set<Request>();
     let lastRequest = 0,
