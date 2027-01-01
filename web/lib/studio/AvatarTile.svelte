@@ -80,8 +80,8 @@
     {#key picture.attempt}
       <AvatarImage src={url} loading="lazy" alt="Avatar" class="object-cover" />
     {/key}
-    <AvatarTileFallback {url} known={picture.known} {fallback} tile={tile()} />
+    <AvatarTileFallback {url} here={picture.here} {fallback} tile={tile()} />
   {:else}
-    <AvatarTileFallback {url} known={false} {fallback} tile={tile()} />
+    <AvatarTileFallback {url} here={false} {fallback} tile={tile()} />
   {/if}
 </AvatarRoot>

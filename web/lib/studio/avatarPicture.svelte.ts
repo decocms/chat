@@ -13,11 +13,12 @@ export function createTilePicture(
   });
   const firstStatus = $derived(avatarFirstStatus(url(), known));
   let failed = false,
+    loaded = $state.raw(false),
     attempt = $state.raw(0);
-  // Another picture: nothing failed yet.
+  // Another picture: nothing failed and nothing loaded yet.
   $effect(() => {
     void url();
-    failed = false;
+    failed = loaded = false;
   });
   $effect(() =>
     online(() => {
@@ -27,8 +28,9 @@ export function createTilePicture(
     }),
   );
   return {
-    get known() {
-      return known;
+    /** Nothing to wait for: the fallback does not draw. */
+    get here() {
+      return known || loaded;
     },
     get firstStatus() {
       return firstStatus;
@@ -39,7 +41,8 @@ export function createTilePicture(
     },
     note(status: "loading" | "loaded" | "error") {
       const now = url();
-      if (status === "loaded" && now) markAvatarShown(now);
+      loaded = status === "loaded";
+      if (loaded && now) markAvatarShown(now);
       if (status === "error") failed = true;
     },
   };
