@@ -131,6 +131,15 @@ export default [
         await escape(t);
         await escape(t);
       });
+      // A folder with one room left dissolves: make it again to undo it.
+      await t.step("make the folder again", async () => {
+        await carry(t, tile(t, t.world.shop), tile(t, t.world.site), () =>
+          see(t, "[data-rail-drop-hint]").waitFor(),
+        );
+        await see(t, "[data-folder-name-field] input").waitFor();
+        await t.page.keyboard.press("Enter");
+        await settle(t);
+      });
       await t.step("undo the folder", async () => {
         await folder().click({ button: "right" });
         await see(t, "[data-folder-menu-delete]").click();
