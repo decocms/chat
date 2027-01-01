@@ -23,7 +23,7 @@
   } = $derived(props.controller);
   const { renameId, renameDraft, renameBusy } = $derived($nav);
   const room = $derived(
-    $personal.me?.books.find((room) => room.id === renameId),
+    personal.current.me?.books.find((room) => room.id === renameId),
   );
   const key = () => `rename:${renameId}`;
   const busy = () => renameBusy || !!$mutations.pending[key()];

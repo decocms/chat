@@ -37,7 +37,9 @@
   const {
     personal: { state: personal },
   } = $derived(controller);
-  const room = $derived($personal.me?.books.find((room) => room.id === roomId));
+  const room = $derived(
+    personal.current.me?.books.find((room) => room.id === roomId),
+  );
   const on = $derived(!!room && isFavorite(room));
   const label = () =>
     createApplicationCopy(lang)(on ? "Tirar dos favoritos" : "Favoritar sala");

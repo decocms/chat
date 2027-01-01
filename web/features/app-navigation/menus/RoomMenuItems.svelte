@@ -57,7 +57,7 @@
 
 <!-- One read item, never a disabled one (Pamela, deco.chat thread 04b8d09e msg 6266): read, it marks the
      room's own conversation unread for you until you open it. -->
-{#if roomUnread($facts, props.room.id)}<DropdownMenuItem
+{#if roomUnread(facts.current, props.room.id)}<DropdownMenuItem
     class={ITEM}
     data-room-menu-read="read"
     onSelect={markRead}
@@ -78,7 +78,7 @@
   <MoveToFolder
     controller={props.controller}
     id={props.room.id}
-    me={$personal.me}
+    me={personal.current.me}
     lang={props.lang}
     moving={moving()}
     side={phone.current ? "bottom" : "right"}
@@ -123,6 +123,6 @@
 <RoomMenuLeave
   controller={props.controller}
   room={props.room}
-  me={$personal.me}
+  me={personal.current.me}
   lang={props.lang}
 />

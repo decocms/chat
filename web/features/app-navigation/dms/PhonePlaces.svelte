@@ -16,7 +16,7 @@
     personal: { facts },
     state: nav,
   } = $derived(controller);
-  const waiting = $derived(badge($facts, "threads"));
+  const waiting = $derived(badge(facts.current, "threads"));
   const selected = $derived(phonePlace($nav));
 </script>
 

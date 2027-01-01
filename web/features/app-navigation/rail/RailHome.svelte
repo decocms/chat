@@ -30,8 +30,10 @@
     state: nav,
   } = $derived(controller);
   const current = () =>
-    inInbox || atHome($personal.me, $nav.roomId, !!callbacks.smartInbox);
-  const working = $derived(agentsWorking($personal.me, $personal.now));
+    inInbox || atHome(personal.current.me, $nav.roomId, !!callbacks.smartInbox);
+  const working = $derived(
+    agentsWorking(personal.current.me, personal.current.now),
+  );
   const name = () =>
     callbacks.smartInbox ? "Inbox" : homeText(lang, "startTitle");
   const home = () => callbacks.home();
@@ -46,7 +48,7 @@
 </script>
 
 {#snippet inboxCount()}<StateBadge
-    input={{ count: badge($facts, "threads") }}
+    input={{ count: badge(facts.current, "threads") }}
     {lang}
     size="tray"
     class={cn("pointer-events-none", RAIL_COUNT_AT)}

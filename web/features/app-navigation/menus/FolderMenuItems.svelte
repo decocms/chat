@@ -30,7 +30,7 @@
     openFolders,
   } = $derived(controller);
   const t = $derived(createApplicationCopy(lang));
-  const news = () => rooms.some((room) => roomUnread($facts, room.id));
+  const news = () => rooms.some((room) => roomUnread(facts.current, room.id));
   const rename = () => controller.renameFolder(folder.id);
   const markRead = () => controller.markFolderRead(folder.id);
   const closeAll = () => controller.closeFolders();
@@ -55,7 +55,7 @@
 />
 <DropdownMenuItem
   class={ITEM}
-  disabled={$openFolders.size === 0}
+  disabled={openFolders.current.size === 0}
   data-folder-menu-close-all
   onSelect={closeAll}
   ><Icon icon="minimize-01" />{t("Fechar todas as pastas")}</DropdownMenuItem

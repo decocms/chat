@@ -57,8 +57,8 @@
     <RoomList
       rooms={roomsOnly(me.books)}
       dms={switcherDms(me)}
-      facts={$facts}
-      now={$personal.now}
+      facts={facts.current}
+      now={personal.current.now}
       current={$nav.roomId}
       {lang}
       onhome={home}

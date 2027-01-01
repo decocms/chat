@@ -33,7 +33,7 @@
   const bindings = $derived(presentation.bindings);
   const openings = $derived(openDialogs($bindings));
   const iconRoom = () =>
-    $personal.me?.books.find((room) => room.id === $nav.iconId);
+    personal.current.me?.books.find((room) => room.id === $nav.iconId);
   const opening = (intent: NavigationDialogIntent) => ({
     controller,
     lang,
@@ -48,7 +48,7 @@
         <SearchPalette
           {...dialog}
           search={controller.search}
-          me={$personal.me}
+          me={personal.current.me}
         />
       {:else if intent.kind === "create"}
         {@const binding = $creator.binding}

@@ -48,7 +48,7 @@
     state: nav,
     rooms: { state: mutations },
   } = $derived(props.controller);
-  const me = $derived($personal.me);
+  const me = $derived(personal.current.me);
   // A phone does not build the desktop rail. This component still owns its dialogs and shortcuts.
   const phone = new MediaQuery(MOBILE_QUERY);
   const desktop = () => !phone.current;

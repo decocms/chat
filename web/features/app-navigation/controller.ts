@@ -1,5 +1,6 @@
 import { roomIdFromPath } from "./router";
 import { get, writable } from "svelte/store";
+import { watch } from "../../lib/cell.svelte";
 import type { CommandOutcome } from "../../../shared/commands";
 import type { PersonalSession } from "../home/personal";
 import type { RoomsSession } from "../rooms/session";
@@ -34,6 +35,7 @@ import { ORGS_PREVIEW } from "../orgs/flag";
 import type {
   DecoOrg,
   MeAppResult,
+  MeResult,
   OrgRoom,
   OrgRoomsResult,
 } from "../../../shared/schemas";
@@ -142,17 +144,14 @@ export function createAppNavigationSession(
     editAfterOpen: string | null = null;
   /** The rooms on the rail, in its order: your DMs are listed apart, so they are not there. */
   const railRooms = () =>
-    orderedRooms(roomsOnly(get(personal.state).me?.books ?? []));
+    orderedRooms(roomsOnly(personal.state.peek().me?.books ?? []));
   /** Your rail with its folders, by ids. */
   const railShape = (): RailShape => {
-    const me = get(personal.state).me;
+    const me = personal.state.peek().me;
     return me ? shapeOf(railEntries(me.books, me.folders ?? [])) : [];
   };
   /** Which folders are open on this device, per person (localStorage). */
-  const openFolders = createOpenFolders(
-    () => get(personal.state).me?.email ?? null,
-  );
-  const stopOpenFolders = personal.state.subscribe(() => openFolders.sync());
+  const openFolders = createOpenFolders(personal.identity().account);
   const saveRail = (next: RailShape) => {
     if (!sameShape(next, railShape())) void rooms.rail(next);
   };
@@ -191,7 +190,7 @@ export function createAppNavigationSession(
       return rooms.folder(id, patch);
     });
   const folderNow = (id: string) => {
-    const me = get(personal.state).me;
+    const me = personal.state.peek().me;
     const folder = me?.folders?.find((folder) => folder.id === id);
     const members = me
       ? orderedRooms(me.books.filter((room) => room.rail_folder === id))
@@ -214,7 +213,7 @@ export function createAppNavigationSession(
       if (!sameShape(next, before)) void railLater(next);
       return;
     }
-    const me = get(personal.state).me;
+    const me = personal.state.peek().me;
     const first = me?.books.find((room) => room.id === made.rooms[0]);
     const tint = nextTint(me?.folders ?? []);
     madeFrom.set(made.folder, { before, tint });
@@ -258,7 +257,7 @@ export function createAppNavigationSession(
       iconId: null,
     }));
   function openEdit(id: string) {
-    const room = get(personal.state).me?.books.find((room) => room.id === id);
+    const room = personal.state.peek().me?.books.find((room) => room.id === id);
     if (!room) return;
     state.update((s) => ({
       ...s,
@@ -269,10 +268,12 @@ export function createAppNavigationSession(
       renameSubmitted: false,
     }));
   }
-  let identityRevision = get(personal.state).identityRevision;
-  const stopIdentity = personal.state.subscribe((value) => {
-    if (value.identityRevision === identityRevision) return;
-    identityRevision = value.identityRevision;
+  let { revision } = personal.identity();
+  const stopIdentity = personal.identified.on((now) => {
+    openFolders.belongsTo(now.account);
+    if (now.account) loadApp(now.account);
+    if (now.revision === revision) return;
+    ({ revision } = now);
     trigger = null;
     search.close();
     creator.close();
@@ -325,20 +326,25 @@ export function createAppNavigationSession(
         },
       );
   }
-  const stopCompany = personal.state.subscribe((value) => {
-    if (!callbacks.orgRooms || !value.me) return;
-    const key = `${value.me.email}|${value.me.books
+  // At each change of the session (its clock too, at least once a minute): that is what finds the five minutes over.
+  const stopCompany = watch(
+    () => personal.state.current,
+    ({ me }) => readCompany(me),
+  );
+  function readCompany(me: MeResult | null) {
+    if (!callbacks.orgRooms || !me) return;
+    const key = `${me.email}|${me.books
       .map((room) => room.id)
       .sort()
       .join(",")}`;
     if (key === companyKey && Date.now() - companyKeyAt < companyTTL) return;
     companyKey = key;
     companyKeyAt = Date.now();
-    loadCompany(value.me.email);
-  });
+    loadCompany(me.email);
+  }
   /** Reads the company's rooms again (the "Salas da empresa" dialog, each time it opens, and the app regaining focus). */
   function refreshCompany() {
-    const me = get(personal.state).me;
+    const me = personal.state.peek().me;
     return me ? loadCompany(me.email) : Promise.resolve();
   }
   /** The list opened: read it again, then tell the server that what it shows was seen (every device drops the dot).
@@ -372,7 +378,7 @@ export function createAppNavigationSession(
     // Run before the personal session publishes its loading state. This
     // focus read also covers an expired timer for the same membership.
     // A different email or set of rooms still triggers its own read.
-    const me = get(personal.state).me;
+    const me = personal.state.peek().me;
     if (!me) return;
     const expiredAt =
       companyAt - companyKeyAt >= companyTTL ? companyKeyAt : undefined;
@@ -387,10 +393,10 @@ export function createAppNavigationSession(
   const desktopApp = writable<boolean | null>(null);
   let appEmail = "",
     appLoad: AbortController | null = null;
-  const stopApp = personal.state.subscribe((value) => {
+  function loadApp(email: string) {
     const load = callbacks.meApp;
-    if (!load || !value.me || value.me.email === appEmail) return;
-    appEmail = value.me.email;
+    if (!load || email === appEmail) return;
+    appEmail = email;
     appLoad?.abort();
     appInstalled.set(null);
     desktopApp.set(null);
@@ -405,7 +411,9 @@ export function createAppNavigationSession(
         },
         () => {},
       );
-  });
+  }
+  const { account } = personal.identity();
+  if (account) loadApp(account);
   /** Joins a room open to your company: it leaves the list at once. */
   async function joinCompany(room: string) {
     await callbacks.joinOrg?.(room);
@@ -473,7 +481,7 @@ export function createAppNavigationSession(
     ) {
       if (
         !active ||
-        !get(personal.state).me?.books.some((room) => room.id === id)
+        !personal.state.peek().me?.books.some((room) => room.id === id)
       )
         return;
       trigger = element ?? null;
@@ -488,7 +496,7 @@ export function createAppNavigationSession(
       state.update((s) => (s.menu ? { ...s, menu: null } : s));
     },
     /** Your folders that are open on this device. */
-    openFolders: { subscribe: openFolders.subscribe },
+    openFolders: openFolders.ids,
     toggleFolder(id: string) {
       openFolders.toggle(id);
     },
@@ -504,7 +512,7 @@ export function createAppNavigationSession(
     ) {
       if (
         !active ||
-        !get(personal.state).me?.folders?.some((folder) => folder.id === id)
+        !personal.state.peek().me?.folders?.some((folder) => folder.id === id)
       )
         return;
       trigger = element ?? null;
@@ -602,7 +610,7 @@ export function createAppNavigationSession(
     /** "Marcar pasta como lida": each of its rooms, as "Marcar como lida" does one. */
     markFolderRead(id: string) {
       if (!active) return;
-      for (const room of get(personal.state).me?.books ?? [])
+      for (const room of personal.state.peek().me?.books ?? [])
         if (room.rail_folder === id) void rooms.read(room.id);
     },
     /** Your rail in a new shape (a drop): saved whole. A drop on a room makes a folder: it gets a name and its name
@@ -693,7 +701,9 @@ export function createAppNavigationSession(
     },
     /** "Editar sala…" (Gimenes #6163, #6166): the dialog with the name, the icon and the color, for any room. */
     askRename(id: string) {
-      const room = get(personal.state).me?.books.find((room) => room.id === id);
+      const room = personal.state
+        .peek()
+        .me?.books.find((room) => room.id === id);
       if (!room || !callbacks.rename) return;
       if (get(state).roomId === id) {
         openEdit(id);
@@ -708,7 +718,7 @@ export function createAppNavigationSession(
       if (
         !active ||
         get(state).roomId !== id ||
-        !get(personal.state).me?.books.some((room) => room.id === id)
+        !personal.state.peek().me?.books.some((room) => room.id === id)
       )
         return;
       state.update((s) => ({ ...s, menu: null, iconId: id }));
@@ -764,10 +774,7 @@ export function createAppNavigationSession(
       if (typeof document !== "undefined")
         document.removeEventListener("visibilitychange", companyBack, true);
       companyLoad?.abort();
-      stopApp();
       appLoad?.abort();
-      openFolders.dispose();
-      stopOpenFolders();
       clearTimeout(goneTimer);
       madeFrom.clear();
       trigger = null;

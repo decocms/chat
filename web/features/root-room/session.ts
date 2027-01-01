@@ -189,6 +189,12 @@ export function createRootRoomSession(options: {
     !!read().room?.epics.some((epic) => epic.id === id && !drawn.has(epic));
   const pendingEpics = createOverlay<Epic>({
     confirmed: (epic) => serverHas(epic.id),
+    changed: () => {
+      const room = read().room,
+        next = draw(room);
+      if (next !== room)
+        state.update((current) => ({ ...current, room: next }));
+    },
   });
   /** The creates not answered yet, by epic id: a command about that thread waits for its create. */
   const creating = new Map<string, Promise<unknown>>();
@@ -200,18 +206,13 @@ export function createRootRoomSession(options: {
     const base = canonical(room);
     const extra = base
       ? pendingEpics
-          .values()
+          .peek()
           .filter((epic) => !base.epics.some((have) => have.id === epic.id))
       : [];
     return base && extra.length
       ? { ...base, epics: [...base.epics, ...extra] }
       : base;
   }
-  pendingEpics.subscribe(() => {
-    const room = read().room,
-      next = draw(room);
-    if (next !== room) state.update((current) => ({ ...current, room: next }));
-  });
   const owns = (ticket: number, connection: RootConnection) =>
     active && ticket === generation && read().connection === connection;
   // The typers with their times, for the room of `ticket`. The snapshot gets only who types where (TypersShown), so a
@@ -245,7 +246,7 @@ export function createRootRoomSession(options: {
     generation++;
     state.set(blank(generation));
     // After the blank state: nothing is drawn over a room that is gone.
-    if (pendingEpics.values().length) pendingEpics.clear();
+    if (pendingEpics.peek().length) pendingEpics.clear();
     connection?.dispose();
   }
   function terminal(

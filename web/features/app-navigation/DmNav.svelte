@@ -77,10 +77,10 @@
     personal: { state: personal, facts },
     state: nav,
   } = $derived(controller);
-  const { me, online, now } = $derived($personal);
+  const { me, online, now } = $derived(personal.current);
   const current = () => $nav.roomId ?? null;
   // "Você" is in the Inbox's DMs tab (`flat`), newest first as the others (msg 4594).
-  const dms = $derived(dmList(me, $facts, current(), flat));
+  const dms = $derived(dmList(me, facts.current, current(), flat));
   let list = $state.raw<HTMLElement | null>(null);
   slideRows(
     () => list?.querySelectorAll<HTMLElement>(":scope > li[data-dm]") ?? [],
@@ -92,7 +92,7 @@
     {controller}
     {conversation}
     {me}
-    facts={$facts}
+    facts={facts.current}
     {online}
     {now}
     current={current()}

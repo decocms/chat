@@ -29,7 +29,7 @@
     orgs,
   } = $derived(props.controller);
   const { open, inline, busy, error } = $derived($creator);
-  const { create: words } = $derived($draft);
+  const { create: words } = $derived(draft.current);
   const room = createNewRoom(() => ({
     controller: props.controller,
     lang: props.lang,

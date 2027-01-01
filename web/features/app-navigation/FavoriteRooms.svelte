@@ -30,7 +30,7 @@
   const uid = $props.id();
   const title = () => createApplicationCopy(lang)("Favoritos");
   const rooms = $derived(
-    $personal.me ? favoriteRooms($personal.me.books) : NONE,
+    personal.current.me ? favoriteRooms(personal.current.me.books) : NONE,
   );
 </script>
 
@@ -44,8 +44,8 @@
       {#each rooms as room (room.id)}<FavoriteRoom
           {controller}
           {room}
-          row={roomRow($facts, room.id)}
-          now={$personal.now}
+          row={roomRow(facts.current, room.id)}
+          now={personal.current.now}
           {lang}
         />{/each}
     </ul>
