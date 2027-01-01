@@ -21,14 +21,20 @@ export function createRowCommands(
   let busy = $state.raw(false),
     error = $state.raw(""),
     copied = $state.raw<string | null>(null),
-    timer: ReturnType<typeof setTimeout> | undefined;
-  const stop = () => clearTimeout(timer);
+    timer: ReturnType<typeof setTimeout> | undefined,
+    active = true;
+  const stop = () => {
+    active = false;
+    clearTimeout(timer);
+  };
   $effect(() => stop);
   async function copy(agent: MyAgent, action: "update" | "install") {
     try {
       await navigator.clipboard.writeText(commandFor(agent, action));
+      if (!active) return;
       copied = agent.id;
     } catch {
+      if (!active) return;
       error = text("copyFailed");
     }
     clearTimeout(timer);
@@ -56,6 +62,7 @@ export function createRowCommands(
       error = "";
       on.remove();
       const status = await owner().removeAgent(agent.id);
+      if (!active) return;
       busy = false;
       if (status !== null) error = text("agentRemoveFailed");
     },
