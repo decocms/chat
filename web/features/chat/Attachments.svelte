@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import Embed from "./Embed.svelte";
+  import type { SetQuestion } from "./embed/questions";
   import type { Attachment } from "../../../shared/room";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import { kb } from "../../app/panels";
@@ -15,12 +16,14 @@
     files = [],
     messageThread,
     actions,
+    setQuestion,
     vb,
   }: {
     roomId: string;
     messageThread: string;
     files?: Attachment[];
     actions: ChatActions;
+    setQuestion: SetQuestion;
     vb: ChatBridge;
   } = $props();
   soloAudio();
@@ -112,6 +115,7 @@
           {file}
           {messageThread}
           {actions}
+          {setQuestion}
           {vb}
         />
       {:else if beside(file) && actions.openSideFile}<!-- The same card: the body opens the file beside the chat; full screen and download are icons, so it holds at any width. -->

@@ -90,6 +90,7 @@
     "scripts/direct-mcp-browser.ts",
     "scripts/direct-mcp-fixture.ts",
     "scripts/studio-session-browser.ts",
+    "scripts/app-question-browser.ts",
     "scripts/dictation-browser.ts",
     "scripts/doc-answer-browser.ts",
     "scripts/agent-prompts.ts",

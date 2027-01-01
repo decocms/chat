@@ -2,7 +2,8 @@
   import { onDestroy, untrack } from "svelte";
   import type { Attachment } from "../../../shared/room";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
-  import { createAppConsent } from "../apps/consent";
+  import { createAppConsent, type AppQuestion } from "../apps/consent";
+  import type { SetQuestion } from "./embed/questions";
   import Button from "../../lib/studio/Button.svelte";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import { appDocumentFrameName } from "../../../shared/appDocumentProtocol";
@@ -11,12 +12,15 @@
     file,
     messageThread,
     actions,
+    setQuestion,
     vb,
   }: {
     url: string;
     file: Attachment;
     messageThread: string;
     actions: ChatActions;
+    /** What this app asks now: the message draws it. */
+    setQuestion: SetQuestion;
     vb: ChatBridge;
   } = $props();
   let height = $state(320),
@@ -38,8 +42,22 @@
     ),
     question = consent.question;
   const ask = consent.ask;
+  let framed: HTMLIFrameElement | undefined;
+  const here = () => !!framed && document.activeElement === framed;
+  function choose(intent: AppQuestion, answer: boolean) {
+    // The pressed button goes with the question: a focus that was on it goes back to the app.
+    const inQuestion = !!document.activeElement?.closest("[data-app-question]");
+    if (consent.choose(intent, answer) && inQuestion)
+      framed?.focus({ preventScroll: true });
+  }
+  $effect(() => {
+    const { id, name } = file,
+      open = compact ? null : $question;
+    setQuestion(id, open && { fileId: id, name, question: open, choose, here });
+  });
   function attachFrame(node: HTMLIFrameElement) {
     const ticket = ++epoch;
+    framed = node;
     const current = () => active && epoch === ticket && node.isConnected;
     const detach = actions.mountEmbed?.(node, file, {
       ask: (what, detail) =>
@@ -94,6 +112,7 @@
     active = false;
     epoch++;
     consent.dispose();
+    setQuestion(file.id, null);
   });
   function retry(event: MouseEvent, generation: number) {
     if (
@@ -189,41 +208,13 @@
       {file.name}
     </p>{/if}
   <div hidden={compact} class={compact ? "hidden" : undefined}>
-    {#if $question}{#key $question}<Snapshot value={$question}>
-          {#snippet children(intent)}
-            <div
-              role="group"
-              aria-label={vb.t("Confirmar")}
-              class="space-y-3 rounded-surface border border-border bg-card p-3"
-            >
-              <p class="m-0">
-                {vb.t("Este app quer {what}, como você:", {
-                  what: intent.what,
-                })}
-              </p>
-              <q class="block break-words text-xs text-muted-foreground"
-                >{intent.detail}</q
-              >
-              {#if intent.cut}<p class="m-0 text-xs text-muted-foreground">
-                  {vb.t("O texto foi cortado. Só o começo aparece aqui.")}
-                </p>{/if}
-              <div class="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  onclick={(event) => {
-                    if (event.currentTarget.isConnected)
-                      consent.choose(intent, true);
-                  }}>{vb.t("Permitir")}</Button
-                ><Button
-                  size="sm"
-                  variant="outline"
-                  onclick={(event) => {
-                    if (event.currentTarget.isConnected)
-                      consent.choose(intent, false);
-                  }}>{vb.t("Cancelar")}</Button
-                >
-              </div>
-            </div>{/snippet}</Snapshot
-        >{/key}{/if}
+    <!-- The message draws the question, under its fold. This is the word to a screen reader: the focus stays in the
+         app. -->
+    <p role="status" class="sr-only">
+      {#if $question}{vb.t("Este app quer {what}, como você:", {
+          what: $question.what,
+        })}
+        {$question.detail}{/if}
+    </p>
   </div>
 </div>

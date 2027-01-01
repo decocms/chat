@@ -3,7 +3,11 @@
 import { createServer } from "node:http";
 import * as z from "zod/mini";
 import { EMBED_QUESTIONS } from "../src/embed-review-contract";
-import { appProbeDocument, REVIEW_DENY_DOCUMENT } from "./app-probe-documents";
+import {
+  APP_QUESTION_DOCUMENT,
+  appProbeDocument,
+  REVIEW_DENY_DOCUMENT,
+} from "./app-probe-documents";
 export const REVIEW_FIXTURE_MODEL = "fixture/embed-review";
 const question = <T extends string>(instructions: T) =>
   z.strictObject({
@@ -28,6 +32,7 @@ export function reviewModelAnswer(input: unknown, base: string) {
   const html = parsed.data.state.html;
   let verdict: "allow" | "deny";
   if (html === REVIEW_DENY_DOCUMENT) verdict = "deny";
+  else if (html === APP_QUESTION_DOCUMENT) verdict = "allow";
   else {
     const destination =
       /location\.href="(http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/replacement)"/.exec(

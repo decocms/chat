@@ -324,6 +324,13 @@ try {
               args: [],
               output: resolve(reportDirectory, "studio-session"),
             },
+            // What an app in a message asks is on the screen, also when the message is folded, and the chat stays in place.
+            {
+              name: "question of an app in a message",
+              script: "scripts/app-question-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "app-question"),
+            },
             // The phone's one bar in a room (flag phone_bar): its map, the composer in its place, Back, and the flag off.
             {
               name: "phone bottom bar",

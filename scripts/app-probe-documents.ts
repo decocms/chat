@@ -36,5 +36,9 @@ setTimeout(()=>{if(output.dataset.outcome==='pending')output.dataset.outcome='ti
 </script>`;
 }
 
+/** An app of an agent in a message (scripts/app-question-browser.ts). It asks to post: at once, or 2 s after a press. */
+export const APP_QUESTION_DOCUMENT = `<!doctype html><meta charset="utf-8"><title>Colunas</title>
+<body style="margin:0;background:#fff;color:#111;font:16px sans-serif"><button id="ask" style="height:60px;width:160px" onclick="decoChat.send('Gostei das colunas.')">Gostei</button><button id="later" style="height:60px;width:160px" onclick="setTimeout(()=>decoChat.send('Mudei de ideia.'),2000)">Depois</button>`;
+
 export const REVIEW_DENY_DOCUMENT =
   '<!doctype html><meta charset="utf-8"><title>Controlled review denial</title><p>Known synthetic external-provider DENY control.</p>';
