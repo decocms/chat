@@ -1,7 +1,9 @@
+import type { ClassValue } from "clsx";
+import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
 /** Ported 1:1 from @decocms/ui `toggle.tsx`. `segmented` is one option of a `ToggleGroup variant="segmented"`. */
-export const toggleVariants = tv(
+const toggleVariants = tv(
   {
     base: "inline-flex items-center justify-center gap-2 rounded-full text-sm font-medium hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50 data-[state=on]:bg-muted data-[state=on]:hover:bg-secondary-hover data-[state=on]:text-foreground [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:shrink-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring focus-visible:outline-offset-2 outline-none transition-[color,background-color,box-shadow] whitespace-nowrap cursor-pointer disabled:cursor-not-allowed",
     variants: {
@@ -24,3 +26,9 @@ export const toggleVariants = tv(
 );
 
 export type ToggleVariants = VariantProps<typeof toggleVariants>;
+
+export const toggleClass = (
+  variant: ToggleVariants["variant"],
+  size: ToggleVariants["size"],
+  className?: ClassValue | null,
+) => cn(toggleVariants({ variant, size }), className);

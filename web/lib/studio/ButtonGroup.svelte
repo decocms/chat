@@ -1,11 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
-  import {
-    buttonGroupVariants,
-    type ButtonGroupVariants,
-  } from "./button-group";
-  import { cn } from "./cn";
+  import { buttonGroupClass, type ButtonGroupVariants } from "./button-group";
 
   let {
     orientation,
@@ -27,7 +23,7 @@
   data-slot="button-group"
   data-orientation={orientation}
   {...rest}
-  class={cn(buttonGroupVariants({ orientation }), className)}
+  class={buttonGroupClass(orientation, className)}
 >
   {@render children?.()}
 </div>

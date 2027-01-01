@@ -1,6 +1,7 @@
 import { getContext, setContext } from "svelte";
 import { tv, type VariantProps } from "tailwind-variants";
 import { MOBILE_QUERY } from "../breakpoints";
+import { cn } from "./cn";
 
 export type SidebarContext = {
   readonly state: "expanded" | "collapsed";
@@ -98,3 +99,9 @@ export const SIDEBAR_SKELETON_WIDTHS = [
   "max-w-[88%]",
   "max-w-[89%]",
 ] as const;
+
+export const sidebarMenuButtonClass = (
+  variant: SidebarMenuButtonVariants["variant"],
+  size: SidebarMenuButtonVariants["size"],
+  className?: string,
+) => cn(sidebarMenuButtonVariants({ variant, size }), className);

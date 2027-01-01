@@ -4,7 +4,6 @@
   import DialogContent from "../../lib/studio/DialogContent.svelte";
   import DialogDescription from "../../lib/studio/DialogDescription.svelte";
   import DialogTitle from "../../lib/studio/DialogTitle.svelte";
-  import { registerDialog } from "../../lib/studio/dialogController";
   import { studioType } from "../../lib/components/type";
   import { cn } from "../../lib/studio/cn";
   import type { ReleaseItem } from "./releaseNotes";
@@ -28,15 +27,18 @@
     lang: "pt" | "en";
     onupdate: () => void;
   } = $props();
-  const en = $derived(lang === "en");
-  $effect(() => {
-    if (open) return registerDialog(() => (open = false));
-  });
+  const close = () => {
+    open = false;
+  };
+  const update = () => {
+    close();
+    onupdate();
+  };
 </script>
 
 <Dialog bind:open
   ><DialogContent
-    closeLabel={en ? "Close" : "Fechar"}
+    closeLabel={lang === "en" ? "Close" : "Fechar"}
     data-view="whats-new"
     class={cn(
       studioType,
@@ -49,9 +51,9 @@
       class="flex h-36 shrink-0 flex-col justify-center gap-0.5 bg-[url(/whats-new/dex-launch.webp)] bg-cover bg-right px-6 text-brand-foreground md:h-44"
     >
       <DialogTitle class="text-xl font-bold tracking-[-0.01em]"
-        >{en ? "What's new" : "O que há de novo"}</DialogTitle
+        >{lang === "en" ? "What's new" : "O que há de novo"}</DialogTitle
       >{#if version}<DialogDescription class="text-sm text-brand-foreground/80"
-          >{en ? "Version" : "Versão"} {version}</DialogDescription
+          >{lang === "en" ? "Version" : "Versão"} {version}</DialogDescription
         >{/if}
     </div>
     <ul
@@ -73,17 +75,10 @@
     <div
       class="flex shrink-0 justify-end gap-2 border-t border-border px-4 py-3 max-md:flex-col-reverse max-md:px-6 max-md:pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
     >
-      <Button
-        variant="secondary"
-        class="max-md:h-11"
-        onclick={() => (open = false)}>{en ? "Later" : "Depois"}</Button
-      ><Button
-        class="max-md:h-11"
-        data-whats-new-update
-        onclick={() => {
-          open = false;
-          onupdate();
-        }}>{en ? "Update now" : "Atualizar agora"}</Button
+      <Button variant="secondary" class="max-md:h-11" onclick={close}
+        >{lang === "en" ? "Later" : "Depois"}</Button
+      ><Button class="max-md:h-11" data-whats-new-update onclick={update}
+        >{lang === "en" ? "Update now" : "Atualizar agora"}</Button
       >
     </div>
   </DialogContent></Dialog
