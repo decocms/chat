@@ -2,14 +2,13 @@ import * as z from "zod/mini";
 import { client } from "../../lib/client/api";
 import { fileURL, type FileTarget } from "./model";
 import type { FetchLike } from "../../app/transport";
-export const FILE_PREVIEW_BYTES = 1_200_000;
-export const FILE_PREVIEW_CHARACTERS = 300_000;
+const FILE_PREVIEW_BYTES = 1_200_000;
+const FILE_PREVIEW_CHARACTERS = 300_000;
 const FileResponseMetadata = z.object({
   type: z.string(),
   name: z.optional(z.string()),
   size: z.optional(z.number()),
 });
-export type FileResponseMetadata = z.infer<typeof FileResponseMetadata>;
 export class FileReadFailure extends Error {
   constructor(
     readonly status: number,

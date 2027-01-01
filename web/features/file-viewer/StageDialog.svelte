@@ -1,31 +1,12 @@
-<script lang="ts">
+<script lang="ts" module>
   import type { Snippet } from "svelte";
-  import Dialog from "../../lib/studio/Dialog.svelte";
-  import DialogContent from "../../lib/studio/DialogContent.svelte";
-  import DialogHeader from "../../lib/studio/DialogHeader.svelte";
-  import DialogTitle from "../../lib/studio/DialogTitle.svelte";
-  import IconButton from "../../lib/studio/IconButton.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import { stageDividerClass, stageTone } from "./stage";
 
   /**
    * The one full-screen stage every opened image, PDF, HTML file and room app ("Expandir") uses: the solid dark
    * surface over the whole window, one title bar (title, the caller's actions, close) and the content below. Only
    * the content differs between kinds, so they can never drift into different surfaces again.
    */
-  let {
-    open,
-    title,
-    closeLabel,
-    onclose,
-    actions,
-    children,
-    ref = $bindable(null),
-    onkeydown,
-    onCloseAutoFocus,
-    titleOnPhone = true,
-    ...rest
-  }: {
+  type StageDialogProps = {
     open: boolean;
     title: string;
     closeLabel: string;
@@ -39,15 +20,42 @@
     /** False: on a phone the title is only for screen readers, so the actions fit in the bar (Gimenes, df22340d). */
     titleOnPhone?: boolean;
     [data: `data-${string}`]: unknown;
-  } = $props();
+  };
 </script>
 
-<Dialog
-  {open}
-  onOpenChange={(next) => {
+<script lang="ts">
+  import Dialog from "../../lib/studio/Dialog.svelte";
+  import DialogContent from "../../lib/studio/DialogContent.svelte";
+  import DialogHeader from "../../lib/studio/DialogHeader.svelte";
+  import DialogTitle from "../../lib/studio/DialogTitle.svelte";
+  import IconButton from "../../lib/studio/IconButton.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
+  import { stageDividerClass, stageTone } from "./stage";
+
+  let {
+    open,
+    title,
+    closeLabel,
+    onclose,
+    actions,
+    children,
+    ref = $bindable(null),
+    onkeydown,
+    onCloseAutoFocus,
+    titleOnPhone = true,
+    ...rest
+  }: StageDialogProps = $props();
+  const change = (next: boolean) => {
     if (!next) onclose();
-  }}
->
+  };
+  // The dialog itself, not its first button: that button's tooltip would open and take the first Esc (Gimenes #5585).
+  const focusDialog = (event: Event) => {
+    event.preventDefault();
+    ref?.focus();
+  };
+</script>
+
+<Dialog {open} onOpenChange={change}>
   <DialogContent
     bind:ref
     {...rest}
@@ -59,11 +67,7 @@
     preventScroll={false}
     preventBodyPointerEvents={false}
     preventOverflowTextSelection={false}
-    onOpenAutoFocus={(event) => {
-      // The dialog itself, not its first button: that button's tooltip would open and take the first Esc (Gimenes #5585).
-      event.preventDefault();
-      ref?.focus();
-    }}
+    onOpenAutoFocus={focusDialog}
     {onCloseAutoFocus}
   >
     <DialogHeader

@@ -353,6 +353,28 @@ export function compare(
   return { increased, decreased };
 }
 
+/**
+ * Paths that are one file, one folder or one import on a disk that ignores case (macOS, Windows), so the build works on
+ * Linux only. An import leaves out `.ts`: `./copyDocument.svelte` is `copyDocument.svelte.ts` on Linux, and
+ * `CopyDocument.svelte` on a Mac.
+ */
+export function sameButCase(files: readonly string[]): string[][] {
+  const spellings = new Map<string, Map<string, string>>();
+  for (const file of files) {
+    const parts = file.replace(/\.[jt]s$/, "").split("/");
+    for (let end = 1; end <= parts.length; end++) {
+      const path = parts.slice(0, end).join("/"),
+        key = path.toLowerCase(),
+        known = spellings.get(key) ?? new Map<string, string>();
+      known.set(path, end === parts.length ? file : path);
+      spellings.set(key, known);
+    }
+  }
+  return [...spellings.values()]
+    .filter((known) => known.size > 1)
+    .map((known) => [...known.values()].sort());
+}
+
 if (import.meta.main) {
   const root = join(import.meta.dir, "..");
   const baselinePath = join(root, "scripts/data/guidelines-baseline.json");
@@ -362,6 +384,14 @@ if (import.meta.main) {
     .toString()
     .split("\0")
     .filter((f) => f && existsSync(join(root, f)));
+  const clashes = sameButCase(files);
+  if (clashes.length) {
+    console.error(
+      "Paths that differ only in case: the build fails on macOS and Windows. Rename one of each:",
+    );
+    for (const paths of clashes) console.error(`  ${paths.join("  ")}`);
+    process.exit(1);
+  }
   const violations = audit(files, (path) =>
     readFileSync(join(root, path), "utf8"),
   );
