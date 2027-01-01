@@ -10831,3 +10831,17 @@ an image somewhere else.
 - Risk: low. A keyed row moves with its data, where before its element stayed and its content changed.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-31 · ci/bare-rune-check · An ESLint rule for a bare rune name
+
+- Agent: claude-opus-5-6
+- Context: A review found a component that throws a ReferenceError only when it is drawn: `$derived($state)`, where `state` comes from `$derived`. Svelte compiles it, and no check saw it. The request was a check, as a rule of the ESLint setup if possible.
+- Decision:
+  - The rule is in `scripts/bare-rune-rule.ts`, and `eslint.config.js` loads it. It has no new dependency and no new command: `check:svelte-lint` runs it.
+  - It fails on each rune name that is not called, except where Svelte reads the name as a store. Svelte itself refuses most of these, but not an argument of a call.
+  - It uses the same conditions as the compiler for a store. The test also compiles each case, so that the rule and Svelte give the same answer.
+  - A store with the name of a rune that works (`import { state }`, then `$state`) passes.
+- Other options: Compile each component and look for the name in the built code (a second compile of the app, and the line is lost). Forbid each variable with the name of a rune (fails on code that works).
+- Risk: low. A new rune in a later version of Svelte must be added to the list in the rule.
+- Undo: Remove the rule from `eslint.config.js` and its two files.
+- Status: open
