@@ -23,6 +23,8 @@
   };
 </script>
 
+{#snippet name()}<span class="min-w-0 truncate">{vb.t("Conversa")}</span
+  >{/snippet}
 <div class="group/room flex shrink-0 items-center gap-1">
   <button
     type="button"
@@ -35,7 +37,7 @@
       icon="message-circle-01"
       size={16}
       class="shrink-0 text-muted-foreground"
-    /><span class="min-w-0 truncate">{vb.t("Conversa")}</span>
+    />{@render name()}
     <StateBadge input={mainWaits(vb)} t={vb.t} />
   </button>
   <IconButton
