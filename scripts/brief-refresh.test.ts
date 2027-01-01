@@ -77,6 +77,53 @@ test("a summary that is built again does not start the minute again", () => {
   }
 });
 
+test("a page that gives its port again does not start the minute again", () => {
+  const timers = spyOn(globalThis, "setInterval");
+  const asked: string[] = [];
+  const portOf = (name: string) =>
+    ({
+      refresh: async () => void asked.push(name),
+      thread: async () => null,
+      room: async () => null,
+      peek: async () => null,
+    }) as unknown as BriefPort;
+  const port = createCell(portOf("first"));
+  let day!: BriefDay;
+  const stop = effect_root(() => {
+    day = new BriefDay(
+      new BriefSource(
+        {
+          brief: built("t1"),
+          message: { id: 1 } as Message,
+          roomId: "r1",
+          get port() {
+            return port.current;
+          },
+        },
+        (text) => text,
+      ),
+    );
+  });
+  const minutes = () => timers.mock.calls.filter(([, ms]) => ms === 60_000);
+  try {
+    day.triage.start();
+    flush();
+    expect(minutes()).toHaveLength(1);
+    // Each event of the room gives the page's objects again.
+    port.set(portOf("second"));
+    flush();
+    port.set(portOf("third"));
+    flush();
+    expect(minutes()).toHaveLength(1);
+    asked.length = 0;
+    (minutes()[0]![0] as () => void)();
+    expect(asked).toEqual(["third"]);
+  } finally {
+    stop();
+    timers.mockRestore();
+  }
+});
+
 test("a room event does not save an idle tab over what another tab did", () => {
   const kept = globalThis.localStorage;
   const disk = new Map<string, string>();
