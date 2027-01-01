@@ -215,6 +215,34 @@ export default [
         await t.page.keyboard.press("Shift+F10");
         await see(t, "[data-room-menu]").waitFor();
       });
+      await t.step("Escape closes the menu", () => escape(t));
+      const edit = async () => {
+        await tile(t, t.world.site).click({ button: "right" });
+        await see(t, "[data-room-menu-edit]").click();
+        await see(t, "#room-name").waitFor();
+        await settle(t);
+      };
+      await t.step("edit it: another color", async () => {
+        await edit();
+        await see(t, '[data-room-tints] [data-tint="pink"]').click();
+        await settle(t);
+      });
+      await t.step("another name, saved with Enter", async () => {
+        await see(t, "#room-name").fill("Site novo, outro nome");
+        await t.page.keyboard.press("Enter");
+        await settle(t, 1500);
+      });
+      await t.step("close it, if it is open", () => escape(t));
+      await t.step("yes, archive it", async () => {
+        await menu();
+        await see(t, "[data-room-menu-archive]").click();
+        await t.page
+          .getByRole("dialog")
+          .locator("[data-room-archive] button")
+          .last()
+          .click();
+        await settle(t, 1500);
+      });
     },
   }),
   scenario({
