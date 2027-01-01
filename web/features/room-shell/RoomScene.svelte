@@ -686,7 +686,10 @@
       ? {
           on: !field,
           docked: field === "docked",
-          tabs: roomTabsPage === "chat" && field === "docked" ? joinedRoomTabs : undefined,
+          tabs:
+            roomTabsPage === "chat" && field === "docked"
+              ? joinedRoomTabs
+              : undefined,
           wake: () => {
             if (current() && writes && field !== "docked")
               layout.openLayer("compose");

@@ -372,6 +372,7 @@ async function run(width: number, scheme: "light" | "dark") {
   const arrow = page.locator("[data-phone-back]:visible");
   const alone = async () => {
     await expect(bar).toBeHidden();
+    await expect(roomTabs).toBeHidden();
     await expect(back).toHaveCount(0);
     await expect(pencil).toHaveCount(0);
     await expect(field).toBeHidden();
@@ -1077,7 +1078,9 @@ async function run(width: number, scheme: "light" | "dark") {
     await page.goBack();
     await keyboard(0);
     await at(`/b/${room}?threads=1`);
-    await closed();
+    await expect(top).toBeVisible();
+    await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
+    await expect(field).toBeHidden();
     // Forward comes to the thread, with nothing open over it.
     await page.goForward();
     await at(`/b/${room}?t=${thread}`);
@@ -1938,6 +1941,11 @@ async function run(width: number, scheme: "light" | "dark") {
       await expect(roomTab("chat")).toHaveAttribute("aria-current", "page");
       await expect(composer.locator("[data-phone-room-tabs]")).toBeVisible();
       await shot("room-tabs-chat");
+      await press(lens);
+      await expect(layout).toHaveAttribute("data-pane", "search");
+      await alone();
+      await press(arrow);
+      await expect(roomTab("chat")).toHaveAttribute("aria-current", "page");
       await press(field);
       const keyboard = (covered: number) =>
         page.evaluate((px) => Reflect.get(window, "fakeKeyboard")(px), covered);
