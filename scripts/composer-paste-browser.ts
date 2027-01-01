@@ -13,6 +13,8 @@
 //     on the room layout only
 //  g  a sent message has its "via Decochat Web" before the room answers, and nothing in its row moves when it does
 //     (a room at 1440 px, a DM at 390 px, where the label is a line of its own)
+//  h  a file dropped on the feedback dialog, or on the dim around it, is the dialog's in every state: attached while
+//     writing, refused while sending and after, never uploaded and lost, never the browser's nor the composer's
 // Every case runs; the script fails at the end if any failed, and writes results.json and a screenshot per case.
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -302,6 +304,68 @@ try {
     await page.waitForTimeout(1000);
     await expect(attachments(page)).toHaveCount(0);
     return { outside, ...result };
+  });
+
+  await run("h-feedback-dialog-keeps-every-drop", async () => {
+    // Its two routes answer here: nothing is posted.
+    let uploads = 0,
+      sent: { files?: string[] } = {},
+      release = () => {};
+    const gate = new Promise<void>((done) => (release = done));
+    await page.route("**/api/feedback/files", async (route) => {
+      uploads++;
+      await route.fulfill({
+        json: { ok: true, id: uploads.toString(16).padStart(16, "0") },
+      });
+    });
+    await page.route("**/api/feedback", async (route) => {
+      sent = route.request().postDataJSON() as typeof sent;
+      await gate;
+      await route.fulfill({ json: { ok: true } });
+    });
+    const dim = '[data-slot="dialog-overlay"]',
+      card = '[data-slot="dialog-content"]';
+    const tiles = page.locator("[data-feedback-attachment]");
+    const dropOn = async (selector: string) => {
+      const result = await dragPng(page, selector, true);
+      assert(
+        result.over && result.dropped,
+        `the browser would open a file dropped on ${selector}`,
+      );
+    };
+    try {
+      await open(page, room);
+      await page.locator('[data-tour="guide"]').first().click();
+      await page.locator("[data-guide-feedback]").click();
+      await page.locator("[data-feedback-form] textarea").fill("It is stuck");
+      // Writing: the form, the card's edges and the dim all attach, once each.
+      let n = 0;
+      for (const selector of ["[data-feedback-form]", card, dim]) {
+        await dropOn(selector);
+        await expect(tiles).toHaveCount(++n);
+      }
+      await page.locator('[data-feedback-form] button[type="submit"]').click();
+      await expect.poll(() => sent.files?.length).toBe(3);
+      // Sending: refused, so nothing goes up that the feedback does not name.
+      for (const selector of ["[data-feedback-form]", card, dim])
+        await dropOn(selector);
+      await pastePng(page, "[data-feedback-form]");
+      await page.waitForTimeout(300);
+      await expect(tiles).toHaveCount(3);
+      assert.equal(uploads, 3, "a file went up while sending");
+      await page.screenshot({ path: `${output}/h-sending.png` });
+      release();
+      await expect(page.locator("[data-feedback-sent]")).toBeVisible();
+      for (const selector of [card, dim]) await dropOn(selector);
+      await page.waitForTimeout(300);
+      assert.equal(uploads, 3, "a file went up after it was sent");
+      await expect(attachments(page)).toHaveCount(0);
+      await page.screenshot({ path: `${output}/h-sent.png` });
+    } finally {
+      release();
+      await page.unroute("**/api/feedback/files");
+      await page.unroute("**/api/feedback");
+    }
   });
 
   await run("g-sent-row-keeps-its-source", async () => {
