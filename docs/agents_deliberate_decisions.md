@@ -11007,5 +11007,31 @@ an image somewhere else.
   - The focus stays in the app, and a `status` says the question. An answer with the keys gives the focus back to the app.
 - Other options: To open the message while the question waits. That moves the chat by the whole hidden part of the message, and again when it folds.
 - Risk: low
+
+### 2027-01-01 · fix/recorder-warning-timer · The wait for the recorder starts with the second person
+
+- Agent: claude-opus-5-6
+- Context: In a room whose calls are recorded, the warning "Esta call não está sendo gravada" must come 45 seconds after the recorder should be there. Each change of who speaks started the wait again, so it did not come while people talked. The coordinator asked for the fix.
+- Decision:
+  - The wait moves to `web/features/call/recorderWait.svelte.ts`, which depends only on "the recorder is missing", so that a unit test can hold it.
+  - The wait starts when the server asks for the recorder: with the second person, or when both said yes in a DM. Before, it started when I entered. With the timer fixed and the old start, a person who waited alone for 45 seconds would get a false warning as soon as a colleague came.
+- Other options: Only the timer (the false warning above). A wait that the server counts (a change of the protocol).
+- Risk: low. The stage starts the wait again when it is drawn again (the chat opens or closes the stage), as before.
+- Status: open
+
+### 2027-01-01 · feat/phone-bar-home · The home has the room's bar, with its tabs in it
+
+- Agent: claude-opus-5-6
+- Context: The owner approved the floating bar for the home too, and then asked for an Inbox bar in the mould of the room's. It is for the people of the flag `phone_bar` only. The requests do not say what happens to the +, to "Você", to the mark of the open tab or to the bar of "chat" (the smart Inbox's main).
+- Decision:
+  - It is one object: the same place, size, surface and round button at the right. In a room the round button is the pencil, and here it is the +. So the + is no longer a button over the list.
+  - The tabs stay `PhoneTabs`: the same four items, numbers and names. The open one has its icon filled and its name in the full color. The small line under it is not in the pill, because no button of the room's bar has one.
+  - From the home to a room and back, the pages slide and the bar stays in its place, and its content fades into the other one (`view-transition-name`).
+  - "chat" has the room's bar (Voltar, the name, the pencil), as its threads had. Before, it had the home's tabs under an open composer.
+  - The sheet of the + grows from the bar, as the map does. It has a history entry while it is open, so the system's Back closes it. The Back of that entry is not a page change for the app, so a dialog that the sheet opens stays. A page that it opens waits until the entry is gone, so no entry of a closed sheet stays in the history (`sheetBack.ts`).
+  - The bar hides while the keyboard is open, as the room's does. The flat one does not.
+- Other options: The + over the pill (the first version: two objects, and not the room's shape). "Você" out of the bar (your settings then have no place on the home). The room's `layers.ts` for the sheet (it belongs to a room's layout).
+- Risk: low. Without the flag, the home has the same page and the same history as before.
+- Undo: Revert the pull request.
 - Undo: Revert the pull request.
 - Status: open
