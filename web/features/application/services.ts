@@ -4,7 +4,11 @@ import { get, readonly, writable } from "svelte/store";
 import { createHomeApi, type HomeApi } from "../home/api";
 import { createPersonalSession } from "../state/account";
 import { createState } from "../state";
-import * as intents from "../state/intents";
+import {
+  arrived as arrivedIntent,
+  read as readIntent,
+  sent as sentIntent,
+} from "../state/intents";
 import { optimisticWaits } from "../waits/optimistic";
 import { createRoomsSession } from "../rooms/session";
 import { createAccountApi, type AccountApi } from "../account/api";
@@ -226,12 +230,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     activity(kind, room, thread) {
       const { at, since } = stateModule.activity(room, thread);
       void stateModule.act(
-        (kind === "sent" ? intents.sent : intents.arrived)(
-          room,
-          thread,
-          at,
-          since,
-        ),
+        (kind === "sent" ? sentIntent : arrivedIntent)(room, thread, at, since),
       );
     },
     onMe(me) {
@@ -491,7 +490,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     onRead: (roomId, thread, upto) => {
       // An alert's guess for it goes; the Inbox's look reads the thread, not the room's read point (Book peek + reads).
       optimisticWaits.forget(roomId, thread);
-      void stateModule.act(intents.read(roomId, thread, rootLook ? 0 : upto));
+      void stateModule.act(readIntent(roomId, thread, rootLook ? 0 : upto));
     },
     present: (room) =>
       markGroup(
