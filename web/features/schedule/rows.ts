@@ -1,8 +1,30 @@
 import type { ScheduledItem } from "../../../shared/schedule";
 import type { SlotNeedView } from "../composer/slotRows";
+import { failureText } from "../snackbar/model";
+import type { DeskState } from "./desk";
 import { whenText } from "./times";
 
+/** Why the last change did not happen, or "". */
+export const problemText = ({ problem }: DeskState, t: T) =>
+  problem ? t(failureText(problem.reason, problem.action)) : "";
+
 type T = (pt: string, vars?: Record<string, string | number>) => string;
+/** The list "Programadas" with the cancelled one (`undo`) in its old place, while it can come back. */
+export function withUndo(
+  items: readonly ScheduledItem[],
+  undo: ScheduledItem | null,
+): readonly ScheduledItem[] {
+  const all = items.filter((item) => item.id !== undo?.id);
+  if (!undo) return all;
+  const at = all.findIndex(
+    (item) =>
+      item.state !== "failed" && (undo.state === "failed" || item.at > undo.at),
+  );
+  return at < 0
+    ? [...all, undo]
+    : [...all.slice(0, at), undo, ...all.slice(at)];
+}
+
 /** The composer's slot row of your scheduled messages: "Cancelada · Desfazer" for a moment, else the ones that were not
  *  sent, else how many wait and the next time. `items` as scheduledHere orders them. */
 export function scheduledNeed(

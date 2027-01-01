@@ -10922,4 +10922,45 @@ an image somewhere else.
 - Other options: A copy of the editor's colors (two palettes in one app). An empty block at the end of the chat in place of the padding (the viewport then counts it as content). A bar that hides on scroll (the editor's does not).
 - Risk: low. Without the flag, the room has the same page as before.
 - Undo: Revert the pull request.
+
+### 2026-12-31 · refactor/svelte-doctor-nav-rows · The navigation in parts, one controller for each subject
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`. In `web/features/app-navigation`, the large components held many subjects each. The request does not choose how to cut them. This entry is for the five pull requests of the navigation.
+- Decision:
+  - The components that other folders use keep their path and their props. Their parts are in subfolders: `rail`, `dialogs`, `search`, `menus`, `company`, `message`, `launcher`, `dms` and `requests`.
+  - A controller (`createX(() => props)`) has one subject, such as the room that Nova thread goes to or the message that you start. It does not give its props back. A small part takes values and functions, not a controller.
+  - What can be a pure function is one, in a `.ts` file with a unit test: what the rail draws, what a drop does, who a message is for, the rows of Pedidos.
+  - `RoomLink` and `RoomRow` lost the props that no caller gave. `flatRooms`, `altShortcut` and the call of `registerDialog` in the search dialog are gone: nothing read them.
+- Other options: One controller for the full bar (each part then depends on all of it). The large files with the findings ignored (Gimenes said no).
+- Risk: medium. The focus, the drag on the rail and the time of the effects can change with a new component. The browser evidence of each pull request compares them.
+- Undo: Revert the pull requests, the last one first.
+- Status: open
+
+### 2026-12-31 · refactor/svelte-doctor-documents · Lot 3: the places where the tool's advice was not enough
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`, in lots by folder. Lot 3 is sign-in, onboarding, welcome, files, the file viewer, rich text, documents, schedule, sandboxes, decisions and download. The request does not choose the new shape of each screen.
+- Decision:
+  - A big screen becomes one component per thing that a person sees, and one controller per subject (the zoom, a removal, the copy of a doc). No controller serves a whole screen.
+  - Onboarding gives the focus to a step only when the step opens, or when the button that had it is gone or disabled. Before, each change of the state gave it again, and the field you typed in lost it.
+  - The tour follows its area without an effect that reads and writes the same state. Before, that effect stopped with an error.
+  - One finding stays: the sound of a file has no captions. The picture beside the chat has no known size before it loads, so its largest place waits for it.
+- Other options: One controller per screen (each part then depends on all of it). A made-up size for a picture (the page then moves when the real one comes). The old focus in onboarding (it is a bug).
+- Risk: medium. The code of many screens moved. A mistake shows as a control that does nothing or a focus in the wrong place.
+- Undo: Revert the pull request of the folder. `documents` needs the change of `rich-text`.
+- Status: open
+
+### 2027-01-01 · feat/phone-bar-growth · The map and the composer grow from the phone's bottom bar
+
+- Agent: claude-opus-5-6
+- Context: The coordinator asked that the map and the composer grow from the bar and go back into it, as in the site editor, with no lost frames. The editor changes the height of one element at each frame. Only the people of the flag `phone_bar` see it.
+- Decision:
+  - The map stays a `Drawer`, with its focus, its drag and its Back. Its surface moves (`transform`) inside a panel that has the bar's corners and cuts it, from 60 px up. The height does not change, so a frame has no layout.
+  - The map covers the bar. It is not the bar itself: a dialog must be out of the page to keep the focus in it. Its shadow comes at the end of the way.
+  - One frame moves the map on by at most 32 ms. The frame that draws it is long on a slow phone, and the start of the way was lost in it. The other drawers keep their timing.
+  - The composer is cut from 60 px up (`clip-path`) when it opens. When it closes, a surface behind the bar shrinks from the composer's height (`--phone-bar-from`, in the same file and the same exception of the style policy as `--phone-bar`).
+- Other options: The height at each frame (layout and paint of the shadow). `document.startViewTransition` (it holds the page for a moment, and iOS then does not open the keyboard with the tap). A spring as the editor's (the drawers of the chat have one curve).
+- Risk: low. Every drawer uses `DrawerContent`, but without `grow` its page and its timing are the same.
+- Undo: Revert the pull request.
 - Status: open

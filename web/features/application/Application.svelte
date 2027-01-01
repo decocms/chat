@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { untrack } from "svelte";
   import AppShell from "./AppShell.svelte";
   import TooltipProvider from "../../lib/studio/TooltipProvider.svelte";
   import RoomShell from "../room-shell/RoomShell.svelte";
@@ -24,11 +24,12 @@
       onIdentityReset: resources.reset,
     }),
   );
-  onDestroy(() => {
+  const dispose = () => {
     // Invalidate room actors before clearing their account-owned draft banks.
     services.dispose();
     resources.dispose();
-  });
+  };
+  $effect(() => dispose);
 </script>
 
 <!-- One provider for the whole app (as shadcn-svelte does): moving between

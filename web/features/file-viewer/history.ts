@@ -210,4 +210,3 @@ export function createViewerHistory(options: {
     },
   };
 }
-export type ViewerHistory = ReturnType<typeof createViewerHistory>;
