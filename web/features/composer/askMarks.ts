@@ -1,7 +1,7 @@
 import { readonly, writable } from "svelte/store";
 
 /** What you marked in a question of your Claude and did not send: the options, and the answer kept for "Enviar tudo". */
-type AskMark = { picked: readonly number[]; answer?: string };
+export type AskMark = { picked: readonly number[]; answer?: string };
 export const NO_MARK: AskMark = { picked: [] };
 /** The marks, one per question. They stay when the card folds, when another state takes the slot, when a send fails and
  *  when you go to another thread. Only an answer that the room took, or "Fechar sem responder", ends one. */
