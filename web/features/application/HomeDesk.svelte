@@ -1,6 +1,5 @@
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
-  import { get } from "svelte/store";
   import { paneFocus } from "../room-layout/focus";
   import type { BrowserApplicationServices } from "./browser";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
