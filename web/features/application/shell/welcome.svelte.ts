@@ -91,7 +91,6 @@ export class Welcome {
   #place: ShellPlace;
   #to: {
     now: () => WelcomeNow | undefined;
-    finished: (session: WelcomeSession) => boolean;
     current: () => boolean;
     home: () => void;
     inbox: () => void;
@@ -111,7 +110,6 @@ export class Welcome {
       /** What `session` says now, read again when it changes. */
       now: () => WelcomeNow | undefined;
       /** The same, asked once of a session that nobody draws yet. */
-      finished: (session: WelcomeSession) => boolean;
       current: () => boolean;
       home: () => void;
       /** Opens the smart Inbox's room. */
@@ -130,7 +128,7 @@ export class Welcome {
       const left = quietly(
         () => storage?.getItem(WELCOME_DM_OPEN_KEY) === email,
       );
-      if (to.finished(session) && !left) return;
+      if (to.now()?.progress.finished && !left) return;
       if (place.kind === "home") this.#open = true;
       else this.#wanted = true;
     };

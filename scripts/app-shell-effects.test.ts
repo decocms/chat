@@ -153,7 +153,9 @@ beforeAll(async () => {
    export { createEvent } from "./lib/event";
    export { writable, get as valueOf } from "svelte/store";
    export { welcomeLanding } from "./features/welcome/landing";
-   export { threadsBox } from "./features/room-layout/threadsBox";`,
+   export { threadsBox } from "./features/room-layout/threadsBox";
+   export { ListBox } from "./features/application/shell/listBox.svelte";
+   export { Arrival } from "./features/application/shell/arrival.svelte";`,
   );
   leavePage();
 }, 120_000);
@@ -567,13 +569,62 @@ test("the icon's number follows the facts, and waits for the account", async () 
   one.stop();
 });
 
-test("another session's choice of the list's box is read when the list comes", async () => {
-  const one = await shell({ me: account(), route: inRoom("one") });
-  one.kept.set("vb.threadsClosed", "1");
-  await one.flush();
-  expect(one.app.valueOf(one.app.threadsBox)).toBe(false);
-  await one.go(inRoom(DM));
-  expect(one.app.valueOf(one.app.threadsBox)).toBe(true);
-  one.app.threadsBox.toggle();
-  one.stop();
+// The frame's own parts (ShellFrame): each alone, on a page with the same fakes.
+test("another session's choice of the list's box is read when the list comes", () => {
+  const kept = page({});
+  const { app } = draw;
+  const dm = app.state(false);
+  const stop = app.effect_root(
+    () =>
+      new app.ListBox(
+        {
+          settings: false,
+          homeInbox: false,
+          get dmRoute() {
+            return app.get(dm);
+          },
+        },
+        { reveal: "all", holdsPage: false },
+        () => false,
+        () => false,
+      ),
+  );
+  kept.set("vb.threadsClosed", "1");
+  app.flush();
+  expect(app.valueOf(app.threadsBox)).toBe(false);
+  app.set(dm, true);
+  app.flush();
+  expect(app.valueOf(app.threadsBox)).toBe(true);
+  app.threadsBox.toggle();
+  stop();
+});
+
+test("the app comes in around the room that the welcome made, in three steps", () => {
+  page({});
+  const { app } = draw;
+  let arrival!: { stage: number; on: boolean };
+  const landing = app.state(null);
+  const stop = app.effect_root(() => {
+    arrival = new app.Arrival({ roomPage: true, roomId: "one" }, () =>
+      app.get(landing),
+    );
+  });
+  app.flush();
+  expect([arrival.stage, arrival.on]).toEqual([3, false]);
+  app.set(landing, { room: "one", at: clock.now });
+  app.flush();
+  expect([arrival.stage, arrival.on]).toEqual([0, true]);
+  const steps = [...clock.waiting.values()].sort((a, b) => a.at - b.at);
+  expect(
+    steps.map((step) => {
+      step.run();
+      return [arrival.stage, arrival.on];
+    }),
+  ).toEqual([
+    [1, true],
+    [2, true],
+    [3, false],
+  ]);
+  stop();
+  expect(clock.waiting.size).toBe(0);
 });
