@@ -2,6 +2,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import type { DocumentPane } from "../documents/types";
+  import { onPress } from "./side-panel/press";
   import { launcherTint, type SidePanelItem } from "./sidePanel";
   let {
     items,
@@ -13,6 +14,7 @@
     label: string;
     onpick(pane: DocumentPane): void;
   } = $props();
+  const pick = (pane: DocumentPane) => onPress(() => onpick(pane));
 </script>
 
 <!-- Desktop, the panel closed and no tab open: every item of the right panel beside the chat, a colored tile and its
@@ -28,9 +30,7 @@
       variant="menu"
       data-room-pane-button={item.pane}
       class="h-10 min-w-0 gap-2.5 px-2 text-foreground has-[>svg]:px-2"
-      onclick={(event) => {
-        if (event.currentTarget.isConnected) onpick(item.pane);
-      }}
+      onclick={pick(item.pane)}
       ><span
         class={[
           "flex size-7 shrink-0 items-center justify-center rounded-md",
