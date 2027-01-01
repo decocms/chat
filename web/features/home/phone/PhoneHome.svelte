@@ -3,6 +3,7 @@
   import type { MeResult } from "../../../../shared/schemas";
   import { createApplicationCopy } from "../../application/copy";
   import type { InboxSnapshot } from "../../application/inbox";
+  import { PILL_END } from "../../phone-bar/look";
   import ChatList from "../ChatList.svelte";
   import HomeSearchResults from "../HomeSearchResults.svelte";
   import type { HomeBridge } from "../types";
@@ -53,15 +54,17 @@
   data-home-tab={tab}
   class={[
     "min-h-full bg-background px-2 font-sans text-base leading-6 text-foreground",
-    // The last row scrolls clear of the floating +.
-    tab
-      ? "pb-[calc(9rem+env(safe-area-inset-bottom))]"
-      : "pb-[calc(8rem+env(safe-area-inset-bottom))]",
+    // The last row scrolls clear of the floating +, or of the bar that has it.
+    props.home.pill
+      ? PILL_END
+      : tab
+        ? "pb-[calc(9rem+env(safe-area-inset-bottom))]"
+        : "pb-[calc(8rem+env(safe-area-inset-bottom))]",
   ]}
 >
   <PhoneHomeBar home={props.home} inbox={props.inbox} {t} {found} />
   <Announcements home={props.home} me={props.me} hidden={found} />
-  <NewButton home={props.home} me={props.me} />
+  {#if !props.home.pill}<NewButton home={props.home} me={props.me} />{/if}
   {#if props.home.search && found}<HomeSearchResults
       search={props.home.search}
       {...list()}
