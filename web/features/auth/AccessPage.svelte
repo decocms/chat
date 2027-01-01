@@ -44,14 +44,14 @@
   const signedOutOfRoom = ({ signedOut, context }: AccessView) =>
     !signedOut && ["ask", "asked", "invited"].includes(context?.state ?? "");
   // You are signed in and out of this room: a message of yours that waited in it was not sent.
-  const out = $derived(signedOutOfRoom($view));
+  const out = $derived(signedOutOfRoom(view.current));
   const unsent = createUnsent(() => ({ api, id, out }));
   const start = () => {
     void session.load();
     return () => session.dispose();
   };
   $effect(() => untrack(start));
-  const context = $derived($view.context);
+  const context = $derived(view.current.context);
   const load = () => session.load();
   const ask = () => session.ask();
   const answer = (yes: boolean) => session.answer(yes);
@@ -64,13 +64,13 @@
         : "Só quem está na sala abre este arquivo. Entre ou peça acesso à sala."}
     </p>{/if}
   <AccessState
-    view={$view}
+    view={view.current}
     {lang}
     next={fileId ? roomURL : roomURL + "?pedir=1"}
     {ask}
     {answer}
   />
-  {#if $view.error}<AccessError view={$view} {lang} {load} />{/if}
+  {#if view.current.error}<AccessError view={view.current} {lang} {load} />{/if}
   {#if out}<UnsentMessages
       t={createApplicationCopy(lang)}
       items={unsent.items}
