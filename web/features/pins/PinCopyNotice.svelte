@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Translate } from "./types";
+  import type { Translate } from "../../lib/translate";
 
   /** What the last "Copiar link" did (copyNotice.svelte.ts). */
   let { result, t }: { result: "copied" | "failed" | null; t: Translate } =

@@ -4,7 +4,8 @@
   import { cn } from "../../lib/studio/cn";
   import type { PinTarget } from "./model";
   import { pinMenuId, type RowMenu } from "./rowMenu.svelte";
-  import type { PinActions, Translate } from "./types";
+  import type { Translate } from "../../lib/translate";
+  import type { PinActions } from "./types";
   import { menuName } from "./words";
 
   /** A pin's menu: open it, copy its link, "Desafixar". */

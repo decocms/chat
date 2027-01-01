@@ -2,7 +2,7 @@
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import type { PinsState } from "./session";
-  import type { Translate } from "./types";
+  import type { Translate } from "../../lib/translate";
   import { issueTitle } from "./words";
 
   /** What the pins wait for, or what went wrong with them. */

@@ -1,7 +1,7 @@
 import { errorText } from "../snackbar/errors";
 import type { PinTarget } from "./model";
 import type { PinIssue } from "./session";
-import type { Translate } from "./types";
+import type { Translate } from "../../lib/translate";
 
 /** Never the server's text (snackbar/errors.ts): a refusal's own line, else the action's. */
 export const issueTitle = (t: Translate, issue: PinIssue) =>

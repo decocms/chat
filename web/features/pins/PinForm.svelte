@@ -3,7 +3,7 @@
   import Input from "../../lib/studio/Input.svelte";
   import Label from "../../lib/studio/Label.svelte";
   import type { PinDraft, PinsState } from "./session";
-  import type { Translate } from "./types";
+  import type { Translate } from "../../lib/translate";
 
   /** The link to pin and its name. The add button (PinAdd) keeps the draft, sends it and moves the focus. */
   let {

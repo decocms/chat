@@ -2,14 +2,10 @@ import type { Readable } from "svelte/store";
 import type { SendRoomCommand } from "../../../shared/commands";
 import type { Attachment, Pin, Room } from "../../../shared/room";
 import type { RequestRoomCommand } from "../../app/roomConnection";
+import type { Translate } from "../../lib/translate";
 import type { PinAppTarget, PinTarget } from "./model";
 import type { RowMenu } from "./rowMenu.svelte";
 import type { PinsSession, PinsState } from "./session";
-
-export type Translate = (
-  text: string,
-  vars?: Record<string, string | number>,
-) => string;
 
 export type PinnedItemsProps = {
   room: Room;

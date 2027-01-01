@@ -14,7 +14,7 @@
     type PinsSession,
     type PinsState,
   } from "./session";
-  import type { Translate } from "./types";
+  import type { Translate } from "../../lib/translate";
 
   /** "Fixar um link": the row after the pins, and the dialog with its form. */
   let {

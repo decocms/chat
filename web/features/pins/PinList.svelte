@@ -4,7 +4,8 @@
   import PinRow from "./PinRow.svelte";
   import type { RowMenu } from "./rowMenu.svelte";
   import type { PinsState } from "./session";
-  import type { PinActions, Translate } from "./types";
+  import type { Translate } from "../../lib/translate";
+  import type { PinActions } from "./types";
 
   /** The pins, and the hidden line that says their menu's keys. */
   let {

@@ -3,7 +3,7 @@
   import { kindClass, markerClass, rowClass } from "./look";
   import type { PinTarget } from "./model";
   import PinText from "./PinText.svelte";
-  import type { Translate } from "./types";
+  import type { Translate } from "../../lib/translate";
 
   /** The row of a pinned link: it leaves deco.chat in a new tab. */
   let {
