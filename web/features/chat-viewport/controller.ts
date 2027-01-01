@@ -25,9 +25,9 @@ import {
   type Standalone,
 } from "../chat/model";
 
-export const CHAT_WINDOW = 60,
-  /** A phone shows 3-5 messages: it draws 8, then 8 more while they do not fill the chat or the person scrolls up (Gimenes #6050, #6064). */
-  CHAT_WINDOW_PHONE = 8,
+const CHAT_WINDOW = 60;
+/** A phone shows 3-5 messages: it draws 8, then 8 more while they do not fill the chat or the person scrolls up (Gimenes #6050, #6064). */
+export const CHAT_WINDOW_PHONE = 8,
   /** A computer draws 20, then 20 more while they do not fill the chat or the person scrolls up, like a phone. 60 at
    *  once was about half of a room switch's longest frame (local profile: 150-180 ms with 60, 82-88 ms with 20). */
   CHAT_WINDOW_DRAW = 20,
@@ -44,7 +44,7 @@ export type KeepChat = "stay" | "anchor" | boolean | undefined;
  *  newest message, with the number of messages that came below since they left it (not mentions). */
 export type ChatBelow = { show: boolean; count: number; mentions: number };
 /** How far from the newest message the reader is "far" (in chat heights): the ↓ button shows with no new message. */
-export const FAR_SCREENS = 1;
+const FAR_SCREENS = 1;
 /** The "N mensagens não lidas" line: over message `id`, `count` messages from there on are not yours. */
 export type ChatUnread = { id: number; count: number };
 /** Where the "N mensagens não lidas" line lands when a thread opens at its first unread message (px from the top). */
