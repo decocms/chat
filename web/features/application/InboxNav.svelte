@@ -46,10 +46,10 @@
   const lang = $derived(services.language === "en" ? "en" : "pt");
   const followed = $derived(
     inboxThreadRows(
-      $facts,
+      facts.current,
       "threads",
       new Set($inbox.threads.map((thread) => threadKey(thread))),
-      $personal.me?.notification_level,
+      personal.current.me?.notification_level,
     ),
   );
   // The conversation open beside the list (a DM is drawn in the home's frame): no number on its row while you read.
@@ -63,8 +63,8 @@
   // Your DMs and group conversations, the DM list's rows (the state module's `roomRows`: "Você" too, like any other,
   // once something was written there), each drawn by ConversationRow.
   const conversationItems = $derived.by(() => {
-    const entries = conversationEntries($personal.me ?? null);
-    return roomRows($facts, "dms", openRoom).flatMap((row) => {
+    const entries = conversationEntries(personal.current.me ?? null);
+    return roomRows(facts.current, "dms", openRoom).flatMap((row) => {
       const conversation = entries.get(row.room.id);
       return conversation
         ? [
@@ -94,7 +94,7 @@
   });
   const ago = (ts: number) => rowAgo(ts, now, t("agora"));
   const nameOf = (email: string) => email.split("@")[0] ?? email;
-  const icons = $derived(roomIconById($personal.me));
+  const icons = $derived(roomIconById(personal.current.me));
   // The row open beside the list: the route's (`?inbox=1`).
   const selected = $derived.by(() => {
     const route = $application.route;
@@ -107,7 +107,7 @@
   const unsentChanges = untrack(() => drafts?.unsentChanges);
   const unsent = $derived.by(() => {
     void $unsentChanges;
-    const me = $personal.me?.email;
+    const me = personal.current.me?.email;
     if (!drafts || !me) return new Map<string, string>();
     const out: [string, string][] = [];
     const byRoom = new Map<string, Map<string, string>>();
@@ -167,7 +167,7 @@
       {#if !$inbox.error || rows.length}<ThreadInbox
           {rows}
           conversations={conversationItems}
-          me={$personal.me?.email ?? ""}
+          me={personal.current.me?.email ?? ""}
           {loading}
           holding={$inbox.phase === "loading"}
           {selected}
@@ -175,7 +175,8 @@
           {ago}
           {lang}
           name={nameOf}
-          avatarVersion={(email) => personVersion($personal.me ?? null, email)}
+          avatarVersion={(email) =>
+            personVersion(personal.current.me ?? null, email)}
           roomIcon={icons}
           onopen={(row) => {
             if (owns())
@@ -201,10 +202,10 @@
               >
                 <ConversationRow
                   conversation={item.conversation}
-                  me={$personal.me}
-                  facts={$facts}
-                  online={$personal.online}
-                  now={$personal.now}
+                  me={personal.current.me}
+                  facts={facts.current}
+                  online={personal.current.online}
+                  now={personal.current.now}
                   selected={item.open}
                   {shortcut}
                   {lang}

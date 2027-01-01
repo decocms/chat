@@ -4,9 +4,12 @@ import {
   cardFileName,
   type Card,
 } from "../../../../shared/card";
-import { logger } from "../../../lib/logger";
+import { createLogger, type LogDetails } from "../../../lib/logger";
 import { createFileReadApi } from "../../file-viewer/api";
+import { failureDetails } from "../../snackbar/errors";
 import type { CardViewProps } from "../CardView.svelte";
+
+const log = createLogger("card");
 
 type FileStatus =
   { phase: "loading" } | { phase: "error" } | { phase: "ready"; at?: string };
@@ -21,44 +24,42 @@ export function createCardFile(
   loaded: (data: object) => void,
 ) {
   const files = createFileReadApi();
-  const t: CardViewProps["vb"]["t"] = (text, vars) => props().vb.t(text, vars);
   let active = true;
   let current: string | undefined;
   let status = $state.raw<FileStatus | null>(null);
 
-  // Never the reader's own text on the screen (snackbar/errors.ts): it goes to the console.
-  const failed = (error: string) => {
+  const failed = (reason: string, details?: LogDetails) => {
+    log.info("card file not loaded", { reason, ...details });
     status = { phase: "error" };
-    logger.info("card file failed", fileOf(props().card), error);
   };
   async function load(id: string, size: number) {
-    const fail = (error: string) => {
-      if (current === id) failed(error);
+    const fail = (reason: string, details?: LogDetails) => {
+      if (current === id) failed(reason, details);
     };
-    if (size > CARD_FILE_MAX) return fail(t("maior que 256 KB"));
+    if (size > CARD_FILE_MAX) return fail("over 256 KB");
     status = { phase: "loading" };
     try {
       const { text, truncated } = await files.text(
         { roomId: props().room.id, id },
         new AbortController().signal,
       );
-      if (truncated || text.length > CARD_FILE_MAX)
-        return fail(t("maior que 256 KB"));
+      if (truncated || text.length > CARD_FILE_MAX) return fail("over 256 KB");
       const data: unknown = JSON.parse(text);
       if (!data || typeof data !== "object" || Array.isArray(data))
-        return fail(t("não é um objeto JSON"));
+        return fail("not a JSON object");
       if (!active || current !== id) return;
       loaded(data);
       const at = (data as { updated_at?: unknown }).updated_at;
       status = { phase: "ready", at: typeof at === "string" ? at : undefined };
     } catch (e) {
-      fail(e instanceof SyntaxError ? t("JSON inválido") : t("erro ao ler"));
+      if (e instanceof SyntaxError) fail("invalid JSON");
+      else fail("not read", failureDetails(e));
     }
   }
   /** The file in the room now: a new one is read, and one that is not there is said only before the first. */
   const follow = (file: { id: string; size: number } | undefined) => {
     if (!file) {
-      if (!current) failed(t("não está na sala"));
+      if (!current) failed("not in the room");
       return;
     }
     if (file.id === current) return;
@@ -106,6 +107,7 @@ export function cardFileLine(
   if (!name || !status) return "";
   if (status.phase === "loading")
     return t("Carregando {file}…", { file: name });
+  // Never the reader's own text (snackbar/errors.ts).
   if (status.phase === "error")
     return t("Não deu para carregar {file}.", { file: name });
   const at = status.at ? Date.parse(status.at) : NaN;

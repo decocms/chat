@@ -49,7 +49,7 @@
   const mobile = new MediaQuery(MOBILE_QUERY);
   // The window's name and the tab's dot carry what waits for you, as on a room (RoomHeader) and the phone's Home.
   const installed = new MediaQuery(INSTALLED_QUERY, false);
-  const waiting = $derived(badge($facts, "all"));
+  const waiting = $derived(badge(facts.current, "all"));
   $effect(() => setFaviconBadge(waiting > 0));
   onDestroy(() => setFaviconBadge(false));
   // Zero: no thread for you and no invite or message request, once this
@@ -60,14 +60,14 @@
   });
   const rows = $derived(
     inboxThreadRows(
-      $facts,
+      facts.current,
       "threads",
       new Set($inbox.threads.map((thread) => threadKey(thread))),
-      $personal.me?.notification_level,
+      personal.current.me?.notification_level,
     ),
   );
-  const invites = $derived($personal.me?.invites ?? []),
-    requests = $derived($personal.me?.requests ?? []);
+  const invites = $derived(personal.current.me?.invites ?? []),
+    requests = $derived(personal.current.me?.requests ?? []);
   const left = $derived(rows.length + invites.length + requests.length);
   const nameOf = (email: string) => email.split("@")[0] ?? email;
   const ago = (ts: number) => rowAgo(ts, Date.now(), t("agora"));
@@ -77,7 +77,7 @@
       !$inbox.error &&
       left === 0,
   );
-  const first = $derived($personal.me?.name?.split(" ")[0] ?? "");
+  const first = $derived(personal.current.me?.name?.split(" ")[0] ?? "");
   let cube = $state<HTMLCanvasElement | null>(null);
   $effect(() => {
     if (cube) return mountCube(cube);
@@ -106,10 +106,10 @@
               {idle}
             />{/snippet}</Snapshot
         >{/key}
-    {:else if $application.route.kind === "home" && !$personal.me}
+    {:else if $application.route.kind === "home" && !personal.current.me}
       <!-- While your account loads, the shell draws the list's skeleton beside this page (AppShell `deskListLoading`):
            no spinner here. -->
-      {#if $personal.error}
+      {#if personal.current.error}
         <div class="m-auto max-w-md p-4">
           <ErrorState
             title={homeText(lang, "deskLoadFailed")}
@@ -166,15 +166,16 @@
         />{/if}
       {#if !$inbox.error || ($inbox.loaded && rows.length)}<ThreadInbox
           {rows}
-          me={$personal.me?.email ?? ""}
+          me={personal.current.me?.email ?? ""}
           loading={!$inbox.loaded}
           holding={$inbox.phase === "loading"}
           {t}
           {ago}
           name={nameOf}
-          avatarVersion={(email) => personVersion($personal.me ?? null, email)}
+          avatarVersion={(email) =>
+            personVersion(personal.current.me ?? null, email)}
           {lang}
-          roomIcon={roomIconById($personal.me)}
+          roomIcon={roomIconById(personal.current.me)}
           onopen={(row) => services.actions.navigate(inboxTarget(row))}
           {...inboxFoot(owner, $inbox.error ? undefined : $inbox)}
           empty={left ? "" : t("Nada pra você agora.")}
