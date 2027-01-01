@@ -1,6 +1,8 @@
 import { composerError } from "../composer/model";
 import type { DocumentPane } from "../documents/types";
 import { paneIcons, paneLabel } from "../documents/paneIcons";
+import { epicStatus, epicStatusLook } from "../room-sidebar/model";
+import type { Epic } from "../../../shared/room";
 import type { SidePanelItem } from "../room-shell/sidePanel";
 import type { IconName } from "../../lib/studio/icons";
 
@@ -26,6 +28,11 @@ export function topLine(
     };
   return { kind: "normal", text: input.normal };
 }
+/** In the map, under the open thread's name: its status, and how many of its tasks are done. */
+export const threadLine = (epic: Epic | undefined, tasks: string, t: T) =>
+  [epic ? t(epicStatusLook(epicStatus(epic)).label) : "", tasks]
+    .filter(Boolean)
+    .join(" · ");
 export function barLine(
   input: {
     waiting: boolean;

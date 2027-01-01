@@ -1,16 +1,15 @@
-import { fromStore } from "svelte/store";
 import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
 import type { ApplicationRoomPresentation } from "../application/shellTypes";
 import { localTimes } from "../chat/time";
-import { docDecisionsOpen } from "../documents/decisionsInDoc";
 import { paneLabel } from "../documents/paneIcons";
 import type { RoomLayoutController } from "../room-layout/types";
 import { isGroupBook } from "../room-scope/groupBook";
 import { dmPeer } from "../room-scope/model";
 import { roomSubtitle } from "../room-shell/phoneSubtitle";
 import type { SidePanelItem } from "../room-shell/sidePanel";
-import { threadTitle } from "../room-sidebar/model";
+import { epicStatus, threadTitle } from "../room-sidebar/model";
 import type { ThreadHeaderProps } from "../room-sidebar/types";
+import { topLine } from "./model";
 
 export type PhonePlaceProps = {
   presentation: ApplicationRoomPresentation;
@@ -26,11 +25,17 @@ export type PhonePlaceProps = {
  *  bar of a list or a pane (PhoneRoomBar) and for the map. */
 export class PhonePlace {
   #props: PhonePlaceProps;
-  #geometry: { readonly current: ReturnType<RoomLayoutController["read"]> };
-  #decisions = fromStore(docDecisionsOpen);
-  constructor(props: PhonePlaceProps) {
+  #geometry: () => ReturnType<RoomLayoutController["read"]>;
+  #decisions: () => boolean;
+  /** The layout and "the decisions are open" are stores: the component reads them. */
+  constructor(
+    props: PhonePlaceProps,
+    geometry: () => ReturnType<RoomLayoutController["read"]>,
+    decisions: () => boolean,
+  ) {
     this.#props = props;
-    this.#geometry = fromStore(props.layout.state);
+    this.#geometry = geometry;
+    this.#decisions = decisions;
   }
   t = (text: string, vars?: Record<string, string | number>) =>
     this.#props.presentation.services.t(text, vars);
@@ -39,12 +44,10 @@ export class PhonePlace {
   }
   /** What is on screen: the threads list, a pane, or the conversation. */
   get here() {
-    const { sheet, pane } = this.#geometry.current;
+    const { sheet, pane } = this.#geometry();
     if (sheet === "side") return "threads" as const;
     if (sheet !== "doc") return "chat" as const;
-    return pane === "doc" && this.#decisions.current
-      ? ("decisions" as const)
-      : pane;
+    return pane === "doc" && this.#decisions() ? ("decisions" as const) : pane;
   }
   epic = $derived.by(() =>
     this.room.epics.find((item) => item.id === this.#props.header.thread),
@@ -100,5 +103,17 @@ export class PhonePlace {
     return this.threadName === null
       ? this.subtitle
       : [this.roomTitle, this.tasks].filter(Boolean).join(" · ");
+  }
+  /** The second line at the top of a conversation. */
+  topLine(waiting: boolean) {
+    return topLine(
+      {
+        waiting,
+        done: !!this.epic && epicStatus(this.epic) === "done",
+        room: this.roomTitle,
+        normal: this.normal,
+      },
+      this.t,
+    );
   }
 }

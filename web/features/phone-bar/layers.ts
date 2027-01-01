@@ -1,9 +1,22 @@
-import type { RoomLayoutBrowser } from "../room-layout/types";
+import type { RoomLayoutBrowser, RoomSheet } from "../room-layout/types";
 
 /** What the phone's bottom bar opens over a room: the map, its actions (over the map), the composer over a pane, and a
  *  dialog of the composer (a poll, a time to send): over that composer, or alone in a conversation, where the field is
  *  always open and has no entry. */
 export type PhoneLayer = "map" | "actions" | "compose" | "dialog";
+/** Where the field is on screen: always at the foot of a conversation, and open over a pane when its layer is. */
+export function fieldPlace(
+  writes: boolean,
+  talk: boolean,
+  sheet: RoomSheet | null,
+  layer: PhoneLayer | null,
+): "docked" | "open" | null {
+  if (!writes) return null;
+  if (talk) return "docked";
+  return sheet === "doc" && (layer === "compose" || layer === "dialog")
+    ? "open"
+    : null;
+}
 /** What opens over another layer, not in its place. */
 const OVER: Partial<Record<PhoneLayer, PhoneLayer>> = {
   actions: "map",

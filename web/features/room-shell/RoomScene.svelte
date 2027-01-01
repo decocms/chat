@@ -66,6 +66,7 @@
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
   import RoomHeader from "./RoomHeader.svelte";
   import { closeField, leaveField } from "../phone-bar/closeField";
+  import { fieldPlace } from "../phone-bar/layers";
   import { PILL_LINE } from "../phone-bar/look";
   import PhoneRoomTop from "../phone-bar/PhoneRoomTop.svelte";
   import PhoneRoomBar from "../phone-bar/PhoneRoomBar.svelte";
@@ -603,20 +604,15 @@
   });
   const layer = layout.layer;
   /** A conversation: its field is always at the foot, with no layer of its own. Over a pane it opens from the bar. */
-  const talk = $derived(barOn && !$geometry.sheet);
-  const docked = $derived(talk && writes);
-  const composing = $derived(
-    writes &&
-      ($layer === "compose" || $layer === "dialog") &&
-      $geometry.sheet === "doc",
-  );
-  const fieldShown = $derived(docked || composing);
+  const talk = () => barOn && !$geometry.sheet;
+  const field = $derived(fieldPlace(writes, talk(), $geometry.sheet, $layer));
+  const composing = () => field === "open";
   // What took the composer's place (a forward, an archived room) ends its layer too, and so does the conversation: its
   // field has no layer.
   $effect(() => {
     if (
       $view &&
-      (($layer === "compose" && (docked || !writes)) ||
+      (($layer === "compose" && (field === "docked" || !writes)) ||
         ($layer === "dialog" && !writes))
     )
       untrack(() => layout.closeLayer());
@@ -625,7 +621,7 @@
     chatNode: HTMLElement | null = null;
   // Closed, the field is not on screen: it does not keep the focus, or a phone's keyboard.
   $effect(() => {
-    if (!barOn || fieldShown) return;
+    if (!barOn || field) return;
     const focused = document.activeElement;
     if (
       focused instanceof HTMLTextAreaElement &&
@@ -637,8 +633,8 @@
   $effect(() => {
     const composer = composerNode,
       chat = chatNode,
-      stays = docked;
-    if (!fieldShown || !composer || !chat) return;
+      stays = field === "docked";
+    if (!field || !composer || !chat) return;
     return untrack(() =>
       stays
         ? leaveField({ composer, chat })
@@ -651,6 +647,9 @@
           }),
     );
   });
+  function openSearch() {
+    if (current()) owner.actions.setPane("search", { open: true });
+  }
   /** The pencil: the field takes the focus in the tap itself, or an iPhone opens no keyboard. */
   function compose() {
     if (!current()) return;
@@ -662,10 +661,11 @@
   const rest = $derived<ComposerRest | undefined>(
     barOn
       ? {
-          on: !fieldShown,
-          docked,
+          on: !field,
+          docked: field === "docked",
           wake: () => {
-            if (current() && writes && !docked) layout.openLayer("compose");
+            if (current() && writes && field !== "docked")
+              layout.openLayer("compose");
           },
           close: () => {
             if (current()) layout.closeLayer();
@@ -683,7 +683,7 @@
   );
   /** Over a pane the conversation is not on screen: the field says where the message goes. */
   const paneTarget = $derived.by(() => {
-    if (!composing || $geometry.sheet !== "doc" || !$view?.composer) return;
+    if (!composing() || $geometry.sheet !== "doc" || !$view?.composer) return;
     const { room, thread } = $view.composer;
     const epic = room.epics.find((item) => item.id === thread);
     const name = epic
@@ -1233,7 +1233,7 @@
       panes={panelItems}
       composer={$view.composer}
       {writes}
-      {composing}
+      composing={composing()}
       {recording}
       waits={waitsForYou}
       solo={smartRoom}
@@ -1273,7 +1273,7 @@
   onCells={edgeBack}
   tabbar={threadBarSpace && !barOn ? threadBarRow : undefined}
   phoneBar={barOn
-    ? { row: phoneBarRow, composing: fieldShown, writes, talk }
+    ? { row: phoneBarRow, composing: !!field, writes, talk: talk() }
     : undefined}
 >
   {#snippet sidebar()}{#if $view}<Sidebar
@@ -1344,9 +1344,7 @@
         agentsOnline={$view.sidebar.presence?.agents.filter(
           (agent) => agent.listening,
         ).length ?? 0}
-        onsearch={() => {
-          if (current()) owner.actions.setPane("search", { open: true });
-        }}
+        onsearch={openSearch}
       />{/if}{#if $view}<RoomHeader
         bare={barOn}
         {presentation}
@@ -1510,14 +1508,14 @@
             $view?.chat?.actions.forward
               ? copyForward($view.chat.actions.forward)
               : Promise.resolve(false)}
-        />{:else if talk && !archived && !channelRoom && !$view.composer.hidden && !$view.composer.room.members.includes($view.composer.room.me)}<p
+        />{:else if talk() && !archived && !channelRoom && !$view.composer.hidden && !$view.composer.room.members.includes($view.composer.room.me)}<p
           data-phone-read-only
           class={PILL_LINE}
         >
           {services.t("Só quem está na sala escreve aqui.")}
         </p>{/if}{#if channelRoom}{#if !forwarding}<p
             data-receive-only
-            class={talk
+            class={talk()
               ? PILL_LINE
               : "px-4 py-3 text-center text-sm text-muted-foreground"}
           >

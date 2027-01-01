@@ -16,6 +16,10 @@ export const PILL_WIDTH =
 export const PILL_FOOT =
   "pb-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))]";
 
+/** The search has no bar: a card of the composer (an error, "Sem conexão") stands at the foot by itself. */
+export const PILL_FOOT_CARD =
+  "has-[[data-composer-slot]]:pb-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))]";
+
 /** The bar itself, in a room and on the home: the same size and surface, and the same place on the screen. */
 const PILL_BAR = `h-15 items-center gap-1 px-1.5 font-sans select-none ${PILL} ${PILL_GLASS} ${PILL_WIDTH}`;
 

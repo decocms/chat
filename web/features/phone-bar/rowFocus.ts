@@ -9,6 +9,13 @@ export const heldButton = () =>
 export const focusLost = () =>
   !document.activeElement || document.activeElement === document.body;
 
+/** A key that closes what is open: Escape, or Enter and Space on one of the two arrows. */
+export const closedByKey = (event: KeyboardEvent) =>
+  event.key === "Escape" ||
+  ((event.key === "Enter" || event.key === " ") &&
+    event.target instanceof Element &&
+    !!event.target.closest("[data-phone-back], [data-phone-bar-back]"));
+
 /** Gives the focus to the same button of the one on screen (not of the picture of a page that slides). */
 export function focusButton(button: string) {
   [...document.querySelectorAll<HTMLElement>(button)]

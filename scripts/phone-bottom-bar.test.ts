@@ -20,6 +20,7 @@ import {
   mapPlaces,
   topLine,
 } from "../web/features/phone-bar/model";
+import { fieldPlace } from "../web/features/phone-bar/layers";
 import {
   createSheetBack,
   deferPastSheet,
@@ -157,6 +158,19 @@ describe("the second line", () => {
     );
     expect(draftText({ ...empty, voice: true })).toBe("");
     expect(draftText({ ...empty, quotes: 1 })).toBe("");
+  });
+});
+
+describe("the field's place", () => {
+  test("docked in a conversation, open over a pane with its layer, and nowhere when you cannot write", () => {
+    expect(fieldPlace(true, true, null, null)).toBe("docked");
+    expect(fieldPlace(true, true, null, "dialog")).toBe("docked");
+    expect(fieldPlace(true, false, "doc", null)).toBeNull();
+    expect(fieldPlace(true, false, "doc", "compose")).toBe("open");
+    expect(fieldPlace(true, false, "doc", "dialog")).toBe("open");
+    expect(fieldPlace(true, false, "side", "compose")).toBeNull();
+    expect(fieldPlace(false, true, null, null)).toBeNull();
+    expect(fieldPlace(false, false, "doc", "compose")).toBeNull();
   });
 });
 
@@ -600,6 +614,13 @@ describe("the room that the bar takes", () => {
       ["--phone-bar-from", "168px"],
       ["--phone-bar", "80px"],
     ]);
+  });
+  test("the search has no bar, and the conversation behind keeps its room", () => {
+    const { set, node } = frame();
+    const bar = barStyle(node, 72);
+    bar.update(0);
+    bar.update(72);
+    expect(set).toEqual([["--phone-bar", "72px"]]);
   });
   test("without the bar nothing is written", () => {
     const { set, node } = frame();

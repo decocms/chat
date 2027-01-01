@@ -1,9 +1,12 @@
 <script lang="ts" module>
+  import { buttonVariants } from "../../lib/studio/button";
+  import { cn } from "../../lib/studio/cn";
   import { TOP_ROUND, TOP_ROW } from "./look";
 
   /** The name, as a button and while the room loads. */
   const NAME =
     "h-auto min-h-11 min-w-0 flex-1 shrink flex-col items-start justify-center gap-0 rounded-xl px-1 text-left font-normal";
+  const NAME_ONLY = cn(buttonVariants({ variant: "ghost" }), NAME);
 </script>
 
 <script lang="ts">
@@ -11,8 +14,6 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import { buttonVariants } from "../../lib/studio/button";
-  import { cn } from "../../lib/studio/cn";
   import type { BarLine } from "./model";
   /** The row at the top of a conversation on a phone, as it is drawn: Back, where you are, and the search. The room fills
    *  it (PhoneRoomTop), and so does the room that still loads (RoomSkeleton), so nothing moves when the room comes. */
@@ -90,9 +91,7 @@
         .join(". ")}
       class={NAME}
       onclick={onplace}>{@render name()}</Button
-    >{:else}<span class={cn(buttonVariants({ variant: "ghost" }), NAME)}
-      >{@render name()}</span
-    >{/if}
+    >{:else}<span class={NAME_ONLY}>{@render name()}</span>{/if}
   <IconButton
     bind:ref={searchButton}
     label={searchLabel}

@@ -12,6 +12,7 @@
     PILL_CARD,
     PILL_CLEAR,
     PILL_FOOT,
+    PILL_FOOT_CARD,
     PILL_SOLID,
   } from "../phone-bar/look";
   import { paneFocus } from "./focus";
@@ -124,6 +125,10 @@
   // leaves the composer's row free: its slot shows there, and you write from the pane.
   const phoneBar = $derived($view.mobile ? props.phoneBar : undefined);
   const composing = $derived(!!phoneBar?.composing);
+  /** The room's search on a phone with the bar: its field is at the top with its own way back, and no bar is at the foot. */
+  const searching = $derived(
+    !!phoneBar && $view.sheet === "doc" && $view.pane === "search",
+  );
   const underPane = $derived(!!phoneBar?.writes && $view.sheet === "doc");
   let composerHeight = $state.raw(0),
     barHeight = $state.raw(0);
@@ -483,10 +488,7 @@
             : "mr-2 px-2",
         beside,
         // Under a list or a pane the row at the top is not drawn: its 52px stay free, so the conversation does not move.
-        phoneBar &&
-          !phoneBar.talk &&
-          !($view.sheet === "doc" && $view.pane === "search") &&
-          "mt-13",
+        phoneBar && !phoneBar.talk && !searching && "mt-13",
         (props.overlayOpen || focus) && "hidden",
       ]}
     >
@@ -546,6 +548,7 @@
                       "[:root[data-keyboard]_&]:pb-2",
                     ],
                     phoneBar.talk && PILL_SOLID,
+                    searching && !composing && PILL_FOOT_CARD,
                   ]
                 : tabs
                   ? "" // The bar under it carries the home-bar inset.
@@ -604,6 +607,8 @@
         $view.mobile && "bg-background",
         columnShown ? "flex" : "hidden",
         paneClass,
+        searching &&
+          "[&_[data-room-search]>ol]:pb-[calc(0.5rem+env(safe-area-inset-bottom))]",
         // Desktop, ◫: translate and opacity only, so the compositor runs it and the chat has no layout on each frame. It
         // comes in from @starting-style; on close it stays drawn until this transition ends (geometry.ts).
         !$view.mobile && [
@@ -643,7 +648,7 @@
         data-room-tabbar
         class={[
           "pointer-events-none z-30 col-start-2 row-start-6 min-w-0 [:root[data-keyboard]_&]:hidden",
-          (composing || phoneBar?.talk) && "hidden",
+          (composing || searching || phoneBar?.talk) && "hidden",
         ]}
       >
         {#if phoneBar}{@render phoneBar.row()}{:else}{@render props.tabbar?.()}{/if}

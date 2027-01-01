@@ -31,7 +31,6 @@
   import { dmPeer, roomAvatarVersion } from "../room-scope/model";
   import { launcherTint, type SidePanelItem } from "../room-shell/sidePanel";
   import EpicStatusChoices from "../room-sidebar/EpicStatusChoices.svelte";
-  import { epicStatus, epicStatusLook } from "../room-sidebar/model";
   import {
     canRenameThread,
     copyThreadLink,
@@ -47,7 +46,7 @@
   import { canKillThread } from "../../../shared/threadKill";
   import { focusButton, focusLost } from "./rowFocus";
   import { PILL_GROW } from "./look";
-  import { BAR_GUARD_MS, mapPlaces, type MapPlace } from "./model";
+  import { BAR_GUARD_MS, mapPlaces, threadLine, type MapPlace } from "./model";
 
   /**
    * The map of a room, from the phone's bottom bar: only places to go, with the one you are in marked. What you do to the
@@ -138,12 +137,8 @@
   const renamable = $derived(!!epic && canRenameThread(room, header.thread));
   const killable = $derived(!!epic && canKillThread(epic, room.me));
   /** Over the open thread itself, its row goes to what you do to it. */
-  const inThread = $derived(here === "chat" && threadName !== null);
-  const threadLine = $derived(
-    [epic ? t(epicStatusLook(epicStatus(epic)).label) : "", tasks]
-      .filter(Boolean)
-      .join(" · "),
-  );
+  const inThread = () => here === "chat" && threadName !== null;
+  const stateLine = $derived(threadLine(epic, tasks, t));
   function openActions() {
     recordSettingsUsage({ section: "phone_bar", kind: "actions" });
     layout.openLayer("actions");
@@ -288,12 +283,12 @@
   >
     <div class="contents" onclickcapture={guard}>
       {#if level === "map"}
-        {#if inThread}<div class="flex flex-col gap-1.5">
+        {#if inThread()}<div class="flex flex-col gap-1.5">
             {@render label(t("Esta thread"))}<Button
               variant="ghost"
               data-phone-map-place="thread"
               data-phone-map-more
-              aria-label={[threadName, threadLine, t("Ações da thread")]
+              aria-label={[threadName, stateLine, t("Ações da thread")]
                 .filter(Boolean)
                 .join(". ")}
               class="h-auto min-h-14 w-full justify-start gap-3 rounded-xl bg-muted px-3 py-2 text-left whitespace-normal"
@@ -304,9 +299,9 @@
                 class="size-5 text-muted-foreground"
               /><span class="flex min-w-0 flex-1 flex-col"
                 ><span class="line-clamp-2 break-words">{threadName}</span
-                >{#if threadLine}<span
+                >{#if stateLine}<span
                     class="truncate text-xs leading-4 font-normal text-muted-foreground"
-                    >{threadLine}</span
+                    >{stateLine}</span
                   >{/if}</span
               ><Icon
                 icon="chevron-right"
@@ -356,7 +351,7 @@
                 {subtitle}
               </p>{/if}
           </div>
-          {#if !inThread}<IconButton
+          {#if !inThread()}<IconButton
               label={t(epic ? "Ações da thread" : "Ações da sala")}
               size="icon"
               data-phone-map-more
@@ -365,7 +360,7 @@
               ><Icon icon="dots-horizontal" size={20} /></IconButton
             >{/if}
         </div>
-        {#if threadName !== null && !inThread}<div
+        {#if threadName !== null && !inThread()}<div
             class="flex flex-col gap-1.5"
           >
             {@render label(t("Esta thread"))}<Button
@@ -385,7 +380,7 @@
             >
           </div>{/if}
         <div class="flex flex-col gap-2">
-          {#if threadName !== null && !inThread}{@render label(
+          {#if threadName !== null && !inThread()}{@render label(
               solo ? CHANNEL_NAME : t("Nesta sala"),
             )}{/if}
           <div

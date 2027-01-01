@@ -4,6 +4,7 @@
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import { recordSettingsUsage } from "../account/api";
   import type { ComposerProps } from "../composer/types";
+  import { docDecisionsOpen } from "../documents/decisionsInDoc";
   import type { DocumentPane } from "../documents/types";
   import type { RoomLayoutController } from "../room-layout/types";
   import type { SidePanelItem } from "../room-shell/sidePanel";
@@ -12,11 +13,13 @@
   import PhoneBarRow from "./PhoneBarRow.svelte";
   import { PhonePlace } from "./place.svelte";
   import PhoneRoomMap from "./PhoneRoomMap.svelte";
+  import { closedByKey } from "./rowFocus";
   /**
    * The phone's bar at the foot of a room's list and of its panes (docs/design.md, "The phone's bottom bar"): Back, where
    * you are (a tap opens the map), and the pencil. It takes the place of the room's top bar and of its foot bar, for the
    * people who have the flag (src/flags.ts `phoneBarOn`). Over a pane the composer opens in its place. A conversation
-   * has its field there, and its names and Back are at the top (PhoneRoomTop). The map of both is here.
+   * has its field there, and its names and Back are at the top (PhoneRoomTop). The search has only its field at the top
+   * (RoomHeader). The map of all is here.
    */
   let {
     presentation,
@@ -66,26 +69,31 @@
     "onstartcall" | "onstartcallplain"
   > = $props();
   const layer = untrack(() => layout.layer);
-  const at = new PhonePlace({
-    get presentation() {
-      return presentation;
+  const geometry = untrack(() => layout.state);
+  const at = new PhonePlace(
+    {
+      get presentation() {
+        return presentation;
+      },
+      get header() {
+        return header;
+      },
+      get layout() {
+        return layout;
+      },
+      get panes() {
+        return panes;
+      },
+      get solo() {
+        return solo;
+      },
+      get agentsOnline() {
+        return agentsOnline;
+      },
     },
-    get header() {
-      return header;
-    },
-    get layout() {
-      return layout;
-    },
-    get panes() {
-      return panes;
-    },
-    get solo() {
-      return solo;
-    },
-    get agentsOnline() {
-      return agentsOnline;
-    },
-  });
+    () => $geometry,
+    () => $docDecisionsOpen,
+  );
   const t = at.t;
   const here = $derived(at.here);
 
@@ -137,11 +145,7 @@
     byKey = false,
     focusFrom = untrack(() => ({ composing, searching: here === "search" }));
   function noteKey(event: KeyboardEvent) {
-    byKey =
-      event.key === "Escape" ||
-      ((event.key === "Enter" || event.key === " ") &&
-        event.target instanceof Element &&
-        !!event.target.closest("[data-phone-bar-back]"));
+    byKey = closedByKey(event);
   }
   /** A finger has no such button: a screen reader or a keyboard pressed it. */
   function noteClose(event: MouseEvent) {
@@ -168,7 +172,7 @@
         current() &&
         (!focused ||
           focused === document.body ||
-          // Voltar closed the search: it is still there, but it does not open it again.
+          // Voltar closed the pane: it is still there, but it does not open it again.
           focused.closest("[data-phone-bar-back]"))
       )
         root?.querySelector<HTMLElement>(to)?.focus({ preventScroll: true });
@@ -215,7 +219,7 @@
   }}
 />
 
-{#if here !== "chat"}<PhoneBarRow
+{#if here !== "chat" && here !== "search"}<PhoneBarRow
     bind:root
     {t}
     title={at.title}
