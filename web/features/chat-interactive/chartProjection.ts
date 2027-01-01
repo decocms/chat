@@ -5,19 +5,19 @@ import {
   chartFormat,
   chartTicks,
 } from "../../../shared/chartFormat";
-export const chartColors = [
+const chartColors = [
   "text-chart-1",
   "text-chart-2",
   "text-chart-3",
   "text-chart-4",
 ] as const;
-export const chartNumber = (value: number) =>
+const chartNumber = (value: number) =>
   Math.abs(value) >= 1e6
     ? `${(value / 1e6).toFixed(1).replace(/\.0$/, "")}M`
     : Math.abs(value) >= 1e4
       ? `${(value / 1e3).toFixed(1).replace(/\.0$/, "")}k`
       : String(Math.round(value * 100) / 100);
-export function chartSeriesView(
+function chartSeriesView(
   labels: readonly string[],
   series: readonly { name: string; values: readonly number[] }[],
 ) {
@@ -56,6 +56,25 @@ export function chartSeriesView(
     })),
   };
 }
+/** A Chart's view, from its series or from its one list of points. */
+export const chartViewOf = (
+  chart: Extract<CardEl, { type: "Chart" }>["props"],
+) =>
+  "series" in chart
+    ? chartSeriesView(chart.labels, chart.series)
+    : chartSeriesView(
+        chart.data.map((point) => point.label),
+        [
+          {
+            name: chart.title || "",
+            values: chart.data.map((point) => point.value),
+          },
+        ],
+      );
+export type ChartView = ReturnType<typeof chartViewOf>;
+/** A label's values in each series: "12 · 3". */
+export const chartValues = (view: ChartView, index: number) =>
+  view.series.map((series) => chartNumber(series.values[index])).join(" · ");
 export function fieldDeltaTone(
   delta?: string,
   good?: string,
@@ -94,10 +113,10 @@ export const seriesFill = [
   "fill-series-8",
 ] as const;
 /** Text width in px, estimated (the SVG is laid out before it is drawn). */
-export const textWidth = (s: string, size = 11) => s.length * size * 0.58;
+const textWidth = (s: string, size = 11) => s.length * size * 0.58;
 const f1 = (n: number) => Math.round(n * 10) / 10;
 /** A bar with a 4 px round end on the data side and square at the baseline. */
-export function barPath(
+function barPath(
   x: number,
   y: number,
   w: number,
@@ -113,7 +132,7 @@ export function barPath(
 }
 type Span = [number, number] | null;
 /** [bottom, top] of each series at each x: stacked series sit on the ones before. */
-export function chartSpans(c: SeriesChart): Span[][] {
+function chartSpans(c: SeriesChart): Span[][] {
   const base = c.labels.map(() => 0);
   return c.series.map((s) =>
     s.values.map((v, i): Span => {
@@ -138,10 +157,10 @@ const tip = (c: SeriesChart, i: number) => ({
         : chartFormat(s.values[i] as number, c.format, c.currency),
   })),
 });
-export type ChartTip = ReturnType<typeof tip>;
+type ChartTip = ReturnType<typeof tip>;
 
 /** Line, area and vertical bars over a value axis, `width` px wide. */
-export function plotLayout(c: SeriesChart, kind: ChartKind, width: number) {
+function plotLayout(c: SeriesChart, kind: ChartKind, width: number) {
   const n = c.labels.length,
     h = c.height,
     spans = chartSpans(c);
@@ -301,8 +320,60 @@ export function plotLayout(c: SeriesChart, kind: ChartKind, width: number) {
   };
 }
 
+/** No labels, or no value in any series. */
+export const chartEmpty = (c: SeriesChart) =>
+  !c.labels.length || c.series.every((s) => s.values.every((v) => v === null));
+
+/** The chart at a width: `plot` (lines, areas, vertical bars) or `hbar`. Neither when it has no data or no width yet. */
+export function chartLayout(c: SeriesChart, kind: ChartKind, width: number) {
+  const drawn = width > 0 && !chartEmpty(c);
+  const plot = drawn && !c.horizontal ? plotLayout(c, kind, width) : null;
+  const hbar = drawn && c.horizontal ? hbarLayout(c, width) : null;
+  return { plot, hbar, height: (plot ?? hbar)?.height ?? 0 };
+}
+export type ChartLayout = ReturnType<typeof chartLayout>;
+
+/** The x index (or the row, with horizontal bars) under a point of the chart; null beside the plot. */
+export function chartIndexAt(
+  { plot, hbar }: ChartLayout,
+  x: number,
+  y: number,
+) {
+  if (plot)
+    return x >= plot.plot.x - 8 && x <= plot.plot.x + plot.plot.w + 8
+      ? plot.at(x)
+      : null;
+  if (!hbar?.rows.length) return null;
+  return Math.min(
+    hbar.rows.length - 1,
+    Math.max(0, Math.floor(y / hbar.rows[0].h)),
+  );
+}
+
+/** Where the pointer is, and the x index (or the row) under it. */
+export type ChartHover = { index: number; x: number; y: number };
+
+/** The hover card: every series at that x, with its place inside the SVG (no inline style). */
+export function tipBox(
+  { plot, hbar, height }: ChartLayout,
+  hover: ChartHover | null,
+  width: number,
+): (ChartTip & { x: number; y: number; w: number; h: number }) | null {
+  const t = hover && (plot ?? hbar)?.tip(hover.index);
+  if (!t) return null;
+  const lw = Math.max(...t.rows.map((r) => textWidth(r.label, 12))),
+    vw = Math.max(...t.rows.map((r) => textWidth(r.value, 12) * 1.05));
+  const w = Math.max(16 + lw + 16 + vw, textWidth(t.head, 12) * 1.05) + 20,
+    h = 32 + t.rows.length * 18 + 4;
+  let x = hover.x + 14;
+  if (x + w > width) x = Math.max(0, hover.x - 14 - w);
+  const y = Math.max(0, Math.min(hover.y - h / 2, height - h));
+  return { ...t, x, y, w, h };
+}
+export type ChartTipBox = NonNullable<ReturnType<typeof tipBox>>;
+
 /** Horizontal bars: a label column, bars from it, the value at the tip. */
-export function hbarLayout(c: SeriesChart, width: number) {
+function hbarLayout(c: SeriesChart, width: number) {
   const n = c.labels.length,
     spans = chartSpans(c);
   const groups = c.stack ? 1 : c.series.length;
