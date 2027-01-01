@@ -1,6 +1,6 @@
 // Which app the web offers on each device (Pamela, deco.chat thread bb0e1b19, 2026-12-21): a computer gets the
 // desktop app, Android gets the Play listing, iPhone and iPad get nothing (the iOS app is not in the App Store yet).
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { appOfferFor } from "../web/features/download/platform";
 import {
   installOffer,
@@ -68,6 +68,15 @@ describe("installOffer (the phone's offer)", () => {
 });
 
 describe("the offer's × is kept for the visit only", () => {
+  const had = (["sessionStorage", "localStorage"] as const).map(
+    (name) =>
+      [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
+  );
+  afterEach(() => {
+    for (const [name, real] of had)
+      if (real) Object.defineProperty(globalThis, name, real);
+      else Reflect.deleteProperty(globalThis, name);
+  });
   test("it is saved in sessionStorage, not localStorage", () => {
     const session = new Map<string, string>(),
       local = new Map<string, string>();
@@ -75,10 +84,11 @@ describe("the offer's × is kept for the visit only", () => {
       getItem: (key: string) => map.get(key) ?? null,
       setItem: (key: string, value: string) => void map.set(key, value),
     });
-    Object.assign(globalThis, {
-      sessionStorage: fake(session),
-      localStorage: fake(local),
-    });
+    for (const [name, value] of [
+      ["sessionStorage", fake(session)],
+      ["localStorage", fake(local)],
+    ] as const)
+      Object.defineProperty(globalThis, name, { configurable: true, value });
     expect(storedForVisit("vb.playOff")).toBe(false);
     expect(storeForVisit("vb.playOff", true)).toBe(true);
     expect(storedForVisit("vb.playOff")).toBe(true);
