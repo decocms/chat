@@ -31,7 +31,7 @@
     label: string;
     class?: string;
   } = $props();
-  let row = $state<HTMLElement | null>(null);
+  let row = $state.raw<HTMLElement | null>(null);
   // The chosen pill scrolls into view when it changes (a pill picked by a stored choice, past the row's edge).
   $effect(() => {
     if (still) return;
@@ -40,6 +40,9 @@
     );
     chosen?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   });
+  const pickOther = (id: Id) => () => {
+    if (id !== active) onpick(id);
+  };
 </script>
 
 <div
@@ -56,9 +59,7 @@
       active={active === pill.id}
       tooltip={pill.tooltip}
       data-list-pill={pill.id}
-      onclick={() => {
-        if (pill.id !== active) onpick(pill.id);
-      }}
+      onclick={pickOther(pill.id)}
       >{pill.label}{#if pill.count}<span
           data-list-pill-count
           class={cn(
