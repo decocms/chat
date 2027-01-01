@@ -77,9 +77,15 @@ function d1(room: string) {
 
 function book(room = INBOX) {
   const waits: Promise<unknown>[] = [];
+  const kv = new Map<string, unknown>();
   const ctx = {
     storage: {
       sql: sqlStorage(new Database(":memory:")),
+      // No mark of a deleted room.
+      kv: {
+        get: (key: string) => kv.get(key),
+        put: (key: string, value: unknown) => void kv.set(key, value),
+      },
       setAlarm: async () => {},
       getAlarm: async () => null,
     },

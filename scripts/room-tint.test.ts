@@ -98,6 +98,11 @@ describe("setRoomIcon keeps the icon's color", () => {
     db.run(
       `CREATE TABLE books (id TEXT PRIMARY KEY, icon INTEGER, icon_tint TEXT)`,
     );
+    // Who hears of a new icon (src/orgRooms.ts roomIconAudience): nobody here.
+    db.run(`CREATE TABLE members (book_id TEXT, email TEXT)`);
+    db.run(
+      `CREATE TABLE invites (book_id TEXT, email TEXT, declined_at INTEGER)`,
+    );
     db.run(`INSERT INTO books (id) VALUES ('r')`);
     const env = {
       FILES: { put: async () => {}, delete: async () => {} },
@@ -105,6 +110,7 @@ describe("setRoomIcon keeps the icon's color", () => {
         prepare: (sql: string) => ({
           bind: (...values: never[]) => ({
             run: async () => db.query(sql).run(...values),
+            all: async () => ({ results: db.query(sql).all(...values) }),
           }),
         }),
       },
