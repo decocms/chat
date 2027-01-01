@@ -1,6 +1,6 @@
 /** The call's screens (web/features/call) without a browser: what the stage, the bar, the sidebar's panel and the hold
  *  music show in each state of a call. */
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readable } from "svelte/store";
 import { recorderEmail } from "../shared/call";
 import type { CallPeer, Room } from "../shared/room";
@@ -82,6 +82,16 @@ const music = (more: Partial<HoldMusicView> = {}) =>
     }),
   }) as unknown as HoldMusic;
 
+// The composer's slot, over the controls, reads the app's connection while it draws, and that listens to the page.
+const page = globalThis as unknown as { window?: unknown };
+const kept = page.window;
+beforeAll(() => {
+  page.window = new EventTarget();
+});
+afterAll(() => {
+  if (kept === undefined) Reflect.deleteProperty(page, "window");
+  else page.window = kept;
+});
 /** The markup alone: no comments of the renderer, no generated ids. */
 const clean = (html: string) =>
   html
