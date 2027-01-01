@@ -78,6 +78,9 @@ export function sentVia(message: ChatMessage, vb: ChatBridge) {
   );
   return app ? vb.t("via {app}", { app }) : null;
 }
+/** The time's tooltip beside a message that goes on: that column has no room for the app, so it is here. */
+export const timeTip = (message: ChatMessage, vb: ChatBridge) =>
+  [timestamp(message, vb), sentVia(message, vb)].filter(Boolean).join(" · ");
 /** The run of notices that this message stands for, the oldest first. */
 export const runOf = (message: ChatMessage): readonly ChatMessage[] =>
   message.group || [message];
