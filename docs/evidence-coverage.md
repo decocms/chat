@@ -155,12 +155,12 @@ Of 324 features, 235 have a check on a desktop, 217 on a phone, and 63 have none
 | Who has seen it: faces under the last message, list on hover | presence-line-browser.ts                                            | presence-line-browser.ts                                            |
 | Agent is working on it / stopped notice under a message      | `cards` (seen), `agent on and off` (seen), presence-line-browser.ts | `cards` (seen), presence-line-browser.ts                            |
 | File, image, video and audio cards in a message              | `composer attachments`, voice-message-browser.ts                    | `composer attachments`, composer-slot-browser.ts                    |
-| App card in a message                                        | **none**                                                            | **none**                                                            |
+| App card in a message                                        | `app card in a message`                                             | `app card in a message`                                             |
 | System lines grouped in one line                             | `system lines` (seen)                                               | `system lines` (seen)                                               |
 | Trace of a question your Claude asked                        | `agent question`                                                    | `agent question`                                                    |
-| Call line in the chat, with join or answer                   | `incoming call` (seen)                                              | `incoming call` (seen)                                              |
+| Call line in the chat, with join or answer                   | `call line: refuse and join`                                        | `call line: refuse and join`                                        |
 | Floating day label while you scroll                          | `room`                                                              | `room`                                                              |
-| Search in the room: words, a person, results                 | **none**                                                            | `search in the room`, phone-room-bar-browser.ts                     |
+| Search in the room: words, a person, results                 | only on a phone                                                     | `search in the room`, `room search: people, threads and a failure`  |
 | Row tinted when someone mentions you                         | **none**                                                            | **none**                                                            |
 | Source of a message ('via Decochat Web')                     | composer-paste-browser.ts                                           | composer-paste-browser.ts                                           |
 
@@ -461,7 +461,7 @@ Of 324 features, 235 have a check on a desktop, 217 on a phone, and 63 have none
 | Search in the sidebar                             | `search in the list`                                                 | **none**                                                             |
 | Thread cards under a message                      | `room` (seen)                                                        | `room` (seen)                                                        |
 | New thread button of a room                       | `new things`, voice-message-browser.ts                               | **none**                                                             |
-| Copy the room's or thread's link, open webhooks   | composer-slot-browser.ts                                             | **none**                                                             |
+| Copy the room's or thread's link, open webhooks   | `links of the room and of a thread`, composer-slot-browser.ts        | **none**                                                             |
 | Team: a person's agents in one chip               | `agent work`, `the team's agents`                                    | `agent work`, `the team's agents`                                    |
 | Thread suggested by the chat                      | `agent work`                                                         | `agent work`                                                         |
 
