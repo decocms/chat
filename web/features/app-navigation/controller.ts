@@ -155,15 +155,6 @@ export function createAppNavigationSession(
   const saveRail = (next: RailShape) => {
     if (!sameShape(next, railShape())) void rooms.rail(next);
   };
-  /** Resolves once no change of this kind waits for /api/me: the rooms session runs one at a time and drops another. */
-  const idle = (key: string) =>
-    new Promise<void>((done) => {
-      const stop = rooms.state.subscribe((value) => {
-        if (value.pending[key]) return;
-        queueMicrotask(() => stop());
-        done();
-      });
-    });
   /** The folder changes (make, name, delete, undo) in the order they were asked. */
   let chain: Promise<unknown> = Promise.resolve();
   const later = <T>(work: () => Promise<T>) => {
@@ -175,7 +166,7 @@ export function createAppNavigationSession(
   const railLater = (next: RailShape) => {
     const drawn = rooms.drawRail(next);
     return later(async () => {
-      await idle("rail");
+      await rooms.settled("rail");
       const ok = await rooms.rail(next);
       drawn.settle(ok ? "ok" : "refused");
       return ok;
@@ -186,7 +177,7 @@ export function createAppNavigationSession(
     patch: { name: string | null; tint: RoomTint },
   ) =>
     later(async () => {
-      await idle(`folder:${id}`);
+      await rooms.settled(`folder:${id}`);
       return rooms.folder(id, patch);
     });
   const folderNow = (id: string) => {
@@ -227,11 +218,11 @@ export function createAppNavigationSession(
     const name = cleanFolderName(first?.title ?? "");
     const drawn = rooms.drawRail(next);
     void later(async () => {
-      await idle("rail");
+      await rooms.settled("rail");
       const ok = await rooms.rail(next);
       drawn.settle(ok ? "ok" : "refused");
       if (!ok) return;
-      await idle(`folder:${made.folder}`);
+      await rooms.settled(`folder:${made.folder}`);
       return rooms.folder(made.folder, { name, tint });
     });
   }

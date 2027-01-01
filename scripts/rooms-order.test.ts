@@ -3,15 +3,14 @@
 // The same steps passed when the session was a Svelte store.
 //   bun test scripts/rooms-order.test.ts
 import { expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { MeResult } from "../shared/schemas";
-import { createCell } from "../web/lib/cell.svelte";
+import { createCell, type Reading } from "../web/lib/cell.svelte";
 import { createEvent } from "../web/lib/event";
 import { createAppNavigationSession } from "../web/features/app-navigation/controller";
 import type { PersonalSession } from "../web/features/home/personal";
 import { createRoomsSession } from "../web/features/rooms/session";
 
-const now = get;
+const now = <T>(state: Reading<T>) => state.peek();
 const settle = async () => {
   for (let i = 0; i < 40; i++) await Promise.resolve();
 };
