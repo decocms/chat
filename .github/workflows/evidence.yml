@@ -1,11 +1,11 @@
 name: Before and after evidence
 
 # Two builds of the browser app, the same scripted use of each one, and a report of what is not the same
-# (docs/evidence.md). On demand only: no pull request waits for it. ci.yml calls it too, so a branch can run it
-# before this file is on main.
+# (docs/evidence.md). On demand only: no pull request waits for it. ci.yml starts it, and keeps two full runs from
+# going at the same time; this file has no trigger of its own, so there is no way around that.
 on:
   workflow_call:
-    inputs: &inputs
+    inputs:
       head:
         description: Branch, tag or commit to prove
         type: string
@@ -19,15 +19,17 @@ on:
         type: string
         default: ""
       only:
-        description: Only the scenarios with this text in their name (empty = all)
+        description: Only the scenarios with one of these texts in their name, comma-separated (empty = all)
+        type: string
+        default: ""
+      scope:
+        description: '"changed" = only what covers the changed folders, plus the common scenarios'
         type: string
         default: ""
       pictures:
         description: '"all" keeps the picture of every step'
         type: string
         default: ""
-  workflow_dispatch:
-    inputs: *inputs
 
 permissions:
   contents: read
@@ -60,6 +62,13 @@ jobs:
           echo "head=$head" >> "$GITHUB_OUTPUT"
           echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "Base \`$base\`, head \`$head\`" >> "$GITHUB_STEP_SUMMARY"
+          git diff --name-only "$base" "$head" -- web shared > changed.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-changed
+          path: changed.txt
+          # No file of the app changed: an empty list.
+          retention-days: 3
 
   build:
     needs: plan
@@ -116,7 +125,7 @@ jobs:
           browser: "true"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: evidence-build-*
+          pattern: evidence-{build-*,changed}
           path: .evidence/in
       - run: mkdir -p .evidence/out && for side in base head; do zstd -dc ".evidence/in/evidence-build-$side/build.tar.zst" | tar -C .evidence/out -xf -; done
       - name: Compare
@@ -124,11 +133,12 @@ jobs:
           PROFILE: ${{ matrix.profile }}
           SHARD: ${{ matrix.shard }}
           ONLY: ${{ inputs.only }}
+          CHANGED: ${{ inputs.scope == 'changed' && '.evidence/in/evidence-changed/changed.txt' || '' }}
           PICTURES: ${{ inputs.pictures }}
         run: >-
           bun scripts/evidence/run.ts --base .evidence/out/base --head .evidence/out/head --state .evidence/out/state
           --out .evidence/results --profile "$PROFILE" --shard "$SHARD"
-          ${ONLY:+--only "$ONLY"} ${PICTURES:+--pictures "$PICTURES"}
+          ${ONLY:+--only "$ONLY"} ${CHANGED:+--changed "$CHANGED"} ${PICTURES:+--pictures "$PICTURES"}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() }}
         with:
@@ -193,7 +203,7 @@ jobs:
         env:
           BASE: ${{ needs.plan.outputs.base }}
           HEAD: ${{ needs.plan.outputs.head }}
-          ONLY: ${{ inputs.only }}
+          PART: ${{ inputs.only || inputs.scope == 'changed' && 'what covers the changed folders, and the common scenarios' || '' }}
         run: |
           for side in base head; do
             mkdir -p ".evidence/out/$side"
@@ -203,7 +213,7 @@ jobs:
           git diff -U0 "$BASE" "$HEAD" -- web shared > .evidence/change.diff
           code=0
           bun scripts/evidence/report.ts --base .evidence/out/base/build.json --head .evidence/out/head/build.json \
-            --results .evidence/results --diff .evidence/change.diff --expect 8 --out .evidence/report ${ONLY:+--part "$ONLY"} || code=$?
+            --results .evidence/results --diff .evidence/change.diff --expect 8 --out .evidence/report ${PART:+--part "$PART"} || code=$?
           cat .evidence/report/evidence.md >> "$GITHUB_STEP_SUMMARY"
           exit $code
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

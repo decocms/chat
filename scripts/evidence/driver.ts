@@ -66,6 +66,12 @@ export type Scenario = {
   profiles?: string[];
   /** Runs on the build's gallery files, with no Worker. */
   gallery?: boolean;
+  /** In each run, also in one of only what the change touches. */
+  common?: boolean;
+  /** Worker variables, such as a flag. */
+  variables?: Record<string, string>;
+  /** With the app's animations. Only the state after them is recorded; without this, they do not run at all. */
+  motion?: boolean;
   run(t: Driver): Promise<void>;
 };
 
@@ -413,6 +419,7 @@ export async function openContext(
   browser: Browser,
   profile: Profile,
   who: Who,
+  motion = false,
 ): Promise<BrowserContext> {
   const context = await browser.newContext({
     viewport: profile.phone
@@ -429,7 +436,7 @@ export async function openContext(
     locale: profile.language === "pt" ? "pt-BR" : "en-US",
     timezoneId: "America/Sao_Paulo",
     colorScheme: profile.dark ? "dark" : "light",
-    reducedMotion: "reduce",
+    reducedMotion: motion ? "no-preference" : "reduce",
     serviceWorkers: "block",
     permissions: ["clipboard-read", "clipboard-write", "microphone", "camera"],
   });
@@ -468,7 +475,12 @@ export async function record(options: {
   let context: BrowserContext | undefined;
   const scripts: ScriptCoverage[] = [];
   try {
-    context = await openContext(browser, profile, scenario.who ?? "ana");
+    context = await openContext(
+      browser,
+      profile,
+      scenario.who ?? "ana",
+      scenario.motion,
+    );
     if (server) await server.clock(at);
     else
       await context.route(`${ORIGIN}/**`, async (route) => {

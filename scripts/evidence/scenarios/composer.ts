@@ -14,6 +14,7 @@ const options = (t: Driver) =>
 export default [
   scenario({
     name: "composer draft",
+    common: true,
     covers: ["features/composer"],
     async run(t) {
       const { site, threads } = t.world;
@@ -83,6 +84,18 @@ export default [
         await t.press(see(t, "[data-composer-send]"));
         await arrives(t, "Oi");
       });
+    },
+  }),
+  scenario({
+    name: "mention a person outside",
+    covers: ["features/composer", "features/people"],
+    async run(t) {
+      await t.open(`/b/${t.world.shop}`);
+      await t.step("@ and the name", () =>
+        field(t).pressSequentially("Oi @dav", { delay: 30 }),
+      );
+      await t.step("pick", () => t.page.keyboard.press("Enter"));
+      await t.step("send", () => t.press(see(t, "[data-composer-send]")));
     },
   }),
   scenario({

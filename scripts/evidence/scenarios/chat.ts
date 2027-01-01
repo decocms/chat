@@ -1,5 +1,13 @@
 import type { Driver } from "../driver";
-import { arrives, field, hold, message, scenario, see } from "./tools";
+import {
+  arrives,
+  field,
+  hold,
+  message,
+  openPane,
+  scenario,
+  see,
+} from "./tools";
 
 /** The room's list opens on what waits for you; the pill shows the rest. */
 const allThreads = (t: Driver) => t.press(see(t, '[data-list-pill="all"]'));
@@ -13,6 +21,7 @@ const confirmDelete = (t: Driver) =>
 export default [
   scenario({
     name: "room",
+    common: true,
     covers: [
       "features/chat",
       "features/room-shell",
@@ -196,6 +205,7 @@ export default [
   }),
   scenario({
     name: "thread",
+    common: true,
     covers: [
       "features/chat",
       "features/room-sidebar",
@@ -350,7 +360,7 @@ export default [
         room_id: t.world.site,
         thread: t.world.threads.footer,
         text: "Escolha o que fazer.",
-        card: card({ title: "Estado" }, ["s", "t", "h", "d", "a"], {
+        card: card({ title: "Estado" }, ["s", "t", "h", "p", "l", "d", "a"], {
           s: { type: "Section", props: { title: "Resumo" }, children: ["x"] },
           h: series("BarChart", "Deitado", { horizontal: true }),
           x: {
@@ -367,6 +377,23 @@ export default [
               ],
             },
           },
+          p: {
+            type: "Select",
+            props: {
+              label: "Página",
+              bind: "/page",
+              options: [
+                { label: "Preços", value: "prices" },
+                { label: "Rodapé", value: "footer" },
+              ],
+            },
+          },
+          l: {
+            type: "List",
+            props: { items: [{ nome: "Ana" }, { nome: "Bruno" }], as: "who" },
+            children: ["n"],
+          },
+          n: { type: "Text", props: { content: { $item: "nome" } } },
           d: { type: "Divider", props: {} },
           a: { type: "Actions", children: ["b1", "b2"] },
           b1: {
@@ -409,6 +436,14 @@ export default [
         );
         if (await fold.count()) await t.press(fold.first());
       });
+      await t.step("its list of pages", () =>
+        t.press(
+          message(t, "Escolha o que fazer.").locator("[id$=-select]").first(),
+        ),
+      );
+      await t.step("pick another page", () =>
+        t.press(t.page.getByRole("option", { name: "Rodapé" }).first()),
+      );
       await t.step("the card's button", () =>
         t.press(
           message(t, "Escolha o que fazer.")
@@ -420,6 +455,124 @@ export default [
         `/b/${t.world.site}?t=${t.world.threads.prices}`,
         "a card with fields and a table",
       );
+    },
+  }),
+  scenario({
+    name: "agent work",
+    covers: [
+      "features/chat-interactive",
+      "features/chat",
+      "features/tasks",
+      "features/room-sidebar",
+      "features/file-viewer",
+    ],
+    async run(t) {
+      const { site, threads } = t.world;
+      const agent = await t.as("ana").agent(),
+        other = await t.as("bruno").agent();
+      await agent("read_room", { room_id: site });
+      const made = (await agent("add_task", {
+        room_id: site,
+        epic_id: threads.footer,
+        title: "Medir a altura",
+      })) as { task_id?: string };
+      await agent("set_task_status", {
+        room_id: site,
+        task_id: made.task_id,
+        status: "doing",
+      });
+      await agent("post", {
+        room_id: site,
+        thread: threads.footer,
+        text: "⏸ Seu Claude pede permissão · **WebFetch**\nAbrir example.test",
+        choices: ["Aprovar", "Negar"],
+        permission: { tool: "WebFetch", hosts: ["example.test"] },
+        model: "Claude",
+      });
+      await agent("post", {
+        room_id: site,
+        thread: threads.prices,
+        text: "Quais planos ficam na página?",
+        choices: ["Mensal", "Anual", "Por uso"],
+        multi: true,
+        model: "Claude",
+      });
+      await agent("suggest_thread", {
+        room_id: site,
+        title: "Fotos novas",
+        why: "A Clara falou das fotos duas vezes.",
+        tasks: ["Escolher as fotos", "Cortar as fotos"],
+      });
+      await other.switchOn(site);
+      await other("read_room", { room_id: site });
+      await other("post", {
+        room_id: site,
+        thread: threads.footer,
+        text: "Bruno, qual cor fica no rodapé?",
+        choices: ["Cinza", "Branco"],
+        model: "Claude",
+      });
+      const bruno = t.as("bruno");
+      for (const text of ["versão 1", "versão 2, maior"]) {
+        const file = await bruno.upload(
+          site,
+          "rodape.txt",
+          "text/plain",
+          `Rodapé, ${text}.`,
+        );
+        await bruno.say(site, `Arquivo: ${text}`, {
+          thread: threads.footer,
+          files: [file.id],
+        });
+      }
+      await t.open(`/b/${site}?t=${threads.footer}`, "what the agents ask");
+      await t.step("the doc of the thread", () => openPane(t, "doc"));
+      await t.open(`/b/${site}?t=${threads.footer}`, "the thread again");
+      const allow = t.page.locator("[data-permission-always]:visible");
+      await t.step("always approve this site", async () => {
+        if (!(await allow.count()))
+          await t.press(
+            see(t, ":is([data-slot-action], [data-slot-row] button)"),
+          );
+        await t.press(
+          t.page
+            .locator(
+              ":is([data-permission-always], [data-ask-always], [data-ask-option]):visible",
+            )
+            .first(),
+        );
+      });
+      await t.open(`/b/${site}?t=${threads.prices}`, "a question with many");
+      await t.open(`/b/${site}?t=pre:0`, "a thread that @chat suggests");
+      await t.step("accept it", () =>
+        t.press(see(t, "[data-suggestion-preview] button")),
+      );
+    },
+  }),
+  scenario({
+    name: "rows that leave",
+    // The rows close with an animation, in code that reduced motion skips.
+    motion: true,
+    covers: ["features/room-sidebar", "features/application"],
+    async run(t) {
+      const row = (text: RegExp) =>
+        t.page
+          .locator(":is([data-inbox-row], [data-thread-inbox-row]):visible")
+          .filter({ hasText: text })
+          .first();
+      const finish = async (text: RegExp) => {
+        await t.step("the menu of a thread", () =>
+          t.phone ? hold(t, row(text)) : row(text).click({ button: "right" }),
+        );
+        await t.step("done: its row leaves", async () => {
+          await t.press(see(t, "[data-thread-menu-status]"));
+          await row(text).waitFor({ state: "hidden" });
+        });
+      };
+      await t.open("/");
+      await finish(/Busca vazia/);
+      await t.open(`/b/${t.world.site}?threads=1`, "the room's threads");
+      await finish(/Rodapé/);
     },
   }),
 ];

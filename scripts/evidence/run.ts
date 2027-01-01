@@ -1,7 +1,8 @@
 // One shard of an evidence run: the scenarios of one profile, on two builds.
 //
 //   bun scripts/evidence/run.ts --base <build> --head <build> --state <state> --out <folder>
-//     --profile <name> [--shard 1/3] [--only <text>] [--pictures all]
+//     --profile <name> [--shard 1/3] [--only <text, text>] [--changed <list of files>]
+//     [--pictures all]
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -53,6 +54,7 @@ const { values } = parseArgs({
     profile: { type: "string" },
     shard: { type: "string", default: "1/1" },
     only: { type: "string" },
+    changed: { type: "string" },
     pictures: { type: "string" },
   },
 });
@@ -76,14 +78,27 @@ const [part, parts] = values.shard.split("/").map(Number) as [number, number];
 const stories = JSON.parse(
   await readFile(join(base, "stories.json"), "utf8"),
 ) as Record<string, string[]>;
+const only = values.only?.split(",").map((text) => text.trim());
+const changed = values.changed
+  ? (await readFile(values.changed, "utf8")).split("\n").filter(Boolean)
+  : null;
+/** The change touches a folder that the scenario covers. */
+const touches = (covers: string[]) =>
+  covers.some((folder) =>
+    changed!.some((path) => path.startsWith(`web/${folder}/`)),
+  );
 const scenarios = allScenarios(stories)
   .filter(
     ({ only, profiles }) =>
       (!only || (only === "phone") === profile.phone) &&
       (!profiles || profiles.includes(profile.name)),
   )
-  .filter((_, index) => index % parts === part - 1)
-  .filter(({ name }) => !values.only || name.includes(values.only));
+  .filter(
+    ({ name, covers, common }) =>
+      (!only || only.some((text) => name.includes(text))) &&
+      (!changed || common || touches(covers)),
+  )
+  .filter((_, index) => index % parts === part - 1);
 await mkdir(out, { recursive: true });
 
 const coverage = collectCoverage(join(head, "dist"));
@@ -96,7 +111,12 @@ async function once(
 ): Promise<Recording> {
   let server: EvidenceServer | null = null;
   try {
-    if (!scenario.gallery) server = await startServer({ build, state });
+    if (!scenario.gallery)
+      server = await startServer({
+        build,
+        state,
+        variables: scenario.variables,
+      });
     return await record({
       scenario,
       profile: profile!,

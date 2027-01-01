@@ -28,6 +28,8 @@ type StartOptions = {
   build: string;
   /** Copied, never changed. */
   state?: string;
+  /** Worker variables of one scenario, such as a flag. */
+  variables?: Record<string, string>;
   /** Written here in place of a temporary copy (the seed). */
   keep?: string;
 };
@@ -60,8 +62,9 @@ async function startOnce(options: StartOptions): Promise<EvidenceServer> {
     MODEL_CLASSIFY: "off",
     MODEL_FAST: "off",
     MODEL_JUDGE: "off",
-    // On for DEV_EMAIL without this.
+    // On for DEV_EMAIL without this. A scenario that wants the bar says so.
     PHONE_BOTTOM_BAR: "off",
+    ...options.variables,
   };
   const child = Bun.spawn(
     [

@@ -16,6 +16,7 @@ const pills = async (t: Driver) => {
 export default [
   scenario({
     name: "inbox",
+    common: true,
     covers: [
       "features/application",
       "features/home",
@@ -47,6 +48,7 @@ export default [
   }),
   scenario({
     name: "phone tabs",
+    common: true,
     only: "phone",
     covers: [
       "features/home",
@@ -82,6 +84,7 @@ export default [
   }),
   scenario({
     name: "phone room bar",
+    common: true,
     only: "phone",
     covers: ["features/room-shell", "features/room-layout", "features/chat"],
     async run(t) {
@@ -105,8 +108,68 @@ export default [
       );
     },
   }),
+  // The one bar at the bottom, for the people who have the flag (src/flags.ts `phoneBarOn`).
+  scenario({
+    name: "phone bottom bar",
+    only: "phone",
+    variables: { PHONE_BOTTOM_BAR: "on" },
+    covers: [
+      "features/phone-bar",
+      "features/room-shell",
+      "features/room-layout",
+      "features/composer",
+    ],
+    async run(t) {
+      const { site, shop, threads } = t.world;
+      /** What just came up takes no press for a moment, so that a second tap does not hit it. */
+      const tap = async (selector: string) => {
+        await see(t, selector).waitFor();
+        await t.page.waitForTimeout(700);
+        await see(t, selector).tap();
+      };
+      const openMap = () => tap("[data-phone-bar-place]");
+      const place = (id: string) => tap(`[data-phone-map-place="${id}"]`);
+      await t.open(`/b/${site}?threads=1`, "the threads");
+      await t.step("open a thread", () =>
+        see(t, `[data-inbox-row="${threads.prices}"]`).tap(),
+      );
+      await t.step("the map", openMap);
+      await t.step("the actions", () => tap("[data-phone-map-more]"));
+      await t.step("Back goes to the map", () => t.page.goBack());
+      await t.step("Back closes the map", () => t.page.goBack());
+      await t.step("write", () => tap("[data-phone-bar-write]"));
+      await t.step("a draft", () => field(t).fill("Falta uma foto."));
+      await t.step("Back closes the composer", () => t.page.goBack());
+      await t.step("go on with the draft", () => tap("[data-phone-bar-write]"));
+      await t.step("send", () => tap("[data-composer-send]"));
+      if (await t.page.locator("[data-composer-close]:visible").count())
+        await t.step("close the composer", () => tap("[data-composer-close]"));
+      await t.step("the map again", openMap);
+      await t.step("to the doc", () => place("doc"));
+      await t.step("the bar's Back", () => tap("[data-phone-bar-back]"));
+      await t.step("the map, to search", openMap);
+      await t.step("search", () => tap("[data-phone-map-search]"));
+      await t.step("a word", () =>
+        see(t, "[data-room-search-field] input").fill("rodapé"),
+      );
+      await t.step("Back leaves the search", () =>
+        tap("[data-phone-bar-back]"),
+      );
+      await t.step("the map, to the room's chat", openMap);
+      await t.step("the chat", () => place("chat"));
+      await t.step("the map, to the people", openMap);
+      await t.step("the people", () => place("people"));
+      await t.step("the map, to another room", openMap);
+      await t.step("another room", () =>
+        tap(`[data-phone-map-room="${shop}"]`),
+      );
+      await t.open(`/b/${t.world.dm}`, "a DM");
+      await t.step("the map of a DM", openMap);
+    },
+  }),
   scenario({
     name: "rail",
+    common: true,
     only: "desktop",
     covers: ["features/app-navigation", "features/rooms"],
     async run(t) {
@@ -404,6 +467,12 @@ export default [
         await t.press(see(t, "[data-auto-approve-setting] [role=switch]"));
         await seen();
       });
+      if (!t.phone)
+        await t.step("leave the settings", () =>
+          t.press(
+            see(t, "[data-settings-nav] li a, [data-settings-nav] li button"),
+          ),
+        );
     },
   }),
   scenario({
