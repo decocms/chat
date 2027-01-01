@@ -72,6 +72,15 @@ export function matchesSearch(message: Searchable, filter: SearchFilter) {
   return !!filter.person && !!(message.text || names);
 }
 
+/** The loaded messages that the search lists. */
+export const searchLoaded = <T extends Searchable>(
+  messages: readonly T[],
+  filter: SearchFilter,
+): T[] =>
+  searchActive(filter)
+    ? messages.filter((message) => matchesSearch(message, filter))
+    : [];
+
 /**
  * The list: the loaded matches and the server's pages, newest first, each message once. While the server has
  * older pages (`more`), a loaded match older than its last page waits for that page, so the list has no gap.
