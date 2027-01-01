@@ -368,7 +368,8 @@ export default [
         await see(t, list).waitFor();
       });
       await t.step("a press outside closes it", async () => {
-        await t.press(message(t, "Agora as perguntas."));
+        // Not the message over the line: the list covers it.
+        await t.press(message(t, "O preço anual está certo?"));
         await gone(t, list);
       });
     },
