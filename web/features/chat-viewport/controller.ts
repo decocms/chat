@@ -111,6 +111,9 @@ export function createChatViewport(options: {
   /** Your read point in a room when it opens (the newest message id you had read): a thread opens at the first
    *  message after it, under "N mensagens não lidas". Undefined: not known, so the thread opens at the newest. */
   readPoint?: (roomId: string, thread?: string) => number | undefined;
+  /** The server answered who you are: what `readPoint` says now is what it says of this open. False while the app has
+   *  only the account's saved copy. */
+  accountKnown?: () => boolean;
 }) {
   const size = options.size ?? (() => CHAT_WINDOW);
   let active = true,
@@ -135,6 +138,11 @@ export function createChatViewport(options: {
     // left, or the one on screen when the tab went hidden).
     readRoom: string | null = null,
     readFrom: number | undefined = undefined,
+    // The room opened before the account was known: its first answer gives the read point, and no later one does (a
+    // room that it does not have yet, and that you join while it is open, gets no line over what you already read).
+    readAsked = false,
+    // The newest message of the thread as it opened. The ones after it came while you were looking.
+    openedLast = 0,
     // The first unread message of the thread on screen: the "N mensagens não lidas" line goes over it. It stays while
     // the thread is open.
     divider: number | null = null,
@@ -753,14 +761,17 @@ export function createChatViewport(options: {
         if (readRoom !== next.id) {
           readRoom = next.id;
           readFrom = undefined;
+          readAsked = true;
           seen.clear();
         }
       }
-      // The app starts from the account's saved copy, and a room can open before the server's answer: nobody knows the
-      // read point yet. It is taken when it comes, and the unread line with it.
-      const unknown = readFrom === undefined;
-      readFrom ??= options.readPoint?.(next.id);
-      const learned = unknown && readFrom !== undefined;
+      // The read point, and the unread line with it, come with the account's first answer: at once, or after the open.
+      let learned = false;
+      if (readAsked && (options.accountKnown?.() ?? true)) {
+        readAsked = false;
+        readFrom = options.readPoint?.(next.id);
+        learned = readFrom !== undefined;
+      }
       if (changed || fresh) {
         scope++;
         detach();
@@ -838,6 +849,8 @@ export function createChatViewport(options: {
         const point = readUpTo(selected),
           now = visibleMessages();
         divider = firstUnread(point);
+        if (opening) openedLast = messages().at(-1)?.id ?? 0;
+        else if (divider !== null && divider > openedLast) divider = null;
         mentionFrom = point ?? messages().at(-1)?.id ?? 0;
         // A whole state after a long time can have none of them: the thread opens anew.
         const last = now.find((message) => message.id === lastDrawn)?.id;
