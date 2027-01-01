@@ -2,7 +2,6 @@
 // 500, and one that you played before changes nothing. The same steps passed on a Svelte store.
 //   bun test scripts/voice-heard.test.ts
 import { afterAll, expect, test } from "bun:test";
-import { get } from "svelte/store";
 
 const KEY = "vb:heard";
 const before = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
@@ -29,7 +28,7 @@ const source = "../web/features/voice/heard?kept";
 const { hearVoice, heardVoices } = (await import(
   source
 )) as typeof import("../web/features/voice/heard");
-const heard = () => get(heardVoices);
+const heard = () => heardVoices.peek();
 
 test("what you played is there and saved on the next line, and only once", () => {
   expect([...heard()]).toEqual(["old"]);
