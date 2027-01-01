@@ -332,12 +332,15 @@ async function run(width: number, scheme: "light" | "dark") {
   const blank = async () => {
     const point = await page.evaluate(() => {
       const chat = document.querySelector("[data-room-chat]")!,
-        box = chat.getBoundingClientRect();
-      for (let y = box.top + 90; y < box.bottom - 360; y += 6)
+        box = chat.getBoundingClientRect(),
+        foot = document
+          .querySelector("[data-room-composer] [data-composer]")!
+          .getBoundingClientRect().top;
+      for (let y = box.top + 40; y < foot - 24; y += 4)
         for (const x of [120, 170, 220, 270]) {
           // Chromium gives a tap to a control that is near it, so none is near.
           const plain = [-24, 0, 24].every((dx) =>
-            [-24, 0, 24].every((dy) => {
+            [-16, 0, 16].every((dy) => {
               const node = document.elementFromPoint(
                 Math.min(innerWidth - 1, x + dx),
                 y + dy,
