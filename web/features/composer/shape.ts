@@ -38,7 +38,7 @@ export const COMPOSER_OPEN = [
 ].join(" ");
 export const COMPOSER_CLOSE_SPACE = "pl-12!";
 export const COMPOSER_CLOSE =
-  "absolute bottom-2 left-1 z-10 size-11 rounded-full text-muted-foreground";
+  "absolute bottom-1.5 left-1 z-10 size-11 rounded-full text-muted-foreground";
 
 /** A short result alone in the slot ("Copiado") covers the end of the conversation instead of pushing it: the strip
  *  goes up by the row and its border (SlotRow: 60px, 52px on a computer). When something that lasts takes the row, the
