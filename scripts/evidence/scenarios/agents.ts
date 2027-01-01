@@ -86,7 +86,7 @@ export default [
         folder = `${form} [data-folder-field] input`;
       await t.open(`/b/${t.world.site}`);
       const edit = async () => {
-        const pencil = t.page.locator("[data-agent-edit]").first();
+        const pencil = see(t, "[data-agent-edit]");
         if (!t.phone)
           await t.page.locator("[data-agent-row-wrap]:visible").first().hover();
         await t.press(pencil);
@@ -95,7 +95,10 @@ export default [
       if (t.phone)
         await t.step("my agents", async () => {
           await openPane(t, "people");
-          await see(t, "[data-agent-foot]").scrollIntoViewIfNeeded();
+          await t.press(
+            see(t, `[data-pane-people] [data-team-chip="ana@example.test"]`),
+          );
+          await see(t, "[data-agent-edit]").waitFor();
         });
       await t.step("edit it", edit);
       await t.step("another folder, from the list", () =>
@@ -165,7 +168,7 @@ export default [
       });
       await ana.commands(site, [
         { t: "approveRule.add", tool: "WebFetch", host: "example.test" },
-        { t: "approveRule.add", tool: "Bash" },
+        { t: "approveRule.add", tool: "WebSearch" },
       ]);
       await t.open(`/b/${site}`);
       const queue = "[data-agent-queue]";
@@ -266,7 +269,7 @@ export default [
         t.press(see(t, `${box} [role=checkbox][aria-checked=true]`)),
       );
       await t.step("mark the old ones", () =>
-        t.press(button(/antig|old/i).first()),
+        t.press(button(/menos a mais|except the newest/i).first()),
       );
       const remove = button(/\(\d+\)$/);
       await t.step("remove them", async () => {
@@ -300,6 +303,11 @@ export default [
   scenario({
     name: "an app of the room",
     covers: ["features/apps"],
+    // The server checks an HTML file before it takes it (../outside.ts answers).
+    variables: {
+      MODEL_JUDGE: "fixture/html",
+      DECISION_API: "http://127.0.0.1:9/api/alpha/decisions",
+    },
     async run(t) {
       const { site } = t.world;
       await t
