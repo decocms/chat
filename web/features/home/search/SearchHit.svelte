@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { SearchRow } from "../app-navigation/searchRows";
+  import type { SearchRow } from "../../app-navigation/searchRows";
 
   /** The mark of a row whose room you do not have. */
   const markOf = (group: SearchRow["group"]) =>
@@ -11,13 +11,13 @@
 </script>
 
 <script lang="ts">
-  import Icon from "../../lib/studio/Icon.svelte";
-  import type { MeResult } from "../../../shared/schemas";
-  import { createApplicationCopy } from "../application/copy";
-  import InboxRow from "../room-sidebar/InboxRow.svelte";
-  import RoomAvatar from "../rooms/RoomAvatar.svelte";
-  import type { HomeLanguage } from "./copy";
-  import { dmEntry, roomIcon, targetHref, type RoomTarget } from "./model";
+  import Icon from "../../../lib/studio/Icon.svelte";
+  import type { MeResult } from "../../../../shared/schemas";
+  import { createApplicationCopy } from "../../application/copy";
+  import InboxRow from "../../room-sidebar/InboxRow.svelte";
+  import RoomAvatar from "../../rooms/RoomAvatar.svelte";
+  import type { HomeLanguage } from "../copy";
+  import { dmEntry, roomIcon, targetHref, type RoomTarget } from "../model";
   /** A thread, a message or a pasted link that the search found: the list's row, with its room's avatar. */
   let {
     row,

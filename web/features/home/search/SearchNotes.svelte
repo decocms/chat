@@ -1,6 +1,6 @@
 <script lang="ts">
-  import Button from "../../lib/studio/Button.svelte";
-  import { homeIssue, homeText, type HomeLanguage } from "./copy";
+  import Button from "../../../lib/studio/Button.svelte";
+  import { homeIssue, homeText, type HomeLanguage } from "../copy";
   /** What the search says under its rows: it looks, it found nothing, a part did not come, or it failed. */
   let {
     view,

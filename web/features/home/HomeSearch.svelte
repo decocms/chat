@@ -5,12 +5,12 @@
   import { cn } from "../../lib/studio/cn";
   import type { SearchSession } from "../app-navigation/search";
   import { homeText, type HomeLanguage } from "./copy";
-  import { createHomeSearch } from "./searchPlace.svelte";
+  import { createHomeSearch } from "./search/searchPlace.svelte";
   import { HOME_SEARCH } from "./shape";
   /**
    * The phone home's search field, in place (Gimenes, deco.chat msg 4159): no dialog. It drives the same session as
    * Cmd+K (search.ts, opened `inline`), and the home draws its results where its list was (HomeSearchResults).
-   * searchPlace.svelte.ts keeps its words in the browser's history.
+   * search/searchPlace.svelte.ts keeps its words in the browser's history.
    */
   const props: {
     search: SearchSession;

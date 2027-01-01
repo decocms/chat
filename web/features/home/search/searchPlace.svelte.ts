@@ -1,5 +1,5 @@
 import { tick, untrack } from "svelte";
-import type { SearchSession } from "../app-navigation/search";
+import type { SearchSession } from "../../app-navigation/search";
 import { keepWords, keptScroll, keptWords, pushWords } from "./searchEntry";
 
 /**

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import Heading from "../../lib/ui/Heading.svelte";
+  import Heading from "../../../lib/ui/Heading.svelte";
   import ArchivedCard from "./ArchivedCard.svelte";
-  import { homeText, type HomeLanguage } from "./copy";
-  import type { ArchivedRoom, RoomTarget } from "./model";
+  import { homeText, type HomeLanguage } from "../copy";
+  import type { ArchivedRoom, RoomTarget } from "../model";
   /** Archived DMs (src/dm.ts) and group conversations, under their own heading. */
   let {
     rooms,

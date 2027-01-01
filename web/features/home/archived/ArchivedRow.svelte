@@ -1,19 +1,19 @@
 <script lang="ts" module>
-  import { buttonVariants } from "../../lib/studio/button";
+  import { buttonVariants } from "../../../lib/studio/button";
 
   const enterLook = buttonVariants({ variant: "outline", size: "sm" });
 </script>
 
 <script lang="ts">
-  import Avatar from "../../lib/components/Avatar.svelte";
-  import Button from "../../lib/studio/Button.svelte";
-  import Card from "../../lib/studio/Card.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import Spinner from "../../lib/studio/Spinner.svelte";
-  import { roomIconUrl } from "../../../shared/avatar";
-  import { homeText, type HomeLanguage } from "./copy";
-  import { opensElsewhere } from "./link";
-  import { targetHref, type RoomTarget } from "./model";
+  import Avatar from "../../../lib/components/Avatar.svelte";
+  import Button from "../../../lib/studio/Button.svelte";
+  import Card from "../../../lib/studio/Card.svelte";
+  import Icon from "../../../lib/studio/Icon.svelte";
+  import Spinner from "../../../lib/studio/Spinner.svelte";
+  import { roomIconUrl } from "../../../../shared/avatar";
+  import { homeText, type HomeLanguage } from "../copy";
+  import { opensElsewhere } from "../link";
+  import { targetHref, type RoomTarget } from "../model";
   /** An archived room, in one line: enter it, and restore it when you are a member. */
   let {
     room,

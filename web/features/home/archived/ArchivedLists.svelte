@@ -1,14 +1,14 @@
 <script lang="ts">
-  import Button from "../../lib/studio/Button.svelte";
-  import Spinner from "../../lib/studio/Spinner.svelte";
-  import type { ArchivedForAll } from "../../../shared/schemas";
+  import Button from "../../../lib/studio/Button.svelte";
+  import Spinner from "../../../lib/studio/Spinner.svelte";
+  import type { ArchivedForAll } from "../../../../shared/schemas";
   import ArchivedConversations from "./ArchivedConversations.svelte";
   import ArchivedRow from "./ArchivedRow.svelte";
   import ArchivedSection from "./ArchivedSection.svelte";
-  import { archivedGroups, archivedLine } from "./archived";
-  import { homeIssue, homeText, type HomeLanguage } from "./copy";
-  import type { ArchivedRoom, RoomTarget } from "./model";
-  import type { ArchivedView } from "./session";
+  import { archivedGroups, archivedLine } from "./rooms";
+  import { homeIssue, homeText, type HomeLanguage } from "../copy";
+  import type { ArchivedRoom, RoomTarget } from "../model";
+  import type { ArchivedView } from "../session";
   // Rooms archived for everyone (shared/roomArchive.ts): the company's for the whole domain, then "Minhas": the other
   // rooms archived for everyone and the rooms you archived only for yourself (before "Arquivar sala"). Archived DMs
   // (src/dm.ts) and group conversations under their own heading; a DM is named after the other person.

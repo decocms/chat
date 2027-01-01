@@ -8,7 +8,7 @@
   import { untrack } from "svelte";
   import Heading from "../../lib/ui/Heading.svelte";
   import type { HomeBridge } from "./types";
-  import ArchivedLists from "./ArchivedLists.svelte";
+  import ArchivedLists from "./archived/ArchivedLists.svelte";
   import { createArchivedSession } from "./session";
   import { homeText } from "./copy";
   import { opensElsewhere } from "./link";

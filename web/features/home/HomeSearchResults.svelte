@@ -5,8 +5,8 @@
   import { searchGroups, searchRows } from "../app-navigation/searchRows";
   import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
   import ChatList from "./ChatList.svelte";
-  import SearchHit from "./SearchHit.svelte";
-  import SearchNotes from "./SearchNotes.svelte";
+  import SearchHit from "./search/SearchHit.svelte";
+  import SearchNotes from "./search/SearchNotes.svelte";
   import { homeText, type HomeLanguage } from "./copy";
   import type { RoomTarget } from "./model";
   /**

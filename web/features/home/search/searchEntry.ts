@@ -1,4 +1,4 @@
-import { inAppEntry } from "../navigation/back";
+import { inAppEntry } from "../../navigation/back";
 
 // The phone home's search in the browser's history (HomeSearch): one entry holds its words, and the list's entry holds
 // where the list was.

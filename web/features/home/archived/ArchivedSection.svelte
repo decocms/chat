@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import type { IconName } from "../../lib/studio/icons";
-  import Heading from "../../lib/ui/Heading.svelte";
+  import Icon from "../../../lib/studio/Icon.svelte";
+  import type { IconName } from "../../../lib/studio/icons";
+  import Heading from "../../../lib/ui/Heading.svelte";
   /** A group of rooms archived for everyone, under its heading: the company's, then yours. */
   let {
     heading,
