@@ -939,3 +939,36 @@ test("news of the room that opens its Doc: first the news is drawn, then the lay
   for (const end of ends) end();
   a.end();
 });
+
+test("a move is told in the click: the room before closes, the route, then the room that opens", async () => {
+  const a = await app();
+  await a.go({ roomId: ROOM });
+  const log: string[] = [],
+    start = get(a.services.state).navigationGeneration;
+  const ends = [
+    a.services.state.subscribe((next) =>
+      log.push(
+        `state ${next.route.kind} ${next.navigationGeneration - start} ${next.sessionDenied} ${next.lifecycle}`,
+      ),
+    ),
+    a.services.rootRoom.published.on((next) => log.push(`room ${next.phase}`)),
+  ];
+  log.length = 0;
+  a.services.actions.navigate("/");
+  expect(log.splice(0)).toEqual([
+    "room idle",
+    "state room 0 false started",
+    "state home 1 false started",
+  ]);
+  a.services.actions.navigate({ roomId: ROOM });
+  expect(log).toEqual([
+    "room idle",
+    "state home 1 false started",
+    "state room 2 false started",
+    "room idle",
+    "room cached",
+  ]);
+  for (const end of ends) end();
+  a.end();
+  expect(get(a.services.state).lifecycle).toBe("disposed");
+});
