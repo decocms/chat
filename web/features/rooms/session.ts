@@ -14,7 +14,15 @@ import {
 } from "../app-navigation/railFolders";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import type { StateModule } from "../state";
-import * as intents from "../state/intents";
+import {
+  rail as railIntent,
+  read as readIntent,
+  readRoom as readRoomIntent,
+  rename as renameIntent,
+  resolve as resolveIntent,
+  star as starIntent,
+  unread as unreadIntent,
+} from "../state/intents";
 import {
   createAction,
   transaction,
@@ -27,7 +35,7 @@ import {
 const readClears = (wait: { ref: string }) => /^[um]/.test(wait.ref);
 /** One wait of yours resolved: one intent per wait, so the composer's hold and the send are one key. */
 const resolveWait = (bookId: string, ref: string) =>
-  intents.resolve(
+  resolveIntent(
     `${bookId}/${ref}`,
     (wait) => wait.book_id === bookId && wait.ref === ref,
   );
@@ -153,7 +161,7 @@ export function createRoomsSession(
   function drawRail(shape: RailShape): Child {
     const { submitted, shows } = railOf(shape);
     return stateModule.hold(
-      intents.rail(submitted, (server) => !!server.me && shows(server.me)),
+      railIntent(submitted, (server) => !!server.me && shows(server.me)),
     );
   }
   return {
@@ -169,7 +177,7 @@ export function createRoomsSession(
         },
         (me) => me.books.find((room) => room.id === id)?.title === title,
         id,
-        () => [stateModule.hold(intents.rename(id, title))],
+        () => [stateModule.hold(renameIntent(id, title))],
       );
     },
     archive(id: string) {
@@ -225,7 +233,7 @@ export function createRoomsSession(
           (me.books.find((room) => room.id === id)?.read_id ?? upto) >= upto &&
           !me.waits.some((wait) => wait.book_id === id && readClears(wait)),
         id,
-        () => [stateModule.hold(intents.readRoom(id))],
+        () => [stateModule.hold(readRoomIntent(id))],
       );
     },
     /** "Marcar como lida" / "Marcar como não lida" on one conversation of a room ("main": the room's own), for you
@@ -246,7 +254,7 @@ export function createRoomsSession(
         id,
         () => [
           stateModule.hold(
-            unread ? intents.unread(id, thread) : intents.read(id, thread, 0),
+            unread ? unreadIntent(id, thread) : readIntent(id, thread, 0),
           ),
         ],
       );
@@ -269,7 +277,7 @@ export function createRoomsSession(
                 .peek()
                 .me?.books.map((room) => (room.favorite_at ?? 0) + 1) ?? []),
             );
-          return [stateModule.hold(intents.star(id, on ? lastStar : null))];
+          return [stateModule.hold(starIntent(id, on ? lastStar : null))];
         },
       );
     },
