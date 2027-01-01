@@ -285,6 +285,51 @@ export default [
     },
   }),
   scenario({
+    name: "charts with their data",
+    covers: ["features/chat-interactive"],
+    async run(t) {
+      const agent = await t.as("ana").agent();
+      await agent("read_room", { room_id: t.world.site });
+      const data = ["Set", "Out", "Nov", "Dez"].map((mes, i) => ({
+        mes,
+        loja: 10 + i * 10,
+        site: 45 - i * 8,
+      }));
+      const chart = (type: string, title: string) => ({
+        type,
+        props: {
+          title,
+          x: "mes",
+          data,
+          series: [
+            { field: "loja", label: "Loja" },
+            { field: "site", label: "Site", color: 4 },
+          ],
+        },
+      });
+      await agent("post", {
+        room_id: t.world.site,
+        thread: t.world.threads.footer,
+        text: "Gráficos do mês.",
+        card: {
+          root: "c",
+          elements: {
+            c: {
+              type: "Card",
+              props: { title: "Vendas" },
+              children: ["lines", "areas", "columns", "spark"],
+            },
+            lines: chart("LineChart", "Linhas"),
+            areas: chart("AreaChart", "Áreas"),
+            columns: chart("BarChart", "Colunas"),
+            spark: { type: "Sparkline", props: { data: [3, 8, 5, 9] } },
+          },
+        },
+      });
+      await t.open(`/b/${t.world.site}?t=${t.world.threads.footer}`);
+    },
+  }),
+  scenario({
     name: "cards",
     covers: ["features/chat-interactive", "features/rich-text"],
     async run(t) {
