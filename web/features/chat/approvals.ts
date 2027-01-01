@@ -16,15 +16,6 @@ export function approvedTimes(
   };
 }
 
-/** "21:12–21:14", or one time when both are in the same minute. */
-export const timesText = (
-  vb: Pick<ChatBridge, "hhmm">,
-  { from, to }: { from: number; to: number },
-) =>
-  vb.hhmm(from) === vb.hhmm(to)
-    ? vb.hhmm(to)
-    : `${vb.hhmm(from)}–${vb.hhmm(to)}`;
-
 /** A phone shows only the first tool: the others count in its "+N". */
 export const phoneRest = (summary: ReturnType<typeof approvalSummary>) =>
   summary.rest + Math.max(0, summary.tools.length - 1);
