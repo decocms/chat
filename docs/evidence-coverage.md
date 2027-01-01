@@ -7,7 +7,7 @@ This list has each feature that a person can see in `web/`. It says what covers 
 - A file name is a script that CI runs on each pull request. It checks its own cases, not the whole feature.
 - **none** means that no automatic check covers it. Check it by hand and say so in the pull request.
 
-Of 324 features, 222 have a check on a desktop, 205 on a phone, and 76 have none.
+Of 324 features, 225 have a check on a desktop, 208 on a phone, and 73 have none.
 
 ## `features/account`
 
@@ -331,11 +331,11 @@ Of 324 features, 222 have a check on a desktop, 205 on a phone, and 76 have none
 
 ## `features/notifications`
 
-| Feature                                               | Desktop  | Phone    |
-| ----------------------------------------------------- | -------- | -------- |
-| Turn on notifications and sound for this device       | **none** | **none** |
-| Offer to turn on notifications                        | **none** | **none** |
-| Tab title, icon dot and app badge with what is unread | **none** | **none** |
+| Feature                                               | Desktop                  | Phone                    |
+| ----------------------------------------------------- | ------------------------ | ------------------------ |
+| Turn on notifications and sound for this device       | `alerts of this device`  | `alerts of this device`  |
+| Offer to turn on notifications                        | `offer of notifications` | `offer of notifications` |
+| Tab title, icon dot and app badge with what is unread | **none**                 | **none**                 |
 
 ## `features/onboarding`
 
@@ -380,9 +380,9 @@ Of 324 features, 222 have a check on a desktop, 205 on a phone, and 76 have none
 
 ## `features/pwa`
 
-| Feature              | Desktop  | Phone          |
-| -------------------- | -------- | -------------- |
-| App offer on Android | **none** | `inbox` (seen) |
+| Feature              | Desktop  | Phone              |
+| -------------------- | -------- | ------------------ |
+| App offer on Android | **none** | `offer of the app` |
 
 ## `features/reminders`
 
@@ -518,12 +518,12 @@ Of 324 features, 222 have a check on a desktop, 205 on a phone, and 76 have none
 
 ## `features/user-center`
 
-| Feature                                          | Desktop                                     | Phone                                       |
-| ------------------------------------------------ | ------------------------------------------- | ------------------------------------------- |
-| New version row: update, or read what's new      | `update row` (seen), room-layout-browser.ts | `update row` (seen), room-layout-browser.ts |
-| 'What's new' dialog                              | room-layout-browser.ts                      | room-layout-browser.ts                      |
-| Notices box: offers and questions of your agents | **none**                                    | **none**                                    |
-| Offer of the desktop app                         | `inbox` (seen)                              | **none**                                    |
+| Feature                                          | Desktop                                                          | Phone                                        |
+| ------------------------------------------------ | ---------------------------------------------------------------- | -------------------------------------------- |
+| New version row: update, or read what's new      | `a new version`, room-layout-browser.ts                          | `a new version`, room-layout-browser.ts      |
+| 'What's new' dialog                              | `a new version`, room-layout-browser.ts                          | `a new version`, room-layout-browser.ts      |
+| Notices box: offers and questions of your agents | `agents that wait`, `offer of the app`, `offer of notifications` | `offer of notifications`, `offer of the app` |
+| Offer of the desktop app                         | `offer of the app`                                               | **none**                                     |
 
 ## `features/voice`
 
