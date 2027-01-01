@@ -1,9 +1,8 @@
 import { richText } from "../rich-text/project";
 import { SVG_NS } from "../rich-text/allowlist";
 import type { RichContext, RichNode } from "../rich-text/types";
-export const PELE_URL =
-  "https://cdn.jsdelivr.net/npm/pele@1.10.0/dist/pele.global.js";
-export const PELE_INTEGRITY =
+const PELE_URL = "https://cdn.jsdelivr.net/npm/pele@1.10.0/dist/pele.global.js";
+const PELE_INTEGRITY =
   "sha384-zwGYZK+/MVuyfItMWj4MERk2omW/eWEDLBEwuzSJd289OrEFwsdwQe+EqwJacKaA";
 type Pele = {
   render(
@@ -19,7 +18,7 @@ type Pele = {
   ): unknown;
 };
 type Timer = number | ReturnType<typeof setTimeout>;
-export function createPeleLoader(
+function createPeleLoader(
   attach: (loaded: (value: unknown) => void, failed: () => void) => () => void,
   schedule: (callback: () => void, ms: number) => Timer = setTimeout,
   cancel: (timer: Timer) => void = clearTimeout,
@@ -77,7 +76,7 @@ export function createPeleLoader(
     return promise;
   };
 }
-export const loadPele = createPeleLoader((loaded, failed) => {
+const loadPele = createPeleLoader((loaded, failed) => {
   const script = document.createElement("script");
   script.src = PELE_URL;
   script.crossOrigin = "anonymous";
@@ -117,7 +116,7 @@ const paint = new Set([
   "text-decoration",
 ]);
 /** Treat renderer output as untrusted SVG; never insert its HTML/CSS or active nodes. */
-export function diagramNodes(svg: string, context: RichContext): RichNode[] {
+function diagramNodes(svg: string, context: RichContext): RichNode[] {
   if (svg.length > 65536) throw Error("Diagram output limit");
   function clean(nodes: RichNode[]): RichNode[] {
     return nodes.flatMap((node) => {

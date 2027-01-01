@@ -1,6 +1,6 @@
 import { Lexer, Tokenizer } from "marked";
 import { markdownSourceOffsets } from "./sourceOffsets";
-export type MarkdownSourceSpan = {
+type MarkdownSourceSpan = {
   start: number;
   end: number;
   trimStart: number;
