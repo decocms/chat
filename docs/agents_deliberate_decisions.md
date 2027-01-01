@@ -10814,6 +10814,8 @@ an image somewhere else.
   - `overThreads` in the room layout remembers that the search opened over the list. Other panes opened from the list still close to the chat, as before.
 - Other options: The search only in the threads list (the magnifier would then do two things). A new results screen (a second copy of the pane).
 - Risk: low to medium. The list's search was visible without a tap; now it is one tap away.
+- Undo: Revert the pull request.
+- Status: open
 
 ### 2026-12-31 · fix/svelte-doctor-pilot · A state cell for sessions, and `cn` in its own file
 
