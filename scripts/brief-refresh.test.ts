@@ -1,4 +1,5 @@
-// The triage reads the summary of the day again each minute while it is open (web/features/smart-inbox/day).
+// What the summary of the day (web/features/smart-inbox/day) does when its page gives it the same things again: the
+// triage's minute goes on, and a tab where nothing happened does not save over another tab's work.
 //   bun test scripts/brief-refresh.test.ts
 import { expect, spyOn, test } from "bun:test";
 import type { InboxBrief } from "../shared/inboxBrief";
@@ -73,5 +74,50 @@ test("a summary that is built again does not start the minute again", () => {
   } finally {
     stop();
     timers.mockRestore();
+  }
+});
+
+test("a room event does not save an idle tab over what another tab did", () => {
+  const kept = globalThis.localStorage;
+  const disk = new Map<string, string>();
+  globalThis.localStorage = {
+    getItem: (key: string) => disk.get(key) ?? null,
+    setItem: (key: string, value: string) => void disk.set(key, value),
+  } as Storage;
+  const message = createCell({ id: 7 } as Message);
+  const brief = createCell(built("t1", "t2"));
+  const stop = effect_root(() => {
+    new BriefDay(
+      new BriefSource(
+        {
+          get brief() {
+            return brief.current;
+          },
+          get message() {
+            return message.current;
+          },
+          roomId: "r1",
+          port: {} as BriefPort,
+        },
+        (text) => text,
+      ),
+    );
+  });
+  try {
+    flush();
+    const other = JSON.stringify({
+      id: "r1:7",
+      gone: ["r1/t1"],
+      receipts: [{ key: "r1/t1", title: "t1", did: "done", at: 1, refs: [] }],
+    });
+    disk.set("vb.smartBrief", other);
+    // Each event of the room gives the page's objects again; the summary can come again too.
+    message.set({ id: 7 } as Message);
+    brief.set(built("t1", "t2"));
+    flush();
+    expect(disk.get("vb.smartBrief")).toBe(other);
+  } finally {
+    stop();
+    globalThis.localStorage = kept;
   }
 });
