@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
   import { authText, type AuthLanguage } from "./copy";
@@ -21,9 +20,10 @@
   let active = true;
   let phase = $state<"idle" | "pending" | "unconfirmed" | "ready">("idle");
   const text = (key: Parameters<typeof authText>[1]) => authText(lang, key);
-  onDestroy(() => {
+  const leave = () => {
     active = false;
-  });
+  };
+  $effect(() => leave);
   async function submit(
     event: SubmitEvent & { currentTarget: HTMLFormElement },
   ) {
