@@ -13,7 +13,7 @@ import {
  *
  * The person never sees the server's text (`e.message`, "429", "internal error"): each reason maps to one line of the
  * catalogue below, or to its own sentence when the room refused it for a known reason (refusals.ts: "Você só pode
- * apagar…"), and the reason itself goes to the console only.
+ * apagar…"), and only the reason's code goes to the console.
  */
 /** `notice`: a line of the room that is not a failure ("Copiado", "Thread deletada" with "Desfazer"), with its own time. */
 export type SnackKind = "answer" | "rate" | "generic" | "notice";
