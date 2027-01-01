@@ -460,6 +460,7 @@
     },
     // The reply's composer (triageReply.ts): the item's room as GET /api/books/:id/room reads it, its members for the @
     // list. ?reply=wait holds each reply's answer until `window.__triageReply()` answers yes; ?reply=fail refuses it.
+    // ?reply=retry refuses the first and holds the next. `window.__triageSends` has the client_id of each request.
     room: (r) => Promise.resolve(roomFor(r.book)),
   };
   const ROOM_TITLES: Record<string, string> = {
@@ -501,17 +502,23 @@
   const posted: Record<string, Message[]> = {};
   let nextId = 100;
   const held: (() => void)[] = [];
+  const sends: (string | undefined)[] = [];
+  (window as unknown as { __triageSends: typeof sends }).__triageSends = sends;
   (window as unknown as { __triageReply: () => void }).__triageReply = () =>
     held.splice(0).forEach((go) => go());
   async function runReply(command: RoomCommand): Promise<CommandOutcome> {
     const mode = params.get("reply");
-    if (mode === "fail") return { ok: false, error: "forbidden" };
-    if (mode === "wait") await new Promise<void>((go) => held.push(go));
+    if (command.t === "msg") sends.push(command.client_id);
+    if (mode === "fail" || (mode === "retry" && sends.length === 1))
+      return { ok: false, error: "forbidden" };
+    if (mode === "wait" || mode === "retry")
+      await new Promise<void>((go) => held.push(go));
     if (command.t === "msg" && command.thread)
       (posted[command.thread] ??= []).push({
         ...line(nextId++, ME, 0, command.text ?? ""),
         thread: command.thread,
         client_id: command.client_id,
+        sent_via: "web",
       });
     return { ok: true };
   }
