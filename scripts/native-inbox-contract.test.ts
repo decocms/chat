@@ -27,6 +27,13 @@ const me = {
   books: [
     { id: "r1", title: "Lançamento", dm: 0, members: "" },
     { id: "r2", title: "Vendas", dm: 0, members: "" },
+    {
+      id: "dm1",
+      title: "Ana Silva & Davi",
+      dm: 1,
+      members: `${ME},davi@example.test`,
+      peer_name: "Davi Lima",
+    },
   ],
   friends: [{ email: "eva@example.test", name: "Eva" }],
 } as unknown as MeResult;
@@ -262,6 +269,45 @@ test("what you resolved in the app leaves before the server says so", () => {
     );
   expect(asks([])).toEqual(["m17", "m18"]);
   expect(asks(hidden)).toEqual(["m18"]);
+});
+
+test.each<[string, Wait, Partial<ReturnType<typeof row>>]>([
+  [
+    "a thread's news is one of its messages, not a question from your Claude",
+    wait("u12", 400, "3 mensagens novas", { thread: "n1", topic: "Site" }),
+    { key: "th:r1:n1", kind: "reply", who: "Bia", said: "3 mensagens novas" },
+  ],
+  [
+    "a thread that stopped is in Pra você, before it is ready to close",
+    wait("es1", 400, "doing|1/3", {
+      thread: "s1",
+      topic: "Parada",
+      author: "ai",
+      author_name: null,
+    }),
+    { key: "e:r1:es1", kind: "thread", where: "1/3 tarefas", text: "Parada" },
+  ],
+  [
+    "a DM has the name that your own list gives the person, not its stored title",
+    wait("m30", 400, "Oi", { book_id: "dm1", room: "Ana Silva & Davi" }),
+    { key: "th:dm1:main", room: "Davi Lima" },
+  ],
+  [
+    "an answer that your own agent posted is from your Claude",
+    wait("r31", 400, "Feito.", { author: ME, author_name: "Ana Silva" }),
+    { kind: "reply", who: "Seu Claude", said: "Feito." },
+  ],
+  [
+    "a person with no name has the first part of the address",
+    wait("m32", 400, "Oi", {
+      author: "caio@example.test",
+      author_name: null,
+    }),
+    { kind: "ask", who: "caio" },
+  ],
+])("%s", (_, one, expected) => {
+  const { foryou } = lists([], { waits: [one], mentions: [], tasks: [] });
+  expect(foryou.map(row)).toEqual([expect.objectContaining(expected)]);
 });
 
 test("nothing waits, and a server that does not send the threads", () => {
