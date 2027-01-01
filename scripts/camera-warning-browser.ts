@@ -14,11 +14,13 @@ const gallery = await serveBuiltGallery(
     resolve(import.meta.dirname, "../dist-gallery"),
 );
 
-/** A camera of the page: `camera.light` is its picture's light (0 to 255), `camera.frozen` gives no new frame
+/** A camera of the page: `camera.light` is its picture's light (0 to 255), `camera.face` the light of a face
+ *  in it (0: nobody), `camera.frozen` gives no new frame
  *  while the track says that it is live, and `camera.stop()` unplugs it. */
 function paintedCamera() {
   const camera = {
     light: 150,
+    face: 0,
     frozen: false,
     live: () => false,
     stop: () => {},
@@ -32,6 +34,10 @@ function paintedCamera() {
     if (camera.frozen) return;
     ink.fillStyle = `rgb(${camera.light} ${camera.light} ${camera.light})`;
     ink.fillRect(0, 0, 640, 360);
+    if (camera.face) {
+      ink.fillStyle = `rgb(${camera.face} ${camera.face} ${camera.face})`;
+      ink.fillRect(260, 90, 120, 160);
+    }
     // A frame goes out only when the picture changes.
     ink.fillStyle = `rgb(${camera.light} ${camera.light} ${Math.min(255, camera.light + (Date.now() % 9))})`;
     ink.fillRect(0, 0, 4, 4);
@@ -70,6 +76,10 @@ const hide = (page: Page, hidden: boolean) =>
       value: to,
     });
   }, hidden);
+const face = (page: Page, value: number) =>
+  page.evaluate((to) => {
+    (window as unknown as { camera: { face: number } }).camera.face = to;
+  }, value);
 const light = (page: Page, value: number) =>
   page.evaluate((to) => {
     (window as unknown as { camera: { light: number } }).camera.light = to;
@@ -85,6 +95,7 @@ try {
     ["desktop-dark", 1440, 900, "dark"],
     ["phone-light", 390, 844, "light"],
     ["phone-dark", 390, 844, "dark"],
+    ["landscape-light", 844, 390, "light"],
   ] as const) {
     const context = await browser.newContext({
       viewport: { width, height },
@@ -108,12 +119,21 @@ try {
     await page.waitForTimeout(3500);
     await expect(warning).toHaveCount(0);
 
+    // A face that you see well in a dark room is not a covered camera.
+    await face(page, 120);
+    await light(page, 3);
+    await page.waitForTimeout(4500);
+    await expect(warning).toHaveCount(0);
+    await face(page, 0);
+
     await light(page, 2);
     await expect(warning).toBeVisible();
     await expect(warning).toHaveText(
       "Imagem quase toda preta. Veja se a câmera está tampada.",
     );
     await expect(says).toContainText("Imagem quase toda preta.");
+    // In view with no scroll, also on a phone on its side.
+    await expect(warning).toBeInViewport({ ratio: 1 });
     // Inside the picture, which keeps its size.
     const box = (await warning.boundingBox())!,
       picture = (await dialog.locator("video").boundingBox())!;
@@ -154,7 +174,8 @@ try {
     await page.waitForTimeout(4500);
     await expect(warning).toHaveCount(0);
     await hide(page, false);
-    await expect(warning).toHaveText("A câmera parou de enviar imagem.");
+    await expect(warning).toHaveText("Nenhuma imagem nova da câmera.");
+    await expect(says).toContainText("Nenhuma imagem nova da câmera.");
     expect(
       await page.evaluate(() =>
         (window as unknown as { camera: { live(): boolean } }).camera.live(),

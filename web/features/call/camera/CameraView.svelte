@@ -17,7 +17,7 @@
 </script>
 
 <div data-camera-view class="relative">
-  <!-- Muted: a camera's picture has no sound. -->
+  <!-- Muted: a camera's picture has no sound. On a phone on its side it is less high, so that the warning is in view. -->
   <video
     {@attach preview.watch}
     use:stream={preview.shown}
@@ -25,7 +25,7 @@
     playsinline
     muted
     aria-label={t("Prévia da sua câmera")}
-    class="aspect-video w-full rounded-lg bg-muted object-contain"
+    class="aspect-video max-h-[45dvh] w-full rounded-lg bg-muted object-contain"
     ><track kind="descriptions" default src={descriptionTrack(says)} /></video
   >
   <!-- The status line says the same words. -->

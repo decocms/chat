@@ -1508,6 +1508,7 @@ const EN: Readonly<Record<string, string>> = {
   "Câmera ligada.": "The camera is on.",
   "Câmera ligada: {name}.": "The camera is on: {name}.",
   "A câmera parou de enviar imagem.": "The camera stopped sending a picture.",
+  "Nenhuma imagem nova da câmera.": "No new picture from the camera.",
   "Imagem quase toda preta. Veja se a câmera está tampada.":
     "The picture is almost all black. Check if the camera is covered.",
   "Preparando o desfoque…": "Preparing the blur…",
