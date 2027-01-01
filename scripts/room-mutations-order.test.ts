@@ -2,12 +2,12 @@
 // steps passed when the error was a Svelte store.
 //   bun test scripts/room-mutations-order.test.ts
 import { expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { Room } from "../shared/room";
 import type { RequestRoomCommand } from "../web/app/roomConnection";
+import type { Reading } from "../web/lib/cell.svelte";
 import { createRoomMutations } from "../web/features/room-sidebar/session";
 
-const now = get;
+const now = <T>(state: Reading<T>) => state.peek();
 const me = "ana@example.test";
 const room = (title = "Plano", members = [me]) =>
   ({
