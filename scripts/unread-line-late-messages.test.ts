@@ -196,6 +196,14 @@ function phone(read: number, row: number, client = 600) {
       faces = 28;
       frame();
     },
+    /** The same faces, and the account's answer draws the chat again before the first render's callback ran. */
+    facesThenAnotherDraw() {
+      project(viewport.pinned() ? undefined : "stay");
+      faces = 28;
+      grown();
+      project("stay");
+      frame();
+    },
     unread: () => drawn.unread,
     line: () => surface.divider!(),
     place,
@@ -217,6 +225,14 @@ for (const [name, row, client] of [
     chat.page(lines(1, 23));
     expect(chat.unread()).toEqual({ id: 9, count: 20 });
     expect(chat.place(25)).toBe(at);
+  });
+
+  test(`a second draw before the first one's callback (${name}): the line keeps its place`, () => {
+    const chat = phone(8, row, client);
+    chat.state(lines(1, 40), true, true);
+    const at = chat.line();
+    chat.facesThenAnotherDraw();
+    expect(chat.line()).toBe(at);
   });
 
   test(`only read messages come after the open (${name}): the line keeps its place`, () => {

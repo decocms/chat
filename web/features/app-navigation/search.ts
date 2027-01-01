@@ -80,10 +80,10 @@ export function createSearchSession(
     timer = null;
     owner.cancel();
   };
-  let identityRevision = get(personal.state).identityRevision;
-  const stopIdentity = personal.state.subscribe((value) => {
-    if (value.identityRevision === identityRevision) return;
-    identityRevision = value.identityRevision;
+  let { revision } = personal.identity();
+  const stopIdentity = personal.identified.on((now) => {
+    if (now.revision === revision) return;
+    ({ revision } = now);
     cancel();
     owner.dispose();
     state.set({
@@ -101,13 +101,13 @@ export function createSearchSession(
   const link = (query = get(state).query) => linkTarget(query, origin());
   const hidden = () =>
     new Set(
-      (get(personal.state).me?.books ?? [])
+      (personal.state.peek().me?.books ?? [])
         .filter((room) => room.private)
         .map((room) => room.id),
     );
   const targets = (): RoomTarget[] => {
     const s = get(state),
-      me = get(personal.state).me,
+      me = personal.state.peek().me,
       pasted = link(s.query);
     // A pasted link is the one row: the room may not be in your list, and its text is not searched.
     if (pasted) return [pasted];
