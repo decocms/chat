@@ -9,6 +9,7 @@ import {
   type InboxRow,
 } from "../inbox";
 import { pillRows } from "./facts";
+import { idSet, noneLeaving, withGone, withoutRow } from "./leaving";
 import type { RoomThreads } from "./threads.svelte";
 import type { InboxListProps } from "./types";
 
@@ -18,15 +19,7 @@ const reduced = () =>
   matchMedia("(prefers-reduced-motion: reduce)").matches;
 const ids = (rows: readonly InboxRow[]) => rows.map((row) => row.epic.id);
 
-type Leaving = { row: InboxRow; index: number };
 type Drawn = { room: string; filter: RoomPill; rows: InboxRow[] };
-
-/** The threads that left, each at its place in the pill's list as it was drawn. */
-const placesOf = (left: readonly string[], rows: readonly InboxRow[]) =>
-  left.flatMap((id): [string, Leaving][] => {
-    const index = rows.findIndex((row) => row.epic.id === id);
-    return index < 0 ? [] : [[id, { row: rows[index]!, index }]];
-  });
 
 /**
  * The rows of the pill. The open thread stays where it was drawn when it opened (heldPlace), read or not, in the pill
@@ -53,25 +46,24 @@ export function createPillRows(
     return heldRow(rows, all, held);
   }
   const rows = $derived.by(rowsNow);
-  let leaving = $state.raw<ReadonlyMap<string, Leaving>>(new Map()),
-    fresh = $state.raw<ReadonlySet<string>>(new Set());
+  let leaving = $state.raw(noneLeaving()),
+    fresh = $state.raw<ReadonlySet<string>>(idSet());
   const forget = (id: string) => {
-    leaving = new Map([...leaving].filter(([other]) => other !== id));
+    leaving = withoutRow(leaving, id);
   };
   function move(next: Drawn) {
     const before = drawn;
     drawn = next;
     if (!before || before.filter !== next.filter || before.room !== next.room) {
-      leaving = new Map();
-      fresh = new Set();
+      leaving = noneLeaving();
+      fresh = idSet();
       return;
     }
     const { entered, left } = inboxDiff(ids(before.rows), ids(next.rows));
-    if (entered.length) fresh = new Set(entered);
+    if (entered.length) fresh = idSet(entered);
     if (!left.length || reduced()) return;
-    const gone = placesOf(left, before.rows);
-    for (const [id] of gone) setTimeout(() => forget(id), LEAVE_MS);
-    leaving = new Map([...leaving, ...gone]);
+    for (const id of left) setTimeout(() => forget(id), LEAVE_MS);
+    leaving = withGone(leaving, left, before.rows);
   }
   $effect(() => {
     const next = { rows, filter: pill(), room: props().room.id };
