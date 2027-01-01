@@ -13,6 +13,8 @@ async function beforeEva(t: Driver) {
   await Bun.sleep(2000);
 }
 
+/** web/features/agents/model.ts CONNECT_POLL. */
+const CONNECT_POLL_MS = 4000;
 /** Studio is the outside account service. This address answers nobody, as Studio when it is down. */
 const NO_STUDIO = { STUDIO_ORIGIN: "http://127.0.0.1:9" };
 
@@ -144,6 +146,13 @@ export default [
     covers: ["features/onboarding"],
     async run(t) {
       await beforeEva(t);
+      // A person with no agent: the page asks for one again every few seconds, and a line comes and goes each time. That
+      // timer does not start here (docs/evidence.md, "Not covered").
+      await t.page.addInitScript((poll) => {
+        const real = window.setTimeout;
+        window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: []) =>
+          ms === poll ? 0 : real(run, ms, ...rest)) as typeof setTimeout;
+      }, CONNECT_POLL_MS);
       await t.open("/?preview=welcome-off", "the name and the handle");
       const handle = see(t, "#onboarding-handle");
       // A saved name makes the page behind read its lists again, with a line that moves them while it reads.
