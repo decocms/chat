@@ -1,3 +1,9 @@
+<script lang="ts" module>
+  /** The name, as a button and while the room loads. */
+  const PLACE =
+    "h-12 min-w-0 flex-1 shrink flex-col justify-center gap-0 rounded-3xl px-1 text-center font-normal";
+</script>
+
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -39,8 +45,6 @@
     subtitle?: boolean;
     root?: HTMLElement | null;
   } = $props();
-  const PLACE =
-    "h-12 min-w-0 flex-1 shrink flex-col justify-center gap-0 rounded-3xl px-1 text-center font-normal";
 </script>
 
 {#snippet name()}{#if title || !loading}<span

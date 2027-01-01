@@ -36,6 +36,7 @@
   import { threadsBox } from "../room-layout/threadsBox";
   import KeptThread from "./KeptThread.svelte";
   import { barLine } from "../phone-bar/model";
+  import { barStyle } from "../phone-bar/barStyle";
   import SlotRow from "../composer/SlotRow.svelte";
   import { reviewRow, stoppedRow } from "../composer/slotRows";
   import { reviewJumps } from "../waits/doneAction";
@@ -83,8 +84,9 @@
     kept,
     panel,
   }: {
-    /** The room's threads list (ThreadsPreview), in the place of the chat and the composer: the phone's panel. */
-    panel?: Snippet;
+    /** The room's threads list (ThreadsPreview), in the place of the chat and the composer: the phone's panel. It gets whether the
+     *  phone's bottom bar floats over its end. */
+    panel?: Snippet<[underBar: boolean]>;
     roomId: string | null;
     /** Drawn beside the Home's list (`?inbox=1`): no room sidebar and no doc, as a DM's. */
     beside?: boolean;
@@ -110,8 +112,8 @@
   // Phone: a room's main thread reads its icon and name, like RoomHeader.
   const roomMain = $derived(thread === "main" && !dm);
   const barOn = $derived($phoneBar && !(solo && thread === "main"));
-  let cardHeight = $state(0),
-    barHeight = $state(0);
+  let cardHeight = $state.raw(0),
+    barHeight = $state.raw(0);
   const room = $derived(
     roomId ? $personal.me?.books.find((book) => book.id === roomId) : undefined,
   );
@@ -415,7 +417,7 @@
         // The chat goes on behind the bar, as in RoomLayoutFrame.
         barOn && "max-md:*:data-under-phone-bar:mb-[calc(var(--phone-bar)*-1)]",
       ]}
-      style:--phone-bar={barOn ? `${cardHeight + barHeight}px` : undefined}
+      use:barStyle={barOn ? cardHeight + barHeight : undefined}
     >
       <!-- Phones: RoomHeader's row, in RoomLayoutFrame's header cell. -->
       {#if barOn}<div
@@ -512,7 +514,7 @@
         </span>
       </header>
 
-      {#if panel}{@render panel()}{:else if kept}<KeptThread
+      {#if panel}{@render panel(barOn)}{:else if kept}<KeptThread
           {kept}
           {services}
           underBar={barOn}

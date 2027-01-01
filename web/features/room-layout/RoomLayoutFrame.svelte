@@ -7,6 +7,7 @@
   import { tick, untrack } from "svelte";
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
+  import { barStyle } from "../phone-bar/barStyle";
   import { PILL_CARD, PILL_CLEAR, PILL_FOOT } from "../phone-bar/look";
   import { paneFocus } from "./focus";
   import { holdNotice } from "../snackbar/store";
@@ -119,8 +120,8 @@
   const phoneBar = $derived($view.mobile ? props.phoneBar : undefined);
   const composing = $derived(!!phoneBar?.composing);
   const underPane = $derived(!!phoneBar?.writes && $view.sheet === "doc");
-  let composerHeight = $state(0),
-    barHeight = $state(0);
+  let composerHeight = $state.raw(0),
+    barHeight = $state.raw(0);
   // Phone: the doc leaves the composer's row free, so the same message box stays under it (Gui #11950).
   const overComposer = $derived($view.mobile && $view.pane === "doc" && !tabs);
   // A phone keeps the threads panel under the thread it opened, so Back finds its rows, its scroll and its pill.
@@ -284,7 +285,7 @@
         : "grid-cols-[auto_minmax(0,1fr)_auto]",
       $view.resizing && "cursor-col-resize select-none",
     ]}
-    style:--phone-bar={phoneBar ? `${composerHeight + barHeight}px` : undefined}
+    use:barStyle={phoneBar ? composerHeight + barHeight : undefined}
   >
     {#if $view.mobile}
       <!-- Phones: the room's threads are a panel, as the doc and the other panes (Gimenes, df22340d msg 3364): it takes

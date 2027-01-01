@@ -295,7 +295,15 @@ The phone layout is B: one line, like WhatsApp (Gimenes #6016, #6030, #6032, #60
 
 A test, only for the people of the flag `phone_bar` (`src/flags.ts`; [architecture.md](architecture.md)). Everybody else has "The top bar on phones" and "The thread's bar on phones". The home (Inbox, Salas, DMs, Você) and the smart Inbox's main do not change.
 
-In a room's main chat, its threads list, a thread, a DM, a group and each pane, a phone has one bar, at the bottom, and no top bar (`web/features/phone-bar`). It is the last row of the room's layout, not a layer over the chat. `RoomHeader` stays mounted with nothing drawn (`bare`): it keeps the page's title, the icon's dot and ⌘⇧E.
+In a room's main chat, its threads list, a thread, a DM, a group and each pane, a phone has one bar, at the bottom, and no top bar (`web/features/phone-bar`). `RoomHeader` stays mounted with nothing drawn (`bare`): it keeps the page's title, the icon's dot and ⌘⇧E.
+
+The bar is a pill that floats over the conversation, as the site editor's bar (the owner's decision, 2027-01-01). Its look is in one file (`web/features/phone-bar/look.ts`), for the bar, the open composer and the room that still loads:
+
+- It is 60 px tall, with a radius of 30 px, 16 px from the sides (12 px on a screen narrower than 360 px) and at most 480 px wide. It is 12 px from the foot, or the home-bar inset less 6 px when that is more.
+- Its surface is the page's background at 93%, so the messages show a little through it. What you read or write in is opaque: the composer, and a card over the bar.
+- The chat and the threads list go on behind it. `--phone-bar` is the height of the bar with the card over it. The end of a scroll keeps that room free, and so does a jump to a message, so nothing that you can read or press stays under the bar. A pane ends above the bar.
+- Open, the composer is the same pill in the same place, 8 px over the keyboard. What takes the composer's place (an archived room, a forward selection) is a card over the bar.
+- The bar does not hide when you scroll.
 
 1. **Voltar** (`arrow-left`) is the history's back: a pane closes to where it opened, a thread goes to the page before it. With a direct link, which has no page before, it goes to the parent.
 2. **The middle** is the name of what is on screen, and it always opens the map. It has no other job. A second line says one thing (`barLine`): "Esperando você" when a question or a wait of this thread waits for you (the same value as the card over the bar), else why a file of the draft did not go, else "Rascunho: …", else where you are (the room and the thread's progress, or who is online).

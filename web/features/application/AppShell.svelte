@@ -1390,10 +1390,13 @@
         </div>{/if}
     </div>
   {/if}
-  {#snippet threadsPicture()}{#if $pagePreview?.list}<ThreadsPreview
+  {#snippet threadsPicture(
+    underBar: boolean,
+  )}{#if $pagePreview?.list}<ThreadsPreview
         room={$pagePreview.list}
         {services}
         {drafts}
+        {underBar}
       />{/if}{/snippet}
   <!-- A phone: the picture of the thread that slides in, over the page that it leaves. The thread
     itself is built under it and takes its place (services `pagePreview`). -->

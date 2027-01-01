@@ -22,7 +22,7 @@
   /**
    * The phone's one bar in a room (docs/design.md, "The phone's bottom bar"): Back, where you are (a tap opens the map),
    * and the pencil. It takes the place of the room's top bar and of its foot bar, for the people who have the flag
-   * (src/flags.ts `phoneBarOn`). It is a row of the room's layout, under the composer's: the composer opens in its place.
+   * (src/flags.ts `phoneBarOn`). It floats over the conversation (look.ts): the composer opens in its place.
    */
   let {
     presentation,
