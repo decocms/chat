@@ -10908,3 +10908,17 @@ an image somewhere else.
 - Risk: low. Without the flag, the room has the same page as before.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-01 · feat/phone-bar-growth · The map and the composer grow from the phone's bottom bar
+
+- Agent: claude-opus-5-6
+- Context: The coordinator asked that the map and the composer grow from the bar and go back into it, as in the site editor, with no lost frames. The editor changes the height of one element at each frame. Only the people of the flag `phone_bar` see it.
+- Decision:
+  - The map stays a `Drawer`, with its focus, its drag and its Back. Its surface moves (`transform`) inside a panel that has the bar's corners and cuts it, from 60 px up. The height does not change, so a frame has no layout.
+  - The map covers the bar. It is not the bar itself: a dialog must be out of the page to keep the focus in it. Its shadow comes at the end of the way.
+  - One frame moves the map on by at most 32 ms. The frame that draws it is long on a slow phone, and the start of the way was lost in it. The other drawers keep their timing.
+  - The composer is cut from 60 px up (`clip-path`) when it opens. When it closes, a surface behind the bar shrinks from the composer's height (`--phone-bar-from`, in the same file and the same exception of the style policy as `--phone-bar`).
+- Other options: The height at each frame (layout and paint of the shadow). `document.startViewTransition` (it holds the page for a moment, and iOS then does not open the keyboard with the tap). A spring as the editor's (the drawers of the chat have one curve).
+- Risk: low. Every drawer uses `DrawerContent`, but without `grow` its page and its timing are the same.
+- Undo: Revert the pull request.
+- Status: open
