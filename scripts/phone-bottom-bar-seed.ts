@@ -74,6 +74,8 @@ export async function seedPhoneBar(base: string, ana: string) {
   };
   for (const title of ["Revisão das telas", "Pesquisa com clientes"])
     await start(title);
+  // The trial of the end of a conversation fills it: the other trials need the messages of `thread` on the page.
+  const long = await start("Lista de conferência");
   const thread = await start("Lançamento de janeiro");
   await agent("update_doc", {
     room_id: room,
@@ -111,6 +113,7 @@ export async function seedPhoneBar(base: string, ana: string) {
   return {
     room,
     thread,
+    long,
     other,
     group,
     dm,
