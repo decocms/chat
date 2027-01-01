@@ -26,7 +26,7 @@
     onopen: (row: { book: string; thread: string }) => void;
     t: Copy;
   } = $props();
-  const ids = $props.id();
+  const id = $props.id();
   const row = navRow({ variant: "list", class: "min-w-0 flex-1 py-1.5" });
   const name = () => person.name || person.email;
   const open = () => {
@@ -42,11 +42,13 @@
   data-broadcast-status={person.status}
   class="flex min-w-0 items-center gap-1"
 >
+  <!-- Its name is all that it shows. -->
   <button
+    {id}
     type="button"
+    aria-labelledby={id}
     class={row}
     disabled={!person.book_id || !person.thread}
-    aria-labelledby={`${ids}-text`}
     onclick={open}
     ><Avatar
       subject={{
@@ -55,7 +57,7 @@
         version: person.avatar,
       }}
       size="sm"
-    /><span id={`${ids}-text`} class="flex min-w-0 flex-1 flex-col"
+    /><span class="flex min-w-0 flex-1 flex-col"
       ><span class="truncate text-sm font-medium">{name()}</span><span
         class="truncate text-xs text-muted-foreground"
         >{recipientState(person, mode, t, when)}</span
