@@ -1,34 +1,29 @@
-import { roomRows } from "../../../../shared/state/select";
-import type { Facts } from "../../../../shared/state/types";
 import type { InboxThread } from "../../../../shared/schemas";
-import { conversationFacts } from "../../list-pills/model";
-import { inboxCounts, inboxThreadRows, threadKey } from "../threadInbox";
+import type { Facts } from "../../../../shared/state/types";
 import type { ShellAccount } from "./account.svelte";
+import { countPills } from "./countPills";
 
-/** The numbers of the pills Não lidas and Esperando você: Pra você's rows (the threads you follow and your DMs), as
- *  InboxNav lists them, counted by list-pills/model.ts listCounts. One object for the page: who draws a number draws
- *  again only when that number changes. */
+/** The pills' numbers, one object for the page: who draws a number draws again only when that number changes. */
 export class PillCounts {
-  #counts;
+  #facts: () => Facts;
+  #threads: () => readonly InboxThread[];
+  #account: ShellAccount;
   constructor(
     facts: () => Facts,
     threads: () => readonly InboxThread[],
     account: ShellAccount,
   ) {
-    const listed = $derived(new Set(threads().map(threadKey)));
-    const counts = $derived(
-      inboxCounts(
-        inboxThreadRows(
-          facts(),
-          "threads",
-          listed,
-          account.me?.notification_level,
-        ),
-        roomRows(facts(), "dms", null).map(conversationFacts),
-      ),
-    );
-    this.#counts = () => counts;
+    this.#facts = facts;
+    this.#threads = threads;
+    this.#account = account;
   }
-  readonly unread = $derived.by(() => this.#counts().unread);
-  readonly waiting = $derived.by(() => this.#counts().waiting);
+  #counts = $derived.by(() =>
+    countPills(
+      this.#facts(),
+      this.#threads(),
+      this.#account.me?.notification_level,
+    ),
+  );
+  readonly unread = $derived.by(() => this.#counts.unread);
+  readonly waiting = $derived.by(() => this.#counts.waiting);
 }

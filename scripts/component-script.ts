@@ -1,7 +1,7 @@
 // Runs the script of a component of web/ with no page: its effects and derived values work as in the browser, and its
-// markup is left out. For a test of what an effect does, and when (bun test only: it uses afterAll).
-import { afterAll } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+// markup is left out. For a test of what an effect does, and when.
+import { rmSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compile, compileModule, parse } from "svelte/compiler";
@@ -29,7 +29,8 @@ function emptyOf(source: string) {
 type App = Record<string, unknown>;
 type Running = { set(props: object): void; stop(): void };
 const out = await mkdtemp(join(tmpdir(), "component-script-"));
-afterAll(() => rm(out, { recursive: true, force: true }));
+// With the process, not after a file: `bun test` runs many files in one, and they share this module.
+process.on("exit", () => rmSync(out, { recursive: true, force: true }));
 /** Runs the script of `web/<path>`. `set` gives it new props, each one read again, as a parent's new object does.
  *  `more`: exports for the test, from the same copy of the app's modules as the component (paths from web/). */
 export async function component(

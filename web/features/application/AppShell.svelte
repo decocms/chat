@@ -519,7 +519,7 @@
         data-app-navigation-placeholder
         class="sticky top-0 col-start-1 row-start-1 h-14 bg-sidebar md:hidden"
       ></div>{/if}
-    {#if account.me && place.framed}<!-- Desktop: one place.framed surface under the DM list and the page,
+    {#if account.me && place.framed}<!-- Desktop: one framed surface under the DM list and the page,
       the same as a room's (RoomLayoutFrame), so the list doesn't jump when you go from a DM back home. -->
       <div
         aria-hidden="true"
