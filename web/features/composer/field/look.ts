@@ -10,7 +10,7 @@ export const FIELD_BOX = [
 
 /** The highlight layer and the textarea share these classes (type, padding), so the mirror's text wraps exactly where
  *  the field's does. */
-export const FIELD_TYPE =
+const FIELD_TYPE =
   "px-1.5 py-1.5 text-[15px] pointer-coarse:text-[16px] leading-5 max-md:text-[17px] max-md:pointer-coarse:text-[17px] max-md:leading-6 [scrollbar-gutter:stable]";
 /** Icons inside the field: ghost, with a hover one step darker than the field (muted = accent in light). */
 const FIELD_ICON =
