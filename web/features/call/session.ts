@@ -1076,15 +1076,21 @@ export function createCallSession(
     },
     /** My camera, as the person confirmed it (CameraDialog): the stream to send, and what stops it. */
     startCamera(stream: MediaStream, stop: () => void) {
-      if (get(state).phase !== "in" || get(state).camera) return stop();
+      // `camStop` is there from the start: a hang-up while the SFU answers turns the camera off too.
+      if (get(state).phase !== "in" || camStop) return stop();
+      camStop = stop;
       void enqueue(async () => {
         const [track] = stream.getVideoTracks();
         const mid = track ? await push(track, "cam") : "";
-        if (!track || !mid || mid === "limit") return stop();
+        if (camStop !== stop || !mid || mid === "limit") return;
         cam = stream;
-        camStop = stop;
         camMid = mid;
         patch({ camera: true, ownCam: stream });
+      }).then(() => {
+        // The call did not take it (a limit, a failed request): it does not stay on.
+        if (camStop !== stop || cam === stream) return;
+        camStop = undefined;
+        stop();
       });
     },
     stopCamera() {
