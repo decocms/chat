@@ -21,7 +21,7 @@ const DB = "deco-room-cache",
    *  a room saved before #1693 can hold one old message alone, and the app does not read the messages after it.
    *  Never a lower number: a browser refuses to open a database with an older version than the one that it has. */
   VERSION = 3;
-export const ACCOUNT_STORE = "account";
+const ACCOUNT_STORE = "account";
 
 /** The database of the saved rooms and the account's copy. The caller keeps the function that this returns: it opens
  *  the database once, at its first call. Null without IndexedDB, or while another tab keeps an older version open

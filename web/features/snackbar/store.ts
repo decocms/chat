@@ -24,7 +24,7 @@ export type Snack = SlotResult & {
   onend?: () => void;
 };
 /** A notice's button: its label (a `t()` key) and what it does. */
-export type SnackAction = { label: string; run: () => void };
+type SnackAction = { label: string; run: () => void };
 const TICK_MS = 250;
 type SnackClock = ClientClock & { now(): number };
 /** The results, the newest first. The slot shows one at a time and says which one is on screen (`watch`). */

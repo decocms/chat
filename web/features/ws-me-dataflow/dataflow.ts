@@ -85,7 +85,7 @@ export {
 type CallEvent = Extract<RoomEvent, { t: "call" }>;
 /** `transport`: the request did not get an answer from the Worker (the content client's reason: "network",
  *  "http 502", "no answer"); `error` is then "offline", as before. */
-export type CommandAnswer =
+type CommandAnswer =
   | { ok: true; events: RoomEvent[] }
   | { ok: false; error: string; transport?: string; code?: ErrorCode };
 export type DataflowApi = {
@@ -482,7 +482,7 @@ export function createDataflowHub(options: {
 export type DataflowHub = ReturnType<typeof createDataflowHub>;
 
 /** room.here's heartbeat: the room counts this tab as here for 75 s. */
-export const HERE_EVERY_MS = 30_000;
+const HERE_EVERY_MS = 30_000;
 
 /** The open room without its socket: the same surface as createRoomConnection. It reads the room (room.get, resumed
  *  from the room the session has), then applies, in order and only after that read, each /realtime event for this
@@ -743,7 +743,7 @@ export function createSwitchingRoomConnection(
 }
 
 /** How often the app's call reads its call again (call.get), in case a live `call` event was lost. */
-export const CALL_READ_MS = 30_000;
+const CALL_READ_MS = 30_000;
 /** The app's call without its own socket (/ws/:id?call=1, deprecated): the call's commands go by room.command, in the
  *  order sent; the room's word on the call comes live over /realtime (the Book sends the `call` event to the people in
  *  the call wherever they are in the app), and call.get reads it again every 30 s and after a gap. */

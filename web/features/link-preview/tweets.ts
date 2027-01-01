@@ -6,7 +6,7 @@ import { TweetResult } from "../../../shared/schemas";
 const STATUS =
   /https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?:[A-Za-z0-9_]{1,15}|i(?:\/web)?)\/status(?:es)?\/(\d{1,20})/g;
 /** At most this many cards under one message. */
-export const MAX_TWEETS = 2;
+const MAX_TWEETS = 2;
 
 /** The ids of the posts on X that the text links to, in order, without repeats. */
 export function tweetIds(text: string, max = MAX_TWEETS): string[] {
@@ -28,8 +28,22 @@ const fromServer: Load = async (id) => {
   return r.success ? r.data : null;
 };
 
+/** The day of the post, in the reader's language; nothing for a post with no date. */
+export const tweetDate = (ts: TweetResult["ts"], locale: string) =>
+  ts
+    ? new Date(ts).toLocaleDateString(locale, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : "";
+
+/** The post's pictures, without its video or GIF. */
+export const tweetPhotos = (tweet: TweetResult | null) =>
+  tweet?.media.filter((media) => media.kind === "photo") ?? [];
+
 /** One request for each id. A failure that can pass (rate limit, network) is not kept, so the next view asks again. */
-export function createTweetLoader(load: Load = fromServer) {
+function createTweetLoader(load: Load = fromServer) {
   const cache = new Map<string, Promise<TweetResult | null>>();
   return (id: string) => {
     const known = cache.get(id);

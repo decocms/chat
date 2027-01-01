@@ -41,7 +41,7 @@ import {
  *   at pagehide, or at a hide after HEAP_MIN_SAMPLES heartbeats (a phone seldom fires pagehide).
  */
 type Store = Pick<Storage, "getItem" | "setItem">;
-export type RumEnvironment = {
+type RumEnvironment = {
   now(): number;
   random(): number;
   clock: ClientClock;
@@ -105,12 +105,12 @@ type Marker = {
   clean: boolean;
   dev?: RumDevice;
 };
-export const RUM_KEY = "vb:rum:pages";
+const RUM_KEY = "vb:rum:pages";
 export const BEAT_MS = 20_000;
 /** A marker this old without `clean` is a dead page (a frozen visible tab still beats at least once a minute). */
-export const DEAD_MS = 120_000;
+const DEAD_MS = 120_000;
 /** The first report, and the delay after a new error or dead page. */
-export const START_MS = 15_000;
+const START_MS = 15_000;
 export const SOON_MS = 10_000;
 const MAX_MARKERS = 10;
 /** Heap samples kept for the p95 (the last two hours of heartbeats); the max covers the whole page. */
