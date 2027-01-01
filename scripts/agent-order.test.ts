@@ -169,6 +169,52 @@ test("account: a session that ended is told after the state is empty, and comes 
   ]);
 });
 
+test("account: a revoke that the list does not confirm, and a first agent that a visible page finds", async () => {
+  const read = answers<AgentGrantsResult>(),
+    write = answers<{ ok: true }>(),
+    clock = stopped();
+  const session = createAgentAccountSession("me", {
+    api: { grants: read.ask, revoke: write.ask } as unknown as AgentsApi,
+    clock,
+  });
+  const stop = session.watch();
+  await settle();
+  await read.yes(grants("a"));
+  void session.revoke(["a"]);
+  await settle();
+  await write.yes({ ok: true });
+  while (read.waiting()) await read.yes(grants("a"));
+  expect(now(session.state)).toMatchObject({
+    phase: "unconfirmed",
+    error: "canonical-unconfirmed",
+    grants: grants("a"),
+  });
+  session.review();
+  expect(now(session.state).phase).toBe("idle");
+
+  // Nobody has an agent, and the reads for one ended after a failure.
+  void session.refresh(true);
+  await settle();
+  await read.yes(grants());
+  expect(session.onVisibleGrants()).toBeUndefined();
+  void session.refresh(true);
+  await settle();
+  await read.no(new TypeError("no network"));
+  expect(now(session.state).readError).toBe("read-failed");
+  const found = session.onVisibleGrants()!;
+  found(grants());
+  expect(now(session.state).readError).toBe("read-failed");
+  found(grants("b"));
+  expect(now(session.state)).toMatchObject({
+    grants: grants("b"),
+    readError: "",
+  });
+  found(grants("c"));
+  expect(now(session.state).grants).toEqual(grants("b"));
+  stop();
+  session.dispose();
+});
+
 test("account and room: the room hears each change of the account in its tick", async () => {
   const read = answers<AgentGrantsResult>(),
     room = answers<AgentsResult>(),
