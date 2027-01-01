@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack, type ComponentProps } from "svelte";
+  import { untrack, type ComponentProps } from "svelte";
   import type DocumentCard from "./DocumentCard.svelte";
   import { createDeferredModule } from "../deferred-view/module";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
@@ -19,10 +19,11 @@
   );
   const view = loader.state;
   loader.ensure();
-  onDestroy(() => {
+  const stop = () => {
     active = false;
     loader.dispose();
-  });
+  };
+  $effect(() => stop);
 </script>
 
 {#if $view.component}{@const Card = $view.component}<Card
