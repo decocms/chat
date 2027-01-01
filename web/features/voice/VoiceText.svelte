@@ -5,11 +5,21 @@
   import { cn } from "../../lib/studio/cn";
 
   /** The transcript, two lines until you open it. "Ver tudo" shows only when there is more. */
-  const props: { children: Snippet; t: ChatBridge["t"] } = $props();
+  let {
+    whole = $bindable(),
+    long = $bindable(),
+    children,
+    t,
+  }: {
+    /** Open: all its lines. */
+    whole: boolean;
+    /** It has more than two lines. */
+    long: boolean;
+    children: Snippet;
+    t: ChatBridge["t"];
+  } = $props();
   const uid = $props.id();
-  let whole = $state.raw(false),
-    long = $state.raw(false),
-    text = $state.raw<HTMLElement | null>(null);
+  let text = $state.raw<HTMLElement | null>(null);
   $effect(() => {
     const node = text?.firstElementChild;
     if (!node || whole) return;
@@ -25,7 +35,7 @@
   };
 </script>
 
-<span class="sr-only">{props.t("Transcrição")}: </span>
+<span class="sr-only">{t("Transcrição")}: </span>
 <div
   bind:this={text}
   id={`${uid}-text`}
@@ -35,7 +45,7 @@
     !whole && "*:data-rich-content:line-clamp-2",
   )}
 >
-  {@render props.children()}
+  {@render children()}
 </div>
 {#if long || whole}<Button
     variant="link"
@@ -44,6 +54,5 @@
     aria-expanded={whole}
     aria-controls={`${uid}-text`}
     class="h-6 px-0 text-[13px] text-foreground after:absolute after:-inset-y-2 after:-right-4 after:left-0 after:content-['']"
-    onclick={toggle}
-    >{whole ? props.t("Ver menos") : props.t("Ver tudo")}</Button
+    onclick={toggle}>{whole ? t("Ver menos") : t("Ver tudo")}</Button
   >{/if}

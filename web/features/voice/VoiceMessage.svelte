@@ -28,6 +28,9 @@
   /** A voice message in the chat: one card with the player and, under it, the transcript (the message's text), two
    *  lines until you open it. */
   const props: VoiceMessageProps = $props();
+  // Here, not with the text: an open transcript is still open after its text was edited.
+  let whole = $state.raw(false),
+    long = $state.raw(false);
   const wave = $derived(messageWave(props.voice));
   const address = () =>
     `/api/books/${encodeURIComponent(props.roomId)}/files/${encodeURIComponent(props.file.id)}`;
@@ -55,7 +58,7 @@
     unheard={!props.mine && !$heardVoices.has(props.file.id)}
     onplay={heard}
   />
-  {#if props.transcript}<VoiceTranscript t={props.vb.t}
+  {#if props.transcript}<VoiceTranscript bind:whole bind:long t={props.vb.t}
       >{@render props.transcript()}</VoiceTranscript
     >{:else if props.transcribing}<VoiceTranscript waiting t={props.vb.t} />
   {:else if !props.clientId && !props.editing}<VoiceTranscript
