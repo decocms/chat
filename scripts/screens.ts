@@ -6597,9 +6597,8 @@ try {
       const page = await context.newPage();
       await keyHome(page);
       const name = `inbox-waits-1440-${scheme}${locale === "en-US" ? "-en" : ""}`;
-      // The three threads are listed, and the two asks are marked as waiting on you. The list no longer puts the
-      // asks on top (inboxSections has had no caller since the Inbox moved to one list ordered by time): this checks
-      // what the list shows, not an order it no longer has.
+      // The three threads are listed, and the two asks are marked as waiting on you. The list has
+      // one order, by time, and does not put the asks on top: this checks what the list shows, not an order.
       const keys = await page
         .locator("[data-thread-inbox-row]")
         .evaluateAll((rows) =>
