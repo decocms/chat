@@ -95,6 +95,11 @@ export default [
         await settle(t);
       });
       await t.step("a room's menu: move", async () => {
+        const inside = t.page.locator(
+          `[data-rail-member="${t.world.site}"]:visible`,
+        );
+        if (!(await inside.count())) await folder().click();
+        await inside.waitFor();
         await tile(t, t.world.site).click({ button: "right" });
         await see(t, "[data-room-menu-move]").click();
         await see(t, "[data-room-menu-take-out]").waitFor();
@@ -181,10 +186,83 @@ export default [
       await t.step("its icon", () => see(t, "[data-room-icon-open]").click());
       await t.step("Escape goes back", () => escape(t));
       await t.step("Escape closes it", () => escape(t));
+      await t.open("/", "home again");
       await t.step("the menu by keys", async () => {
         await tile(t, t.world.shop).locator("a").first().focus();
         await t.page.keyboard.press("Shift+F10");
         await see(t, "[data-room-menu]").waitFor();
+      });
+    },
+  }),
+  scenario({
+    name: "nav: new room",
+    covers: ["features/app-navigation", "features/rooms"],
+    async run(t) {
+      await t.open("/");
+      const words = () => see(t, "#new-room");
+      const open = async () => {
+        if (t.phone) {
+          await openPlus(t);
+          await t.press(see(t, "[data-new-room]"));
+        } else
+          await t.page
+            .getByRole("button", { name: /^(Nova sala|New room)$/ })
+            .first()
+            .click();
+        await words().waitFor();
+        await settle(t);
+      };
+      await t.step("open it", open);
+      await t.step("its words", () => words().fill("Sala do teste"));
+      await t.step("its icon", () => t.press(see(t, "[data-new-room-icon]")));
+      await t.step("Escape goes back to the room", () => escape(t));
+      await t.step("only for people you invite", () =>
+        t.press(see(t, "[data-new-room-private] [role=switch]")),
+      );
+      await t.step("cancel", () =>
+        t.press(
+          t.page
+            .getByRole("dialog")
+            .getByRole("button", { name: /^(Cancelar|Cancel)$/ })
+            .first(),
+        ),
+      );
+      await t.step("it is there again", open);
+      await t.step("Enter makes it", async () => {
+        await words().fill("Sala do teste");
+        await words().press("Enter");
+        await t.page.waitForURL(/\/b\//);
+        await settle(t, 3500);
+      });
+    },
+  }),
+  scenario({
+    name: "nav: company rooms",
+    covers: ["features/app-navigation"],
+    async run(t) {
+      const bruno = t.as("bruno");
+      for (const title of ["Anúncios", "Café"]) {
+        const { id } = await bruno.http<{ id: string }>("/api/books", {
+          title,
+        });
+        await bruno.http(`/api/books/${id}/org`, { open: true });
+      }
+      await t.open("/");
+      await t.step("the list", async () => {
+        await t.press(see(t, "[data-company-rooms-button]"));
+        await see(t, "[data-company-rooms]").waitFor();
+        await settle(t);
+      });
+      await t.step("Escape closes it", () => escape(t));
+      await t.step("join one", async () => {
+        await t.press(see(t, "[data-company-rooms-button]"));
+        await t.press(
+          see(t, "[data-company-rooms]")
+            .getByRole("button", { name: /^(Entrar|Join)/ })
+            .first(),
+        );
+        await t.page.waitForURL(/\/b\//);
+        await settle(t, 3500);
       });
     },
   }),
@@ -307,7 +385,8 @@ export default [
           .filter({ hasText: "Uma ideia" })
           .last()
           .waitFor();
-        await settle(t);
+        // The room reads its scheduled messages and the list gets the thread: wait for both.
+        await settle(t, 3500);
       });
     },
   }),

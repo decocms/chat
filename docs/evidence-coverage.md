@@ -71,7 +71,7 @@ Of 324 features, 188 have a check on a desktop, 179 on a phone, and 108 have non
 | DM with something new on the rail                                            | **none**                                     | **none**                                |
 | Start a DM or a group (the +)                                                | `nav: new message`                           | `nav: new message`                      |
 | New thread launcher: pick the room, write, send                              | `nav: nova thread`, voice-message-browser.ts | `nav: nova thread`                      |
-| Create a room: name, color, icon, private, organization                      | `new things` (seen)                          | **none**                                |
+| Create a room: name, color, icon, private, organization                      | `nav: new room`                              | `nav: new room`                         |
 | Edit a room: name, color, icon                                               | `nav: room menu and its dialogs` (seen)      | **none**                                |
 | Leave, archive or delete a room                                              | `nav: room menu and its dialogs` (seen)      | **none**                                |
 | Room menu                                                                    | `nav: room menu and its dialogs`, `rail`     | **none**                                |
@@ -79,7 +79,7 @@ Of 324 features, 188 have a check on a desktop, 179 on a phone, and 108 have non
 | Quiet rooms folded into 'Outras salas'                                       | `nav: rail foot`                             | **none**                                |
 | Star a room and the Favoritos list                                           | `nav: room menu and its dialogs`             | **none**                                |
 | Accept a room invite or a message request                                    | `nav: dm list and requests`, `requests`      | `nav: dm list and requests`, `requests` |
-| Company rooms: find and join                                                 | **none**                                     | **none**                                |
+| Company rooms: find and join                                                 | `nav: company rooms`                         | `nav: company rooms`                    |
 | Settings page sidebar and your face on the rail                              | `settings` (seen)                            | **none**                                |
 | Guide menu: onboarding again, news, feedback                                 | `nav: rail foot` (feedback)                  | **none**                                |
 
