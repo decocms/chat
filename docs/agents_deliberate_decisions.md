@@ -10814,6 +10814,8 @@ an image somewhere else.
   - `overThreads` in the room layout remembers that the search opened over the list. Other panes opened from the list still close to the chat, as before.
 - Other options: The search only in the threads list (the magnifier would then do two things). A new results screen (a second copy of the pane).
 - Risk: low to medium. The list's search was visible without a tap; now it is one tap away.
+- Undo: Revert the pull request.
+- Status: open
 
 ### 2026-12-31 · fix/svelte-doctor-pilot · A state cell for sessions, and `cn` in its own file
 
@@ -10843,4 +10845,18 @@ an image somewhere else.
 - Other options: `SvelteMap` and `SvelteSet` at each finding (an effect that reads and writes one runs again, and can loop). The position as the key in every list (it hides the identity of a row). The `typescript-eslint` package (only its parser is necessary). A cache of ESLint in CI (it needs a change of the workflow).
 - Risk: low. A keyed row moves with its data, where before its element stayed and its content changed.
 - Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · ci/bare-rune-check · An ESLint rule for a bare rune name
+
+- Agent: claude-opus-5-6
+- Context: A review found a component that throws a ReferenceError only when it is drawn: `$derived($state)`, where `state` comes from `$derived`. Svelte compiles it, and no check saw it. The request was a check, as a rule of the ESLint setup if possible.
+- Decision:
+  - The rule is in `scripts/bare-rune-rule.ts`, and `eslint.config.js` loads it. It has no new dependency and no new command: `check:svelte-lint` runs it.
+  - It fails on each rune name that is not called, except where Svelte reads the name as a store. Svelte itself refuses most of these, but not an argument of a call.
+  - It uses the same conditions as the compiler for a store. The test also compiles each case, so that the rule and Svelte give the same answer.
+  - A store with the name of a rune that works (`import { state }`, then `$state`) passes.
+- Other options: Compile each component and look for the name in the built code (a second compile of the app, and the line is lost). Forbid each variable with the name of a rune (fails on code that works).
+- Risk: low. A new rune in a later version of Svelte must be added to the list in the rule.
+- Undo: Remove the rule from `eslint.config.js` and its two files.
 - Status: open
