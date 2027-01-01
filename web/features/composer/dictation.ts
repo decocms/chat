@@ -262,13 +262,20 @@ export function createDictationController(options: {
     }
   }
   /** One bounded submission intent may wait for native stop and refinement.
-   * The returned draft identity must still match before its owner sends. */
-  function finish(): Promise<{ text: string; revision: number } | null> {
+   * The returned draft identity must still match before its owner sends.
+   * `late`: the words did not come in time, so the text does not have them. */
+  function finish(): Promise<{
+    text: string;
+    revision: number;
+    late?: true;
+  } | null> {
     const ticket = generation;
     return new Promise((resolve) => {
       let done = false,
         deadline: unknown;
-      const settle = (value: { text: string; revision: number } | null) => {
+      const settle = (
+        value: { text: string; revision: number; late?: true } | null,
+      ) => {
         if (done) return;
         done = true;
         waiters.delete(check);
@@ -301,7 +308,7 @@ export function createDictationController(options: {
             options.current() &&
             after.revision === value.revision &&
             after.text === value.text
-            ? value
+            ? { ...value, late: true }
             : null,
         );
       }, 8000);
