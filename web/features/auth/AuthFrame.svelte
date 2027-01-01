@@ -1,10 +1,10 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Card from "../../lib/studio/Card.svelte";
-  let { title, children }: { title: string; children: Snippet } = $props();
+  const props: { title: string; children: Snippet } = $props();
 </script>
 
-<svelte:head><title>{title} · deco.chat</title></svelte:head>
+<svelte:head><title>{props.title} · deco.chat</title></svelte:head>
 <main
   data-view="auth"
   class="flex min-h-dvh items-center justify-center bg-background p-4 font-sans text-sm leading-6 text-foreground"
@@ -26,9 +26,9 @@
       <h1
         class="m-0 break-words text-2xl font-semibold leading-8 tracking-tight"
       >
-        {title}
+        {props.title}
       </h1>
-      {@render children()}
+      {@render props.children()}
     </Card>
   </div>
 </main>
