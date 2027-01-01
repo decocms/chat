@@ -9,25 +9,18 @@
   import AskLine from "../AskLine.svelte";
   import AskRun from "../AskRun.svelte";
   import CallLine from "../CallLine.svelte";
-  import MessageRow from "./MessageRow.svelte";
   import MovedLine from "./MovedLine.svelte";
   import SystemRow from "./SystemRow.svelte";
   import type { ChatView } from "./view.svelte";
-  /** A row is a message or one small line: answered questions, system lines, a call, a moved message's trace. */
+  /** A row that is not a message is one small line: answered questions, system lines, a call, a moved message's trace. */
   let {
     message,
-    rowKey,
-    before,
-    next,
     view,
     room,
     vb,
     actions,
   }: {
     message: ChatMessage;
-    rowKey: string | number;
-    before: ChatMessage | undefined;
-    next: ChatMessage | undefined;
     view: ChatView;
     room: Room;
     vb: ChatBridge;
@@ -57,15 +50,6 @@
     {message}
     {room}
     {vb}
-  />{:else if message.tag !== "presence"}<MessageRow
-    {message}
-    {rowKey}
-    {before}
-    {next}
-    {view}
-    {room}
-    {vb}
-    {actions}
   />{:else if message.text}<MovedLine
     {message}
     onopen={actions.navigate}
