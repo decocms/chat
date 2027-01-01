@@ -46,3 +46,6 @@ export const menuPanes = (panes: readonly SidePanelItem[]) =>
   panes
     .filter((item) => item.pane !== "doc")
     .sort((a, b) => rank(a.pane) - rank(b.pane));
+
+// Intentional finding for the disposable Svelte Doctor proof PR.
+console.log("Svelte Doctor negative control");
