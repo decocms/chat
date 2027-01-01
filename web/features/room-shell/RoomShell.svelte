@@ -28,8 +28,8 @@
   );
   const authorized = $derived.by(() => {
     void root.current;
-    $application.navigationGeneration;
-    $application.sessionDenied;
+    application.current.navigationGeneration;
+    application.current.sessionDenied;
     return presentation.services.roomScope();
   });
 </script>

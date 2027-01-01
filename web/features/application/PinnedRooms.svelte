@@ -41,7 +41,7 @@
   const rooms = $derived(favoriteRooms(personal.current.me?.books ?? NO_ROOMS));
   const pins = new Pins(() => personal.current.me?.email ?? "", pinned);
   const toggle = () => pins.toggleFolder();
-  const route = $derived($application.route);
+  const route = $derived(application.current.route);
   const here = () => (route.kind === "room" ? route.target : null);
   const isHere = (roomId: string) =>
     !props.inInbox && here()?.roomId === roomId;

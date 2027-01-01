@@ -921,12 +921,12 @@ test("news of the room that opens its Doc: first the news is drawn, then the lay
   a.services.actions.selectPane("people");
   await settle();
   const log: string[] = [];
-  let pane = get(a.services.state).pane;
+  let pane = a.services.state.peek().pane;
   const ends = [
     a
       .scene()
       .state.subscribe((drawn) => log.push(`drawn ${drawn?.header.thread}`)),
-    a.services.state.subscribe((next) => {
+    a.services.changed.on((next) => {
       if (next.pane !== pane) log.push(`pane ${next.pane}`);
       pane = next.pane;
     }),
@@ -944,9 +944,9 @@ test("a move is told in the click: the room before closes, the route, then the r
   const a = await app();
   await a.go({ roomId: ROOM });
   const log: string[] = [],
-    start = get(a.services.state).navigationGeneration;
+    start = a.services.state.peek().navigationGeneration;
   const ends = [
-    a.services.state.subscribe((next) =>
+    a.services.changed.on((next) =>
       log.push(
         `state ${next.route.kind} ${next.navigationGeneration - start} ${next.sessionDenied} ${next.lifecycle}`,
       ),
@@ -970,5 +970,5 @@ test("a move is told in the click: the room before closes, the route, then the r
   ]);
   for (const end of ends) end();
   a.end();
-  expect(get(a.services.state).lifecycle).toBe("disposed");
+  expect(a.services.state.peek().lifecycle).toBe("disposed");
 });

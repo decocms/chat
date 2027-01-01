@@ -1,4 +1,3 @@
-import { writable } from "svelte/store";
 import type { InboxThread } from "../../../shared/schemas";
 import {
   cursorAfter,
@@ -100,7 +99,8 @@ export function inboxPages(params: URLSearchParams) {
   }
   const owner = createApplicationInbox({
     active: () => true,
-    state: writable({ route: { kind: "home" }, navigationGeneration: 1 }),
+    state: createCell({ route: { kind: "home" }, navigationGeneration: 1 }),
+    changed: createEvent(),
     stateModule: { setThreads() {} },
     personal: {
       state: { current: person, peek: () => person },

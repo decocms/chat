@@ -6,7 +6,6 @@
 </script>
 
 <script lang="ts">
-  import { get } from "svelte/store";
   import { untrack, type Snippet } from "svelte";
   import Avatar from "../../lib/components/Avatar.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -149,7 +148,7 @@
   };
   /** The room's own page is its threads list (`?threads=1`): a pane over it closes to it. */
   const overThreads = () => {
-    const { route } = get(services.state);
+    const { route } = services.state.peek();
     return (
       header.thread === "main" &&
       route.kind === "room" &&

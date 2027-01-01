@@ -170,13 +170,13 @@
       documentHidden: untrack(
         () =>
           isConversationRoom(personal.peek().me, captured.roomId) ||
-          opened(get(services.state).route),
+          opened(services.state.peek().route),
       ),
       onDocumentClosed: () => scoped?.actions.closeDocument(),
-      phoneBar: () => get(services.phoneBar) && !smartRoom,
+      phoneBar: () => services.phoneBar.peek() && !smartRoom,
       leaving: () => services.leavingPage(),
       onPane: (pane) => {
-        if (current() && get(services.state).pane !== pane)
+        if (current() && services.state.peek().pane !== pane)
           services.actions.selectPane(pane);
       },
       browser: suppliedLayoutBrowser ?? createRoomLayoutBrowser(window),
@@ -241,7 +241,9 @@
       ($view.header.thread !== "main" || (!smartRoom && !channelRoom)),
   );
   const beside = $derived(
-    !!presentation.list && opened($application.route) && !$geometry.mobile,
+    !!presentation.list &&
+      opened(application.current.route) &&
+      !$geometry.mobile,
   );
   const roomInbox = untrack(() =>
     createApplicationInbox(services, undefined, captured.roomId),
@@ -262,8 +264,8 @@
       !smartRoom &&
       !beside &&
       !channelRoom &&
-      $application.route.kind === "room" &&
-      $application.route.target.roomId === captured.roomId &&
+      application.current.route.kind === "room" &&
+      application.current.route.target.roomId === captured.roomId &&
       !!$view &&
       $view.sidebar.room.members.includes($view.sidebar.room.me) &&
       !!personal.current.me &&
@@ -579,7 +581,7 @@
   // The phone's one bar at the bottom (web/features/phone-bar), for the people who have it (src/flags.ts `phoneBarOn`):
   // it takes the place of the top bar and of the foot bar.
   const phoneBarFlag = untrack(() => services.phoneBar);
-  const barOn = $derived($phoneBarFlag && $geometry.mobile && !!$view);
+  const barOn = $derived(phoneBarFlag.current && $geometry.mobile && !!$view);
   let smartWrites = $state(false),
     recording = $state(false),
     waitsForYou = $state(false);
