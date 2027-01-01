@@ -10,6 +10,7 @@ import {
   type Locator,
   type Page,
   type Request,
+  type Route,
 } from "@playwright/test";
 import { person, type Who, PEOPLE } from "./people";
 import type { World } from "./seed";
@@ -66,6 +67,12 @@ export type Scenario = {
   profiles?: string[];
   /** Runs on the build's gallery files, with no Worker. */
   gallery?: boolean;
+  /** In each run, also in one of only what the change touches. */
+  common?: boolean;
+  /** Worker variables, such as a flag. */
+  variables?: Record<string, string>;
+  /** With the app's animations. Only the state after them is recorded; without this, they do not run at all. */
+  motion?: boolean;
   run(t: Driver): Promise<void>;
 };
 
@@ -76,6 +83,8 @@ export type Driver = {
   world: World;
   /** What another person does at the same time. */
   as: (who: Who) => ReturnType<typeof person>;
+  /** The server's own answer to a request that the scenario holds. `route.fetch` does not know where the server is. */
+  forward(route: Route): Promise<Response>;
   /** Opens an address of the app. It is a step. */
   open(path: string, name?: string): Promise<void>;
   /** Does something, waits until the page rests, and records it. */
@@ -413,6 +422,7 @@ export async function openContext(
   browser: Browser,
   profile: Profile,
   who: Who,
+  motion = false,
 ): Promise<BrowserContext> {
   const context = await browser.newContext({
     viewport: profile.phone
@@ -429,7 +439,7 @@ export async function openContext(
     locale: profile.language === "pt" ? "pt-BR" : "en-US",
     timezoneId: "America/Sao_Paulo",
     colorScheme: profile.dark ? "dark" : "light",
-    reducedMotion: "reduce",
+    reducedMotion: motion ? "no-preference" : "reduce",
     serviceWorkers: "block",
     permissions: ["clipboard-read", "clipboard-write", "microphone", "camera"],
   });
@@ -468,7 +478,12 @@ export async function record(options: {
   let context: BrowserContext | undefined;
   const scripts: ScriptCoverage[] = [];
   try {
-    context = await openContext(browser, profile, scenario.who ?? "ana");
+    context = await openContext(
+      browser,
+      profile,
+      scenario.who ?? "ana",
+      scenario.motion,
+    );
     if (server) await server.clock(at);
     else
       await context.route(`${ORIGIN}/**`, async (route) => {
@@ -488,8 +503,8 @@ export async function record(options: {
       });
     await context.addInitScript(preparePage, { at, seed: 7 });
     const page = await context.newPage();
-    let waiting = 0,
-      lastRequest = 0,
+    const waiting = new Set<Request>();
+    let lastRequest = 0,
       writes: string[] = [],
       messages: string[] = [];
     page.on("request", (request) => {
@@ -498,14 +513,15 @@ export async function record(options: {
         request.url().startsWith("blob:")
       )
         return;
-      waiting++;
+      waiting.add(request);
       lastRequest = performance.now();
       for (const { write, text } of describeRequest(request, clean))
         if (write) writes.push(text);
         else reads.add(text);
     });
-    const finished = () => {
-      waiting = Math.max(0, waiting - 1);
+    const finished = (request: Request) => {
+      // A data: or blob: address is not in the set.
+      if (!waiting.delete(request)) return;
       lastRequest = performance.now();
     };
     page.on("requestfinished", finished);
@@ -557,7 +573,7 @@ export async function record(options: {
       const until = performance.now() + REST_LIMIT_MS;
       while (performance.now() < until) {
         if (
-          waiting === 0 &&
+          waiting.size === 0 &&
           performance.now() - lastRequest > quiet &&
           (await page
             .evaluate(pageRests, { quiet, dayPill })
@@ -627,6 +643,19 @@ export async function record(options: {
         if (!server) throw new Error("A gallery scenario has no people");
         quiet = OTHERS_REST_MS;
         return person(server.port, who);
+      },
+      forward: async (route) => {
+        if (!server) throw new Error("A gallery scenario has no server");
+        const request = route.request(),
+          body = request.postDataBuffer();
+        return fetch(
+          request.url().replace(ORIGIN, `http://127.0.0.1:${server.port}`),
+          {
+            method: request.method(),
+            headers: await request.allHeaders(),
+            ...(body ? { body: new Uint8Array(body) } : {}),
+          },
+        );
       },
       step,
       open: (path, name = `open ${clean(path)}`) =>

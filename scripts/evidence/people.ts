@@ -120,6 +120,22 @@ export function person(port: number, who: Who) {
       }
       socket.close();
     },
+    /** A channel bot speaks with its own token (src/channelBot.ts). */
+    bot: async (
+      bot: { id: string; token: string },
+      path: string,
+      body: object,
+    ) => {
+      const response = await fetch(`${base}/bot/${bot.id}/rooms/${path}`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${bot.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(`The bot, ${path}: ${response.status}`);
+    },
     /** This person's test agent, over a real OAuth grant and MCP. */
     agent: async (client = "Claude Code") => {
       const call = await realPort.run(port, () =>

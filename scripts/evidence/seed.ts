@@ -2,6 +2,7 @@
 // routes, by the base build's Worker; both builds then start each scenario from a copy of it.
 //
 //   bun scripts/evidence/seed.ts <build folder> <state folder>
+import { Database } from "bun:sqlite";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { encodePng } from "./image";
@@ -362,11 +363,29 @@ export async function seed(build: string, state: string) {
   }
 }
 
+/** No model answers here, so the server kept the reminder with an error. A real one has its times: written in the room's
+ *  own database, while no server has it open. */
+async function scheduleReminder(state: string) {
+  let changed = 0;
+  for await (const file of new Bun.Glob("v3/do/*-Book/*.sqlite").scan(state)) {
+    if (file.endsWith("metadata.sqlite")) continue;
+    const room = new Database(join(state, file));
+    changed += room
+      .query(
+        `UPDATE reminders SET error = NULL, cron = '0 9 * * *', every = 'todo dia às 9h', next_at = ? WHERE name IS NOT NULL RETURNING id`,
+      )
+      .all(NOW + 19 * HOUR).length;
+    room.close();
+  }
+  if (changed !== 1) throw new Error(`seed: ${changed} reminders, not 1`);
+}
+
 if (import.meta.main) {
   const [build, state] = process.argv.slice(2);
   if (!build || !state)
     throw new Error("Usage: bun scripts/evidence/seed.ts <build> <state>");
   const world = await seed(resolve(build), resolve(state));
+  await scheduleReminder(resolve(state));
   await writeFile(join(state, "world.json"), JSON.stringify(world, null, 2));
   console.log(JSON.stringify(world));
 }

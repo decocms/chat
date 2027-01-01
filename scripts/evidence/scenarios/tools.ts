@@ -39,6 +39,19 @@ export async function hold(t: Driver, target: Locator) {
 
 /** Opens a pane of the room: the side panel on a computer, a sheet on a phone. */
 export async function openPane(t: Driver, pane: string) {
+  await pressPane(t, pane);
+  if (t.phone) return;
+  // The button that had the menu keeps the focus and shows its tip, now and then where the button was before the tabs
+  // moved. The scenario "side panel" compares that focus; here only the pane matters.
+  await t.page.mouse.move(2, 2);
+  const add = t.page.locator("[data-side-panel-add]:visible");
+  if (!(await add.count())) return;
+  await t.page.locator('[role="menu"]:visible').waitFor({ state: "hidden" });
+  await add.first().focus();
+  await add.first().blur();
+}
+/** The same, and the focus and the pointer stay where the person left them. */
+export async function pressPane(t: Driver, pane: string) {
   if (t.phone) {
     const direct = t.page.locator(
       `:is([data-room-bar], [data-phone-thread-bar]) [data-room-pane-button="${pane}"]:visible`,

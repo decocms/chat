@@ -18,13 +18,16 @@ on:
         description: "Before and after evidence: the branch or commit to prove (empty = the normal CI)"
         default: ""
       evidence_base:
-        description: "Evidence: compare with (empty = where the head left main)"
+        description: "Evidence: compare with the commit where the head left this branch (empty = main)"
         default: ""
       evidence_seed:
         description: "Evidence: put this regression into the head on purpose"
         default: ""
       evidence_only:
-        description: "Evidence: only the scenarios with this text in their name"
+        description: "Evidence: only the scenarios with one of these texts in their name, comma-separated"
+        default: ""
+      evidence_scope:
+        description: 'Evidence: "changed" = only what covers the changed folders, plus the common scenarios'
         default: ""
       evidence_pictures:
         description: 'Evidence: "all" keeps the picture of every step'
@@ -45,12 +48,18 @@ env:
 jobs:
   evidence:
     if: ${{ inputs.evidence_head }}
+    # One full run at a time in the repository, the others wait in line (none is cancelled). A part does not wait.
+    concurrency:
+      group: ${{ (inputs.evidence_only || inputs.evidence_scope) && format('evidence-{0}', github.run_id) || 'evidence-full' }}
+      cancel-in-progress: false
+      queue: max
     uses: ./.github/workflows/evidence.yml
     with:
       head: ${{ inputs.evidence_head }}
       base: ${{ inputs.evidence_base }}
       seed: ${{ inputs.evidence_seed }}
       only: ${{ inputs.evidence_only }}
+      scope: ${{ inputs.evidence_scope }}
       pictures: ${{ inputs.evidence_pictures }}
 
   # Never skips on main or on a manual run (the jobs after it do not run for evidence).

@@ -197,7 +197,7 @@
     systemParts(line).kind === "ask" ? askParts(line) : null}{@const deploy =
     deployParts(line)}{#if asking}<b class="font-medium text-foreground"
       >{asking.answer}</b
-    >{" · "}{asking.subject}{:else if deploy}<b
+    >{` · ${asking.subject}`}{:else if deploy}<b
       class="font-medium text-foreground">{deploy.title}</b
     >{:else if line.tag === "reminder"}{@const parts =
       reminderParts(line)}{#if parts.name}<b class="font-medium text-foreground"

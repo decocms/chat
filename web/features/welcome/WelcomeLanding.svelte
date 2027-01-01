@@ -280,7 +280,7 @@
       <DialogTitle class="font-sans">{say("landReady")}</DialogTitle>
       <DialogDescription
         ><span class="font-medium text-foreground">{landing.title}</span
-        >{#if landing.idea}{" · "}{landing.idea}{/if}</DialogDescription
+        >{#if landing.idea}{` · ${landing.idea}`}{/if}</DialogDescription
       >
     </DialogHeader>
 

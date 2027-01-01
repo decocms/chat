@@ -93,6 +93,8 @@
     "scripts/agent-prompts.ts",
     "scripts/guidelines-check.ts",
     "scripts/versions.ts",
-    "scripts/release-gate.ts"
+    "scripts/release-gate.ts",
+    "scripts/bare-rune-rule.ts",
+    "scripts/bare-rune-rule.test.ts"
   ]
 }

@@ -14,6 +14,7 @@ const options = (t: Driver) =>
 export default [
   scenario({
     name: "composer draft",
+    common: true,
     covers: ["features/composer"],
     async run(t) {
       const { site, threads } = t.world;
@@ -83,6 +84,18 @@ export default [
         await t.press(see(t, "[data-composer-send]"));
         await arrives(t, "Oi");
       });
+    },
+  }),
+  scenario({
+    name: "mention a person outside",
+    covers: ["features/composer", "features/people"],
+    async run(t) {
+      await t.open(`/b/${t.world.site}`);
+      await t.step("@ and the name", () =>
+        field(t).pressSequentially("Oi @dav", { delay: 30 }),
+      );
+      await t.step("pick", () => t.page.keyboard.press("Enter"));
+      await t.step("send", () => t.press(see(t, "[data-composer-send]")));
     },
   }),
   scenario({
@@ -387,6 +400,29 @@ export default [
           ),
         ),
       );
+      await t.step("who does the task", async () => {
+        await t.press(see(t, "[data-owner]"));
+        await see(t, '[role="option"]').waitFor();
+      });
+      await t.step("give it to Bruno", () =>
+        t.press(
+          t.page
+            .locator('[role="option"]:visible')
+            .filter({ hasText: "Bruno" })
+            .first(),
+        ),
+      );
+      await t.step("its day", async () => {
+        if (!t.phone) await see(t, "[data-owner]").hover();
+        await t.press(see(t, "[data-due]"));
+        await see(t, '[role="dialog"] form input').fill("sex");
+      });
+      await t.step("save the day", async () => {
+        await t.page.keyboard.press("Enter");
+        await t.page
+          .locator('[role="dialog"]:visible form input')
+          .waitFor({ state: "hidden" });
+      });
       await t.step("edit the doc", async () => {
         await t.press(see(t, "[data-document-edit]"));
         await see(t, "[data-document-editor]").waitFor();

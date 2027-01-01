@@ -10825,8 +10825,53 @@ an image somewhere else.
   - A new reusable workflow, `evidence.yml`, that `ci.yml` calls. GitHub starts only a workflow that is on `main`, and `ci.yml` already is. With the input `evidence_head`, all the other jobs of `ci.yml` skip and no `ci-ok` is posted.
   - Each scenario has its own Worker and browser on each side. The clock of the Worker and of the browser is in 2030, so no alarm fires in a run.
   - A difference counts only if no repeat agrees. A step that does not agree with itself is "unstable", and the run is then red, not green.
+  - One full run goes at a time: a concurrency group with `queue: max`, so the next ones wait and none is cancelled. `evidence.yml` has no trigger of its own, so this has no way around it.
   - The report says which changed lines ran on each device. A line that did not run has no evidence.
 - Other options: Screens saved in the repository (each visual change must update them). Only the existing browser suites (they check their own cases and cannot see an unexpected change). A paid service for visual tests.
 - Risk: low. No product code changes. A full run uses about 13 jobs of the shared runners.
 - Undo: Delete `scripts/evidence/`, `evidence.yml` and the `evidence_*` inputs of `ci.yml`.
+- Status: open
+
+### 2026-12-31 · fix/svelte-doctor-pilot · A state cell for sessions, and `cn` in its own file
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor` 0.4.4 and to mute none. This pilot does two folders, `reminders` and `profile`. The request does not choose the shape of the code.
+- Decision:
+  - `createCell` (`web/lib/cell.svelte.ts`) holds the state of a session in place of a Svelte store. It has `current`, `peek()`, `set` and `update`. It has no `subscribe`: a session that other code subscribes to keeps its store until its own change.
+  - The sessions stay plain `.ts` files and only the cell is a `.svelte.ts` file. ESLint's `prefer-svelte-reactivity` flags each `Map` and `Set` in a `.svelte.ts` file.
+  - `cn` is in `web/lib/studio/cn.ts`. `web/lib/studio/utils.ts` only exports it again, until the other folders import the new file. Then delete `utils.ts`.
+  - `AgentCard`, `CardPopover`, `AgentUsage` and `RemindersPanel` are now small components in the same folder. Their pure helpers are in `.ts` files.
+  - The button that opens a reminder takes its name from its label with `aria-labelledby`. The name is the same as before.
+- Other options: Write runes in each session (ESLint flags its maps). Hide the store behind a new export (the same store with a new name). Rename `cn` in all the files now (about 290 files, in conflict with the open work).
+- Risk: low. A read of `current` in an effect makes the effect run again, and `get(store)` did not. Use `peek()` there.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · ci/svelte-lint · How the Svelte linter's findings were fixed
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked to add the Svelte team's linter and to fix all its findings. The request does not choose the packages, the keys or the shape of each fix.
+- Decision:
+  - The new dev dependencies are `eslint`, `eslint-plugin-svelte` and `@typescript-eslint/parser`, with exact versions. `ajv` 8.20.0 is a dev dependency too, only to keep it at the top of `node_modules`. Without it, `eslint` puts its `ajv` 6 there, and the browser gets two copies of `ajv` 8 (28 kB more, gzip). The check is one more gate of `check:ci` (`check:svelte-lint`). It uses the recommended rules and has no baseline.
+  - A list gets its key from its data when the data is unique (a card's element id, an email, a method, a URL). A list whose entries can repeat gets its position as the key: table cells, chart marks, pieces of a text, choices, document notes. A repeated key breaks the list in Svelte 5.
+  - The rows of the @ list have the agent's tag or the person's email as the key.
+  - No collection became a `SvelteMap` or a `SvelteSet`. None of the 29 is a value that must draw the screen again when it changes in place. A state that is drawn is now replaced by a new collection. A note that only code reads is a plain object or list, or is in a plain TypeScript module (`web/features/chat/clippedControls.ts`, `web/lib/studio/avatar.ts`).
+  - Nine `svelte-ignore` comments changed. The parts that the Svelte compiler does not need are gone. The reasons are now in parentheses.
+- Other options: `SvelteMap` and `SvelteSet` at each finding (an effect that reads and writes one runs again, and can loop). The position as the key in every list (it hides the identity of a row). The `typescript-eslint` package (only its parser is necessary). A cache of ESLint in CI (it needs a change of the workflow).
+- Risk: low. A keyed row moves with its data, where before its element stayed and its content changed.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · ci/bare-rune-check · An ESLint rule for a bare rune name
+
+- Agent: claude-opus-5-6
+- Context: A review found a component that throws a ReferenceError only when it is drawn: `$derived($state)`, where `state` comes from `$derived`. Svelte compiles it, and no check saw it. The request was a check, as a rule of the ESLint setup if possible.
+- Decision:
+  - The rule is in `scripts/bare-rune-rule.ts`, and `eslint.config.js` loads it. It has no new dependency and no new command: `check:svelte-lint` runs it.
+  - It fails on each rune name that is not called, except where Svelte reads the name as a store. Svelte itself refuses most of these, but not an argument of a call.
+  - It uses the same conditions as the compiler for a store. The test also compiles each case, so that the rule and Svelte give the same answer.
+  - A store with the name of a rune that works (`import { state }`, then `$state`) passes.
+- Other options: Compile each component and look for the name in the built code (a second compile of the app, and the line is lost). Forbid each variable with the name of a rune (fails on code that works).
+- Risk: low. A new rune in a later version of Svelte must be added to the list in the rule.
+- Undo: Remove the rule from `eslint.config.js` and its two files.
 - Status: open

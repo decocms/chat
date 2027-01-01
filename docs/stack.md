@@ -74,6 +74,8 @@
 
 - Bun 1.4.4 (pinned by `packageManager` in `package.json`). Use `bun` and `bunx`.
 - TypeScript 7 (`@typescript/native`) checks the server. TypeScript 6 and `svelte-check` check the browser.
+- ESLint with the Svelte team's recommended rules (`eslint-plugin-svelte`) checks the Svelte files in `web/` (`bun run check:svelte-lint`, part of `check:ci`). It has no baseline. Correct each finding. Do not turn a rule off, ignore a file or write an `eslint-disable` comment.
+  - Our own rule `local/bare-rune` (`scripts/bare-rune-rule.ts`) fails on a rune name that is not called, for example `const state = $derived(x.session); const view = $derived($state);`. Svelte reads `$state` as the rune there, not as the store, and the built code throws a ReferenceError. Give the variable a name that is not the name of a rune.
 - Tests: `bun test`, happy-dom, Playwright (Chromium), axe-core.
 - Prettier formats only the files in `format:check`. Most of `src/` has its own format. Do not reformat those files.
 
