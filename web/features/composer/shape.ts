@@ -39,7 +39,7 @@ export const COMPOSER_OPEN = [
 ].join(" ");
 /** The button that closes it is for a screen reader and a keyboard: drawn, over the field, only with the focus. */
 export const COMPOSER_CLOSE =
-  "sr-only size-px rounded-full bg-background text-muted-foreground shadow-edge focus-visible:not-sr-only focus-visible:absolute focus-visible:bottom-full focus-visible:left-1 focus-visible:z-10 focus-visible:mb-2 focus-visible:size-11";
+  "sr-only absolute size-px rounded-full bg-background text-muted-foreground shadow-edge focus-visible:not-sr-only focus-visible:absolute focus-visible:bottom-full focus-visible:left-1 focus-visible:z-10 focus-visible:mb-2 focus-visible:size-11";
 
 /** A short result alone in the slot ("Copiado") covers the end of the conversation instead of pushing it: the strip
  *  goes up by the row and its border (SlotRow: 60px, 52px on a computer). When something that lasts takes the row, the

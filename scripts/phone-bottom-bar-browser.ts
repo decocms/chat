@@ -334,16 +334,24 @@ async function run(width: number, scheme: "light" | "dark") {
       const chat = document.querySelector("[data-room-chat]")!,
         box = chat.getBoundingClientRect();
       for (let y = box.top + 90; y < box.bottom - 360; y += 6)
-        for (const x of [90, 140, 200, box.right - 8]) {
-          const node = document.elementFromPoint(x, y);
-          if (
-            node &&
-            chat.contains(node) &&
-            !node.closest(
-              'a, button, input, img, video, audio, label, summary, iframe, [role=button], [role=link], [tabindex]:not([tabindex="-1"])',
-            )
-          )
-            return { x, y };
+        for (const x of [120, 170, 220, 270]) {
+          // Chromium gives a tap to a control that is near it, so none is near.
+          const plain = [-24, 0, 24].every((dx) =>
+            [-24, 0, 24].every((dy) => {
+              const node = document.elementFromPoint(
+                Math.min(innerWidth - 1, x + dx),
+                y + dy,
+              );
+              return (
+                !!node &&
+                chat.contains(node) &&
+                !node.closest(
+                  'a, button, input, img, video, audio, label, summary, iframe, [role=button], [role=link], [tabindex]:not([tabindex="-1"])',
+                )
+              );
+            }),
+          );
+          if (plain) return { x, y };
         }
       return null;
     });
@@ -850,20 +858,6 @@ async function run(width: number, scheme: "light" | "dark") {
     await field.press("End");
     await stays("a hardware keyboard");
 
-    // The emoji list takes the keyboard's place; so does the + menu.
-    for (const control of ["[data-composer-emoji]", "[data-composer-more]"]) {
-      await keyboard(320);
-      await field.focus();
-      await expect(up).toHaveCount(1);
-      await composer.locator(control).tap();
-      await keyboard(0);
-      await page.waitForTimeout(900);
-      await stays(control);
-      await open(here);
-      await press(pencil);
-      await composing();
-    }
-
     // A turn of the phone, and another app.
     await keyboard(320);
     await expect(up).toHaveCount(1);
@@ -996,6 +990,26 @@ async function run(width: number, scheme: "light" | "dark") {
     await page.goBack();
     await expect(line).toHaveAttribute("data-phone-bar-line", "normal");
   });
+
+  await trial(
+    "the emoji list and the + menu take the keyboard's place",
+    async () => {
+      for (const control of ["[data-composer-emoji]", "[data-composer-more]"]) {
+        // A reload with the field open opens it again: start from no page.
+        await page.goto("about:blank");
+        await open(`/b/${room}?t=${thread}`);
+        await press(pencil);
+        await composing();
+        await keyboard(320);
+        await expect(page.locator("html[data-keyboard]")).toHaveCount(1);
+        await composer.locator(control).tap();
+        await keyboard(0);
+        await page.waitForTimeout(1500);
+        await expect(field, control).toBeVisible();
+        await expect(bar, control).toBeHidden();
+      }
+    },
+  );
 
   /** The text of the next dictation, which the server gives after `wait` ms. */
   const hears = async (text: string | null, wait: number) => {
