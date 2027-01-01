@@ -11,6 +11,9 @@
   <img
     src="/onboarding/bolt.png"
     alt=""
+    width="1477"
+    height="1800"
+    loading="eager"
     draggable="false"
     class="pointer-events-none absolute inset-0 size-full object-cover object-center select-none"
   />
@@ -19,6 +22,7 @@
     alt=""
     width="40"
     height="40"
+    loading="eager"
     draggable="false"
     class="absolute top-1/2 left-5 size-10 -translate-y-1/2 select-none"
   />

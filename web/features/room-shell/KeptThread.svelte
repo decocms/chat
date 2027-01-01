@@ -7,6 +7,7 @@
   import { rowAgo } from "../room-sidebar/inbox";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import type { BrowserApplicationServices } from "../application/browser";
+  import { PILL_CLEAR } from "../phone-bar/look";
   import type { KeptThread } from "./keptThread";
   /** A thread of a room that is on this phone (keptThread.ts), in the picture that slides in. The room's own chat draws
    *  it at the place where the room will open, so nothing moves when the page takes its place. To look at only: it is
@@ -14,7 +15,13 @@
   let {
     kept: given,
     services,
-  }: { kept: KeptThread; services: BrowserApplicationServices } = $props();
+    underBar = false,
+  }: {
+    kept: KeptThread;
+    services: BrowserApplicationServices;
+    /** The phone's bottom bar floats over its end (RoomSkeleton). */
+    underBar?: boolean;
+  } = $props();
   /** The picture goes while this chat is still drawn: until it is gone, it reads the last thread. */
   let last = untrack(() => given);
   const kept = $derived((last = given ?? last));
@@ -141,7 +148,11 @@
   use:land
   inert
   data-kept-thread
-  class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-4"
+  data-under-phone-bar={underBar ? "" : undefined}
+  class={[
+    "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-4",
+    underBar && PILL_CLEAR,
+  ]}
 >
   <Chat
     room={kept.room}

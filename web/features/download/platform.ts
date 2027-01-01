@@ -1,6 +1,6 @@
 // The download page's choice of file (/download): which system and chip the browser runs on. Pure, so the tests can
 // feed it user agents. The files are the release's (docs/app.md, "Release"), named after `deco.chat-`.
-export type DownloadOs = "mac" | "windows" | "linux" | "phone" | "other";
+type DownloadOs = "mac" | "windows" | "linux" | "phone" | "other";
 export type DownloadPlatform = { os: DownloadOs; arch: "arm" | "x86" | null };
 /** navigator.userAgentData (Chromium only; architecture from getHighEntropyValues) and navigator.maxTouchPoints. */
 export type PlatformHints = {
@@ -9,7 +9,7 @@ export type PlatformHints = {
   mobile?: boolean;
   touchPoints?: number;
 };
-export const DOWNLOADS = [
+const DOWNLOADS = [
   "macos-aarch64.dmg",
   "macos-x86_64.dmg",
   "windows-x86_64.msi",

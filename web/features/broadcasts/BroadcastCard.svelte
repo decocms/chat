@@ -8,7 +8,8 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { classify } from "../optimistic";
-  import { broadcastCardState, doneLabel, dueLabel } from "./model";
+  import { broadcastCardState, doneLabel } from "./model";
+  import { cardLine, cardTitle } from "./words";
   let {
     room,
     thread,
@@ -46,29 +47,8 @@
     class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-3 py-2.5 text-sm"
   >
     <span class="flex min-w-0 flex-1 flex-col">
-      <span class="font-medium"
-        >{card.mine
-          ? vb.t("Para você")
-          : card.recipient
-            ? vb.t("Para {name}", { name: vb.name(card.recipient) })
-            : vb.t("Comunicado")}</span
-      ><span class="text-xs text-muted-foreground"
-        >{[
-          card.due
-            ? vb.t("prazo {date}", { date: dueLabel(card.due, lang) })
-            : "",
-          card.done
-            ? card.mode === "ack"
-              ? vb.t("ciente")
-              : vb.t("feito")
-            : card.mine
-              ? card.mode === "ack"
-                ? vb.t("confirme que leu")
-                : vb.t("marque quando terminar")
-              : vb.t("pendente"),
-        ]
-          .filter(Boolean)
-          .join(" · ")}</span
+      <span class="font-medium">{cardTitle(card, vb.name, vb.t)}</span><span
+        class="text-xs text-muted-foreground">{cardLine(card, lang, vb.t)}</span
       >
     </span>
     {#if card.done}<span

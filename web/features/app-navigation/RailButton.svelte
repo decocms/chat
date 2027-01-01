@@ -1,33 +1,17 @@
-<script lang="ts">
+<script lang="ts" module>
   import type { Snippet } from "svelte";
   import type { HTMLButtonAttributes } from "svelte/elements";
-  import Icon from "../../lib/studio/Icon.svelte";
   import type { IconName } from "../../lib/studio/icons";
-  import Tooltip from "../../lib/studio/Tooltip.svelte";
-  import TooltipContent from "../../lib/studio/TooltipContent.svelte";
-  import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
-  import { cn } from "../../lib/studio/cn";
-  import RailPill from "./RailPill.svelte";
   /**
    * A rail action: a ghost round icon button, or (with `children`) a 36px
    * tile like a room's, such as the home mark. `current` draws the bar a
    * selected room gets. `badge` draws over the icon button, e.g. a dot.
    * `name`: the rail with names (railNames.ts): the whole row is the button, the tile or icon with this name beside it.
    */
-  let {
-    label,
-    icon,
-    hint,
-    current = false,
-    ref = $bindable(null),
-    children,
-    badge,
-    name,
-    muted = false,
-    side = "right",
-    pressed,
-    ...rest
-  }: Omit<HTMLButtonAttributes, "style" | "class" | "children"> & {
+  type RailButtonProps = Omit<
+    HTMLButtonAttributes,
+    "style" | "class" | "children"
+  > & {
     label: string;
     icon?: IconName;
     /** Shown after the label in the tooltip, e.g. a keyboard shortcut. */
@@ -45,7 +29,29 @@
     side?: "right" | "top";
     /** A switch (◧): its state, drawn as a pressed button. */
     pressed?: boolean;
-  } = $props();
+  };
+</script>
+
+<script lang="ts">
+  import Tooltip from "../../lib/studio/Tooltip.svelte";
+  import TooltipContent from "../../lib/studio/TooltipContent.svelte";
+  import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
+  import { cn } from "../../lib/studio/cn";
+  import RailButtonFace from "./rail/RailButtonFace.svelte";
+  let {
+    label,
+    icon,
+    hint,
+    current = false,
+    ref = $bindable(null),
+    children,
+    badge,
+    name,
+    muted = false,
+    side = "right",
+    pressed,
+    ...rest
+  }: RailButtonProps = $props();
 </script>
 
 <Tooltip disabled={!!name && name === label && !hint}>
@@ -72,25 +78,7 @@
           pressed && "bg-sidebar-accent text-sidebar-foreground",
         )}
       >
-        {#if name}<span
-            class={cn(
-              "relative flex shrink-0 items-center justify-center",
-              children ? "size-9 rounded-xl" : "size-8 text-muted-foreground",
-            )}
-            >{#if current}<RailPill state="selected" />{/if}{#if icon}<Icon
-                {icon}
-                class="size-4"
-              />{/if}{@render children?.()}{@render badge?.()}</span
-          ><span
-            class={cn("min-w-0 truncate", muted && "text-muted-foreground")}
-            >{name}</span
-          >{:else}
-          {#if current}<RailPill state="selected" />{/if}
-          {#if icon}<Icon
-              {icon}
-              class="size-4"
-            />{/if}{@render children?.()}{@render badge?.()}
-        {/if}
+        <RailButtonFace {icon} {current} {children} {badge} {name} {muted} />
       </button>
     {/snippet}
   </TooltipTrigger>

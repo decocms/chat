@@ -21,10 +21,9 @@
       open: "Abrir o deco.chat",
     },
   } as const;
-  const t = $derived(copy[lang]);
 </script>
 
-<AuthFrame title={ok ? t.ok : t.fail}>
+<AuthFrame title={ok ? copy[lang].ok : copy[lang].fail}>
   <div class="flex items-start gap-3" data-cli-done={ok ? "ok" : "fail"}>
     <span
       class={[
@@ -35,11 +34,11 @@
       ]}><Icon icon={ok ? "check" : "alert-circle"} class="size-5" /></span
     >
     <p class="m-0 text-muted-foreground" role={ok ? "status" : "alert"}>
-      {ok ? t.okBody : t.failBody}
+      {ok ? copy[lang].okBody : copy[lang].failBody}
     </p>
   </div>
   <a
     class="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-    href="/">{t.open}</a
+    href="/">{copy[lang].open}</a
   >
 </AuthFrame>
