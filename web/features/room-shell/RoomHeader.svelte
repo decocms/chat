@@ -13,7 +13,6 @@
     type OpenRoomMenu,
   } from "../app-navigation/roomMenuTrigger";
   import { onDestroy, tick, untrack } from "svelte";
-  import { get } from "svelte/store";
   import { mergeProps } from "bits-ui";
   import type { ComponentProps, Snippet } from "svelte";
   import Separator from "../../lib/studio/Separator.svelte";
@@ -500,7 +499,7 @@
   }
   // The search is this room's: leaving the room ends it.
   onDestroy(() => {
-    if (get(roomSearch).room === header.room.id)
+    if (roomSearch.peek().room === header.room.id)
       roomSearch.set({ room: "", ...NO_SEARCH });
   });
   function onwindowkeydown(event: KeyboardEvent) {
@@ -621,7 +620,7 @@
         >{/snippet}</Snapshot
     >{/key}
   {#if searching}<RoomSearchField
-      value={searchOf($roomSearch, header.room.id)}
+      value={searchOf(roomSearch.current, header.room.id)}
       onchange={(next) => roomSearch.set({ room: header.room.id, ...next })}
       members={header.room.members}
       me={header.room.me}

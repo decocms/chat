@@ -2,16 +2,16 @@
 // must be the new one by then. The same steps passed when these states were Svelte stores.
 //   bun test scripts/chat-state-order.test.ts
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { get } from "svelte/store";
 import {
   editingMessage,
   startEditing,
   stopEditing,
 } from "../web/features/chat/editing";
 import { startedThread } from "../web/features/chat/threadUndo";
+import type { Reading } from "../web/lib/cell.svelte";
 import { roomSearch, searchOf } from "../web/features/chat/roomSearch";
 
-const now = get;
+const now = <T>(state: Reading<T>) => state.peek();
 const real = {
   document: globalThis.document,
   HTMLElement: globalThis.HTMLElement,
