@@ -3,7 +3,7 @@ import { tv } from "tailwind-variants";
 
 export type StageState = "done" | "current" | "upcoming";
 
-export const stageVariants = tv(
+const stageVariants = tv(
   {
     base: "inline-flex h-[1.625rem] shrink-0 items-center gap-1.5 rounded-full px-2 text-xs font-medium whitespace-nowrap",
     variants: {
@@ -17,7 +17,7 @@ export const stageVariants = tv(
   { twMerge: false },
 );
 
-export const stageNumberVariants = tv(
+const stageNumberVariants = tv(
   {
     base: "tabular-nums flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium transition-colors",
     variants: {

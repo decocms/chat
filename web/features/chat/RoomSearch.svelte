@@ -53,7 +53,7 @@
    * (RoomHeader), and the threads whose title matches come first, as in the computer's sidebar (InboxSearchResults).
    */
   const props: RoomSearchProps = $props();
-  const filter = $derived(searchOf($roomSearch, props.roomId));
+  const filter = $derived(searchOf(roomSearch.current, props.roomId));
   const active = () => searchActive(filter);
   const threads = () => props.threads ?? NO_THREADS;
   const pages = createSearchPages(

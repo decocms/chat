@@ -1,8 +1,8 @@
-import { get, writable } from "svelte/store";
 import type { CommandOutcome } from "../../../shared/commands";
 import type { MeResult } from "../../../shared/schemas";
 import type { RoomTint } from "../home/api";
 import type { PersonalSession } from "../home/personal";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 import { archiveScopeOf } from "../../../shared/roomArchive";
 import { orderedRooms, roomsOnly } from "../home/model";
 import {
@@ -39,16 +39,25 @@ const resolveWait = (bookId: string, ref: string) =>
     `${bookId}/${ref}`,
     (wait) => wait.book_id === bookId && wait.ref === ref,
   );
+const NOTHING = {
+  pending: {} as Record<string, boolean>,
+  issues: {} as Record<string, string>,
+};
 export function createRoomsSession(
   personal: PersonalSession,
   /** The state module: each change here is drawn as its intent (a read, a star, a rename, the rail, a resolved wait). */
   stateModule: Pick<StateModule, "hold">,
   clock: AuthClock = authClock,
 ) {
-  const state = writable({
-    pending: {} as Record<string, boolean>,
-    issues: {} as Record<string, string>,
-  });
+  const state = createCell(NOTHING);
+  /** Who waits for an action of this kind to end (`settled`). */
+  const turns: { key: string; go: () => void }[] = [];
+  function show(next: typeof NOTHING) {
+    state.set(next);
+    for (const turn of turns.splice(0))
+      if (next.pending[turn.key]) turns.push(turn);
+      else turn.go();
+  }
   let lastStar = 0;
   let active = true;
   type Operation = {
@@ -102,16 +111,14 @@ export function createRoomsSession(
             operations.delete(key);
             onFinish?.(phase);
           }
-          state.update((s) => {
-            const pending = { ...s.pending },
-              issues = { ...s.issues };
-            delete pending[key];
-            delete issues[key];
-            if (phase === "pending") pending[key] = true;
-            if (phase === "error" || phase === "unconfirmed")
-              issues[key] = error;
-            return { pending, issues };
-          });
+          const shown = state.peek(),
+            pending = { ...shown.pending },
+            issues = { ...shown.issues };
+          delete pending[key];
+          delete issues[key];
+          if (phase === "pending") pending[key] = true;
+          if (phase === "error" || phase === "unconfirmed") issues[key] = error;
+          show({ pending, issues });
         },
         clock,
         false,
@@ -165,7 +172,14 @@ export function createRoomsSession(
     );
   }
   return {
-    state,
+    state: state as Reading<typeof NOTHING>,
+    /** Resolves once no action of this kind waits for /api/me: one runs at a time, and another is dropped. */
+    settled(key: string) {
+      return new Promise<void>((go) => {
+        if (state.peek().pending[key]) turns.push({ key, go });
+        else go();
+      });
+    },
     /** A new name: every list shows it at once (the state module's `rename`); a refused one brings the old one back. */
     rename(id: string, title: string, request: () => Promise<CommandOutcome>) {
       return run(
@@ -388,7 +402,7 @@ export function createRoomsSession(
     reset() {
       for (const key of [...operations.keys()]) finish(key);
       lastStar = 0;
-      state.set({ pending: {}, issues: {} });
+      show(NOTHING);
     },
     dispose() {
       active = false;

@@ -338,11 +338,11 @@
   const undoable = $derived(
     !!origin &&
       replyCount === 0 &&
-      $startedThread?.id === thread &&
-      Date.now() - $startedThread.at < THREAD_UNDO_MS,
+      startedThread.current?.id === thread &&
+      Date.now() - startedThread.current.at < THREAD_UNDO_MS,
   );
   $effect(() => {
-    const started = $startedThread;
+    const started = startedThread.current;
     if (!started || started.id !== thread) return;
     const timer = setTimeout(
       () => startedThread.update((s) => (s?.id === started.id ? null : s)),

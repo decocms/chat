@@ -26,8 +26,8 @@
     personal.current.me?.books.find((room) => room.id === renameId),
   );
   const key = () => `rename:${renameId}`;
-  const busy = () => renameBusy || !!$mutations.pending[key()];
-  const issue = () => $mutations.issues[key()];
+  const busy = () => renameBusy || !!mutations.current.pending[key()];
+  const issue = () => mutations.current.issues[key()];
   let field = $state.raw<HTMLInputElement | null>(null);
   const closed = (open: boolean) => {
     if (!open && props.live()) props.controller.closeSettings();

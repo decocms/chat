@@ -2,7 +2,7 @@ import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
 /** Ported 1:1 from @decocms/ui `composer.tsx`. `compact` is one line, for side panels and threads. */
-export const composerVariants = tv(
+const composerVariants = tv(
   {
     base: "group/composer bg-card text-card-foreground relative z-10 flex w-full rounded-2xl shadow-[inset_0_0_0_1px_var(--vb-hairline),0_4px_16px_0_#0000000d] transition-shadow focus-within:shadow-[inset_0_0_0_1px_var(--vb-input),0_6px_20px_0_#00000014]",
     variants: {
@@ -17,7 +17,7 @@ export const composerVariants = tv(
 );
 
 /** `agent` is plan mode, `info` web search and deep research, `highlight` create image. */
-export const composerModeVariants = tv(
+const composerModeVariants = tv(
   {
     base: "group/mode focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring focus-visible:outline-offset-2 inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed [&_svg]:size-3.5",
     variants: {
