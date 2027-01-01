@@ -14,7 +14,7 @@
   aria-haspopup="dialog"
   aria-disabled={onclick ? undefined : true}
   class="mt-px flex h-12 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent pr-2 pl-2.5 text-left font-sans text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-  {onclick}
+  onclick={() => onclick?.()}
   ><span
     class={cn(
       FOOT_FACE,

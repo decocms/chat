@@ -1,9 +1,16 @@
 <script lang="ts">
+  import { isSmartInboxId } from "../../../shared/dm";
+  import { isGroupBook } from "../room-scope/groupBook";
   import { untrack } from "svelte";
-  import { roomStarts, startAgent, welcomeRoom } from "./banners/start";
-  import StartCard from "./banners/StartCard.svelte";
-  import WelcomeTour from "./banners/WelcomeTour.svelte";
+  import Button from "../../lib/studio/Button.svelte";
+  import Dialog from "../../lib/studio/Dialog.svelte";
+  import DialogContent from "../../lib/studio/DialogContent.svelte";
+  import DialogHeader from "../../lib/studio/DialogHeader.svelte";
+  import DialogTitle from "../../lib/studio/DialogTitle.svelte";
+  import { registerDialog } from "../../lib/studio/dialogController";
+  import SetupInstructions from "./SetupInstructions.svelte";
   import type { RoomAgentSession } from "./room";
+  import { agentPresence } from "./model";
   import { roomAgentText } from "./roomCopy";
   let {
     owner,
@@ -25,45 +32,154 @@
     quiet?: boolean;
   } = $props();
   const view = untrack(() => owner.state);
-  const state = $derived($view);
-  const inviter = $derived(name(state.room?.book.owner || ""));
-  const others = () =>
-    (state.room?.members ?? [])
-      .filter((member) => member !== owner.account)
-      .map(name);
-  // A tour beside the Inbox would lie over its list.
-  const welcomes = () => (quiet ? false : state.welcome && owner.current());
-  const turnOn = () => {
+  const text = (key: Parameters<typeof roomAgentText>[1]) =>
+    roomAgentText(lang, key);
+  // The welcome names the room only when it adds something: a room titled with the owner's name would read "Gimenes invited you to Gimenes".
+  const inviter = $derived(name($view.room?.book.owner || ""));
+  const welcomeRoom = $derived.by(() => {
+    const title = $view.room?.book.title?.trim() || "";
+    return title && title.toLowerCase() !== inviter.trim().toLowerCase()
+      ? title
+      : "";
+  });
+  let step = $state(0);
+  const presence = $derived(
+    agentPresence($view.data, owner.account, $view.now),
+  );
+  const start = $derived(
+    $view.room?.book.owner === owner.account &&
+      !$view.room.book.dm &&
+      // It starts ready, and it is only yours: no "convide em Equipe".
+      !isSmartInboxId($view.room.id) &&
+      !isGroupBook($view.room.book) &&
+      !$view.room.epics.length &&
+      $view.thread === "main" &&
+      !$view.startDismissed,
+  );
+  $effect(() => {
+    if ($view.welcome && owner.current() && !quiet)
+      return registerDialog(() => owner.closeWelcome());
+  });
+  function open() {
     if (owner.current()) onopen();
-  };
-  const dismissStart = () => owner.dismissBanner("start");
+  }
 </script>
 
 <div data-agent-banners class="space-y-3 font-sans text-sm text-foreground">
-  {#if state.setupFeedback || state.listeningFeedback}<p
+  {#if $view.setupFeedback || $view.listeningFeedback}<p
       role="status"
       class="mx-4 my-0 rounded-surface border border-border p-3 text-success"
     >
-      ✻ {roomAgentText(
-        lang,
-        state.setupFeedback ? "setupDone" : "listeningDone",
-      )}
+      ✻ {text($view.setupFeedback ? "setupDone" : "listeningDone")}
     </p>{/if}
-  {#if roomStarts(state, owner.account)}<StartCard
-      others={others()}
-      agent={startAgent(state.data, state.hasAgent, owner.account, state.now)}
-      {lang}
-      onturnon={turnOn}
-      onclose={dismissStart}
-    />
+  {#if start && $view.room}<div
+      class="mx-4 flex items-start gap-3 rounded-surface border border-border p-3"
+    >
+      <span aria-hidden="true">✻</span>
+      <div class="min-w-0 flex-1">
+        <strong>{text("starting")}</strong>
+        <ul class="m-0 list-none space-y-1 p-0">
+          <li>✓ {text("roomCreated")}</li>
+          <li>
+            {$view.room.members.length > 1
+              ? `✓ ${text("members")}: ${$view.room.members
+                  .filter((member) => member !== owner.account)
+                  .map(name)
+                  .join(", ")}`
+              : `○ ${text("alone")}`}
+          </li>
+          <li>
+            {presence.around
+              ? `✓ ${text("here")}`
+              : $view.hasAgent === false
+                ? `○ ${text("connectFirst")}`
+                : presence.on
+                  ? `✻ ${text("opening")}`
+                  : `○ ${text("agentOff")}`}{#if $view.hasAgent !== false && !presence.on}<Button
+                variant="link"
+                size="sm"
+                onclick={open}>{text("turnOn")}</Button
+              >{/if}
+          </li>
+          <li>{presence.around ? "✻" : "○"} {text("docNext")}</li>
+        </ul>
+      </div>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={text("close")}
+        onclick={() => owner.dismissBanner("start")}>×</Button
+      >
+    </div>
   {/if}
 </div>
-<WelcomeTour
-  open={welcomes()}
-  {owner}
-  {inviter}
-  room={welcomeRoom(state.room, inviter)}
-  connected={state.hasAgent === true}
-  {origin}
-  {lang}
-/>
+<Dialog
+  open={$view.welcome && owner.current() && !quiet}
+  onOpenChange={(open) => {
+    if (!open) owner.closeWelcome();
+  }}
+>
+  <DialogContent
+    class="max-h-[90dvh] overflow-auto font-sans text-sm text-foreground"
+    closeLabel={text("close")}
+    preventScroll={false}
+    preventBodyPointerEvents={false}
+    preventOverflowTextSelection={false}
+  >
+    <DialogHeader class="pr-8">
+      {#if step === 0}<img
+          src="/favicon.svg"
+          width="40"
+          height="40"
+          alt=""
+          draggable="false"
+          class="size-10 rounded-xl"
+        />{/if}
+      <DialogTitle class="font-sans"
+        >{step === 0
+          ? text("welcome")
+          : text(
+              step === 1 ? "ownAgent" : step === 2 ? "context" : "connect",
+            )}</DialogTitle
+      >
+    </DialogHeader>
+    <p class="m-0 text-muted-foreground">
+      {#if step === 0}{inviter}
+        {#if welcomeRoom}{text("welcomeTo")}
+          <b class="text-foreground">{welcomeRoom}</b>.{:else}{text(
+            "welcomeHere",
+          )}{/if}
+        {text("welcomeBody")}{:else}{text(
+          step === 1
+            ? "ownAgentBody"
+            : step === 2
+              ? "contextBody"
+              : "connectBody",
+        )}{/if}
+    </p>
+    {#if step === 3 && $view.hasAgent !== true}<SetupInstructions
+        {origin}
+        roomId={owner.roomId}
+        email={owner.account}
+        {lang}
+        current={owner.current}
+      />{/if}
+    <div class="flex items-center gap-2">
+      <span
+        aria-label={`${step + 1} / 4`}
+        class="flex-1 text-xs text-muted-foreground">{step + 1} / 4</span
+      ><Button
+        variant="ghost"
+        onclick={() => {
+          if (step) step--;
+          else owner.closeWelcome();
+        }}>{text(step ? "back" : "skip")}</Button
+      ><Button
+        onclick={() => {
+          if (step === 3) owner.closeWelcome();
+          else step++;
+        }}>{text(step === 3 ? "enter" : "next")}</Button
+      >
+    </div>
+  </DialogContent>
+</Dialog>
