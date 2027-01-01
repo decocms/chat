@@ -4,7 +4,6 @@ import type { RoomCommand } from "../../../shared/commands";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import { attempt, createOverlay, type Child } from "../optimistic";
 import { suggestionIdentity } from "./model";
-import { logger } from "../../lib/logger";
 /** The changes drawn at once (optimistic): a thread's state and title. */
 export type EpicEdit = Extract<
   RoomCommand,
@@ -96,7 +95,6 @@ export function createRoomMutations(
     child.settle(outcome);
     effect?.settle(outcome);
     if (outcome !== "refused") return true;
-    if (active) logger.warn("room change refused", answer ?? error);
     if (active)
       state.set({
         phase: "error",
