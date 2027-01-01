@@ -33,8 +33,12 @@
   } = $props();
   let copying = $state(false),
     failed = $state(false);
+  const picked = () =>
+    count === 1
+      ? vb.t("1 mensagem selecionada")
+      : vb.t("{n} mensagens selecionadas", { n: count });
   async function copy() {
-    if (copying || !count) return;
+    if (copying || count === 0) return;
     copying = true;
     failed = false;
     try {
@@ -73,10 +77,7 @@
       class={[
         "min-w-0 truncate font-medium md:shrink-0",
         failed && "max-md:hidden",
-      ]}
-      >{count === 1
-        ? vb.t("1 mensagem selecionada")
-        : vb.t("{n} mensagens selecionadas", { n: count })}</span
+      ]}>{picked()}</span
     >
     {#if failed}<span
         role="alert"
