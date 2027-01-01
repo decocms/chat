@@ -132,7 +132,7 @@
     desktopApp = untrack(() => services.navigation.desktopApp);
   // A DM, or a group conversation (MeBook.group): drawn with a DM's layout, no room sidebar, the pane closed.
   const conversation = $derived(
-    isConversationRoom($personal.me, captured.roomId),
+    isConversationRoom(personal.current.me, captured.roomId),
   );
   // The smart Inbox (approved mock v5): on a computer, drawn in the home's frame as a DM is (the
   // shell's sidebar, Conversas | DMs, and your agents' box over your name), with its doc "Hoje" open beside the chat.
@@ -169,7 +169,7 @@
       current,
       documentHidden: untrack(
         () =>
-          isConversationRoom(get(personal).me, captured.roomId) ||
+          isConversationRoom(personal.peek().me, captured.roomId) ||
           opened(get(services.state).route),
       ),
       onDocumentClosed: () => scoped?.actions.closeDocument(),
@@ -195,7 +195,7 @@
   const archivedBy = $derived.by(() => {
     if (!archived) return "";
     const name = $view?.header.room.names?.[archived.by] ?? "";
-    return archived.by === $personal.me?.email
+    return archived.by === personal.current.me?.email
       ? services.t("Você")
       : name.split(" ")[0] || archived.by.split("@")[0] || "";
   });
@@ -251,7 +251,7 @@
   const roomFacts = untrack(() => services.personal.facts);
   const roomDismissed = $derived(
     new Set(
-      [...$roomFacts.conversations.values()]
+      [...roomFacts.current.conversations.values()]
         .filter((one) => one.room === captured.roomId && one.dismissed)
         .map((one) => one.thread),
     ),
@@ -266,7 +266,7 @@
       $application.route.target.roomId === captured.roomId &&
       !!$view &&
       $view.sidebar.room.members.includes($view.sidebar.room.me) &&
-      !!$personal.me &&
+      !!personal.current.me &&
       current(),
   );
   $effect(() => {
@@ -1074,7 +1074,7 @@
       {call}
       peers={$view.header.room.call}
       avatar={(email) =>
-        roomAvatarVersion($view?.header.room, $personal.me, email)}
+        roomAvatarVersion($view?.header.room, personal.current.me, email)}
       name={personName}
       t={services.t}
     />{/if}{/snippet}
@@ -1084,7 +1084,7 @@
       send={sendCommand}
       open={browser.openExternal}
       avatar={(email) =>
-        roomAvatarVersion($view?.header.room, $personal.me, email)}
+        roomAvatarVersion($view?.header.room, personal.current.me, email)}
       title={callTitle}
       {fill}
       {staged}
@@ -1260,7 +1260,7 @@
         callPanel={inCall || elsewhere ? callPanel : undefined}
       >
         {#snippet footer(rows)}<UpdateRow
-            show={!!$personal.updateAvailable}
+            show={!!personal.current.updateAvailable}
             lang={services.language === "en" ? "en" : "pt"}
           /><NotifyOffer
             owner={services.pwa}
@@ -1269,15 +1269,15 @@
           /><AppOffer
             installed={$appInstalled}
             lang={services.language === "en" ? "en" : "pt"}
-          />{#if $personal.me}<Requests
+          />{#if personal.current.me}<Requests
               center
-              invites={$personal.me.invites ?? []}
-              requests={$personal.me.requests}
+              invites={personal.current.me.invites ?? []}
+              requests={personal.current.me.requests}
               lang={services.language === "en" ? "en" : "pt"}
               onjoin={services.navigation.callbacks.answerInvite}
               onanswer={services.navigation.callbacks.answerRequest}
             /><InboxShortcut
-              waits={$personal.me.waits}
+              waits={personal.current.me.waits}
               lang={services.language === "en" ? "en" : "pt"}
               onopen={() => {
                 if (current())
@@ -1403,9 +1403,11 @@
             landing={$welcomeLanding}
             lang={services.language}
             messages={$view.chat.room.messages}
-            name={($personal.me?.name || $personal.me?.email || "").split(
-              /\s+/,
-            )[0] ?? ""}
+            name={(
+              personal.current.me?.name ||
+              personal.current.me?.email ||
+              ""
+            ).split(/\s+/)[0] ?? ""}
             link={`${location.origin}/b/${captured.roomId}`}
             room={$view.sidebar.room}
             onconnect={() => pickPanel("people")}
@@ -1415,14 +1417,14 @@
         <!-- "Dê uma cara pra esta sala" (mock 4): a room you just made with no icon, in its main conversation. -->
         {#if !archived && !conversation && !smartRoom && $view.header.thread === "main" && $view.sidebar.appNavigation}{@const navigation =
             $view.sidebar.appNavigation}<RoomIconHint
-            room={$personal.me?.books.find(
+            room={personal.current.me?.books.find(
               (book) => book.id === captured.roomId,
             )}
             title={$view.header.room.book.title ?? ""}
-            tint={$personal.me?.books.find(
+            tint={personal.current.me?.books.find(
               (book) => book.id === captured.roomId,
             )?.tint}
-            me={$personal.me?.email}
+            me={personal.current.me?.email}
             lang={services.language === "en" ? "en" : "pt"}
             onopen={() => navigation.controller.askIcon(captured.roomId)}
           />{/if}
@@ -1440,11 +1442,11 @@
           {...$view.suggestion}
         />{:else if $view.chat}<Chat {...$view.chat} />{/if}
     {/if}{/snippet}
-  {#snippet focusPeek()}{#if $view?.chat && $view.composer && $personal.me}<FocusPeek
+  {#snippet focusPeek()}{#if $view?.chat && $view.composer && personal.current.me}<FocusPeek
         room={$view.chat.room}
         thread={$view.composer.thread}
         list={visibleChatMessages($view.chat.room, $view.composer.thread)}
-        me={$personal.me.email}
+        me={personal.current.me.email}
         vb={$view.chat.vb}
         outbox={$view.composer.drafts.entry({
           account: $view.composer.room.me,
