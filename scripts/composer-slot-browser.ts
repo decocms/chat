@@ -739,6 +739,7 @@ async function run(width: number, scheme: "light" | "dark") {
   step = "typing under a row";
   await field.click();
   await field.fill("Reviso agora");
+  await expect(title).toHaveText(FOR_YOU);
   const recorded = await recordTitles();
   await drop(true);
   await expect(title).toHaveText("Sem conexão");
