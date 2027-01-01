@@ -3,7 +3,7 @@ import type { RoomEvent } from "../../shared/room";
 import { receiveRoomMessage, sendRoomCommand } from "./transport";
 
 /** How long `request` waits for the server's answer before it gives up (the command may still have run). */
-export const REQUEST_TIMEOUT_MS = 10_000;
+const REQUEST_TIMEOUT_MS = 10_000;
 
 type Socket = Pick<
   WebSocket,
