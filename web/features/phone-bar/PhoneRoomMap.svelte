@@ -37,6 +37,7 @@
   import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
   import { badge, roomRows } from "../../../shared/state/select";
   import { canKillThread } from "../../../shared/threadKill";
+  import { PILL_PANEL } from "./look";
   import { BAR_GUARD_MS, mapPlaces, type MapPlace } from "./model";
   /**
    * The map of a room, from the phone's bottom bar: only places to go, with the one you are in marked. What you do to the
@@ -237,9 +238,10 @@
   }}
   ><DrawerContent
     side="bottom"
+    grow={PILL_PANEL}
     closeLabel={t("Fechar")}
     data-phone-map={level}
-    class="gap-4 overflow-y-auto px-4 pb-4 font-sans text-sm text-foreground"
+    class="gap-4 overflow-y-auto px-3 pb-3 font-sans text-sm text-foreground"
   >
     <div class="contents" onclickcapture={guard}>
       {#if level === "map"}
@@ -324,7 +326,7 @@
                 variant="ghost"
                 data-phone-map-place={place.id}
                 aria-current={place.current ? "page" : undefined}
-                class="h-auto min-h-16 min-w-0 justify-start gap-3 rounded-xl bg-muted px-3 py-3 text-left text-base whitespace-normal aria-[current=page]:bg-accent"
+                class="h-auto min-h-16 min-w-0 justify-start gap-2 rounded-xl bg-muted px-2.5 py-3 text-left text-base whitespace-normal aria-[current=page]:bg-accent"
                 onclick={go(() => visit(place.id))}
                 ><Icon icon={place.icon} size={22} class="size-5.5" /><span
                   class="min-w-0 flex-1 break-words">{place.label}</span
@@ -370,7 +372,7 @@
           {@render label(t("Ir para"))}
           <div
             data-phone-map-rooms
-            class="-mx-4 flex gap-1 overflow-x-auto overscroll-x-contain px-4 pt-1.5 pb-1 [scrollbar-width:none]"
+            class="-mx-3 flex gap-1 overflow-x-auto overscroll-x-contain px-3 pt-1.5 pb-1 [scrollbar-width:none]"
           >
             {#snippet face(
               id: string,

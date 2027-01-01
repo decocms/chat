@@ -62,6 +62,8 @@ export type DrawerContext = { open: () => boolean; close: () => void };
 export const DRAWER_OPEN_MS = 360;
 /** A full close slide (ms): shorter than the open, so closing feels quick. */
 export const DRAWER_CLOSE_MS = 260;
+/** From a bar to a panel, and back (ms): a shorter way, so a shorter time. */
+export const DRAWER_GROW_MS = 260;
 /** Pixels a finger moves before it is a drag and not a tap. */
 export const DRAWER_DRAG_THRESHOLD = 6;
 export const clamp = (value: number, min: number, max: number) =>
@@ -161,6 +163,8 @@ export function createDrawerMotion(options: {
   side: () => DrawerSide;
   panel: HTMLElement;
   scrim: HTMLElement | null;
+  /** It grows from a bar and shrinks back (`vb-drawer-grow`), in place of the slide from its side. */
+  grows?: boolean;
   request(open: boolean): void;
   presented(shown: boolean): void;
 }) {
@@ -171,7 +175,7 @@ export function createDrawerMotion(options: {
   // No CSS animation (a test DOM): the slide still runs in time; there is just nothing to seek.
   const panel = createSeekPlayback(
     options.panel,
-    () => `vb-drawer-${options.side()}`,
+    () => `vb-drawer-${options.grows ? "grow" : options.side()}`,
     () => {},
   );
   const scrim = options.scrim
@@ -223,8 +227,11 @@ export function createDrawerMotion(options: {
       start = win!.performance.now(),
       duration = reduced.matches
         ? 0
-        : (to ? DRAWER_OPEN_MS : DRAWER_CLOSE_MS) *
-          Math.max(0.4, Math.abs(to - from));
+        : (options.grows
+            ? DRAWER_GROW_MS
+            : to
+              ? DRAWER_OPEN_MS
+              : DRAWER_CLOSE_MS) * Math.max(0.4, Math.abs(to - from));
     const run = () => {
       frame = null;
       if (!active || target !== to) return;

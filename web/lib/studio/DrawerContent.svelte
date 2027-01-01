@@ -29,6 +29,7 @@
     side = "bottom",
     fill = false,
     closeLabel,
+    grow,
     overlayProps = {},
     onOpenAutoFocus,
     ref = $bindable(null),
@@ -38,6 +39,9 @@
     fill?: boolean;
     closeLabel: string;
     surfaceClass?: string;
+    /** A bottom drawer that grows from a bar 60px tall and shrinks back into it: the classes of the bar's place and
+     *  surface. */
+    grow?: string;
     /** Test hooks and a name for the scrim (`data-room-scrim`, `aria-label`). */
     overlayProps?: Partial<Record<`data-${string}` | "aria-label", string>>;
     children?: Snippet;
@@ -61,6 +65,7 @@
       side: () => side,
       panel: place,
       scrim,
+      grows: !!grow,
       request: (open) => {
         if (!open) drawer.close();
       },
@@ -80,6 +85,18 @@
       engine.dispose();
       if (motion === engine) motion = null;
     };
+  });
+  // What it grows to: its content's height, now and when the content changes (`vb-drawer-grow`).
+  $effect(() => {
+    if (!grow || !ref || !surface) return;
+    const place = ref,
+      body = surface;
+    const measure = () =>
+      place.style.setProperty("--drawer-height", `${body.offsetHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    return () => observer.disconnect();
   });
   // A bottom drawer follows the phone's keyboard up, so its field stays in sight (Gui #9303).
   $effect(() => {
@@ -110,17 +127,20 @@
         onOpenAutoFocus?.(event);
         if (!event.defaultPrevented) selectTextOnAutoFocus(ref);
       }}
-      class={cn(
-        panel.place(),
-        "fixed z-50 outline-none",
-        DRAWER_ANIMATION[side],
-      )}
+      class={grow
+        ? cn(
+            "fixed inset-x-0 z-50 animate-drawer-grow overflow-clip outline-none",
+            grow,
+          )
+        : cn(panel.place(), "fixed z-50 outline-none", DRAWER_ANIMATION[side])}
       {...rest}
     >
       <div
         bind:this={surface}
         data-drawer-surface
-        class={panel.surface({ class: surfaceClass })}
+        class={grow
+          ? cn("flex max-h-[85dvh] w-full flex-col", surfaceClass)
+          : panel.surface({ class: surfaceClass })}
       >
         {#if side === "bottom"}<DrawerHandle
             label={closeLabel}

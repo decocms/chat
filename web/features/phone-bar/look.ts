@@ -17,6 +17,9 @@ export const PILL_WIDTH =
 export const PILL_FOOT =
   "pb-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))]";
 
+/** The map grows from the bar: the same place and the same surface, opaque. */
+export const PILL_PANEL = `bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))] bg-background ${PILL} ${PILL_WIDTH}`;
+
 /** What scrolls behind it (RoomLayoutFrame sets `--phone-bar`, its height with the card over it): the end stops above
  *  it, and a message that you jump to does not land under it. */
 export const PILL_CLEAR = "pb-(--phone-bar) scroll-pb-(--phone-bar)";
