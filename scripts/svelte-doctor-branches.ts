@@ -15,13 +15,29 @@ import { dirname, join } from "node:path";
 describe("a pull request", () => {
   const CHAT = "web/features/chat";
   const SELF = "scripts/svelte-doctor-check.ts";
+  const USES_TWO =
+    'import { one, two } from "../web/lib/used";\nconsole.info(one, two);\n';
+  const PACKAGE =
+    '{"name":"t","type":"module","scripts":{"start":"bun src/server.ts"},"devDependencies":{"svelte":"5"}}';
   const logs = (n: number) =>
     Array.from({ length: n }, (_, i) => `console.log(${i});\n`).join("");
   let repo = "";
-  const run = (...command: string[]) => {
+  let clones = "";
+  const run = (...command: string[]) => runIn(repo, {}, ...command);
+  const runIn = (
+    cwd: string,
+    env: Record<string, string>,
+    ...command: string[]
+  ) => {
     const r = Bun.spawnSync(command, {
-      cwd: repo,
-      env: { ...process.env, GITHUB_ACTIONS: "false" },
+      cwd,
+      env: {
+        ...process.env,
+        GITHUB_ACTIONS: "false",
+        GITHUB_BASE_REF: "",
+        GITHUB_EVENT_NAME: "",
+        ...env,
+      },
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -36,17 +52,27 @@ describe("a pull request", () => {
     if (!r.ok) throw new Error(r.text);
   };
   /** A branch from main. `files`: the number of logs, or null to delete the file. */
-  const branch = (name: string, files: Record<string, number | null>) => {
-    git("checkout", "-qf", "-B", name, "main");
+  const branch = (
+    name: string,
+    files: Record<string, number | null>,
+    texts: Record<string, string> = {},
+    from = "main",
+  ) => {
+    git("checkout", "-qf", "-B", name, from);
     write(files);
+    writeTexts(texts);
     git("add", "-A");
     git("commit", "-qm", name);
   };
   const write = (files: Record<string, number | null>) => {
-    for (const [file, n] of Object.entries(files)) {
-      mkdirSync(dirname(join(repo, file)), { recursive: true });
+    for (const [file, n] of Object.entries(files))
       if (n === null) rmSync(join(repo, file));
-      else writeFileSync(join(repo, file), logs(n));
+      else writeTexts({ [file]: logs(n) });
+  };
+  const writeTexts = (texts: Record<string, string>) => {
+    for (const [file, text] of Object.entries(texts)) {
+      mkdirSync(dirname(join(repo, file)), { recursive: true });
+      writeFileSync(join(repo, file), text);
     }
   };
   const check = (...args: string[]) =>
@@ -54,19 +80,24 @@ describe("a pull request", () => {
 
   beforeAll(() => {
     repo = mkdtempSync(join(tmpdir(), "svelte-doctor-test-"));
+    clones = `${repo}-clones`;
     const root = join(import.meta.dir, "..");
     mkdirSync(join(repo, "scripts"));
     copyFileSync(join(root, SELF), join(repo, SELF));
     symlinkSync(join(root, "node_modules"), join(repo, "node_modules"));
     writeFileSync(join(repo, ".gitignore"), "node_modules\n");
-    writeFileSync(
-      join(repo, "package.json"),
-      '{"name":"t","type":"module","devDependencies":{"svelte":"5"}}',
-    );
+    writeFileSync(join(repo, "package.json"), PACKAGE);
     write({
       [`${CHAT}/a.ts`]: 4,
       [`${CHAT}/b.ts`]: 2,
       "web/features/home/h.ts": 3,
+      "docs/a.md": 0,
+    });
+    writeTexts({
+      "web/index.html": '<script type="module" src="./main.ts"></script>\n',
+      "web/main.ts": 'import.meta.glob("./features/**/*.ts");\n',
+      "web/lib/used.ts": "export const one = 1;\nexport const two = 2;\n",
+      "src/server.ts": USES_TWO,
     });
     git("init", "-q", "-b", "main");
     git("add", "-A");
@@ -76,7 +107,10 @@ describe("a pull request", () => {
     git("add", "-A");
     git("commit", "-qm", "the check");
   }, 120_000);
-  afterAll(() => rmSync(repo, { recursive: true, force: true }));
+  afterAll(() => {
+    for (const path of [repo, clones])
+      rmSync(path, { recursive: true, force: true });
+  });
 
   test("two that fix findings pass with the old record, and merge without a conflict", () => {
     branch("first", { [`${CHAT}/a.ts`]: 1 });
@@ -130,5 +164,123 @@ describe("a pull request", () => {
     );
     expect(check().text).toContain("A record only goes down");
     expect(check("--lower").text).toContain("Not lowered");
+  }, 120_000);
+
+  /** The checkout of CI: the last two commits only. */
+  const clone = (name: string) => {
+    const path = join(clones, name);
+    rmSync(path, { recursive: true, force: true });
+    git("clone", "-q", "--depth", "2", "-b", name, `file://${repo}`, path);
+    symlinkSync(
+      join(import.meta.dir, "../node_modules"),
+      join(path, "node_modules"),
+    );
+    return (env: Record<string, string>) =>
+      runIn(path, env, "bun", SELF, "--jobs", "2");
+  };
+
+  test("a manual run sees a finding of an earlier commit of the branch", () => {
+    branch("manual", { [`${CHAT}/b.ts`]: 3 });
+    for (const text of ["1\n", "2\n"]) {
+      writeTexts({ "docs/a.md": text });
+      git("commit", "-qam", "docs");
+    }
+    const { ok, text } = clone("manual")({
+      GITHUB_ACTIONS: "true",
+      GITHUB_EVENT_NAME: "workflow_dispatch",
+    });
+    expect(text).toContain(`${CHAT}/b.ts  no-console: 3 (main 2)`);
+    expect(ok).toBe(false);
+  }, 120_000);
+
+  test("a clone without the base says what to do", () => {
+    expect(clone("manual")({}).text).toContain(
+      "git fetch --unshallow origin main",
+    );
+  }, 120_000);
+
+  test("a main that is above the record does not stop the others", () => {
+    branch("main-above", { [`${CHAT}/b.ts`]: 3 });
+    const from = (name: string, files: Record<string, number>) => {
+      branch(name, files, {}, "main-above");
+      return run("bun", SELF, "--base", "main-above", "--jobs", "2");
+    };
+    const docs = from("docs", { "docs/a.md": 1 });
+    expect(docs.text).toContain("no-console: 10 (record 9)");
+    expect(docs.ok).toBe(true);
+    const more = from("more", { "web/features/home/h.ts": 4 });
+    expect(more.text).toContain("h.ts  no-console: 4 (main-above 3)");
+    expect(more.ok).toBe(false);
+    git("checkout", "-qf", "docs");
+    rmSync(join(repo, "scripts/data"), { recursive: true });
+    const gone = run("bun", SELF, "--base", "main-above", "--jobs", "2");
+    expect(gone.ok).toBe(false);
+  }, 240_000);
+
+  test("dead code in a file that the branch does not touch: the file, the line, the rule and what to do", () => {
+    branch(
+      "server",
+      {},
+      {
+        "src/server.ts":
+          'import { one } from "../web/lib/used";\nconsole.info(one);\n',
+      },
+    );
+    const { ok, text } = check();
+    expect(ok).toBe(false);
+    expect(text).toContain(
+      "web/lib/used.ts:2  exports  Unused export: two\n  You did not change this file.",
+    );
+    expect(text).toContain("Remove `export`.");
+  }, 120_000);
+
+  test("a tool that hangs stops the check, with a message", () => {
+    git("checkout", "-qf", "main");
+    const { ok, text } = check("--timeout", "1");
+    expect(ok).toBe(false);
+    expect(text).toContain("did not end in 1 s");
+  }, 120_000);
+
+  test("a folder that the tool skips, a file that .gitignore names and an unused file", () => {
+    const folders = ["build", "static", "dist", "coverage"];
+    branch(
+      "skipped",
+      Object.fromEntries(folders.map((f) => [`${CHAT}/${f}/n.ts`, 1])),
+      {
+        ".gitignore": "node_modules\nweb/lib/used.ts\n",
+        "web/lib/used.ts":
+          "export const one = 1;\nexport const two = 2;\nexport const three = 3;\n",
+        "web/lib/alone.ts": "export const alone = 1;\n",
+      },
+    );
+    const { ok, text } = check();
+    expect(ok).toBe(false);
+    for (const folder of folders)
+      expect(text).toContain(`${CHAT}/${folder}/n.ts:1  no-console`);
+    expect(text).toContain("web/lib/used.ts:3  exports  Unused export: three");
+    expect(text).toContain("web/lib/alone.ts:1  files  Unused file");
+  }, 120_000);
+
+  test("a link, a file type that the tool does not read, a canary's name and a patch of the tool", () => {
+    branch(
+      "hidden",
+      { [`${CHAT}/n.mts`]: 1, "web/svelteDoctorCanary.ts": 1 },
+      {
+        "package.json": PACKAGE.replace(
+          "{",
+          '{"patchedDependencies":{"knip@6.59.0":"a.patch"},',
+        ),
+      },
+    );
+    symlinkSync("../../../src/server.ts", join(repo, CHAT, "link.ts"));
+    const { ok, text } = check();
+    expect(ok).toBe(false);
+    for (const line of [
+      `${CHAT}/link.ts: a link`,
+      `${CHAT}/n.mts: Svelte Doctor does not read this type`,
+      "web/svelteDoctorCanary.ts: the check uses this name",
+      'package.json: "patchedDependencies" changes',
+    ])
+      expect(text).toContain(line);
   }, 120_000);
 });

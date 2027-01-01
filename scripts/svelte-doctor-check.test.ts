@@ -6,11 +6,13 @@ import {
   added,
   compare,
   count,
+  entryPoints,
   higherTotals,
   moveCounts,
   parseRecords,
   recordFiles,
   recordOf,
+  scannedPath,
   suppressions,
 } from "./svelte-doctor-check";
 
@@ -205,6 +207,34 @@ describe("the record", () => {
   });
 });
 
+test("entry points: pages, globs, build scripts and type tests", () => {
+  const texts: Record<string, string> = {
+    "web/index.html": '<script type="module" src="./main.ts"></script>',
+    "web/main.ts": "",
+    "web/dev/all.ts": 'import.meta.glob<Story>("./stories/*.svelte")',
+    "web/dev/stories/a.svelte": "",
+    "web/dev/stories/deep/b.svelte": "",
+    "web/worker.ts": "",
+    "web/other.ts": "",
+    "web/a.typetest.ts": "",
+    "scripts/build-worker.ts": 'join(root, "web/worker.ts", "web/gone.ts")',
+    "scripts/other.ts": '"web/other.ts"',
+  };
+  expect(entryPoints(Object.keys(texts), (file) => texts[file]!)).toEqual([
+    "web/a.typetest.ts",
+    "web/dev/stories/a.svelte",
+    "web/main.ts",
+    "web/worker.ts",
+  ]);
+});
+
+test("a folder that Svelte Doctor skips gets another name in the copy", () => {
+  expect(scannedPath("web/build/a/dist.ts")).toBe(
+    "web/build.scanned/a/dist.ts",
+  );
+  expect(scannedPath(A)).toBe(A);
+});
+
 describe("suppressions", () => {
   const check = (path: string, text = "") => suppressions([path], () => text);
 
@@ -218,9 +248,20 @@ describe("suppressions", () => {
     expect(check(A, "a\n<!-- svelte-doctor-ignore x -->")).toEqual([
       `${A}:2: svelte-doctor-ignore`,
     ]);
-    expect(check("web/a.ts", "/** @public */")).toEqual([
-      "web/a.ts:1: @public",
-    ]);
+    for (const text of [
+      "/** @public */",
+      "/**\n@public */",
+      "export const a = 1; /** @public */",
+    ])
+      expect(check("web/a.ts", text)).toEqual([
+        `web/a.ts:${text.slice(0, text.indexOf("@")).split("\n").length}: @public`,
+      ]);
+    for (const name of ["a.mts", "a.cjs", "a.tsx", "svelteDoctorCanary.ts"])
+      expect(check(`web/${name}`)).toHaveLength(1);
+    for (const key of ["patchedDependencies", "overrides", "resolutions"])
+      expect(
+        check("package.json", `{"${key}":{"svelte-doctor@0.4.4":"x"}}`),
+      ).toHaveLength(1);
   });
 
   test("the dependency, and other text, pass", () => {

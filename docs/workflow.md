@@ -115,17 +115,74 @@ A folder here is one folder in `web/features/` or `web/lib/` with all its subfol
 
 The check compares counts, not findings. In one folder, a new finding in a new file passes if the same change fixes one of the same rule there. In one file, it passes if the same change fixes one of the same rule in that file.
 
+The base branch is `main`, or the branch that the pull request goes to. On a manual run ("Run workflow"), the check gets from GitHub the commit of `main` that the branch starts from.
+
 `scripts/data/svelte-doctor/` records the findings that are left, for each file and rule, in one JSON file for each folder:
 
 - When you fix findings, you do not have to change the record. The check passes and shows the two totals. A fixed finding cannot come back, because the check compares with the base branch and not with the record.
 - To lower the record, run `bun run check:svelte-doctor --lower` and commit the files. It writes all the records again. Do this in a pull request of its own, or after the last fix of a folder. Two pull requests that lower the same record can conflict.
-- The total of each rule in the record does not go up, and the findings must not be more than the record. The check and `--lower` refuse both.
+- The total of each rule in the record does not go up. The check and `--lower` refuse it.
 - If a record has a merge conflict, merge `main`, resolve the conflicts in the code, then run `--lower`.
-- When no record is left, the check fails on each finding.
+- When no record is left, the check fails on each finding of a change.
 
-If you change the check, run `bun run test:svelte-doctor`. It runs the check on the branches of a small repository: a fix, a split file, a finding that comes back.
+The version of `svelte-doctor` is exact, because another version can find more. Before you change it, or the check, lower the record on `main`. Then the findings must not be more than the record, and you fix the ones that are new.
 
-The version of `svelte-doctor` is exact, because another version can find more. Before you change it, lower the record on `main`. Then the check shows the rules for which the new version finds more, and you fix those findings.
+If you change the check, run `bun run test:svelte-doctor`. It runs the check on the branches of a small repository: a fix, a split file, a finding that comes back, a manual run. CI does not run it, because it scans many times. CI runs the unit tests of the check.
+
+#### When the rule is wrong
+
+Some rules are almost always wrong on our code. Change the code to one of these forms. Each one does the same as before. Do not follow the tool's advice here: it removes an update that the page needs.
+
+| Rule and message                                                                         | What the tool reads                                                  | The form that passes                                                                                                   |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `prop-mutation`: "`onthread` is reassigned here", on `!onthread` or `!!onthread`         | Each `!` before the name of a prop, in the script                    | `const props: Props = $props();`, then `!props.onthread`. Or turn the branch around: `if (onthread) … else …`          |
+| `no-unnecessary-derived-dependency`, on `const person = $derived(email)`                 | A `$derived` on one line with only plain names, such as props        | `const props: Props = $props();`, then `$derived(props.email)`. If you need `$bindable()`: `$derived.by(() => email)`  |
+| `no-untrack-misuse`, on `untrack(() => …)` that reads a `$state` or a `$derived`         | The names inside the arrow function                                  | A function with the reason in its name: `untrack(sentSoFar)`, or `untrack(() => sayNotice(notice))`                    |
+
+```svelte
+<script lang="ts">
+  const props: Props = $props();
+  // One value: the account is a new object each time, and that alone must not load the profile again.
+  const person = $derived(props.email);
+  const notices = $derived(noticesIn(props.lang));
+  const sayNotice = (notice: Notice) => showToast(notices[notice.why]);
+  $effect(() => {
+    void load(person);
+  });
+  $effect(() => {
+    const notice = props.notice;
+    if (notice) untrack(() => sayNotice(notice));
+  });
+</script>
+```
+
+- Keep the `$derived` when an `$effect` reads it, and keep the `untrack`. Without them, the effect runs too many times.
+- `!x` is not `x === false` and not `x == null`: an optional prop can be `undefined`, `""` or `0`.
+- With `const props`, a default goes to the point of use: `props.lang ?? "pt"`. `??` also replaces `null`.
+
+Two rules have no small clean form. They count, and they do not know if the code is slow:
+
+- `no-deep-derived-chain` (4 `$derived` values that read each other). Put the cheap steps in one pure function in a `.ts` file, with a name that says the result. All the steps then run again at each change. If a step is slow, or an `$effect` needs its equal value, move the last steps to a child component.
+- `component-render-cost` (3 for each `$derived`, 2 for each `$effect`, 4 for a list operation near a `$derived`; the limit is 11). Move one subject to a child component or to a `.svelte.ts` file. If this makes the code worse, ask a human.
+
+An `exports`, `types` or `files` finding is real in most cases: the `export` or the file is not necessary. To remove `export` does not change what a person sees.
+
+#### What the check does not see
+
+A reviewer must look for these:
+
+- Code that goes from `web/` to `shared/` or to another folder. The rules read only `web/`.
+- A file of `web/` in `exports`, `main` or a script of `package.json`. knip then sees all its exports as used.
+- A change of `scripts/svelte-doctor-check.ts` itself: its list of entry points (the HTML pages, `import.meta.glob`, `scripts/build-*.ts` and the type tests), the names that it refuses, and the comparison.
+
+#### When `main` is red, or the check stops all the work
+
+The check compares a push to `main` with the commit before it. Thus, only the commit that added the finding is red. The next pull requests pass, and their output names the rule that is above the record.
+
+1. Read the output of the red run. It shows the file, the line and the rule.
+2. Fix the finding in a new pull request, or revert the commit.
+3. If the tool itself does not run (it hangs, or its package is broken), run the job again one time.
+4. If the check still stops the work of all, a human decides to turn it off. Open a pull request that removes `bun run check:svelte-doctor && ` from `check:ci` in `package.json`, and nothing else. `main` is then without the check. Put it back with the fix. The record stays. If findings came in without the check, the output of each pull request names their rules until someone fixes them.
 
 ## CI
 
