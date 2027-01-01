@@ -2,11 +2,12 @@
 // huddle music; it fades out the moment someone else comes in, and comes back where it stopped if I am alone again.
 // It plays on this tab only, never into the call. It belongs to the app's call (hub.ts), so it goes on while I read
 // another room. "Desligar a música" stays off on this device.
-import { get, writable, type Readable } from "svelte/store";
 import type { RecordSong } from "../../../shared/schemas";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 import { client } from "../../lib/client/api";
 import { SYSTEM_DEVICE } from "./devices";
-import { callHub, type LiveCall } from "./hub";
+import { callHub, type CallHub, type LiveCall } from "./hub";
+import type { CallView } from "./session";
 
 /** Alone this long before the first song starts. */
 const HOLD_DELAY_MS = 10_000;
@@ -44,7 +45,7 @@ type Timers = {
   clear: (id: unknown) => void;
 };
 type HoldMusicOptions = {
-  live: Readable<LiveCall | null>;
+  hub: Pick<CallHub, "live" | "moved">;
   load: () => Promise<RecordSong[]>;
   audio?: () => AudioLike;
   timers?: Timers;
@@ -84,7 +85,7 @@ function createHoldMusic(options: HoldMusicOptions) {
           : localStorage
         : options.storage,
     makeAudio = options.audio ?? (() => new Audio());
-  const state = writable<HoldMusicView>({
+  const state = createCell<HoldMusicView>({
     song: null,
     playing: false,
     waiting: false,
@@ -100,7 +101,7 @@ function createHoldMusic(options: HoldMusicOptions) {
     epoch = 0;
   const patch = (next: Partial<HoldMusicView>) =>
     state.update((value) => ({ ...value, ...next }));
-  const wanted = () => alone && !get(state).off;
+  const wanted = () => alone && !state.peek().off;
 
   function fadeTo(target: number, ms: number, done?: () => void) {
     if (fade !== null) timers.clear(fade);
@@ -125,7 +126,7 @@ function createHoldMusic(options: HoldMusicOptions) {
     fade = timers.set(tick, FADE_STEP_MS);
   }
   function speaker(audio: AudioLike) {
-    const id = call ? get(call.devices).speaker : SYSTEM_DEVICE;
+    const id = call ? call.devices.peek().speaker : SYSTEM_DEVICE;
     if (id && id !== SYSTEM_DEVICE && audio.setSinkId)
       void audio.setSinkId(id).catch(() => {});
   }
@@ -137,7 +138,7 @@ function createHoldMusic(options: HoldMusicOptions) {
       el.addEventListener("ended", () => {
         if (wanted() && songs)
           void start(
-            nextSong(songs, get(state).song?.slug ?? "", random),
+            nextSong(songs, state.peek().song?.slug ?? "", random),
             false,
           );
         else patch({ playing: false });
@@ -167,14 +168,14 @@ function createHoldMusic(options: HoldMusicOptions) {
     if (!songs.length) songs = null;
     if (at !== epoch || !wanted()) return;
     if (!songs) return patch({ waiting: false });
-    const now = get(state).song;
+    const now = state.peek().song;
     // Someone came and went: the same song, from where it stopped.
     if (now && el && !el.ended) return start(now, true);
     return start(nextSong(songs, now?.slug ?? "", random), false);
   }
   function settle() {
     if (wanted()) {
-      if (!get(state).playing && wait === null) {
+      if (!state.peek().playing && wait === null) {
         wait = timers.set(() => void begin(), HOLD_DELAY_MS);
         patch({ waiting: true });
       }
@@ -184,7 +185,7 @@ function createHoldMusic(options: HoldMusicOptions) {
     if (wait !== null) timers.clear(wait);
     wait = null;
     patch({ waiting: false });
-    if (get(state).playing) {
+    if (state.peek().playing) {
       patch({ playing: false });
       const audio = el;
       fadeTo(0, FADE_OUT_MS, () => audio?.pause());
@@ -203,24 +204,30 @@ function createHoldMusic(options: HoldMusicOptions) {
     }
     patch({ song: null, playing: false, waiting: false });
   }
-  const stopLive = options.live.subscribe((live) => {
+  /** Each change of the call, not only who is in it: a song that the browser refused waits and tries again with it. */
+  function hear(view: CallView) {
+    alone = view.phase === "in" && view.others === 0;
+    settle();
+  }
+  /** The call whose people I hear of: the live one. */
+  function follow(live: LiveCall | null) {
     const next = live?.session ?? null;
     if (next === call) return;
     stopView?.();
     stopView = null;
     stop();
     call = next;
-    if (call)
-      stopView = call.state.subscribe((view) => {
-        alone = view.phase === "in" && view.others === 0;
-        settle();
-      });
-  });
+    if (!call) return;
+    stopView = call.changed.on(hear);
+    hear(call.state.peek());
+  }
+  const stopLive = options.hub.moved.on(follow);
+  follow(options.hub.live.peek());
   return {
-    state: { subscribe: state.subscribe } as Readable<HoldMusicView>,
+    state: state as Reading<HoldMusicView>,
     /** "Desligar a música" / "Ligar a música": on this device, for the next calls too. */
     toggle() {
-      const off = !get(state).off;
+      const off = !state.peek().off;
       try {
         storage?.setItem(OFF_KEY, off ? "off" : "on");
       } catch {
@@ -238,12 +245,12 @@ function createHoldMusic(options: HoldMusicOptions) {
     skip() {
       if (!songs || !wanted()) return;
       epoch++;
-      void start(nextSong(songs, get(state).song?.slug ?? "", random), false);
+      void start(nextSong(songs, state.peek().song?.slug ?? "", random), false);
     },
     /** The browser blocked the sound: a click on the card plays it. */
     play() {
-      const song = get(state).song;
-      if (song && wanted() && !get(state).playing) void start(song, true);
+      const song = state.peek().song;
+      if (song && wanted() && !state.peek().playing) void start(song, true);
     },
     dispose() {
       stopLive();
@@ -276,7 +283,7 @@ let shared: HoldMusic | null = null;
 /** The app's hold music, on the app's call. */
 export function holdMusic() {
   return (shared ??= createHoldMusic({
-    live: callHub().live,
+    hub: callHub(),
     load: loadRecords,
   }));
 }
