@@ -39,10 +39,10 @@
   const page: PageRead = {
     call: {
       get view() {
-        return $inCall;
+        return inCall.current;
       },
       get live() {
-        return $calls;
+        return calls.current;
       },
     },
     inbox: {
