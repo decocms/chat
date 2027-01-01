@@ -59,7 +59,7 @@ export function draw(server: Server, intents: readonly Intent[]): Facts {
 /** The waits overlay (waits/optimistic.ts: what a reply, a reaction or an answer resolved, and what an alert said is
  *  unread for you a moment ago) drawn over the facts, until its writers send intents (the `resolve` and `arrived`
  *  intents). Same object when it draws nothing. */
-export function withWaits(
+function withWaits(
   drawn: Facts,
   waits: Pick<OptimisticWaits, "apply" | "applyCounts">,
 ): Facts {
@@ -305,6 +305,8 @@ export function createState(
     opened(room: string) {
       openedAt = { room, point: pointNow(room), server: server.peek() };
     },
+    /** The server answered /api/me: the account is not only its saved copy. */
+    accountKnown: () => !savedMe && server.peek().me !== null,
     /** The read point that a thread would have if the room opened now. */
     pointNow,
     /** The read point of the room as it opened (`opened`). A room the account did not know then (a reload: /api/me

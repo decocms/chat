@@ -24,7 +24,7 @@
   import Icon from "../../../lib/studio/Icon.svelte";
   import IconButton from "../../../lib/studio/IconButton.svelte";
   import TooltipProvider from "../../../lib/studio/TooltipProvider.svelte";
-  import Matrix from "../Matrix.svelte";
+  import ComposerStates from "../parts/ComposerStates.svelte";
 
   let { story }: { story: string } = $props();
 
@@ -34,8 +34,6 @@
     0.2, 0.35, 0.5, 0.8, 0.6, 0.4, 0.7, 0.9, 0.5, 0.3, 0.45, 0.65, 0.85, 0.6,
     0.35, 0.25, 0.5, 0.75, 0.55, 0.3, 0.2, 0.4, 0.6, 0.45, 0.3, 0.2, 0.15, 0.1,
   ];
-  const ROWS = ["Send", "Mode", "Context"] as const;
-  const CONTEXT = [0.12, 0.62, 0.86, 0.97];
   const noop = () => {};
 </script>
 
@@ -63,8 +61,6 @@
 {#snippet sendIdle()}<ComposerSend label="Send" state="idle" />{/snippet}
 {#snippet planIcon()}<Icon icon="book-open-01" />{/snippet}
 {#snippet researchIcon()}<Icon icon="telescope" />{/snippet}
-{#snippet webIcon()}<Icon icon="globe-02" />{/snippet}
-{#snippet imageIcon()}<Icon icon="image-01" />{/snippet}
 
 {#snippet modes()}
   <ComposerMode tone="agent" icon={planIcon} dismissLabel="Turn off plan mode"
@@ -223,51 +219,7 @@
         </ComposerToolbar>
       </Composer>
     {:else if story === "send-states"}
-      <Matrix
-        columns={["Nothing typed", "Ready", "Streaming", "With label"]}
-        rows={ROWS}
-      >
-        {#snippet cell(row, index)}
-          {#if row === "Send"}
-            {#if index === 0}
-              <ComposerSend label="Send" state="idle" />
-            {:else if index === 1}
-              <ComposerSend label="Send" />
-            {:else if index === 2}
-              <ComposerSend label="Stop" state="streaming" />
-            {:else}
-              <ComposerSend label="Start task">Start task</ComposerSend>
-            {/if}
-          {:else if row === "Mode"}
-            {#if index === 0}
-              <ComposerMode
-                tone="agent"
-                icon={planIcon}
-                dismissLabel="Turn off plan mode">Plan</ComposerMode
-              >
-            {:else if index === 1}
-              <ComposerMode
-                tone="info"
-                icon={webIcon}
-                dismissLabel="Turn off web search">Web search</ComposerMode
-              >
-            {:else if index === 2}
-              <ComposerMode
-                tone="highlight"
-                icon={imageIcon}
-                dismissLabel="Turn off create image">Create image</ComposerMode
-              >
-            {:else}
-              <span></span>
-            {/if}
-          {:else}
-            <ComposerContext
-              value={CONTEXT[index] ?? 0}
-              aria-label="Context used"
-            />
-          {/if}
-        {/snippet}
-      </Matrix>
+      <ComposerStates />
     {/if}
   </div>
 </TooltipProvider>

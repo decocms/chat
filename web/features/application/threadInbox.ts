@@ -6,15 +6,14 @@ import type { InboxThread, MeResult } from "../../../shared/schemas";
 import type { EpicStatus } from "../../../shared/room";
 import { epicStatus } from "../../../shared/epicStatus";
 import { threadRows } from "../../../shared/state/select";
-import { listCounts, type ListRowFacts } from "../list-pills/model";
+import {
+  listCounts,
+  type ListFilter,
+  type ListRowFacts,
+} from "../list-pills/model";
 import type { Facts, Scope } from "../../../shared/state/types";
 import type { StateBadgeInput } from "../waits/badge";
-import {
-  inboxAsk,
-  PRIORITY_RANK,
-  waitAsk,
-  type InboxAsk,
-} from "../room-sidebar/threadAsk";
+import { inboxAsk, waitAsk, type InboxAsk } from "../room-sidebar/threadAsk";
 
 export type ThreadInboxRow = {
   /** `${book_id}/${thread}`: one row per thread. */
@@ -75,6 +74,27 @@ export function inboxThreadRows(
     .sort((a, b) => b.item.ts - a.item.ts);
 }
 
+/** The Inbox's rows: the threads for you in all your rooms that its pages listed. */
+export const inboxRows = (
+  facts: Facts,
+  listed: readonly InboxThread[],
+  me: MeResult | null | undefined,
+) =>
+  inboxThreadRows(
+    facts,
+    "threads",
+    new Set(listed.map((thread) => threadKey(thread))),
+    me?.notification_level,
+  );
+
+/** What the Inbox's list says with no row, under each pill. */
+export const EMPTY_INBOX = {
+  all: "Nada pra você agora.",
+  unread: "Nada novo agora.",
+  waiting: "Nada esperando você agora.",
+  open: "Nenhuma thread aberta.",
+} as const satisfies Record<ListFilter, string>;
+
 /** A thread row's facts for the list's pills (list-pills/model.ts): unread when bold (new since you read it, or a red
  *  number), waiting on you when it asks you something, open when not done. */
 export const threadFacts = (row: ThreadInboxRow): ListRowFacts => ({
@@ -94,23 +114,6 @@ export const inboxCounts = (
     [...threads.filter((row) => !row.done).map(threadFacts), ...conversations],
     (one) => one,
   );
-
-/** The list in its two parts: what waits on you (the most urgent first, then the newest), then what you only follow
- *  (you wrote, opened or were mentioned there, or your agent spoke: newest first, as before). */
-export function inboxSections<T extends Pick<ThreadInboxRow, "ask">>(
-  rows: readonly T[],
-) {
-  const waiting = rows
-    .map((row, index) => ({ row, index }))
-    .filter((entry) => entry.row.ask)
-    .sort(
-      (a, b) =>
-        PRIORITY_RANK[a.row.ask!.priority] -
-          PRIORITY_RANK[b.row.ask!.priority] || a.index - b.index,
-    )
-    .map((entry) => entry.row);
-  return { waiting, following: rows.filter((row) => !row.ask) };
-}
 
 /** The row open beside the list and the place it had when it opened. */
 export type OpenPlace = { key: string; index: number } | null;

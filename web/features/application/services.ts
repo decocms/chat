@@ -4,7 +4,11 @@ import { get, readonly, writable } from "svelte/store";
 import { createHomeApi, type HomeApi } from "../home/api";
 import { createPersonalSession } from "../state/account";
 import { createState } from "../state";
-import * as intents from "../state/intents";
+import {
+  arrived as arrivedIntent,
+  read as readIntent,
+  sent as sentIntent,
+} from "../state/intents";
 import { optimisticWaits } from "../waits/optimistic";
 import { createRoomsSession } from "../rooms/session";
 import { createAccountApi, type AccountApi } from "../account/api";
@@ -104,7 +108,7 @@ import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 
 /** The picture of a page that slides in on a phone (`pagePreview`, AppShell): a thread's chat or a threads list. */
-export type PagePreview = {
+type PagePreview = {
   roomId: string;
   thread: string;
   /** The thread's chat. */
@@ -226,12 +230,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     activity(kind, room, thread) {
       const { at, since } = stateModule.activity(room, thread);
       void stateModule.act(
-        (kind === "sent" ? intents.sent : intents.arrived)(
-          room,
-          thread,
-          at,
-          since,
-        ),
+        (kind === "sent" ? sentIntent : arrivedIntent)(room, thread, at, since),
       );
     },
     onMe(me) {
@@ -491,7 +490,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     onRead: (roomId, thread, upto) => {
       // An alert's guess for it goes; the Inbox's look reads the thread, not the room's read point (Book peek + reads).
       optimisticWaits.forget(roomId, thread);
-      void stateModule.act(intents.read(roomId, thread, rootLook ? 0 : upto));
+      void stateModule.act(readIntent(roomId, thread, rootLook ? 0 : upto));
     },
     present: (room) =>
       markGroup(
@@ -1437,6 +1436,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     /** The rows that the picture of a thread had on screen, for the first frame of the room that takes its place. */
     keptThread: {
       shown: null as { roomId: string; thread: string; rows: number } | null,
+      show({ room, thread }: KeptThread, rows: number) {
+        this.shown = { roomId: room.id, thread, rows };
+      },
     },
     attachRoom(scope: ApplicationRoomScope, adapter: ApplicationRoomAdapter) {
       if (!owns(scope)) return () => {};

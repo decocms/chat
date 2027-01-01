@@ -1,8 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
-  import { cardVariants, type CardVariants } from "./card";
-  import { cn } from "./cn";
+  import { cardClass, type CardVariants } from "./card";
 
   /** A titled group or one thing you open. `child` stands in for React's `asChild`: spread `props` on your own element. */
   let {
@@ -20,7 +19,7 @@
       child?: Snippet<[{ props: Record<string, unknown> }]>;
       children?: Snippet;
     } = $props();
-  const classes = $derived(cn(cardVariants({ size, interactive }), className));
+  const classes = $derived(cardClass(size, interactive, className));
 </script>
 
 {#if child}
