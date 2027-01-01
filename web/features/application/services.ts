@@ -1437,6 +1437,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     /** The rows that the picture of a thread had on screen, for the first frame of the room that takes its place. */
     keptThread: {
       shown: null as { roomId: string; thread: string; rows: number } | null,
+      show({ room, thread }: KeptThread, rows: number) {
+        this.shown = { roomId: room.id, thread, rows };
+      },
     },
     attachRoom(scope: ApplicationRoomScope, adapter: ApplicationRoomAdapter) {
       if (!owns(scope)) return () => {};
