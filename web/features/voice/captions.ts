@@ -61,7 +61,8 @@ const plain = (text: string) =>
 /** What is said at a moment, for a person who moves the position without the sound. */
 export const phraseAt = (phrases: readonly Phrase[], pos: number) =>
   phrases
-    .findLast((one) => one.start <= pos)
+    .filter((one) => one.start <= pos)
+    .at(-1)
     ?.words.map((one) => one.word)
     .join(" ");
 

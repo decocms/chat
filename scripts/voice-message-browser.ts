@@ -750,11 +750,15 @@ try {
     assert(!(await follows(two)).paused);
     await play(two);
 
-    // To select the text does not play it.
-    await one.locator("[data-rich-content]").selectText();
-    await click(two, "numbers");
-    await expect.poll(async () => (await now(two)).paused).toBe(false);
-    await play(two);
+    // To select the text with the mouse does not play it.
+    const line = (await two.locator("[data-rich-content]").boundingBox())!;
+    await bia.mouse.move(line.x + 4, line.y + 10);
+    await bia.mouse.down();
+    await bia.mouse.move(line.x + 120, line.y + 10, { steps: 6 });
+    await bia.mouse.up();
+    const selected = await bia.evaluate(() => getSelection()!.toString());
+    assert(SAID.startsWith(selected) && selected.length > 5, selected);
+    assert((await now(two)).paused, "a selection plays");
 
     // A message with no times: the sound, and the text as it was.
     await click(old, "numbers");
