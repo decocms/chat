@@ -819,9 +819,7 @@ export default [
         await see(t, "[data-room-archive]").waitFor();
       });
       await t.step("archive", async () => {
-        await t.press(
-          see(t, "[data-room-archive]").locator("button").last(),
-        );
+        await t.press(see(t, "[data-room-archive]").locator("button").last());
         await t.page
           .locator("[data-room-archive]")
           .waitFor({ state: "hidden" });
