@@ -2,7 +2,6 @@
 // opens, and a later opening with no room does not find the old one. The same steps passed on Svelte stores.
 //   bun test scripts/broadcast-open.test.ts
 import { afterEach, expect, test } from "bun:test";
-import { get } from "svelte/store";
 import {
   broadcastComposerOpen,
   broadcastComposerRoom,
@@ -10,7 +9,7 @@ import {
 } from "../web/features/broadcasts/composer";
 import type { BroadcastRoom } from "../web/features/broadcasts/model";
 
-const now = () => [get(broadcastComposerOpen), get(broadcastComposerRoom)];
+const now = () => [broadcastComposerOpen.peek(), broadcastComposerRoom.peek()];
 const room = { id: "r", title: "Sala" } as unknown as BroadcastRoom;
 afterEach(() => {
   broadcastComposerOpen.set(false);
