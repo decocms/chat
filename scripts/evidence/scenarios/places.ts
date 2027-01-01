@@ -831,21 +831,14 @@ export default [
         await t.press(see(t, "[data-room-menu-archive]"));
         await see(t, "[data-room-archive]").waitFor();
       });
-      await t.step("archive", async () => {
-        await t.press(see(t, "[data-room-archive]").locator("button").last());
-        await t.page
-          .locator("[data-room-archive]")
-          .waitFor({ state: "hidden" });
-        // The dialog was over a message, which has its own hover bar.
-        await t.page.mouse.move(2, 2);
-      });
+      // No step: how many messages the list keeps while the notice and the system line push it is not steady. The
+      // pages after it show what it did.
+      await t.press(see(t, "[data-room-archive]").locator("button").last());
+      await see(t, "[data-room-archived]").waitFor();
       await t.open(`/b/${t.world.site}`, "the archived room");
-      await t.step("restore it", async () => {
-        await t.press(see(t, "[data-room-archived] button"));
-        await t.page
-          .locator("[data-room-archived]")
-          .waitFor({ state: "hidden" });
-      });
+      await t.press(see(t, "[data-room-archived] button"));
+      await t.page.locator("[data-room-archived]").waitFor({ state: "hidden" });
+      await t.open(`/b/${t.world.site}`, "the restored room");
     },
   }),
   scenario({
