@@ -111,8 +111,11 @@ export default [
       await t.step("send", async () => {
         await t.press(see(t, "[data-broadcast-send]"));
         await see(t, "[data-broadcast-track]").waitFor({ timeout: 20_000 });
-        // The alarm sends it, and the counts follow.
+        // The alarm sends it, and the counts follow. The page asks one time for the versions of the new thread's doc,
+        // sometimes before there is one: so the step records the thread as it is when it opens again.
         await t.page.waitForTimeout(3000);
+        await t.page.reload();
+        await see(t, "[data-broadcast-track]").waitFor();
       });
     },
   }),
@@ -124,11 +127,14 @@ export default [
       const { broadcast, recipients } = await send(t, "ana", TEAM);
       const his = recipients.find(({ email }) => email === PEOPLE.bruno)!;
       const { book_id: room, thread } = broadcast.tracker!;
-      // Before the page: the thread's row comes, goes and comes again in the list when the answer is live.
+      // Before the page, and read: with a live or unread answer the thread's row comes, goes and comes again in the
+      // list, and the number in the title with it.
       await t
         .as("bruno")
         .say(his.book_id!, "Já liguei a minha.", { thread: his.thread! });
       await Bun.sleep(2000);
+      await t.as("ana").http(`/api/books/${his.book_id}/read`, {});
+      await Bun.sleep(1000);
       await t.open(`/b/${room}?t=${thread}`);
       const filter = (name: string) =>
         t.press(see(t, `[data-broadcast-filter=${name}]`));
@@ -152,6 +158,8 @@ export default [
       await t.step("remind them", async () => {
         await t.press(see(t, "[data-broadcast-panel] [data-broadcast-nudge]"));
         await see(t, "[data-broadcast-nudge-next]").waitFor();
+        // The alarm writes the reminders.
+        await t.page.waitForTimeout(3000);
       });
       await t.step("close the list", () => t.page.keyboard.press("Escape"));
       await t.step("end the broadcast", async () => {

@@ -5,9 +5,13 @@ import { scenario, see } from "./tools";
 
 const button = (t: Driver, name: RegExp) =>
   t.page.getByRole("button", { name }).first();
-/** Bruno opens the shop's room to the company, so a new person has a room to come in. */
-const openShop = (t: Driver) =>
-  t.as("bruno").http(`/api/books/${t.world.shop}/org`, { open: true });
+/** Bruno opens the shop's room to the company, so a new person has a room to come in. The first request of a person
+ *  also makes their Inbox, a moment later: it is made before the page here. */
+async function beforeEva(t: Driver) {
+  await t.as("bruno").http(`/api/books/${t.world.shop}/org`, { open: true });
+  await t.as("eva").http("/api/me");
+  await Bun.sleep(2000);
+}
 
 /** Studio is the outside account service. This address answers nobody, as Studio when it is down. */
 const NO_STUDIO = { STUDIO_ORIGIN: "http://127.0.0.1:9" };
@@ -64,7 +68,7 @@ export default [
     who: "eva",
     covers: ["features/welcome", "features/application"],
     async run(t) {
-      await openShop(t);
+      await beforeEva(t);
       await t.open("/", "the welcome");
       await t.step("choose an AI", async () => {
         await t.press(see(t, "[data-welcome-agent=claude]"));
@@ -104,7 +108,7 @@ export default [
     who: "eva",
     covers: ["features/welcome"],
     async run(t) {
-      await openShop(t);
+      await beforeEva(t);
       await t.open("/", "the welcome");
       await t.step("connect later", async () => {
         await t.press(see(t, "[data-welcome-skip]"));
@@ -113,6 +117,8 @@ export default [
       await t.step("join a room and open it", async () => {
         await t.press(see(t, "[data-welcome-org-list] button"));
         await button(t, /^(Abrir|Open)$/).waitFor();
+        // Else the line of unread messages shows or not, as two dialogs cover the room.
+        await t.as("eva").http(`/api/books/${t.world.shop}/read`, {});
         await t.press(button(t, /^(Abrir|Open)$/));
         await see(t, "[data-welcome-landing]").waitFor();
       });
@@ -130,7 +136,7 @@ export default [
     who: "eva",
     covers: ["features/onboarding"],
     async run(t) {
-      await openShop(t);
+      await beforeEva(t);
       await t.open("/?preview=welcome-off", "the name and the handle");
       const handle = see(t, "#onboarding-handle");
       await t.step("a name", () => see(t, "#onboarding-name").fill("Eva Melo"));
@@ -144,12 +150,19 @@ export default [
         await t.press(button(t, /^(Continuar|Continue)$/));
         await see(t, "[data-onboarding-step=rooms]").waitFor();
       });
-      await t.step("join a room of the company", async () => {
-        await t.press(see(t, "[data-onboarding-rooms] button"));
-        await see(t, "[data-onboarding-joined]").waitFor();
-        // The Inbox behind comes up with the room.
-        await t.page.waitForTimeout(2000);
-      });
+      await t.step(
+        "join a room of the company",
+        async () => {
+          await t.press(see(t, "[data-onboarding-rooms] button"));
+          await see(t, "[data-onboarding-joined]").waitFor();
+          // The Inbox behind comes up with the room.
+          await t.page.waitForTimeout(2000);
+        },
+        {
+          // The edges of its round shapes change by a few pixels when the room comes up behind.
+          mask: [t.page.locator("[data-onboarding] div:has(> img)")],
+        },
+      );
       await t.step("the tour", async () => {
         await t.press(button(t, /^(Continuar|Concluir|Continue|Finish|Done)$/));
         await see(t, "[data-tour-card]").waitFor();
