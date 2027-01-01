@@ -11008,3 +11008,18 @@ an image somewhere else.
 - Risk: low. The stage starts the wait again when it is drawn again (the chat opens or closes the stage), as before.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-01 · refactor/svelte-doctor-viewport-exports · The chat and the room's sidebar in parts
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`, in lots by folder. Lot 6 is `web/features/chat`, `web/features/chat-viewport` and `web/features/room-sidebar`. The request does not choose how to cut them. This entry is for the three stacks of the lot.
+- Decision:
+  - The components that other folders use keep their path and their props. Their parts are in subfolders: `message`, `actions`, `footer`, `chips`, `editor`, `timeline` and others in the chat; `list`, `panel`, `cards`, `search` and others in the sidebar.
+  - What you can do with a message is one list (`actions/messageActions.ts`). The bar, its menu and the phone's sheet draw it. Before, each had its own copy. The differences between the three stay: for example, the phone's sheet has "Responder" in a chat channel, and the bar does not.
+  - The search in the sidebar asks the server again when the account changes to another email with the same words. Before, it kept the results of the account before.
+  - The half of `roomRow` in `Sidebar.svelte` that drew a room is gone: only a DM drew this row. Three other parts that nothing reaches today stay, and wait for a decision of the owner: `AskRun`, the rows of who is here in the sidebar, and its `dmAgents`.
+  - The findings about Svelte stores stay (five). The stores are another work.
+- Other options: One controller for the full chat (each part then depends on all of it). The large files with the findings ignored (Gimenes said no).
+- Risk: medium. The focus, the scroll position and the time of the effects can change with a new component. The browser evidence and the tests of old against new compare them.
+- Undo: Revert the pull requests, the last one first.
+- Status: open
