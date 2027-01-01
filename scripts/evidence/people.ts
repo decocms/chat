@@ -26,6 +26,8 @@ export const PEOPLE = {
   bruno: "bruno@example.test",
   clara: "clara@example.test",
   davi: "davi@example.test",
+  /** Nobody knows Eva: the seed does not, so a scenario is Eva's first visit. */
+  eva: "eva@example.test",
 } as const;
 export type Who = keyof typeof PEOPLE;
 

@@ -115,12 +115,15 @@ export default (env) => {
     recursive: true,
   });
 
-  await cp(join(import.meta.dirname, "clock.ts"), join(work, "clock.ts"));
+  for (const file of ["clock.ts", "outside.ts"])
+    await cp(join(import.meta.dirname, file), join(work, file));
   await writeFile(
     join(work, "worker.ts"),
-    `import { clockRoute } from "./clock";
-import app from "../src/index";
+    `import { clockRoute, withAlarms } from "./clock";
+import "./outside";
+import app, { Book as AppBook } from "../src/index";
 export * from "../src/index";
+export const Book = withAlarms(AppBook);
 export default { ...app, fetch: (request, env, ctx) => clockRoute(request) ?? app.fetch(request, env, ctx) };
 `,
   );

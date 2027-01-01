@@ -384,6 +384,73 @@ export default [
     },
   }),
   scenario({
+    name: "doc not saved",
+    covers: ["features/documents", "features/state"],
+    async run(t) {
+      // The editor's own connection (/yjs) goes dead: what the person types stays in the page.
+      let dead = false;
+      await t.page.routeWebSocket(/\/yjs\//, (socket) => {
+        const server = socket.connectToServer();
+        socket.onMessage((data) => dead || server.send(data));
+        server.onMessage((data) => dead || socket.send(data));
+      });
+      const press = (name: RegExp) =>
+        t.press(t.page.getByRole("button", { name }).first());
+      const edit = () => t.press(see(t, "[data-document-edit]"));
+      const connected = () =>
+        t.page
+          .getByText(/^(Conexão ao vivo sincronizada|Live connection sync)/)
+          .first()
+          .waitFor();
+      const write = async (text: string) => {
+        await see(t, "[data-document-editor] .cm-content").focus();
+        await t.page.keyboard.press("Control+End");
+        await t.page.keyboard.insertText(text);
+      };
+      await t.open(`/b/${t.world.shop}`);
+      await t.step("edit the doc", async () => {
+        await openPane(t, "doc");
+        await edit();
+        await connected();
+        await write("Primeira linha salva.");
+        // The room gets the text from the editor's server a moment later.
+        await t.page.waitForTimeout(3000);
+      });
+      const lose = async (text: string) => {
+        dead = true;
+        await write(text);
+        await edit();
+        await t.page
+          .getByText(/^(Há uma edição não salva|There.s an unsaved edit)/)
+          .first()
+          .waitFor();
+      };
+      await t.step("write on a dead connection, and close the editor", () =>
+        lose("\n\nLinha sem conexão."),
+      );
+      await t.step("look at the kept text", () => t.press(see(t, "summary")));
+      await t.step("copy it", () => press(/^(Copiar texto|Copy retained)/));
+      await t.step("edit again, with a connection", async () => {
+        dead = false;
+        await edit();
+        await connected();
+      });
+      await t.step("use the kept text", async () => {
+        await press(/^(Usar texto|Use retained)/);
+        await t.page.waitForTimeout(3000);
+      });
+      await t.step("close the editor", edit);
+      await t.step("lose another edit", async () => {
+        await edit();
+        await connected();
+        await lose("\n\nOutra linha perdida.");
+      });
+      await t.step("throw it away", () =>
+        press(/^(Descartar texto|Discard retained)/),
+      );
+    },
+  }),
+  scenario({
     name: "tasks and doc",
     covers: ["features/documents", "features/tasks", "features/rich-text"],
     async run(t) {

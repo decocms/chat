@@ -1,0 +1,178 @@
+// How a person comes in and leaves: signing in when it fails, the first visit, signing out.
+import type { Driver } from "../driver";
+import { ORIGIN } from "../server";
+import { scenario, see } from "./tools";
+
+const button = (t: Driver, name: RegExp) =>
+  t.page.getByRole("button", { name }).first();
+/** Bruno opens the shop's room to the company, so a new person has a room to come in. */
+const openShop = (t: Driver) =>
+  t.as("bruno").http(`/api/books/${t.world.shop}/org`, { open: true });
+
+export default [
+  scenario({
+    name: "sign-in errors",
+    covers: ["features/auth"],
+    // Studio is the outside account service. This address answers nobody, as Studio when it is down.
+    variables: { STUDIO_ORIGIN: "http://127.0.0.1:9" },
+    async run(t) {
+      await t.open("/login?error=studio&step=denied&next=/", "access denied");
+      await t.step("its details", () =>
+        t.press(see(t, "[data-login-error] button[aria-expanded]")),
+      );
+      await t.step("close the details", () =>
+        t.press(see(t, "[data-login-error] button[aria-expanded]")),
+      );
+      await t.step("try again, and Studio is down", async () => {
+        await t.press(see(t, "[data-login-error] a"));
+        await t.page.waitForURL(/step=client/);
+        await see(t, "[data-login-error]").waitFor();
+      });
+      for (const step of ["state", "token", "unverified"])
+        await t.open(
+          `/login?error=studio&step=${step}&next=/`,
+          `the step "${step}" failed`,
+        );
+      await t.step("the page does not get its data", async () => {
+        await t.page.route("**/auth/context*", (route) => route.abort());
+        await t.page.goto(`${ORIGIN}/login?next=/`);
+        await see(t, "[data-login-error]").waitFor();
+      });
+      await t.step("try again", async () => {
+        await t.page.unroute("**/auth/context*");
+        await t.press(see(t, "[data-login-error] button"));
+        await see(t, "[data-login-error]").waitFor({ state: "hidden" });
+      });
+    },
+  }),
+  scenario({
+    name: "first visit",
+    who: "eva",
+    covers: ["features/welcome", "features/application"],
+    async run(t) {
+      await openShop(t);
+      await t.open("/", "the welcome");
+      await t.step("choose an AI", async () => {
+        await t.press(see(t, "[data-welcome-agent=claude]"));
+        await see(t, "[data-prompt-copy]").waitFor();
+      });
+      await t.step("copy the prompt", () =>
+        t.press(see(t, "[data-prompt-copy]")),
+      );
+      await t.step("connect later", async () => {
+        await t.press(see(t, "[data-welcome-later]"));
+        await see(t, "[data-welcome-org]").waitFor();
+      });
+      await t.step("join a room of the company", () =>
+        t.press(see(t, "[data-welcome-org-list] button")),
+      );
+      await t.step("give the idea of a room", async () => {
+        const idea = see(t, "[data-welcome] form input");
+        await idea.scrollIntoViewIfNeeded();
+        await idea.fill("Lançar o site novo");
+      });
+      await t.step("make the room", async () => {
+        await t.press(see(t, "[data-welcome] form button[type=submit]"));
+        await see(t, "[data-welcome-landing]").waitFor();
+      });
+      await t.step("go to the room", async () => {
+        await t.press(see(t, "[data-welcome-go]"));
+        await see(t, "[data-welcome-landing]").waitFor({ state: "hidden" });
+      });
+      await t.open("/", "the next visit");
+    },
+  }),
+  scenario({
+    name: "first visit: no AI",
+    who: "eva",
+    covers: ["features/welcome"],
+    async run(t) {
+      await openShop(t);
+      await t.open("/", "the welcome");
+      await t.step("connect later", async () => {
+        await t.press(see(t, "[data-welcome-skip]"));
+        await see(t, "[data-welcome-org]").waitFor();
+      });
+      await t.step("join a room and open it", async () => {
+        await t.press(see(t, "[data-welcome-org-list] button"));
+        await button(t, /^(Abrir|Open)$/).waitFor();
+        await t.press(button(t, /^(Abrir|Open)$/));
+        await see(t, "[data-welcome-landing]").waitFor();
+      });
+      await t.step("close the welcome", () =>
+        t.press(see(t, "[data-welcome-go]")),
+      );
+    },
+  }),
+  scenario({
+    name: "first steps",
+    who: "eva",
+    covers: ["features/onboarding"],
+    async run(t) {
+      await openShop(t);
+      await t.open("/?preview=welcome-off", "the name and the handle");
+      const handle = see(t, "#onboarding-handle");
+      await t.step("a name", () => see(t, "#onboarding-name").fill("Eva Melo"));
+      await t.step("a handle with a space", () => handle.fill("eva melo!"));
+      await t.step("a handle that Bruno has", async () => {
+        await handle.fill("bruno-reis");
+        await t.press(button(t, /^(Continuar|Continue)$/));
+      });
+      await t.step("a free handle", async () => {
+        await handle.fill("eva-melo");
+        await t.press(button(t, /^(Continuar|Continue)$/));
+        await see(t, "[data-onboarding-step=rooms]").waitFor();
+      });
+      await t.step("join a room of the company", async () => {
+        await t.press(see(t, "[data-onboarding-rooms] button"));
+        await see(t, "[data-onboarding-joined]").waitFor();
+      });
+      await t.step("the tour", async () => {
+        await t.press(button(t, /^(Continuar|Concluir|Continue|Finish|Done)$/));
+        await see(t, "[data-tour-card]").waitFor();
+      });
+      await t.step("the next stop", () =>
+        t.press(
+          t.page.locator("[data-tour-card]:visible").getByRole("button").last(),
+        ),
+      );
+      await t.step("leave the tour", () => t.page.keyboard.press("Escape"));
+    },
+  }),
+  scenario({
+    name: "sign out",
+    covers: ["features/account", "features/auth"],
+    async run(t) {
+      const out = /^(Sair|Sign out)$/;
+      await t.open("/settings");
+      await t.step("sign out everywhere", () =>
+        t.press(button(t, /^(Sair de tudo|Sign out everywhere)$/)),
+      );
+      await t.step("no", () => t.press(button(t, /^(Cancelar|Cancel)$/)));
+      await t.step(
+        "sign out here, and the server does not answer",
+        async () => {
+          await t.page.route("**/auth/logout", (route) => route.abort());
+          await t.press(button(t, out));
+        },
+      );
+      await t.step("sign out here", async () => {
+        await t.page.unroute("**/auth/logout");
+        await t.page.goto(`${ORIGIN}/settings`);
+        await button(t, out).waitFor();
+        await t.press(button(t, out));
+        await t.page.waitForURL(/\/login\?out=1/);
+      });
+      await t.open("/settings", "settings again");
+      await t.step("sign out everywhere: yes", async () => {
+        await t.press(button(t, /^(Sair de tudo|Sign out everywhere)$/));
+        await t.press(
+          t.page
+            .locator("[role=alertdialog]:visible, [role=dialog]:visible")
+            .getByRole("button", { name: out }),
+        );
+        await t.page.waitForURL(/\/login\?out=1/);
+      });
+    },
+  }),
+];
