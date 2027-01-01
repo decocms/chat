@@ -1,3 +1,15 @@
+<script lang="ts" module>
+  const PILL = {
+    tray: "h-4 min-w-4 gap-px px-1 text-[10px]",
+    row: "h-[18px] min-w-[18px] gap-0.5 px-1 text-[11px]",
+  } as const;
+  /** A tray badge sits on an icon: it rings itself with the colour behind it. */
+  const RING = {
+    sidebar: "ring-2 ring-sidebar",
+    background: "ring-2 ring-background",
+  } as const;
+</script>
+
 <script lang="ts">
   import { cn } from "../../lib/studio/cn";
   import {
@@ -42,31 +54,18 @@
   } = $props();
   const t = $derived(copy ?? createApplicationCopy(lang));
   const model = $derived(stateBadge(input));
-  const label = $derived(badgeLabel(input, t));
-  const tip = $derived(badgeTip(input, t).join("\n"));
-  const PILL = {
-    tray: "h-4 min-w-4 gap-px px-1 text-[10px]",
-    row: "h-[18px] min-w-[18px] gap-0.5 px-1 text-[11px]",
-  } as const;
-  const ring = $derived(
-    size === "tray"
-      ? surface === "sidebar"
-        ? "ring-2 ring-sidebar"
-        : "ring-2 ring-background"
-      : "",
-  );
 </script>
 
 {#if model}<span
     role="img"
-    aria-label={label}
-    title={(tooltip && tip) || undefined}
+    aria-label={badgeLabel(input, t)}
+    title={(tooltip && badgeTip(input, t).join("\n")) || undefined}
     data-state-badge={model.kind === "mention" ? "mention" : "unread"}
     data-count={model.kind === "wait" ? model.count : undefined}
     class={cn(
       "inline-flex shrink-0 items-center justify-center rounded-full bg-destructive leading-none font-mono font-semibold text-destructive-foreground tabular-nums",
       PILL[size],
-      ring,
+      size === "tray" && RING[surface],
       className,
     )}
     >{#if model.kind === "mention"}@{:else}{model.count > 99

@@ -1,7 +1,7 @@
 import type { PageMotion } from "./motion";
 
 /** The slide's time and curve: the drawer's (`--ease-drawer` in web/styles/tailwind.css), a little shorter. */
-export const SLIDE_MS = 260;
+const SLIDE_MS = 260;
 const EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 /** How far the page under moves while the other one crosses the screen, and how much it fades. */
 const UNDER = { opacity: 0.7, transform: "translateX(-24%)" };

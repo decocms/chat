@@ -59,7 +59,7 @@ export function draw(server: Server, intents: readonly Intent[]): Facts {
 /** The waits overlay (waits/optimistic.ts: what a reply, a reaction or an answer resolved, and what an alert said is
  *  unread for you a moment ago) drawn over the facts, until its writers send intents (the `resolve` and `arrived`
  *  intents). Same object when it draws nothing. */
-export function withWaits(
+function withWaits(
   drawn: Facts,
   waits: Pick<OptimisticWaits, "apply" | "applyCounts">,
 ): Facts {

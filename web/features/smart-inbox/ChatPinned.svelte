@@ -1,9 +1,20 @@
-<script lang="ts">
+<script lang="ts" module>
   import type { MeResult } from "../../../shared/schemas";
-  import type { Facts } from "../../../shared/state/types";
   import { CHANNEL_NAME } from "../../../shared/dm";
-  import ConversationRow from "../app-navigation/ConversationRow.svelte";
   import { inboxChatRow, standIn, type DmEntry } from "../home/model";
+
+  /** Before the Inbox has a line it has no row in /api/me: a stand-in with no number and the Inbox's line. */
+  const chatEntry = (me: MeResult | null | undefined): DmEntry => ({
+    email: "ai",
+    name: CHANNEL_NAME,
+    room: inboxChatRow(me) ?? standIn("", []),
+    self: false,
+  });
+</script>
+
+<script lang="ts">
+  import type { Facts } from "../../../shared/state/types";
+  import ConversationRow from "../app-navigation/ConversationRow.svelte";
   import { createApplicationCopy } from "../application/copy";
   /**
    * "chat" pinned on top of the sidebar's two tabs, Pra você and DMs (mock chat-inbox-v3, item 4): the Inbox is this
@@ -29,13 +40,7 @@
     onopen: () => void;
   } = $props();
   const t = $derived(createApplicationCopy(lang));
-  // Before the Inbox has a line it has no row in /api/me: a stand-in with no number and the Inbox's line.
-  const entry = $derived<DmEntry>({
-    email: "ai",
-    name: CHANNEL_NAME,
-    room: inboxChatRow(me) ?? standIn("", []),
-    self: false,
-  });
+  const entry = $derived(chatEntry(me));
 </script>
 
 <!-- The DM list's rows reach the sidebar's edges (DmNav's li, InboxNav's scroll): this one too. -->
