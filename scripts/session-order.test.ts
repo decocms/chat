@@ -3,7 +3,6 @@
 // then, and not one turn later. The same steps, in the same order, passed when these sessions were Svelte stores.
 //   bun test scripts/session-order.test.ts
 import { expect, test } from "bun:test";
-import { get, type Readable } from "svelte/store";
 import type { AgentsApi } from "../web/features/agents/api";
 import { AgentsFailure } from "../web/features/agents/api";
 import type { AuthApi } from "../web/features/auth/api";
@@ -24,9 +23,10 @@ import {
   type TerminalSocket,
 } from "../web/features/sandboxes/terminalSession";
 import type { TerminalRendererCallbacks } from "../web/features/sandboxes/terminalRenderer";
+import type { Reading } from "../web/lib/cell.svelte";
 import { createWelcomeSession } from "../web/features/welcome/session";
 
-const now = <T>(state: Readable<T>) => get(state);
+const now = <T>(state: Reading<T>) => state.peek();
 
 const settle = async () => {
   for (let i = 0; i < 40; i++) await Promise.resolve();
