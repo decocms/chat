@@ -2,12 +2,9 @@ import type { MeResult } from "../../../shared/schemas";
 import { threadWait, type ThreadWait } from "../../../shared/threadWait";
 import { broadcastWaitLabel } from "../broadcasts/model";
 export type WaitReference = Pick<MeResult["waits"][number], "ref">;
-export type WaitCopy = (
-  pt: string,
-  vars?: Record<string, string | number>,
-) => string;
+type WaitCopy = (pt: string, vars?: Record<string, string | number>) => string;
 /** An open thread of yours (e<epic>) in words: why it is here, before how far its tasks went. */
-export const threadWaitLabel = (thread: ThreadWait) =>
+const threadWaitLabel = (thread: ThreadWait) =>
   thread.stale
     ? "Parada há 3 dias"
     : thread.ready

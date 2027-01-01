@@ -9,7 +9,7 @@ export type PageMotion = "in" | "out" | null;
 
 /** The page a phone shows for a route. The tabs of the foot bar (the home's lists, the smart Inbox) are one page each
  *  at the same level: a move between them is a switch, not a step. Null: a page this model does not move (yet). */
-export function phonePage(
+function phonePage(
   route: ApplicationRoute,
 ): { key: string; tab: boolean } | null {
   if (route.kind === "home") return { key: "home", tab: true };
