@@ -814,8 +814,17 @@ export default [
       );
       await t.step("a good @", () => save("ana-l"));
       const open = see(t, "[data-profile-settings] [role=switch]");
-      await t.step("the public page", () => t.press(open));
-      await t.step("not public", () => t.press(open));
+      // The saved @ changes the lines above for a moment. A press on a switch that moves does nothing.
+      const turn = async (on: boolean) => {
+        await t.page.waitForTimeout(1500);
+        await t.press(open);
+        await see(
+          t,
+          `[data-profile-settings] [role=switch][aria-checked=${on}]`,
+        ).waitFor();
+      };
+      await t.step("the public page", () => turn(true));
+      await t.step("not public", () => turn(false));
     },
   }),
   scenario({
