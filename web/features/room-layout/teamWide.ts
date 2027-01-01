@@ -7,11 +7,11 @@ import { readable } from "svelte/store";
  * - null (the default): Equipe is the list.
  * Pick with `?team=b` or `?team=off` in the address; it is kept in this browser (localStorage).
  */
-export type TeamWide = "b" | null;
+type TeamWide = "b" | null;
 
 const KEY = "side-panel-team";
 
-export function parseTeamWide(value: string | null): TeamWide {
+function parseTeamWide(value: string | null): TeamWide {
   return value === "b" ? value : null;
 }
 
