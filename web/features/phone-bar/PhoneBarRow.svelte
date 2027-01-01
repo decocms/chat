@@ -1,11 +1,17 @@
 <script lang="ts" module>
+  import {
+    PILL_ACTION,
+    PILL_FOOT,
+    PILL_RETURNS,
+    PILL_ROOM,
+    PILL_ROUND,
+    PILL_SIDE,
+  } from "./look";
+
   /** The name, as a button and while the room loads. */
   const PLACE =
     "h-12 min-w-0 flex-1 shrink flex-col justify-center gap-0 rounded-3xl px-1 text-center font-normal";
-  /** What is on each side of it: 60px. With very large text the sides stay narrow, so that the name has room. */
-  const SIDE = "h-12 w-[min(3.75rem,18vw)] shrink-0 rounded-3xl";
-  const BACK = `${SIDE} flex-col gap-0.5 px-0 text-[0.6875rem] leading-3.5 font-semibold`;
-  const WRITE = `${SIDE} justify-end px-0.5 hover:bg-transparent`;
+  const BACK = `${PILL_SIDE} flex-col gap-0.5 px-0 text-[0.6875rem] leading-3.5 font-semibold`;
 </script>
 
 <script lang="ts">
@@ -14,13 +20,6 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { buttonVariants } from "../../lib/studio/button";
   import { cn } from "../../lib/studio/cn";
-  import {
-    PILL,
-    PILL_FOOT,
-    PILL_GLASS,
-    PILL_RETURNS,
-    PILL_WIDTH,
-  } from "./look";
   import type { BarLine } from "./model";
   /** The phone's bottom bar as it is drawn: Back, where you are, and the pencil. The room fills it (PhoneRoomBar), and so
    *  does the room that still loads (RoomSkeleton), so it does not move when the room comes. A pill over the conversation
@@ -90,13 +89,7 @@
     bind:this={root}
     data-phone-room-bar
     aria-label={t("Barra da sala")}
-    class={[
-      "pointer-events-auto flex h-15 items-center gap-1 px-1.5 font-sans select-none",
-      PILL,
-      PILL_GLASS,
-      PILL_WIDTH,
-      returns && PILL_RETURNS,
-    ]}
+    class={[PILL_ROOM, returns && PILL_RETURNS]}
   >
     <Button variant="ghost" data-phone-bar-back class={BACK} onclick={onback}
       ><Icon icon="arrow-left" size={22} class="size-5.5" />{t(
@@ -119,10 +112,9 @@
         variant="ghost"
         data-phone-bar-write
         aria-label={pencil.label}
-        class={WRITE}
+        class={PILL_ACTION}
         onclick={onwrite}
-        ><span
-          class="relative flex size-[min(2.75rem,14vw)] items-center justify-center rounded-full bg-primary text-primary-foreground"
+        ><span class={PILL_ROUND}
           ><Icon
             icon="pencil-01"
             size={20}
@@ -134,7 +126,7 @@
         ></Button
       >{:else}<!-- The name stays in the middle. --><span
         aria-hidden="true"
-        class={SIDE}
+        class={PILL_SIDE}
       ></span>{/if}
   </nav>
 </div>

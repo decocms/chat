@@ -1,0 +1,94 @@
+import { inAppEntry } from "../navigation/back";
+
+/** The entry of an open sheet, in the history. */
+const MARK = "vbPhoneSheet";
+type Page = {
+  history: Pick<History, "state" | "pushState" | "back">;
+  location: Pick<Location, "pathname" | "search" | "hash">;
+};
+const fields = (state: unknown): Record<string, unknown> =>
+  state && typeof state === "object" && !Array.isArray(state)
+    ? { ...state }
+    : {};
+
+/** The home's sheet. There is one home. */
+let sheet: { pop(): boolean; defer(run: () => void): boolean } | null = null;
+
+/** A Back or Forward of the sheet's entry: the page under it did not change, so the app does nothing with it. */
+export const sheetPop = () => sheet?.pop() ?? false;
+/** True: `run`, which goes to another page, comes once the sheet's entry is gone. */
+export const deferPastSheet = (run: () => void) => sheet?.defer(run) ?? false;
+
+/**
+ * The system's Back closes the sheet that grows from the home's bar, before it leaves the home: while it is open it has
+ * one history entry at the page's own address. `sync` says if it is open.
+ *
+ * The entry goes with the sheet, and its own Back is not a page change for the app (`sheetPop`): a dialog that the
+ * sheet opened stays. A page that the sheet opens waits for that Back (`deferPastSheet`), which would take it away. So
+ * the page comes over the home itself, and no entry of a closed sheet stays between the two.
+ */
+export function createSheetBack(close: () => void, page: Page = window) {
+  let open = false,
+    /** Our own Back is on its way. */
+    going = false,
+    /** The sheet's address: the home's. */
+    at = "",
+    next: (() => void) | undefined;
+  const ours = () => fields(page.history.state)[MARK] === true;
+  const here = () =>
+    page.location.pathname + page.location.search + page.location.hash;
+  const leave = () => {
+    if (going || !ours()) return;
+    going = true;
+    at = here();
+    page.history.back();
+  };
+  const mine = {
+    pop() {
+      // Forward, to the entry of a sheet that closed.
+      if (ours()) {
+        if (!open) leave();
+        return true;
+      }
+      if (!going && !open) return false;
+      const run = next;
+      going = false;
+      next = undefined;
+      if (open) close();
+      run?.();
+      // A jump over more than the sheet's entry is a page change too.
+      return !!run || here() === at;
+    },
+    defer(run: () => void) {
+      if (!going && !ours()) return false;
+      next = run;
+      leave();
+      return true;
+    },
+  };
+  sheet = mine;
+  // A page that loads on a sheet's entry: the sheet is gone.
+  leave();
+  return {
+    sync(now: boolean) {
+      if (now === open) return;
+      open = now;
+      if (!open) leave();
+      else if (!ours()) {
+        at = here();
+        page.history.pushState(
+          {
+            ...fields(page.history.state),
+            ...inAppEntry(page.history.state),
+            [MARK]: true,
+          },
+          "",
+          at,
+        );
+      }
+    },
+    dispose() {
+      if (sheet === mine) sheet = null;
+    },
+  };
+}

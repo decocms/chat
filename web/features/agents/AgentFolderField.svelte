@@ -1,7 +1,7 @@
 <script lang="ts">
-  import Chip from "../../lib/studio/Chip.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Input from "../../lib/studio/Input.svelte";
+  import FolderSuggestion from "./FolderSuggestion.svelte";
   import {
     emptyFolder,
     folderSuggestions,
@@ -40,7 +40,13 @@
   } = $props();
   const text = (key: RoomAgentCopyKey) => roomAgentText(lang, key);
   const suggestions = $derived(folderSuggestions(where));
-  let field = $state<HTMLInputElement | null>(null);
+  let field = $state.raw<HTMLInputElement | null>(null);
+  const tellEdit = () => onedit?.();
+  function fill(path: string) {
+    value = path;
+    onedit?.();
+    field?.focus();
+  }
 </script>
 
 <div data-folder-field class="grid min-w-0 gap-1.5">
@@ -66,7 +72,7 @@
       spellcheck={false}
       {disabled}
       class="min-w-0 flex-1 font-mono text-xs"
-      oninput={() => onedit?.()}
+      oninput={tellEdit}
     />
   </div>
   {#if suggestions.length}<div
@@ -74,23 +80,12 @@
       role="group"
       aria-label={text("folderSuggestions")}
     >
-      {#each suggestions as folder (folder)}<Chip class="max-w-full min-w-0"
-          >{#snippet child({ props })}<button
-              type="button"
-              {...props}
-              data-folder-suggestion
-              title={folder}
-              {disabled}
-              onclick={() => {
-                value = runnerPath(where, folder);
-                onedit?.();
-                field?.focus();
-              }}
-              ><Icon icon="folder" size={12} class="shrink-0" /><span
-                class="truncate">{runnerPath(where, folder)}</span
-              ></button
-            >{/snippet}</Chip
-        >{/each}
+      {#each suggestions as folder (folder)}<FolderSuggestion
+          {folder}
+          path={runnerPath(where, folder)}
+          {disabled}
+          onpick={fill}
+        />{/each}
     </div>{/if}
   {#if error}<p
       data-folder-error
