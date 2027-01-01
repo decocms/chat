@@ -1,8 +1,8 @@
 // What an app in a message asks ("Este app quer postar, como você: …"), in real Chromium against a real loopback
 // Worker. CI runs it with the application suite. At 390 and 1280 px: a press in the app shows the whole question on the
 // screen, the message neither opens nor folds, and the chat moves by no more than the question. It saves a picture of
-// each state. Three messages: a short one (the question must not fold it), a long one, whose app is cut by the fold (a
-// press there opens the message, as on main), and one with two apps, folded under the first.
+// each state. Three messages: an app at its usual height (the message is folded, with the whole app in view), a tall
+// app that the fold cuts (a press there opens the message, as on main), and two apps, folded under the first.
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import {
@@ -167,7 +167,8 @@ async function run(width: 390 | 1280) {
   let page = await open();
   const before = await state(page);
   await picture(page, "1-before");
-  assert(!before.folded, "the short message is folded");
+  // An app is 320 px or more: its message is folded, with all of the app in view over the fold.
+  assert(before.folded, "the message is not folded");
 
   // A press in the app: the question is there, the message stays as it was, and the focus stays in the app.
   await press(inApp(page, "ask"));
