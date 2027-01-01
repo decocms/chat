@@ -36,7 +36,7 @@
 </script>
 
 {#if props.onthread}<NewRow
-    data-new-thread-row
+    data-new-thread-row=""
     icon="layers-two-01"
     label={homeText(props.lang, "newThread")}
     shortcut={props.shortcut}
@@ -44,14 +44,14 @@
     onpick={newThread}
   />{/if}
 {#if props.onroom}<NewRow
-    data-new-room
+    data-new-room=""
     icon="plus"
     label={homeText(props.lang, "new")}
     sheet={props.sheet}
     onpick={newRoom}
   />{/if}
 {#if props.onbroadcast}<NewRow
-    data-new-broadcast
+    data-new-broadcast=""
     icon="bell-01"
     label={homeText(props.lang, "newBroadcast")}
     sheet={props.sheet}

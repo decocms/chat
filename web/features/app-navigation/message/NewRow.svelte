@@ -19,9 +19,9 @@
     /** In the phone's sheet: taller, with its icon in a circle. */
     sheet: boolean;
     onpick: (button: HTMLElement) => void;
-    "data-new-thread-row"?: boolean;
-    "data-new-room"?: boolean;
-    "data-new-broadcast"?: boolean;
+    "data-new-thread-row"?: "";
+    "data-new-room"?: "";
+    "data-new-broadcast"?: "";
   } = $props();
   const pick = (event: MouseEvent & { currentTarget: HTMLElement }) =>
     onpick(event.currentTarget);
