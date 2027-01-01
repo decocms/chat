@@ -26,13 +26,19 @@
     t: (text: string, vars?: Record<string, string | number>) => string;
   } = $props();
   let reload = $state(0);
+  const reloadPage = () => {
+    reload++;
+  };
+  const frameName = () => t("Site externo · {host}", { host });
+  const pinnedBy = () =>
+    by ? ` · ${t("fixado por {name}", { name: by })}` : "";
 </script>
 
 <Portal
   ><div
     data-live-frame={href}
     role="dialog"
-    aria-label={t("Site externo · {host}", { host })}
+    aria-label={frameName()}
     class="fixed inset-0 z-40 flex flex-col overflow-hidden bg-background font-sans text-foreground shadow-2xl md:inset-auto md:right-4 md:bottom-4 md:h-[min(640px,75vh)] md:w-[min(880px,62vw)] md:rounded-surface md:border md:border-warning/40"
   >
     <div
@@ -40,11 +46,9 @@
     >
       <Icon icon="globe-02" size={14} class="shrink-0 text-warning" />
       <span class="min-w-0 flex-1 truncate"
-        ><b class="font-semibold">{t("Site externo")}</b> · {host}{by
-          ? ` · ${t("fixado por {name}", { name: by })}`
-          : ""}</span
+        ><b class="font-semibold">{t("Site externo")}</b> · {host}{pinnedBy()}</span
       >
-      <IconButton label={t("Recarregar")} onclick={() => reload++}
+      <IconButton label={t("Recarregar")} onclick={reloadPage}
         ><Icon icon="refresh-cw-01" /></IconButton
       >
       <a
@@ -62,7 +66,7 @@
     </div>
     {#key reload}<iframe
         src={href}
-        title={t("Site externo · {host}", { host })}
+        title={frameName()}
         sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
         referrerpolicy="no-referrer"
         class="min-h-0 w-full flex-1 border-0 bg-white"
