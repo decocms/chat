@@ -2,7 +2,7 @@
 // opções" menu of the stage, and the camera's dialog). The choice stays in device storage; a device that is not plugged in now gives the system's own
 // device until it comes back.
 
-export type AudioKind = "audioinput" | "audiooutput" | "videoinput";
+type AudioKind = "audioinput" | "audiooutput" | "videoinput";
 export type AudioDevice = { id: string; label: string };
 /** The system's own device: what the browser uses when the person chose nothing. */
 export const SYSTEM_DEVICE = "system";

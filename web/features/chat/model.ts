@@ -41,7 +41,7 @@ export const prettyModel = (value: string) =>
       `Claude ${family[0].toUpperCase()}${family.slice(1)} ${a}.${b}`,
   );
 /** The marker of a message from a webhook (feat/webhook-server). One place, so a different marker is one line. */
-export const isWebhook = (m: { agent_kind?: string | null }) =>
+const isWebhook = (m: { agent_kind?: string | null }) =>
   m.agent_kind === WEBHOOK_KIND;
 /** A bot's message (a webhook or a channel seat): it gets the generic "BOT" tag. */
 export const isBot = (m: { agent_kind?: string | null }) =>
@@ -82,7 +82,7 @@ export const continues = (
   isChatNotice(previous) === isChatNotice(current) &&
   !previous.poll &&
   !current.poll;
-export const isNotice = (m: ChatMessage) =>
+const isNotice = (m: ChatMessage) =>
   m.author === "ai" &&
   (m.tag === "notice" ||
     m.tag === "done" ||
@@ -202,7 +202,7 @@ export function standaloneLines(room: Room): Standalone {
 /** A system line of the timeline: a presence line (shared/presenceLine.ts), a reminder of chat or a deploy banner
  *  ("🚀 No ar", Gimenes) that is not `standalone`. A moved message's trace (a presence line with reply_to = the
  *  message) keeps its own row, so its link stays. */
-export const isSystemLine = (m: ChatMessage, standalone?: Standalone) =>
+const isSystemLine = (m: ChatMessage, standalone?: Standalone) =>
   !m.deleted &&
   ((!!m.text && ((m.tag === "presence" && !m.reply_to) || vibeReminder(m))) ||
     deployBanner(m)) &&
@@ -219,10 +219,10 @@ export const systemJoins = (
   (isSystemLine(previous, standalone) || ask?.(previous) === "group") &&
   (isSystemLine(current, standalone) || ask?.(current) === "group") &&
   !newDay(previous, current);
-export type PresenceKind = "start" | "stop" | "join" | "other";
+type PresenceKind = "start" | "stop" | "join" | "other";
 /** Who and what one presence line says, read back from its text (pt or en, shared/presenceLine.ts presenceText):
  *  the rows store only the text. A text that matches neither is `other`, with no person. */
-export function presenceParts(text: string): {
+function presenceParts(text: string): {
   who: string | null;
   kind: PresenceKind;
 } {
@@ -390,7 +390,7 @@ export const lastEditable = (room: Room, thread: string) =>
 export const startsThread = (room: Room, m: ChatMessage) =>
   room.epics.some((epic) => epic.from_msg === m.id);
 /** `poll` names a poll with no text, in the app's language. */
-export const messageSnippet = (m: ChatMessage, poll = "votação") =>
+const messageSnippet = (m: ChatMessage, poll = "votação") =>
   (m.text || m.files?.map((f) => f.name).join(", ") || (m.poll ? poll : ""))
     .replace(/\*\*|`|^[#>]+ ?/gm, "")
     .replace(/\s+/g, " ")
@@ -430,7 +430,7 @@ export const RESUME_WAIT = 5 * 60_000;
 /** After this many tries with no answer, the footer says "sem resposta" (the button stays). */
 export const RESUME_TRIES = 2;
 /** `upTo`: how many messages of the run they read, when they did not read its last one. */
-export type Reader = { receipt: Receipt; read: boolean; upTo?: number };
+type Reader = { receipt: Receipt; read: boolean; upTo?: number };
 export type MessageFooter = {
   statuses: MessageStatus[];
   readers: Reader[];
@@ -501,7 +501,7 @@ export function ackStatuses(room: Pick<Room, "acks" | "epics">, now: number) {
  * says "está fazendo isso" again, and a try it did not ack yet reads as "doing" for RESUME_WAIT. Other people see the
  * agent's face, as before.
  */
-export function resumeStatuses(
+function resumeStatuses(
   room: Pick<Room, "me" | "messages" | "origins" | "handles">,
   now: number,
   byMessage: ReadonlyMap<number, readonly MessageStatus[]>,
@@ -1265,7 +1265,7 @@ export const copiedText = (
   );
 /** The current name of an id the app knows (an agent's full form, from the roster by id): what a snippet, a quote or
  *  a copy shows for a mention link, never its stored label. */
-export const bridgeNames =
+const bridgeNames =
   (vb: Pick<ChatBridge, "agentsById">): Names =>
   (kind, id) =>
     kind === "agent" ? vb.agentsById?.[id]?.full : undefined;

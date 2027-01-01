@@ -6,12 +6,10 @@ import { agentVia } from "../../lib/components/agent";
 import type { AvatarSubject } from "../../lib/components/avatar";
 import { conversationOrder } from "../../../shared/state/select";
 import { epicStatus } from "./model";
+// The For-you rule is shared with the server's u<thread> wait.
 import {
   forYou,
   mentionedIn,
-  mentionsMe,
-  mine,
-  myAgents,
   threadReasons,
 } from "../../../shared/threadForYou";
 import type { BadgeWait, StateBadgeInput } from "../waits/badge";
@@ -67,7 +65,7 @@ export function inboxCreatorAvatar(
   return { person, agent };
 }
 
-export type InboxReason = "need" | "mentioned" | "wrote" | "agent";
+type InboxReason = "need" | "mentioned" | "wrote" | "agent";
 type RoomPart = Pick<Room, "me" | "epics" | "messages"> &
   Partial<
     Pick<
@@ -93,11 +91,9 @@ export const inboxLoading = (room: RoomPart) =>
 
 const isAgent = (message: Pick<Message, "kind" | "author">) =>
   message.kind === "agent" || message.author === "ai";
-// The For-you rule is shared with the server's u<thread> wait (shared/threadForYou.ts).
-export { forYou, mentionsMe, mine, myAgents };
 
 /** Tasks done / total; no tasks = the bar is full. */
-export function inboxProgress(epic: Pick<Epic, "tasks">) {
+function inboxProgress(epic: Pick<Epic, "tasks">) {
   const total = epic.tasks.length;
   const done = epic.tasks.filter(
     (task) => task.done || task.status === "done",
@@ -544,7 +540,7 @@ export const nextTask = (epic: Pick<Epic, "tasks">) =>
 /** The chips (Pamela, 2026-12-16; Gimenes, 2026-12-18, without "Done"): "Pra você" and "Todas", always, in this
  *  order, with no count. An empty chip shows its empty state (InboxList), so the bar never changes its shape from room
  *  to room. */
-export const INBOX_CHIPS: readonly InboxFilter[] = ["you", "all"];
+const INBOX_CHIPS: readonly InboxFilter[] = ["you", "all"];
 export const inboxChips = (): readonly InboxFilter[] => INBOX_CHIPS;
 /** One face of the open-threads pill: a person, an agent (by its person and its name) or a bot. */
 export type InboxFace = {
@@ -681,11 +677,11 @@ export function digitRow(
  *  margin), with gap-0.5 between them (InboxRow). A phone row is 72px (py-3); InboxList measures the drawn row. */
 export const INBOX_ROW_HEIGHT = 68;
 /** Rows drawn past each edge of the visible part, so a scroll shows drawn rows before the window moves. */
-export const INBOX_OVERSCAN = 8;
+const INBOX_OVERSCAN = 8;
 /** Rows drawn when the list has no visible part (a closed phone drawer, no layout): the first ones. */
-export const INBOX_HIDDEN_ROWS = 30;
+const INBOX_HIDDEN_ROWS = 30;
 /** A focused row or the row whose menu is open stays drawn while it is at most this many rows away. */
-export const INBOX_KEEP_REACH = 60;
+const INBOX_KEEP_REACH = 60;
 
 /**
  * The rows the list draws (InboxList): from `first` to `last` (not included), out of `count` rows of `rowHeight` px.

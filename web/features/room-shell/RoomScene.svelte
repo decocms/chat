@@ -174,7 +174,7 @@
       ),
       onDocumentClosed: () => scoped?.actions.closeDocument(),
       phoneBar: () => get(services.phoneBar) && !smartRoom,
-      leaving: () => get(services.phoneBar) && services.leavingPage(),
+      leaving: () => services.leavingPage(),
       onPane: (pane) => {
         if (current() && get(services.state).pane !== pane)
           services.actions.selectPane(pane);
@@ -577,14 +577,9 @@
     else if (layout.read().mobile) layout.closeSheet();
   }
   // The phone's one bar at the bottom (web/features/phone-bar), for the people who have it (src/flags.ts `phoneBarOn`):
-  // it takes the place of the top bar and of the foot bar. The smart Inbox's main keeps the home's tabs (AppShell).
+  // it takes the place of the top bar and of the foot bar.
   const phoneBarFlag = untrack(() => services.phoneBar);
-  const barOn = $derived(
-    $phoneBarFlag &&
-      $geometry.mobile &&
-      !!$view &&
-      !(smartRoom && $view.header.thread === "main"),
-  );
+  const barOn = $derived($phoneBarFlag && $geometry.mobile && !!$view);
   let smartWrites = $state(false),
     recording = $state(false),
     waitsForYou = $state(false);

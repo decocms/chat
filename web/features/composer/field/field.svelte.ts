@@ -180,9 +180,9 @@ export class FieldParts {
     this.focused = true;
   };
   blur = () => {
-    const { onblurfield, resting, state } = this.#props;
+    const { onblurfield, state } = this.#props;
     this.focused = false;
-    if (!state.waiting && !resting) this.dictation.speech.cancel();
+    if (!state.waiting && !this.settle.rested) this.dictation.speech.cancel();
     onblurfield();
   };
   /** A press on a button of the row keeps the focus in the field. */

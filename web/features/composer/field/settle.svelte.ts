@@ -9,6 +9,9 @@ export class FieldSettle {
   sent = $state(false);
   /** The mic takes no press. */
   still = $state(false);
+  /** `resting`, as the last effect saw it. The field's blur reads this one: a field that has the focus gets a blur also
+   *  while its thread leaves the page, and a prop must not be read then (Svelte's `derived_inert`). */
+  rested: boolean;
   #props: ChatFieldProps;
   #pressing = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -17,11 +20,11 @@ export class FieldSettle {
     $effect(() => {
       if (props.settles) return untrack(() => this.#listen());
     });
-    let rested = props.resting;
+    this.rested = props.resting;
     $effect(() => {
       const { resting } = props;
-      if (rested && !resting) untrack(() => this.#hold());
-      rested = resting;
+      if (this.rested && !resting) untrack(() => this.#hold());
+      this.rested = resting;
     });
   }
   #listen() {

@@ -3,29 +3,32 @@
   import type { PanelProps, Reminder } from "../../app/panels";
   import { createRoomApi } from "../../app/transport";
   import { createRemindersSession } from "./session";
-  import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import PaneEmpty from "../../lib/components/PaneEmpty.svelte";
   import PaneHeader from "../../lib/components/PaneHeader.svelte";
   import { paneIcons } from "../documents/paneIcons";
+  import ReminderDeletion from "./ReminderDeletion.svelte";
   import ReminderForm from "./ReminderForm.svelte";
   import ReminderRow from "./ReminderRow.svelte";
   import type { ReminderActions } from "./types";
-  import { issueText, reminderLabel } from "./words";
+  import { createRowFocus } from "./rowFocus.svelte";
   type Props = Pick<PanelProps, "room" | "vb" | "request" | "ask">;
   let { room, vb, request, ask }: Props = $props();
   const session = untrack(() => createRemindersSession(room.id));
   const view = $derived(session.state.current);
   const NONE: Reminder[] = [];
   let opened = $state<string[]>([]),
-    deletion = $state<Reminder | null>(null),
-    dialogOpen = $state(false);
+    deletion = $state.raw<ReminderDeletion | null>(null);
   let panelRoot = $state.raw<HTMLElement | null>(null),
-    deleteTrigger = $state.raw<HTMLElement | null>(null),
     newTrigger = $state.raw<HTMLElement | null>(null),
     textInput = $state.raw<HTMLTextAreaElement | null>(null);
   const list = $derived(room.reminders || NONE);
+  const rowFocus = createRowFocus(() => ({
+    panel: panelRoot,
+    list,
+    leaving: (id) => view.pending[id]?.kind === "delete",
+  }));
   $effect(() => session.sync(list));
   $effect(() => () => session.dispose());
   function open(draft: { name: string; text: string; fixed?: boolean }) {
@@ -46,19 +49,8 @@
     },
     enable: (id, on) => void session.mutate(id, "enable", request, on),
     edit: ({ name, text }) => open({ name: name!, text, fixed: true }),
-    remove(reminder, trigger) {
-      deletion = reminder;
-      deleteTrigger = trigger;
-      dialogOpen = true;
-    },
+    remove: (reminder, trigger) => deletion?.ask(reminder, trigger),
   };
-  async function remove() {
-    const reminder = deletion;
-    if (!reminder) return;
-    const confirmed = await session.mutate(reminder.id, "delete", request);
-    if (confirmed && deletion?.id === reminder.id) dialogOpen = false;
-  }
-  const confirmRemove = () => void remove();
 </script>
 
 <section
@@ -117,21 +109,4 @@
         />{/if}{/each}
   </div>
 </section>
-<ConfirmDialog
-  bind:open={dialogOpen}
-  title={vb.t("Apagar este lembrete?")}
-  description={deletion ? reminderLabel(deletion) : undefined}
-  confirmLabel={vb.t("Apagar lembrete")}
-  cancelLabel={vb.t("Cancelar")}
-  busy={!!(deletion && view.pending[deletion.id])}
-  error={deletion
-    ? issueText(
-        vb.t,
-        view.rowIssues[deletion.id],
-        "Não deu para apagar o lembrete.",
-      )
-    : ""}
-  onconfirm={confirmRemove}
-  returnFocus={() =>
-    deleteTrigger?.isConnected ? deleteTrigger : newTrigger || panelRoot}
-/>
+<ReminderDeletion bind:this={deletion} {vb} {request} {session} {rowFocus} />
