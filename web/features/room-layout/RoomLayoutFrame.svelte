@@ -129,7 +129,7 @@
       drawn={frame.documentDrawn}
       panelHeader={props.panelHeader}
       launcher={props.launcher}
-      children={props.document}
+      children={frame.pane}
     />
     {#if now.tabs}<div
         bind:offsetHeight={frame.barHeight}

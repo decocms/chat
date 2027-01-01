@@ -16,7 +16,7 @@ export class FrameCells {
   chat = $state.raw<Cell>(null);
   composer = $state.raw<Cell>(null);
   documentToolbar = $state.raw<Cell>(null);
-  document = $state.raw<Cell>(null);
+  pane = $state.raw<Cell>(null);
   documentContent = $state.raw<Cell>(null);
   /** Starts the layout on the cells, and gives them to who asked for them. */
   start(owner: RoomLayoutController, props: RoomLayoutProps) {
@@ -33,10 +33,10 @@ export class FrameCells {
   }
   #drawn(): RoomLayoutCells | null {
     const { root, viewport, header, peek, attention } = this,
-      { chat, composer, documentToolbar, document, documentContent } = this;
+      { chat, composer, documentToolbar, pane, documentContent } = this;
     if (!root || !viewport || !header || !peek || !attention) return null;
     if (!chat || !composer || !documentToolbar) return null;
-    if (!document || !documentContent) return null;
+    if (!pane || !documentContent) return null;
     return {
       root,
       viewport,
@@ -46,7 +46,7 @@ export class FrameCells {
       chat,
       composer,
       documentToolbar,
-      document,
+      document: pane,
       documentContent,
     };
   }

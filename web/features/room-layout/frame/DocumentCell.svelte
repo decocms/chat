@@ -27,7 +27,7 @@
 </script>
 
 <section
-  bind:this={cells.document}
+  bind:this={cells.pane}
   inert={now.overlay || !now.docLive || view.columnSliding === "close"}
   data-room-document
   data-column-sliding={view.columnSliding ?? undefined}
