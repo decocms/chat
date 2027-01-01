@@ -293,9 +293,9 @@ The phone layout is B: one line, like WhatsApp (Gimenes #6016, #6030, #6032, #60
 
 ### The phone's bottom bar
 
-A test, only for the people of the flag `phone_bar` (`src/flags.ts`; [architecture.md](architecture.md)). Everybody else has "The top bar on phones" and "The thread's bar on phones". The home (Inbox, Salas, DMs, Você) and the smart Inbox's main do not change.
+A test, only for the people of the flag `phone_bar` (`src/flags.ts`; [architecture.md](architecture.md)). Everybody else has "The top bar on phones" and "The thread's bar on phones". The home has its tabs in the same bar ("The home", below).
 
-In a room's main chat, its threads list, a thread, a DM, a group and each pane, a phone has one bar, at the bottom, and no top bar (`web/features/phone-bar`). `RoomHeader` stays mounted with nothing drawn (`bare`): it keeps the page's title, the icon's dot and ⌘⇧E.
+In a room's main chat, its threads list, a thread, a DM, a group, "chat" and each pane, a phone has one bar, at the bottom, and no top bar (`web/features/phone-bar`). `RoomHeader` stays mounted with nothing drawn (`bare`): it keeps the page's title, the icon's dot and ⌘⇧E.
 
 The bar is a pill that floats over the conversation, as the site editor's bar (the owner's decision, 2027-01-01). Its look is in one file (`web/features/phone-bar/look.ts`), for the bar, the open composer and the room that still loads:
 
@@ -316,6 +316,8 @@ The composer is the same one, always mounted (`ComposerProps.rest`). At rest it 
 The map (`PhoneRoomMap`, a `Drawer`) is only for places: the open thread, then Threads, Chat da sala, Doc and Equipe large, the other panes and "Seus agents" smaller, the other rooms, and the search. The search is the room's one search ("The room's search", item 6): its field is at the top of the page and the results are under it; Voltar in the bar closes it. The one you are in has a check. ⋯ opens a second level with what you do to the thread or the room: status, link, rename, call and, last and in red, delete. They are ⋮'s own handlers, with the same conditions.
 
 The map, its actions, the composer and a dialog of the composer (a poll, a time to send) each have one history entry (`layers.ts`), so the system's Back closes them one at a time before it leaves the page. A navigation from inside waits until their entries are gone. A pane that opens over the threads list closes to the list, after a reload too. While Back waits for its slide, the page opens nothing.
+
+**The home** (`PhoneTabs` with `pill`) has the same bar for the same people: the same place, size, surface and round button at the right (`look.ts`). In it are the same items, numbers and names as for everybody: Inbox, Salas, DMs and Você. The open one has its icon filled and its name in the full color, with no line under it. The round button is the +, in the place of a room's pencil, so no + floats over the list. Its sheet grows from the bar, as the map, and the system's Back closes the sheet first (`sheetBack.ts`). The list goes on behind the bar. The bar hides while the keyboard is open. From the home to a room and back the pages slide, and the bar stays and fades its content into the other one (`view-transition-name: phone-bar`, `navigation/slide.ts`). "chat", the smart Inbox's main with the day's summary, has the room's bar. The triage is a sheet over the whole screen, so no bar is on it.
 
 `scripts/phone-bottom-bar.test.ts` and `scripts/phone-bottom-bar-browser.ts` are its tests. The browser one also opens the same room for a person without the flag.
 
@@ -410,7 +412,7 @@ Pamela approved mock 4 (deco.chat room b1e9be13fb69, thread 13af137f).
 1. An action on one item stays on the item. Example: the menu of a thread's row in a room's sidebar.
 2. A filter for a part of the list stays at the top of the view. Example: a room's inbox chips (Pra você, Todas, Done).
 3. An action on the selected items stays in a bar above the list. That bar shows only when you select an item.
-   - In the chat, the bar of the selected messages ("Encaminhar", `ForwardBar`) takes the composer's place. A bar above the chat covers or moves the messages, because the chat keeps its scroll at the bottom. Its "Copiar" ends selection mode and the room notice says "Copiado".
+   - In the chat, the bar of the selected messages ("Encaminhar", `ForwardBar`) takes the composer's place. A bar above the chat covers or moves the messages, because the chat keeps its scroll at the bottom. Its "Copiar" ends selection mode and the room notice says "Copiado". Its three actions always fit: below 36rem of bar width (a pane open) it has the phone's form, with an x and an icon for "Copiar", and below 28rem on a computer "Encaminhar" is an icon too, with its name in a tooltip.
 4. A request of your own Claude does not go in the top bar. It is a row of the composer's slot (see "The composer's slot").
 5. The close button of a view stays in the view.
 

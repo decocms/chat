@@ -64,7 +64,7 @@ export type PollDraft = {
   multi: boolean;
   revision: number;
 };
-type ComposerState = {
+export type ComposerState = {
   text: string;
   quotes: ComposerQuote[];
   replyId?: number;

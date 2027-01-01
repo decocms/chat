@@ -4,7 +4,6 @@ import {
   type Epic,
   type EpicStatus,
   type Room,
-  type Suggestion,
 } from "../../../shared/room";
 import type { IconName } from "../../lib/studio/icons";
 import { prettyModel } from "../chat/model";
@@ -70,8 +69,6 @@ import type { AgentsResult } from "../../../shared/schemas";
 export type Presence = Pick<AgentsResult, "agents" | "sandboxes"> &
   Partial<Pick<AgentsResult, "mine" | "machines" | "callable">>;
 export { suggestionIdentity } from "../../../shared/suggestions";
-export { sandboxCost } from "../../../shared/sandboxCost";
-export const epicIdentity = (value: Epic) => JSON.stringify(value);
 export function suggestionAt(room: Room, thread: string) {
   if (!/^pre:\d+$/.test(thread)) return undefined;
   return room.suggestions[Number(thread.slice(4))];
@@ -143,7 +140,7 @@ export function treeFiles(
   }));
 }
 /** Dedicated Fire Haiku and all-room listeners are not duplicate room workers. */
-export function roomListenerCount(presence: Presence, email: string) {
+function roomListenerCount(presence: Presence, email: string) {
   return presence.agents.filter(
     (agent) =>
       agent.email === email &&
@@ -152,7 +149,7 @@ export function roomListenerCount(presence: Presence, email: string) {
       !/haiku/i.test(agent.who || ""),
   ).length;
 }
-export function agentRows(presence: Presence, email: string) {
+function agentRows(presence: Presence, email: string) {
   const seen = new Set<string>();
   return presence.agents
     .filter((agent) => agent.email === email)
@@ -239,7 +236,7 @@ export function contextPercent(tokens: number, window: number) {
 export const contextTone = (percent: number) =>
   percent >= 80 ? "hot" : percent >= 60 ? "mid" : "ok";
 /** Short token counts: 1.2M, 180k. */
-export const compactTokens = (value: number) =>
+const compactTokens = (value: number) =>
   value >= 1e6
     ? `${+(value / 1e6).toFixed(1)}M`
     : `${Math.round(value / 1000)}k`;
