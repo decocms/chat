@@ -3,7 +3,6 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import { homeText, type HomeLanguage } from "../home/copy";
-  import { roomsOnly, switcherDms } from "../home/model";
   import type { AppNavigationSession } from "./controller";
   import RoomSwitcher from "./RoomSwitcher.svelte";
   /** Phones: the bar starts with "Início ▾" (the ▾ opens every room), or with only the back of a page (`onback`). */
@@ -18,11 +17,8 @@
     onback?: () => void;
     ref?: HTMLElement | null;
   } = $props();
-  const {
-    personal: { state: personal, facts },
-    state: nav,
-  } = $derived(controller);
-  const { me, now } = $derived(personal.current);
+  const personal = $derived(controller.personal.state);
+  const me = $derived(personal.current.me);
   /** The list of every room is open. */
   let switcher = $state(false);
   const openSwitcher = () => {
@@ -53,14 +49,4 @@
       class="shrink-0 text-muted-foreground"
     /></Button
   >{/if}
-{#if me}<RoomSwitcher
-    bind:open={switcher}
-    rooms={roomsOnly(me.books)}
-    dms={switcherDms(me)}
-    facts={facts.current}
-    {now}
-    current={$nav.roomId}
-    {lang}
-    onhome={controller.callbacks.home}
-    onnavigate={controller.callbacks.navigate}
-  />{/if}
+{#if me}<RoomSwitcher bind:open={switcher} {controller} {me} {lang} />{/if}
