@@ -10949,3 +10949,16 @@ an image somewhere else.
 - Risk: low. Every drawer uses `DrawerContent`, but without `grow` its page and its timing are the same.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-01 · fix/reminder-delete-focus · Lembretes: the focus after a row leaves
+
+- Agent: claude-opus-5-6
+- Context: After a person deleted a reminder, the focus went to "Novo lembrete" or to nowhere, by chance: the answer to the delete and the room's new list come in any order. The request says that the focus goes to the next row's button, else the previous one's, else the panel's first control. It does not say which of the row's buttons.
+- Decision:
+  - It is the button that opens the reminder's text, the first of the row. Its name is the reminder's name, so a screen reader says where the person is. It is never disabled, and a second Enter does not ask to delete the next reminder.
+  - After the confirm, the focus goes there at once. It does not wait for the row to leave.
+  - When another device deletes the row that has the focus, the focus goes to the same place. If the focus is not in that row, nothing moves it.
+- Other options: The next row's "Apagar lembrete" (its name does not say which reminder, and it is disabled while a delete waits). "Novo lembrete" always (the person loses the place in the list).
+- Risk: low. Only the focus changes.
+- Undo: Revert the pull request.
+- Status: open

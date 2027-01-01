@@ -12,6 +12,7 @@
   import ReminderForm from "./ReminderForm.svelte";
   import ReminderRow from "./ReminderRow.svelte";
   import type { ReminderActions } from "./types";
+  import { createRowFocus } from "./rowFocus";
   import { issueText, reminderLabel } from "./words";
   type Props = Pick<PanelProps, "room" | "vb" | "request" | "ask">;
   let { room, vb, request, ask }: Props = $props();
@@ -21,11 +22,19 @@
   let opened = $state<string[]>([]),
     deletion = $state<Reminder | null>(null),
     dialogOpen = $state(false);
+  // Where the question came from: its button, and the rows at that time.
+  let asked: { trigger: HTMLElement; order: string[] } | null = null;
   let panelRoot = $state.raw<HTMLElement | null>(null),
-    deleteTrigger = $state.raw<HTMLElement | null>(null),
     newTrigger = $state.raw<HTMLElement | null>(null),
     textInput = $state.raw<HTMLTextAreaElement | null>(null);
   const list = $derived(room.reminders || NONE);
+  const ids = $derived(list.map((reminder) => reminder.id));
+  const rowFocus = createRowFocus(() => ({
+    panel: panelRoot,
+    ids,
+    leaving: (id) => view.pending[id]?.kind === "delete",
+  }));
+  $effect.pre(() => void rowFocus.follow());
   $effect(() => session.sync(list));
   $effect(() => () => session.dispose());
   function open(draft: { name: string; text: string; fixed?: boolean }) {
@@ -48,7 +57,7 @@
     edit: ({ name, text }) => open({ name: name!, text, fixed: true }),
     remove(reminder, trigger) {
       deletion = reminder;
-      deleteTrigger = trigger;
+      asked = { trigger, order: ids };
       dialogOpen = true;
     },
   };
@@ -59,6 +68,13 @@
     if (confirmed && deletion?.id === reminder.id) dialogOpen = false;
   }
   const confirmRemove = () => void remove();
+  /** Back to the button that asked, or to the neighbor of a row that left or is about to leave. */
+  function returnFocus() {
+    if (!asked || !deletion) return panelRoot;
+    return rowFocus.stays(deletion.id)
+      ? asked.trigger
+      : rowFocus.after(deletion.id, asked.order);
+  }
 </script>
 
 <section
@@ -132,6 +148,5 @@
       )
     : ""}
   onconfirm={confirmRemove}
-  returnFocus={() =>
-    deleteTrigger?.isConnected ? deleteTrigger : newTrigger || panelRoot}
+  {returnFocus}
 />
