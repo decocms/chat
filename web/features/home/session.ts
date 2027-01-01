@@ -29,17 +29,17 @@ export function createNewRoomSession(
   let owner = createAuthOwner(clock),
     active = true,
     generation = 0,
-    identityRevision = get(personal.state).identityRevision;
+    { revision } = personal.identity();
   const owns = (binding: NewRoomBinding) =>
     active &&
     owner.active() &&
     get(state).open &&
     get(state).binding === binding &&
-    get(personal.state).identityRevision === binding.revision &&
+    personal.state.peek().identityRevision === binding.revision &&
     personal.peek()?.email === binding.account;
-  const stopIdentity = personal.state.subscribe((value) => {
-    if (value.identityRevision === identityRevision) return;
-    identityRevision = value.identityRevision;
+  const stopIdentity = personal.identified.on((now) => {
+    if (now.revision === revision) return;
+    ({ revision } = now);
     generation++;
     owner.dispose();
     state.set({
@@ -58,7 +58,7 @@ export function createNewRoomSession(
     owner = createAuthOwner(clock);
     const binding = {
       account: me.email,
-      revision: get(personal.state).identityRevision,
+      revision: personal.state.peek().identityRevision,
       generation: ++generation,
     };
     state.set({ open: true, inline, binding, busy: false, error: "" });
@@ -109,7 +109,7 @@ export function createNewRoomSession(
         (expected && expected !== binding)
       )
         return;
-      const text = get(personal.draft).create.trim();
+      const text = personal.draft.peek().create.trim();
       if (!text) {
         state.update((value) => ({ ...value, error: "empty" }));
         return;
@@ -120,7 +120,7 @@ export function createNewRoomSession(
         (created) => {
           if (!owns(binding)) return;
           const id = roomId(created.id);
-          if (get(personal.draft).create.trim() === text)
+          if (personal.draft.peek().create.trim() === text)
             personal.editCreate("");
           if (created.unknown.length) personal.notice(id, created.unknown);
           made?.(id);
@@ -177,9 +177,9 @@ export function createArchivedSession(
     for (const handle of timers) clock.cancel(handle);
     timers = [];
   };
-  const identityRevision = get(personal.state).identityRevision;
-  const stopIdentity = personal.state.subscribe((value) => {
-    if (!active || value.identityRevision === identityRevision) return;
+  const { revision } = personal.identity();
+  const stopIdentity = personal.identified.on((now) => {
+    if (!active || now.revision === revision) return;
     active = false;
     sequence++;
     cancelTimers();

@@ -14,6 +14,7 @@ import {
 } from "../../features/application/inbox";
 import type { ThreadInboxRow } from "../../features/application/threadInbox";
 import { createCell } from "../../lib/cell.svelte";
+import { createEvent } from "../../lib/event";
 
 export const ME = "ana@example.test";
 
@@ -86,11 +87,13 @@ export function inboxPages(params: URLSearchParams) {
     };
   };
   const me = { email: ME, waits: [] as unknown[] };
-  const server = writable(me);
+  const person = { me, identityRevision: 1 };
+  const answered = createEvent<unknown>(),
+    never = createEvent<never>();
   function wait() {
     const ts = Date.now();
     threads[4] = { ...threads[4]!, ts };
-    server.set({
+    answered.tell({
       ...me,
       waits: [{ book_id: "fixture", thread: "t4", ref: "u", ts }],
     });
@@ -100,9 +103,11 @@ export function inboxPages(params: URLSearchParams) {
     state: writable({ route: { kind: "home" }, navigationGeneration: 1 }),
     stateModule: { setThreads() {} },
     personal: {
-      state: writable({ me, identityRevision: 1 }),
-      server,
-      followingProjected: writable(null),
+      state: { current: person, peek: () => person },
+      server: { current: me, peek: () => me },
+      answered,
+      identified: never,
+      followed: never,
       peek: () => me,
       invalidate() {},
       api: { inboxThreads: read },
