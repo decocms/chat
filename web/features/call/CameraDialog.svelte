@@ -1,6 +1,5 @@
 <script lang="ts" module>
   import { writable } from "svelte/store";
-  import type { Blur } from "./blur";
   const MIRROR_KEY = "vb-call-mirror";
   /** My own picture shown as in a mirror, for me only (the others get it as the camera takes it). Kept on this
    *  device; off unless the person turned it on. */
@@ -26,13 +25,11 @@
 <script lang="ts">
   import TitledDialog from "../../lib/components/TitledDialog.svelte";
   import Button from "../../lib/studio/Button.svelte";
-  import Select from "../../lib/studio/Select.svelte";
   import Switch from "../../lib/studio/Switch.svelte";
-  import SelectContent from "../../lib/studio/SelectContent.svelte";
-  import SelectItem from "../../lib/studio/SelectItem.svelte";
-  import SelectTrigger from "../../lib/studio/SelectTrigger.svelte";
-  import SelectValue from "../../lib/studio/SelectValue.svelte";
+  import CameraBlur from "./camera/CameraBlur.svelte";
+  import CameraChoice from "./camera/CameraChoice.svelte";
   import { createCameraPreview } from "./camera/cameraPreview.svelte";
+  import { stream } from "./stage/stream";
   /** Before the camera goes to the call: the person sees the picture that the others will get, chooses how much
    * of the background is out of focus, and confirms. */
   let {
@@ -48,6 +45,7 @@
     onproblem(text: string): void;
     t(text: string, vars?: Record<string, string | number>): string;
   } = $props();
+  const uid = $props.id();
   const preview = createCameraPreview({
     get open() {
       return open;
@@ -61,19 +59,9 @@
     t: (text, vars) => t(text, vars),
   });
   const shown = $derived(preview.shown);
-  const levels: [Blur, string][] = $derived([
-    ["none", t("Sem desfoque")],
-    ["light", t("Leve")],
-    ["strong", t("Forte")],
-  ]);
-  function stream(node: HTMLVideoElement, value: MediaStream | null) {
-    node.srcObject = value;
-    return {
-      update(next: MediaStream | null) {
-        node.srcObject = next;
-      },
-    };
-  }
+  const cancel = () => {
+    open = false;
+  };
 </script>
 
 <TitledDialog
@@ -92,48 +80,12 @@
       aria-label={t("Prévia da sua câmera")}
       class="aspect-video w-full rounded-lg bg-muted object-contain"
     ></video>
-    {#if preview.cameras.length > 1}<div
-        class="flex flex-wrap items-center gap-2"
-      >
-        <span class="text-xs text-muted-foreground">{t("Câmera")}</span>
-        <Select
-          items={preview.cameras.map((one, index) => ({
-            value: one.id,
-            label: one.label || t("Câmera {n}", { n: index + 1 }),
-          }))}
-          bind:value={() => preview.camera, (id) => void preview.choose(id)}
-        >
-          <SelectTrigger
-            data-camera-choice
-            aria-label={t("Câmera")}
-            size="sm"
-            class="min-w-0 flex-1"><SelectValue /></SelectTrigger
-          >
-          <SelectContent class="font-sans">
-            {#each preview.cameras as one, index (one.id)}<SelectItem
-                value={one.id}
-                label={one.label || t("Câmera {n}", { n: index + 1 })}
-                >{one.label || t("Câmera {n}", { n: index + 1 })}</SelectItem
-              >{/each}
-          </SelectContent>
-        </Select>
-      </div>{/if}
-    <div class="flex flex-wrap items-center gap-2">
-      <span class="text-xs text-muted-foreground">{t("Fundo")}</span>
-      <div role="group" aria-label={t("Fundo")} class="flex gap-1">
-        {#each levels as [value, label] (value)}<Button
-            size="sm"
-            variant="outline"
-            aria-pressed={preview.level === value}
-            disabled={!preview.on || preview.loading}
-            class="disabled:cursor-not-allowed"
-            onclick={() => preview.pick(value)}>{label}</Button
-          >{/each}
-      </div>
-    </div>
+    {#if preview.cameras.length > 1}<CameraChoice {preview} {t} />{/if}
+    <CameraBlur {preview} {t} />
     <!-- The preview above is what the others get: the mirror is only for my own picture in the call. -->
-    <label class="flex items-center gap-2">
+    <label for={`${uid}-mirror`} class="flex items-center gap-2">
       <Switch
+        id={`${uid}-mirror`}
         data-camera-mirror
         checked={$mirrored}
         onCheckedChange={setMirrored}
@@ -141,9 +93,7 @@
       <span>{t("Espelhar minha imagem na call (só para mim)")}</span>
     </label>
     <div class="flex justify-end gap-2">
-      <Button variant="outline" onclick={() => (open = false)}
-        >{t("Cancelar")}</Button
-      >
+      <Button variant="outline" onclick={cancel}>{t("Cancelar")}</Button>
       <Button
         disabled={!shown || preview.loading}
         class="disabled:cursor-not-allowed"
