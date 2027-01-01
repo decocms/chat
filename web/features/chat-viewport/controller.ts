@@ -79,6 +79,8 @@ export type ScrollCapture = ScrollMetrics & {
 export type ChatSurface = {
   connected(): boolean;
   metrics(): ScrollMetrics;
+  /** How much of its foot is under the phone's bottom bar (px). */
+  covered?(): number;
   top(value: number): void;
   anchor?(edge?: "first" | "last"): ScrollAnchor | undefined;
   offset?(id: number): number | undefined;
@@ -179,7 +181,7 @@ export function createChatViewport(options: {
   /** A mention on screen is seen: the @ button stops counting it. */
   function passMentions(ids: number[]) {
     if (!surface?.connected() || !surface.offset) return ids;
-    const client = surface.metrics().client;
+    const client = surface.metrics().client - (surface.covered?.() ?? 0);
     return ids.filter((id) => {
       const top = surface!.offset!(id);
       if (top !== undefined && top >= 0 && top < client - 40) {
@@ -447,7 +449,9 @@ export function createChatViewport(options: {
     const last =
       count && surface?.connected() ? surface.anchor?.("last") : undefined;
     if (last) {
-      const cut = last.offset > surface!.metrics().client - 40;
+      const cut =
+        last.offset >
+        surface!.metrics().client - (surface!.covered?.() ?? 0) - 40;
       leftAt = Math.max(leftAt!, cut ? last.id - 1 : last.id);
       count = below();
     }
