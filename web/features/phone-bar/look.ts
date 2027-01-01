@@ -21,9 +21,10 @@ export const PILL_FOOT =
 const PILL_BAR = `h-15 items-center gap-1 px-1.5 font-sans select-none ${PILL} ${PILL_GLASS} ${PILL_WIDTH}`;
 
 /** From one page to the next the pages slide, and the bar stays and changes its content (navigation/slide.ts). While the
- *  picture of a room slides in, the bar is the one in the picture. */
+ *  picture of a room slides in, the bar is the one in the picture. Under the home's open sheet it goes with its page, or
+ *  it would be drawn over the sheet. */
 const PILL_STAYS =
-  "[:root:not(:has([data-page-preview]))_&]:[view-transition-name:phone-bar] [[data-page-preview]_&]:[view-transition-name:phone-bar]";
+  "[:root:not(:has([data-page-preview],[data-new-message-sheet]))_&]:[view-transition-name:phone-bar] [[data-page-preview]_&]:[view-transition-name:phone-bar]";
 
 export const PILL_ROOM = `pointer-events-auto flex ${PILL_BAR} ${PILL_STAYS}`;
 

@@ -13,7 +13,6 @@ export function createNewMessage(
   },
 ) {
   let open = $state.raw(false);
-  let leaves = $state.raw(false);
   let query = $state.raw("");
   let draft = $state.raw("");
   let stranger = $state.raw<string | null>(null);
@@ -49,11 +48,6 @@ export function createNewMessage(
     },
     set open(next) {
       open = next;
-      leaves = false;
-    },
-    /** It closed because the conversation opens: that page is on its way. */
-    get leaves() {
-      return leaves;
     },
     close() {
       open = false;
@@ -113,7 +107,6 @@ export function createNewMessage(
       if (busy || !onconnect) return;
       void send(async () => {
         if (await onconnect(email, first)) {
-          leaves = true;
           open = false;
           return;
         }
@@ -128,7 +121,6 @@ export function createNewMessage(
       if (busy || !ongroup || picked.length < 2) return;
       void send(async () => {
         await ongroup(picked.map((person) => person.email));
-        leaves = true;
         open = false;
       });
     },

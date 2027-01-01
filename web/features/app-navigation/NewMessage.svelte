@@ -53,7 +53,7 @@
   $effect(() => {
     if (!grows) return;
     const back = createSheetBack(message.close);
-    $effect(() => back.sync(message.open, message.leaves));
+    $effect(() => back.sync(message.open));
     return back.dispose;
   });
   const openSheet = () => {

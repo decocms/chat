@@ -19,7 +19,11 @@ import {
   failedFile,
   mapPlaces,
 } from "../web/features/phone-bar/model";
-import { createSheetBack } from "../web/features/phone-bar/sheetBack";
+import {
+  createSheetBack,
+  deferPastSheet,
+  sheetPop,
+} from "../web/features/phone-bar/sheetBack";
 import { createRoomLayout } from "../web/features/room-layout/controller";
 import type { RoomLayoutBrowser } from "../web/features/room-layout/types";
 import { sidePanelItems } from "../web/features/room-shell/sidePanel";
@@ -581,66 +585,119 @@ describe("the room that the bar takes", () => {
 });
 
 describe("the sheet of the home's bar", () => {
-  /** A tab's history, with its popstate. */
+  /** A tab's history: Back comes later, as in a browser, and the app's one listener asks `sheetPop` first. */
   function tab(first: unknown = null) {
-    const entries: unknown[] = ["before", first];
-    let at = 1;
-    const listeners = new Set<() => void>();
-    const go = (to: number) => {
-      at = to;
-      for (const listener of [...listeners]) listener();
-    };
+    const entries: { state: unknown; path: string }[] = [
+      { state: "before", path: "/before" },
+      { state: first, path: "/" },
+    ];
+    const pages: string[] = [];
+    let at = 1,
+      queued: number[] = [];
     const page = {
-      location: { pathname: "/", search: "", hash: "" },
+      location: {
+        get pathname() {
+          return entries[at]!.path;
+        },
+        search: "",
+        hash: "",
+      },
       history: {
         get state() {
-          return entries[at];
+          return entries[at]!.state;
         },
-        pushState(state: unknown) {
-          entries.splice(++at, Infinity, state);
+        pushState(state: unknown, _: string, path: string) {
+          entries.splice(++at, Infinity, { state, path });
         },
-        back: () => go(at - 1),
+        back: () => void queued.push(-1),
       },
-      addEventListener: (_: string, listener: () => void) =>
-        listeners.add(listener),
-      removeEventListener: (_: string, listener: () => void) =>
-        listeners.delete(listener),
     } as unknown as NonNullable<Parameters<typeof createSheetBack>[1]>;
-    return { page, at: () => at, listeners };
+    return {
+      page,
+      pages,
+      at: () => at,
+      depth: () => entries.length,
+      go: (by: number) => void queued.push(by),
+      /** The browser makes the steps that wait. */
+      settle() {
+        while (queued.length) {
+          at += queued.shift()!;
+          if (!sheetPop()) pages.push(entries[at]!.path);
+        }
+      },
+      /** The app's navigation (application/services.ts `navigate`). */
+      navigate(path: string) {
+        const push = () => page.history.pushState({}, "", path);
+        if (!deferPastSheet(push)) push();
+      },
+    };
   }
-  test("Back closes it and stays on the page", () => {
-    const { page, at, listeners } = tab();
+  test("Back closes it, and the app sees no page change", () => {
+    const { page, at, go, settle, pages } = tab();
     let open = true;
     const back = createSheetBack(() => back.sync((open = false)), page);
     back.sync(true);
     expect(at()).toBe(2);
-    page.history.back();
-    expect([open, at()]).toEqual([false, 1]);
+    go(-1);
+    settle();
+    expect([open, at(), pages]).toEqual([false, 1, []]);
+    // The next Back is the app's.
+    go(-1);
+    settle();
+    expect([at(), pages]).toEqual([0, ["/before"]]);
     back.dispose();
-    expect(listeners.size).toBe(0);
+    expect(sheetPop()).toBe(false);
   });
-  test("closed another way, its entry goes too", () => {
-    const { page, at } = tab();
+  test("closed by a dialog that it opens: its entry goes, and the app sees no page change", () => {
+    const { page, at, settle, pages } = tab();
     const back = createSheetBack(() => {}, page);
     back.sync(true);
     back.sync(false);
-    expect(at()).toBe(1);
+    settle();
+    expect([at(), pages]).toEqual([1, []]);
   });
-  test("a page that opened over it: one Back is the home", () => {
-    const { page, at } = tab();
+  test("a page that it opens comes over the home, before or after the sheet closes", () => {
+    for (const closesFirst of [false, true]) {
+      const { page, at, depth, go, settle, navigate, pages } = tab();
+      let open = true;
+      const back = createSheetBack(() => back.sync((open = false)), page);
+      back.sync(true);
+      if (closesFirst) back.sync(false);
+      navigate("/b/dm");
+      if (!closesFirst) back.sync(false);
+      settle();
+      expect([at(), depth(), page.location.pathname]).toEqual([2, 3, "/b/dm"]);
+      expect(pages).toEqual([]);
+      go(-1);
+      settle();
+      expect([at(), pages]).toEqual([1, ["/"]]);
+      go(1);
+      settle();
+      expect(pages).toEqual(["/", "/b/dm"]);
+    }
+  });
+  test("Forward to the entry of a closed sheet goes back to the home", () => {
+    const { page, at, go, settle, pages } = tab();
     const back = createSheetBack(() => {}, page);
     back.sync(true);
-    // The sheet closes first: the page comes inside its slide.
-    back.sync(false, true);
-    expect(at()).toBe(2);
-    page.history.pushState({ vbInApp: true }, "", "/b/dm");
-    expect(at()).toBe(3);
-    page.history.back();
-    expect(at()).toBe(1);
+    back.sync(false);
+    settle();
+    go(1);
+    settle();
+    expect([at(), pages]).toEqual([1, []]);
+  });
+  test("a jump past the home is a page change", () => {
+    const { page, go, settle, pages } = tab();
+    const back = createSheetBack(() => back.sync(false), page);
+    back.sync(true);
+    go(-2);
+    settle();
+    expect(pages).toEqual(["/before"]);
   });
   test("a load on its entry goes to the page under it", () => {
-    const { page, at } = tab({ vbPhoneSheet: true });
+    const { page, at, settle } = tab({ vbPhoneSheet: true });
     createSheetBack(() => {}, page);
+    settle();
     expect(at()).toBe(0);
   });
 });

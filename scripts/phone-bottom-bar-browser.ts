@@ -647,26 +647,74 @@ async function run(width: number, scheme: "light" | "dark") {
     await page.waitForTimeout(500);
     await page.touchscreen.tap(screen.width / 2, 20);
     await expect(sheet).toHaveCount(0);
-    // A DM from it: one Back is the home, with the sheet closed.
-    await plus.tap();
-    await expect(sheet).toBeVisible();
-    await sheet.getByRole("textbox").fill(seed.bia);
-    await sheet.getByRole("textbox").press("Enter");
-    await at(`/b/${dm}`);
-    await expect(name).toHaveText("Bia Ramos");
-    await press(back);
-    await at("/");
-    await expect(tabs).toBeVisible();
-    await expect(sheet).toHaveCount(0);
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            (history.state as Record<string, unknown> | null)?.vbPhoneSheet ??
-            null,
-        ),
-      )
-      .toBe(null);
+    // What each of its rows opens stays there. A page that it opens is one Back from the home, and Forward goes to it
+    // again: no entry of the sheet is between the two.
+    const field = sheet.getByRole("textbox"),
+      more = async (act: () => Promise<void>) => {
+        await page.waitForTimeout(700);
+        await plus.tap();
+        await expect(sheet).toBeVisible();
+        await page.waitForTimeout(400);
+        await act();
+        await expect(sheet).toHaveCount(0);
+      },
+      opens = async (title: string | null) => {
+        await expect
+          .poll(() => new URL(page.url()).pathname)
+          .toMatch(/^\/b\/./);
+        if (title) await expect(name).toHaveText(title);
+        await expect(back).toBeVisible();
+        const url = page.url();
+        await press(back);
+        await at("/");
+        await expect(tabs).toBeVisible();
+        await page.waitForTimeout(700);
+        await page.goForward();
+        await expect.poll(() => page.url()).toBe(url);
+        await page.waitForTimeout(700);
+        await page.goBack();
+        await at("/");
+        await expect(tabs).toBeVisible();
+        await expect(sheet).toHaveCount(0);
+      };
+    await more(async () => {
+      await field.fill(seed.bia);
+      await field.press("Enter");
+    });
+    await opens("Bia Ramos");
+    await more(async () => {
+      for (const person of [seed.bia, seed.caio]) {
+        await field.fill(person);
+        await sheet
+          .getByRole("button", { name: /^Adicionar .* ao grupo$/ })
+          .first()
+          .tap();
+      }
+      await sheet.locator("[data-new-message-confirm]").tap();
+    });
+    await opens(null);
+    // A dialog from it stays, with its words, and the page is still the home.
+    const dialog = (title: string) => page.getByRole("dialog", { name: title });
+    const stays = async (title: string) => {
+      await page.waitForTimeout(900);
+      await expect(dialog(title)).toBeVisible();
+      await at("/");
+    };
+    await more(() => sheet.locator("[data-new-room]").tap());
+    await stays("Nova sala");
+    await dialog("Nova sala").locator("#new-room").fill(`Sala nova ${tag}`);
+    await dialog("Nova sala").locator('[type="submit"]').tap();
+    await opens(null);
+    for (const [at, title] of [
+      ["[data-new-thread-row]", "Nova thread"],
+      ["[data-new-broadcast]", "Novo comunicado"],
+    ] as const) {
+      await more(() => sheet.locator(at).tap());
+      await stays(title);
+      await page.keyboard.press("Escape");
+      await expect(dialog(title)).toHaveCount(0);
+    }
+    // One Back from here is the page before the home.
     await page.waitForTimeout(500);
     await page.goBack();
     await expect.poll(() => page.url()).toBe("about:blank");
