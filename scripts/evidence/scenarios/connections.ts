@@ -347,6 +347,7 @@ export default [
         await t.press(see(t, "[data-bot-mode-existing]"));
         await alert(dialog);
       });
+      await mine([]);
       await t.step("you have no other bot", async () => {
         await t.press(see(t, "[data-bot-mode-new]"));
         await t.press(see(t, "[data-bot-mode-existing]"));
