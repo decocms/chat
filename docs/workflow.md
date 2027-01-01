@@ -133,11 +133,12 @@ If you change the check, run `bun run test:svelte-doctor`. It runs the check on 
 
 Some rules are almost always wrong on our code. Change the code to one of these forms. Each one does the same as before. Do not follow the tool's advice here: it removes an update that the page needs.
 
-| Rule and message                                                                         | What the tool reads                                                  | The form that passes                                                                                                   |
-| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `prop-mutation`: "`onthread` is reassigned here", on `!onthread` or `!!onthread`         | Each `!` before the name of a prop, in the script                    | `const props: Props = $props();`, then `!props.onthread`. Or turn the branch around: `if (onthread) … else …`          |
-| `no-unnecessary-derived-dependency`, on `const person = $derived(email)`                 | A `$derived` on one line with only plain names, such as props        | `const props: Props = $props();`, then `$derived(props.email)`. If you need `$bindable()`: `$derived.by(() => email)`  |
-| `no-untrack-misuse`, on `untrack(() => …)` that reads a `$state` or a `$derived`         | The names inside the arrow function                                  | A function with the reason in its name: `untrack(sentSoFar)`, or `untrack(() => sayNotice(notice))`                    |
+| Rule and message                                                                         | What the tool reads                                       | The form that passes                                                                                                                                                                    |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prop-mutation`: "`onthread` is reassigned here", on `!onthread` or `!!onthread`         | Each `!` before the name of a prop, in the script         | `const props: Props = $props();`, then `!props.onthread`. Or turn the branch around: `if (onthread) … else …`                                                                           |
+| `no-unnecessary-derived-dependency`, on `$derived(email)` or `$derived(a + 2)` of a prop | A `$derived` on one line with only plain names and values | `const props: Props = $props();`, then `$derived(props.email)` or `$derived(props.a + 2)`. If you need `$bindable()`: `$derived.by(() => email)`. Not a plain `const`: it never changes |
+| `no-untrack-misuse`, on `untrack(() => …)` that reads a `$state` or a `$derived`         | The names inside the arrow function                       | A function with the reason in its name: `untrack(sentSoFar)`, or `untrack(() => sayNotice(notice))`                                                                                     |
+| `no-unnecessary-state`, on a `$state` that only `bind:value` or `bind:this` writes       | Only a write in the script                                | `$state.raw("")`. Not for an object when `bind:` writes one of its fields: make one state for each field                                                                                |
 
 ```svelte
 <script lang="ts">
@@ -173,6 +174,7 @@ A reviewer must look for these:
 
 - Code that goes from `web/` to `shared/` or to another folder. The rules read only `web/`.
 - A file of `web/` in `exports`, `main` or a script of `package.json`. knip then sees all its exports as used.
+- A `<script>` in an HTML page that is not a module. The check refuses a module there, but `web/index.html` needs its two small scripts before the first paint.
 - A change of `scripts/svelte-doctor-check.ts` itself: its list of entry points (the HTML pages, `import.meta.glob`, `scripts/build-*.ts` and the type tests), the names that it refuses, and the comparison.
 
 #### When `main` is red, or the check stops all the work

@@ -214,9 +214,13 @@ export function suppressions(
     if (!file.startsWith("web/")) continue;
     if (file.toLowerCase().startsWith(CANARY_PREFIX))
       out.push(`${file}: the check uses this name`);
-    if (/\.(?:[mc][jt]s|[jt]sx)$/.test(name))
-      out.push(`${file}: Svelte Doctor does not read this type. Use .ts`);
-    if (!/\.(?:svelte|[jt]s|css|html)$/.test(name)) continue;
+    // The tool compares the name as it is: it does not read `A.TS`.
+    const type = /\.(svelte|[mc]?[jt]sx?)$/i.exec(name)?.[1];
+    if (type && !["svelte", "js", "ts"].includes(type))
+      out.push(
+        `${file}: Svelte Doctor does not read this type. Use .ts or .svelte, in small letters`,
+      );
+    if (!/\.(?:svelte|[jt]s|css|html)$/i.test(name)) continue;
     const text = read(file);
     const hidden = (found: RegExpExecArray, index: number, what: string) =>
       out.push(
@@ -224,6 +228,12 @@ export function suppressions(
       );
     for (const found of text.matchAll(/svelte-doctor-ignore/g))
       hidden(found, found.index, found[0]);
+    if (/\.html$/i.test(name))
+      for (const script of text.matchAll(/<script\b[^>]*>/gi))
+        if (/\btype=["']?module/i.test(script[0]) && !/\ssrc=/i.test(script[0]))
+          out.push(
+            `${file}:${text.slice(0, script.index).split("\n").length}: a module in the page, which Svelte Doctor does not read. Move it to a .ts file`,
+          );
     // knip does not report an export with one of these JSDoc tags.
     for (const comment of text.matchAll(/\/\*\*[\s\S]*?\*\//g)) {
       const tag = /@(?:public|beta|alias)\b/.exec(comment[0]);
@@ -672,11 +682,28 @@ function lineOf({ file, line, message }: Finding): number {
   return (at < 0 ? text.findIndex((l) => has.test(l)) : at) + 1 || 1;
 }
 
+// What to write, for the rules that are often wrong on our code or that have bad advice of their own.
 const ADVICE: Record<string, string> = {
   exports: "Remove `export`. If nothing in the file uses it, remove the code.",
   files: "Delete the file, or import it where it is needed.",
+  "prop-mutation":
+    "`!name` counts as a write. If that is all, use `const props: Props = $props();` and `!props.name`.",
+  "no-untrack-misuse":
+    "If the `untrack` is necessary, keep it and put the read in a function with a name: `untrack(() => sayNotice(notice))`.",
+  "no-unnecessary-derived-dependency":
+    "Do not use a plain `const`: the value then never changes. Use `$derived(props.email)` with `const props: Props = $props();`, or `$derived.by(() => email)`.",
+  "no-unnecessary-state":
+    "The tool does not see a write by `bind:value` or `bind:this`. There, use `$state.raw(…)`. But if `bind:` writes a field of an object, make one state for each field. If nothing writes the value, use a `const`.",
+  "no-deep-derived-chain":
+    "Put the cheap steps (a comparison, a field, a text) in one pure function in a .ts file. Do not repeat costly work: all the steps in one function run again at each change. Keep the `$derived` of a slow step, or of a value that an `$effect` reads, and move the last steps to a child component.",
+  "component-render-cost":
+    "The limit is 11: 3 for each `$derived`, 2 for each `$effect`, 4 for a list operation near a `$derived`. Move one subject, with its `$derived` and `$effect`, to a child component or a .svelte.ts file. Do not change a `$derived` with costly work into a function: it then runs at each read.",
 };
 ADVICE["unused-function-export"] = ADVICE.types = ADVICE.exports!;
+
+const printAdvice = (rule: string) => {
+  if (ADVICE[rule]) console.error(`  What to write: ${ADVICE[rule]}`);
+};
 
 const printFindings = (findings: readonly Finding[]) =>
   findings.forEach((finding) =>
@@ -794,7 +821,7 @@ async function main(): Promise<boolean> {
           console.error(
             "  You did not change this file. Your change removed the last use of this code, or it changed a file that this one needs.",
           );
-        if (ADVICE[rule]) console.error(`  ${ADVICE[rule]}`);
+        printAdvice(rule);
       }
       console.error(
         `\nThe check compares counts, so an old finding of the same rule can be in the list. Run it locally: ${COMMAND}\nIf the code is correct and the rule is wrong, see the clean forms in docs/workflow.md, "Svelte Doctor".`,
@@ -823,6 +850,7 @@ async function main(): Promise<boolean> {
               (counts[f.file]?.[rule] ?? 0) > (records[f.file]?.[rule] ?? 0),
           ),
         );
+        printAdvice(rule);
       }
     }
     if (raised.length) {

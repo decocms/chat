@@ -256,12 +256,29 @@ describe("suppressions", () => {
       expect(check("web/a.ts", text)).toEqual([
         `web/a.ts:${text.slice(0, text.indexOf("@")).split("\n").length}: @public`,
       ]);
-    for (const name of ["a.mts", "a.cjs", "a.tsx", "svelteDoctorCanary.ts"])
+    for (const name of [
+      "a.mts",
+      "a.cjs",
+      "a.tsx",
+      "N.TS",
+      "A.Svelte",
+      "svelteDoctorCanary.ts",
+    ])
       expect(check(`web/${name}`)).toHaveLength(1);
     for (const key of ["patchedDependencies", "overrides", "resolutions"])
       expect(
         check("package.json", `{"${key}":{"svelte-doctor@0.4.4":"x"}}`),
       ).toHaveLength(1);
+  });
+
+  test("a module in an HTML page fails, and a script with a file passes", () => {
+    const page = "web/a.html";
+    expect(check(page, '<p>\n<script type="module">a()</script>')).toEqual([
+      expect.stringContaining("web/a.html:2: a module in the page"),
+    ]);
+    expect(
+      check(page, '<script type="module" src="./a.ts"></script><script>1'),
+    ).toEqual([]);
   });
 
   test("the dependency, and other text, pass", () => {
