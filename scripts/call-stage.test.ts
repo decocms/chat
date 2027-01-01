@@ -46,7 +46,7 @@ const view = (more: Partial<CallView> = {}): CallView => ({
   own: null,
   error: "",
   limit: false,
-  notice: "",
+  notice: null,
   silenced: [],
   others: 1,
   ...more,

@@ -10,10 +10,15 @@ const errorText = (error: CallView["error"], t: Translate) => {
   if (error === "failed") return t("Não deu para entrar na call.");
   return error === "dropped" ? t("Você saiu da call.") : "";
 };
-const noticeText = (notice: CallView["notice"], t: Translate) => {
-  if (notice === "alone") return t("Ninguém mais na call para ver sua tela.");
-  return notice === "idle" ? t("Compartilhamento parado por inatividade.") : "";
+const noticeText = ({ why }: NonNullable<CallView["notice"]>, t: Translate) => {
+  if (why === "alone") return t("Ninguém mais na call para ver sua tela.");
+  return why === "idle"
+    ? t("Compartilhamento parado por inatividade.")
+    : t("Não deu para compartilhar a tela.");
 };
+// The notices of a call that were said. Each is said once: the view changes each time that someone speaks, and the
+// stage is drawn again when it opens and closes.
+const told = new WeakSet<object>();
 const problemToast = (text: string, again?: { label: string; run(): void }) =>
   snackbar.notice(text, TOAST_MS, again, { tone: "failed" });
 
@@ -46,9 +51,12 @@ export function createCallToasts(
   });
   $effect(() => {
     const { notice } = view();
-    if (notice)
+    if (!notice || told.has(notice)) return;
+    told.add(notice);
+    untrack(() =>
       snackbar.notice(noticeText(notice, props().t), TOAST_MS, undefined, {
-        tone: "info",
-      });
+        tone: notice.why === "failed" ? "failed" : "info",
+      }),
+    );
   });
 }
