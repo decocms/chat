@@ -1,3 +1,4 @@
+import { cn } from "./cn";
 import { tv } from "tailwind-variants";
 
 export type StageState = "done" | "current" | "upcoming";
@@ -33,3 +34,9 @@ export const stageNumberVariants = tv(
 export function stageStateAt(index: number, current: number): StageState {
   return index < current ? "done" : index === current ? "current" : "upcoming";
 }
+
+export const stageClass = (state: StageState, className?: string) =>
+  cn(stageVariants({ state }), className);
+
+export const stageNumberClass = (state: StageState) =>
+  stageNumberVariants({ state });
