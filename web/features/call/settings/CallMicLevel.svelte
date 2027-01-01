@@ -5,12 +5,11 @@
 
   /** My microphone's level now: it moves when I speak (muted: it stays empty). */
   let { call, t }: { call: CallSession; t: Translate } = $props();
-  const level = $derived(call.micLevel);
 </script>
 
 <Progress
   data-call-mic-level
-  value={$level}
+  value={call.micLevel.current}
   aria-label={t("Nível do microfone")}
   class="mx-2 mb-1 w-auto"
 />
