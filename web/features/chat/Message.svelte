@@ -56,6 +56,7 @@
   import BotTag from "../hooks/BotTag.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Button from "../../lib/studio/Button.svelte";
+  import IssueActions from "./actions/IssueActions.svelte";
   import MessageActions from "./MessageActions.svelte";
   import MessageEditor from "./MessageEditor.svelte";
   import MessageFold from "./MessageFold.svelte";
@@ -157,15 +158,15 @@
     event.stopPropagation();
     if (pickable) onpick?.(m.id, event.shiftKey);
   }
-  let actionController = $state<
-    { copy: (link?: boolean) => Promise<void> } | undefined
-  >();
   // The hover toolbar (8 reactions, reply, copy, link, each with a tooltip) was most of the time to show a room:
   // about 200 of 300 ms for 60 messages. It mounts on the first pointer or focus in the message.
   let toolbar = $state(false),
     article = $state<HTMLElement>(),
     // The phone's actions sheet (Gimenes #4402): a long press on the message opens it.
     sheet = $state(false);
+  function setSheet(open: boolean) {
+    sheet = open;
+  }
   // "Criar thread" (Gimenes #4310): one click makes the thread and opens it. No title step: the title is the start
   // of the message (rename it later). A thread from a message in main offers "Desfazer" for a few seconds.
   let threadBusy = false,
@@ -966,13 +967,7 @@
               <p class="m-0 whitespace-pre-wrap break-words">
                 {issueParts(issue).body}
               </p>
-              <MessageActions
-                message={issue}
-                showLink={false}
-                roomId={room.id}
-                {actions}
-                {vb}
-              />
+              <IssueActions message={issue} roomId={room.id} {actions} {vb} />
             </div>{/each}
         </details>
       {:else}<details class="space-y-2">
@@ -1064,9 +1059,8 @@
     </div>
   </div>
   {#if editing || selecting || outgoing || still}<!-- No toolbar while the text is a box, while messages are picked, or before the room has the message. -->{:else if toolbar}<MessageActions
-      bind:this={actionController}
-      bind:sheet
-      floating
+      {sheet}
+      {setSheet}
       canReact={!origin &&
         kind !== "issue" &&
         kind !== "notice" &&
