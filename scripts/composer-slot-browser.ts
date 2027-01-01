@@ -209,6 +209,40 @@ async function run(width: number, scheme: "light" | "dark") {
     await (phone ? target.tap() : target.click());
   };
   const top = async (of: Locator) => (await of.boundingBox())!.y;
+  /** Each title that the row shows from now on, in order, with the one that is there now: the page writes them down. A
+   *  notice of 2 s ("Conectado") can come and go between two looks of the test, when the machine is busy. */
+  const recordTitles = async () => {
+    await page.evaluate(() => {
+      const seen: { title: string; covers: boolean }[] = [];
+      const look = () => {
+        const slot = document.querySelector(
+            "[data-room-composer] [data-composer] [data-composer-slot]",
+          ),
+          title = [
+            ...(slot?.querySelectorAll("[data-slot-title] span") ?? []),
+          ].find((span) => span.checkVisibility())?.textContent;
+        if (slot && title && title !== seen.at(-1)?.title)
+          seen.push({ title, covers: slot.hasAttribute("data-slot-covers") });
+      };
+      look();
+      const watch = new MutationObserver(look);
+      watch.observe(document.body, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+      Object.assign(window, { slotTitles: seen });
+    });
+    return () =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              slotTitles: { title: string; covers: boolean }[];
+            }
+          ).slotTitles,
+      );
+  };
   /** One row at most, of one height, inside the screen, with its parts in it. */
   const check = async () => {
     const found = await page.evaluate(() => {
@@ -665,13 +699,15 @@ async function run(width: number, scheme: "light" | "dark") {
   // A short result covers the end of the conversation: no message moves, and neither does the field.
   step = "copied";
   {
-    const before = [await top(last), await top(field)];
+    const before = [await top(last), await top(field)],
+      recorded = await recordTitles();
     if (phone) {
       await page.locator("[data-room-bar] [data-phone-more]").tap();
       await page.locator('[data-phone-more-item="link"]').tap();
     } else await page.locator("[data-main-copy-link]:visible").first().click();
-    await expect(title).toHaveText("Copiado");
-    await expect(slot).toHaveAttribute("data-slot-covers", "");
+    await expect
+      .poll(recorded, { timeout: 20_000 })
+      .toEqual([{ title: "Copiado", covers: true }]);
     await page.waitForTimeout(300);
     assert.deepEqual([await top(last), await top(field)], before, "it moved");
     await shot("02-copied");
@@ -703,15 +739,24 @@ async function run(width: number, scheme: "light" | "dark") {
   step = "typing under a row";
   await field.click();
   await field.fill("Reviso agora");
+  const recorded = await recordTitles();
   await drop(true);
   await expect(title).toHaveText("Sem conexão");
   await expect(field).toHaveValue("Reviso agora");
   await expect(field).toBeFocused();
   await shot("05-offline");
   await drop(false);
-  await expect(title).toHaveText("Conectado");
+  const titles = async () => (await recorded()).map((one) => one.title);
+  await expect.poll(titles, { timeout: 20_000 }).toContain("Conectado");
+  // On a slow machine the picture can show what comes after it.
   await shot("06-back");
   await expect(title).toHaveText(FOR_YOU);
+  assert.deepEqual(await titles(), [
+    FOR_YOU,
+    "Sem conexão",
+    "Conectado",
+    FOR_YOU,
+  ]);
   await expect(field).toHaveValue("Reviso agora");
   await expect(field).toBeFocused();
   await field.fill("");
