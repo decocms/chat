@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import Button from "../../../lib/studio/Button.svelte";
   import { cn } from "../../../lib/studio/cn";
   import Icon from "../../../lib/studio/Icon.svelte";
@@ -27,12 +28,18 @@
     count: number | string | undefined;
     onpick: (pane: DocumentPane) => void;
   } = $props();
+  /** `look.labelled`, as the last effect saw it. The tooltip reads this one: a tab that has the focus gets a blur also
+   *  while it leaves the page, and a prop must not be read then (Svelte's `derived_inert`). */
+  let named = $state.raw(untrack(() => look.labelled));
+  $effect.pre(() => {
+    named = look.labelled;
+  });
   const size = () => {
     if (look.labelled) return look.bare ? "default" : "sm";
     return look.bare ? "icon" : "icon-sm";
   };
   // A tab in the top bar; a pressed button on the phone, where the panes are a toolbar.
-  const state = () =>
+  const aria = () =>
     look.compact
       ? { "aria-pressed": selected, tabindex: 0 }
       : {
@@ -48,11 +55,11 @@
   };
 </script>
 
-<Tooltip disabled={look.labelled}>
+<Tooltip disabled={named}>
   <TooltipTrigger>
     {#snippet child({ props })}<Button
         {...props}
-        {...state()}
+        {...aria()}
         size={size()}
         variant="ghost"
         {disabled}
