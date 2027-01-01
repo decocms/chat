@@ -12,22 +12,14 @@
     type RoomTarget,
   } from "./model";
   import type { HomeLanguage } from "./copy";
+  import { opensElsewhere } from "./link";
   import type { RoomRow } from "../../../shared/state/select";
   import {
     roomMenuTrigger,
     type MenuPoint,
   } from "../app-navigation/roomMenuTrigger";
   /** A room in the home grid: the same RoomAvatar as the rail, with its name under it. */
-  let {
-    room,
-    lang,
-    now,
-    news = null,
-    waiting = 0,
-    size = "md",
-    onnavigate,
-    onmenu,
-  }: {
+  const props: {
     room: RoomSummary;
     lang: HomeLanguage;
     now: number;
@@ -40,50 +32,54 @@
     /** Opens the room's menu (a right-click, a long press, Shift+F10). */
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
   } = $props();
-  const title = $derived(room.title ?? "deco.chat");
-  const busy = $derived((room.busy_until ?? 0) > now);
+  const title = $derived(props.room.title ?? "deco.chat");
+  const busy = $derived((props.room.busy_until ?? 0) > props.now);
+  const news = () => props.news ?? null;
+  const waiting = () => props.waiting ?? 0;
   // The same words, in the same order, as the rail's tooltip.
-  const description = $derived(
-    [title, ...roomStatus(room, news, waiting, now, lang)].join(" · "),
-  );
+  const description = () =>
+    [
+      title,
+      ...roomStatus(props.room, news(), waiting(), props.now, props.lang),
+    ].join(" · ");
+  const target = (): RoomTarget => ({ roomId: props.room.id });
+  const href = () => targetHref(target());
+  const openMenu = (trigger: HTMLElement, point?: MenuPoint) =>
+    props.onmenu?.(props.room.id, trigger, point);
+  const open = (event: MouseEvent & { currentTarget: HTMLElement }) => {
+    if (
+      !event.currentTarget.isConnected ||
+      opensElsewhere(event) ||
+      event.button !== 0
+    )
+      return;
+    event.preventDefault();
+    props.onnavigate(target());
+  };
 </script>
 
 <article
-  data-room-id={room.id}
+  data-room-id={props.room.id}
   class="min-w-0"
-  use:roomMenuTrigger={onmenu
-    ? (trigger, point) => onmenu(room.id, trigger, point)
-    : undefined}
+  use:roomMenuTrigger={props.onmenu ? openMenu : undefined}
 >
   <Tooltip
     ><TooltipTrigger
-      >{#snippet child({ props })}<a
-          {...props}
-          href={targetHref({ roomId: room.id })}
-          aria-label={description}
+      >{#snippet child({ props: trigger })}<a
+          {...trigger}
+          href={href()}
+          aria-label={description()}
           class="flex min-w-0 flex-col items-center gap-1.5 rounded-control p-1 text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          onclick={(event) => {
-            if (
-              !event.currentTarget.isConnected ||
-              event.ctrlKey ||
-              event.metaKey ||
-              event.shiftKey ||
-              event.altKey ||
-              event.button !== 0
-            )
-              return;
-            event.preventDefault();
-            onnavigate({ roomId: room.id });
-          }}
+          onclick={open}
           ><RoomAvatar
             {title}
-            icon={roomIcon(room)}
-            {lang}
-            {size}
+            icon={roomIcon(props.room)}
+            lang={props.lang}
+            size={props.size ?? "md"}
             surface="background"
-            unread={news}
+            unread={news()}
             {busy}
-            {waiting}
+            waiting={waiting()}
           /><span class="w-full truncate text-center text-xs leading-4"
             >{title}</span
           ></a
