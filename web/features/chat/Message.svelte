@@ -60,6 +60,7 @@
   import MessageEditor from "./MessageEditor.svelte";
   import MessageFold from "./MessageFold.svelte";
   import { editingMessage } from "./editing";
+  import { pinnedToolbar } from "./toolbarPin";
   import MessageFooter from "./MessageFooter.svelte";
   import MessageReactions from "./MessageReactions.svelte";
   import Attachments from "./Attachments.svelte";
@@ -251,9 +252,52 @@
     );
     (backwards ? buttons?.[buttons.length - 1] : buttons?.[0])?.focus();
   }
+  // A click on the message pins its toolbar (toolbarPin.ts), so the mouse can leave the message on its way to it.
+  const pinned = $derived(
+    $pinnedToolbar?.room === room.id && $pinnedToolbar.id === m.id,
+  );
+  function pin(event: MouseEvent) {
+    // A touch has the long-press sheet, not the bar; Enter/Space on a button (detail 0) has focus-visible.
+    if (event.detail === 0 || (event as PointerEvent).pointerType === "touch")
+      return;
+    if (origin || outgoing || still || selecting || editing) return;
+    showToolbar();
+    pinnedToolbar.set({ room: room.id, id: m.id });
+  }
+  function unpin() {
+    if ($pinnedToolbar?.room === room.id && $pinnedToolbar.id === m.id)
+      pinnedToolbar.set(null);
+  }
+  $effect(() => {
+    if (!pinned) return;
+    // The bar's emoji picker and ⋯ menu render in a portal, outside the article: while one is open (its trigger in the
+    // bar says data-state=open), a press is taken as in it, as the desktop counts them part of the bar.
+    const press = (event: PointerEvent) => {
+      if (article?.contains(event.target as Node)) return;
+      if (article?.querySelector('[data-message-toolbar] [data-state="open"]'))
+        return;
+      unpin();
+    };
+    // Capture: a bar button's tooltip takes Esc for itself. The click that pinned left focus in the message, and a key
+    // makes it focus-visible (which shows the bar too), so Esc lets go of that as well.
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      unpin();
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && article?.contains(focused))
+        focused.blur();
+    };
+    document.addEventListener("pointerdown", press, true);
+    document.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("pointerdown", press, true);
+      document.removeEventListener("keydown", key, true);
+    };
+  });
   let active = true;
   onDestroy(() => {
     active = false;
+    unpin();
   });
   // A wait on you (the orange row) goes once you answered it, like a mention (answeredByReader): at once, before the
   // server's copy of your waits drops it (src/book.ts reactedHere, answeredHere).
@@ -506,6 +550,7 @@
       onclick={() => ondiscard?.(outgoing!.clientId)}>{vb.t("Apagar")}</Button
     >
   </p>{/snippet}
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events: a click pins the hover toolbar for the mouse; the keyboard reaches it through the "Ações desta mensagem" stop -->
 <article
   id={origin || outgoing ? undefined : `m${m.id}`}
   data-chat-message={outgoing ? undefined : m.id}
@@ -535,6 +580,7 @@
   onpointerenter={selecting || still ? undefined : showToolbar}
   onfocusin={selecting || still ? undefined : showToolbar}
   onclickcapture={pickClick}
+  onclick={pin}
   class={[
     // Spacing is the layout's, not the rows': a new group (avatar and name) always starts 24px (mt-5 + pt-1) below the
     // previous message's last line, its text or choices, or the row of reaction chips under it. 24px, one line of
@@ -563,7 +609,7 @@
     attention ? "animate-pulse motion-reduce:animate-none" : "",
     flash || sheet || picked ? "bg-accent" : "",
     // While its text is a box, the message looks selected exactly like on hover, even with the mouse elsewhere.
-    editing ? "bg-accent/55" : "",
+    editing || pinned ? "bg-accent/55" : "",
     !selecting &&
       "[&:has([data-message-fold-toggle])_[data-message-head]]:cursor-pointer [&:has([data-message-fold-toggle])_[data-message-fold]]:cursor-pointer",
     // Unsent: the quote line and the row fade while it goes; the room's copy (the same row) fades them back in. Not
@@ -1067,6 +1113,8 @@
       bind:this={actionController}
       bind:sheet
       floating
+      {pinned}
+      suppressed={!!$pinnedToolbar && !pinned}
       canReact={!origin &&
         kind !== "issue" &&
         kind !== "notice" &&
