@@ -117,7 +117,7 @@
     id="input"
     label={t("Mensagem…")}
     placeholder={props.placeholder ?? t("Mensagem…")}
-    disabled={!gate.allowed || props.hidden}
+    disabled={!gate.allowed || !!props.hidden}
     enabled={canSend}
     ready={hasContent(form.draft)}
     sendDisabled={!hasContent(form.draft) || uploads(form.draft)}
