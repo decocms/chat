@@ -28,7 +28,10 @@
     action?: Snippet<[boolean?]>;
     class?: string;
   } = $props();
-  let field = $state<HTMLInputElement | null>(null);
+  let field = $state.raw<HTMLInputElement | null>(null);
+  const search = (next: SearchFilter) => {
+    value = next;
+  };
   function slash(event: KeyboardEvent) {
     if (
       event.defaultPrevented ||
@@ -61,7 +64,7 @@
   <div data-list-top-bar class="flex min-w-0 flex-1 items-center gap-1.5">
     <RoomSearchField
       {value}
-      onchange={(next) => (value = next)}
+      onchange={search}
       {members}
       {me}
       {vb}

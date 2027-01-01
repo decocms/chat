@@ -27,7 +27,7 @@ type Entry = {
 /** One state per room: the People pane's switch and the invite modal's switch show the same value. */
 const entries = new Map<string, Entry>();
 
-export type RoomOrg = {
+type RoomOrg = {
   state: Readable<RoomOrgState>;
   /** "Aberta pra @domain" on or off; the switch flips at once and goes back if the server says no. */
   set(open: boolean, domain: string): Promise<void>;
