@@ -6,10 +6,9 @@ export function neighborRow(
   id: string,
   stays: (id: string) => boolean,
 ): string | undefined {
-  const at = order.indexOf(id);
+  const at = Math.max(order.indexOf(id), 0);
   return (
-    order.slice(at + 1).find(stays) ??
-    order.slice(0, Math.max(at, 0)).findLast(stays)
+    order.slice(at + 1).find(stays) ?? order.slice(0, at).reverse().find(stays)
   );
 }
 
@@ -26,19 +25,19 @@ export function createRowFocus(props: () => Props) {
   let shown: readonly string[] = [];
   const stays = (id: string) =>
     props().ids.includes(id) && !props().leaving(id);
+  const firstControl = () =>
+    props().panel?.querySelector<HTMLElement>(
+      ":is(button, input, textarea):not(:disabled)",
+    ) ?? props().panel;
   /** Where the focus goes without the row `id`: its neighbor's first button, else the panel's first control. */
   function after(id: string, order: readonly string[]): HTMLElement | null {
-    const { panel } = props(),
-      next = neighborRow(order, id, stays);
+    const next = neighborRow(order, id, stays);
     return (
       (next &&
-        panel?.querySelector<HTMLElement>(
+        props().panel?.querySelector<HTMLElement>(
           `[data-rem-open="${CSS.escape(next)}"]`,
         )) ||
-      panel?.querySelector<HTMLElement>(
-        ":is(button, input, textarea):not(:disabled)",
-      ) ||
-      panel
+      firstControl()
     );
   }
   return {
@@ -50,15 +49,14 @@ export function createRowFocus(props: () => Props) {
         order = shown,
         active = document.activeElement;
       shown = ids;
-      const row =
-        active && panel?.contains(active)
-          ? active.closest<HTMLElement>("[data-rem-row]")?.dataset.remRow
-          : undefined;
-      if (!row || ids.includes(row)) return;
+      if (!active || !panel?.contains(active)) return;
+      const row = active.closest<HTMLElement>("[data-rem-row]")?.dataset.remRow;
       await tick();
-      // Only a lost focus moves: the person may have put it somewhere else.
-      if (!document.activeElement || document.activeElement === document.body)
-        after(row, order)?.focus();
+      // Only a lost focus moves: its control is gone, and the person did not go somewhere else.
+      if (active.isConnected || document.activeElement !== document.body)
+        return;
+      // Not in a row: "Novo lembrete" goes from the header to the empty list with the last reminder.
+      (row ? after(row, order) : firstControl())?.focus();
     },
   };
 }
