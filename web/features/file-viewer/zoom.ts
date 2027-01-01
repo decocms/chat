@@ -2,7 +2,7 @@
  *  bigger than its own size), and the person zooms from there up to 8×, at the point under the cursor. Offsets are
  *  from the center of the box, in screen pixels. Pure, so the browser and the tests share it. */
 export type ZoomView = { scale: number; x: number; y: number; fit: number };
-export const MAX_ZOOM = 8;
+const MAX_ZOOM = 8;
 const near = (a: number, b: number) => Math.abs(a - b) < 0.001;
 
 export function fitScale(
