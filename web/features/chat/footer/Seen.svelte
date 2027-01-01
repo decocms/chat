@@ -3,7 +3,7 @@
   import Button from "../../../lib/studio/Button.svelte";
   import type { footerFaces, MessageFooter } from "../model";
   import { seenLabel } from "./footer";
-  import { createSeenList } from "./seen.svelte";
+  import { createSeenList } from "./listOpen.svelte";
   import SeenFaces from "./SeenFaces.svelte";
   import SeenList from "./SeenList.svelte";
   /** Who saw a message: the faces, and the list that they open. ✓✓ is a person who saw it (as the phone apps draw it):

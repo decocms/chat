@@ -2,7 +2,7 @@
   import type { ChatBridge } from "../../../app/chatTypes";
   import type { MessageFooter } from "../model";
   import { readerKey, readState, seenGroups } from "./footer";
-  import type { SeenListState } from "./seen.svelte";
+  import type { SeenListState } from "./listOpen.svelte";
   import SeenAgents from "./SeenAgents.svelte";
   import SeenGroup from "./SeenGroup.svelte";
   import SeenRow from "./SeenRow.svelte";
