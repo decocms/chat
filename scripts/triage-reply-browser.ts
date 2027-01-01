@@ -2,7 +2,7 @@
 // `?probe=triage`): the reply field is the room's composer, so `@` opens the room's @ list and a pick inserts its
 // mention, and a sent reply shows at once at the end of the thread's preview, dimmed with "enviando…", until the
 // thread's copy takes its place and the item gets "respondida" (Pamela, deco.chat thread 2ab5c1c0, m7815 and m7825).
-// A refused reply stays there as "Não enviada", with "Tentar de novo". It saves the screens at 1440 and 390 px, dark
+// A refused reply stays there as "Não enviada", with "Tentar de novo" and "Apagar". It saves the screens at 1440 and 390 px, dark
 // first. Run `bun run build:gallery` first.
 //   bun scripts/triage-reply-browser.ts
 import assert from "node:assert/strict";
@@ -119,38 +119,93 @@ try {
       await context.close();
     }
 
-  // A refused reply stays in the thread as "Não enviada", with "Tentar de novo", as in the room; no stamp.
-  {
-    const context = await browser.newContext({
-      viewport: { width: 1440, height: 900 },
-      colorScheme: "dark",
-    });
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(
-      `${gallery.base}${galleryPath}?probe=triage&theme=dark&reply=fail`,
-    );
-    await page.locator("[data-brief-triage]").first().click();
-    const focus = page.locator("[data-triage-focus]");
-    await focus.locator('[data-triage-key="R"]').first().click();
-    const field = focus.locator(
-      "[data-triage-composer] [data-composer] textarea",
-    );
-    await field.pressSequentially("Pode seguir.");
-    await field.press("Enter");
-    const failed = focus.locator(
-      '[data-triage-thread] [data-outgoing="failed"]',
-    );
-    await expect(failed).toContainText("Pode seguir.");
-    await expect(
-      focus.locator("[data-triage-thread] [data-outgoing-retry]"),
-    ).toBeInViewport();
-    await expect(focus.locator("[data-triage-stamp]")).toHaveCount(0);
-    await shot(page, "triage-reply-failed-dark-1440.png");
-    assert.deepEqual(errors, [], "page errors (fail)");
-    await context.close();
-  }
+  // A refused reply stays in the thread as "Não enviada", with "Tentar de novo" and "Apagar", as in the room; no stamp.
+  // No row moves from "enviando…" to "Não enviada", to the retry, to the thread's copy.
+  for (const theme of ["dark", "light"] as const)
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      const phone = width < 768;
+      const tag = `${theme}-${width}`;
+      console.info(`[triage-reply] refused ${tag}`);
+      const context = await browser.newContext({
+        viewport: { width, height },
+        locale: "pt-BR",
+        colorScheme: theme,
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      const focus = page.locator("[data-triage-focus]");
+      const thread = focus.locator("[data-triage-thread]").first();
+      const status = (name: string) =>
+        thread.locator(`[data-outgoing-status="${name}"]`);
+      const sends = () =>
+        page.evaluate(
+          () =>
+            (window as unknown as { __triageSends: string[] }).__triageSends,
+        );
+      const answer = () =>
+        page.evaluate(() =>
+          (window as unknown as { __triageReply: () => void }).__triageReply(),
+        );
+      /** The place of each row in the thread, and the thread's height. */
+      const places = () =>
+        thread.evaluate((box) => {
+          const top = box.getBoundingClientRect().top;
+          return [
+            box.scrollHeight,
+            ...[...box.querySelectorAll("article")].map((row) =>
+              Math.round(row.getBoundingClientRect().top - top),
+            ),
+          ];
+        });
+      const reply = async (mode: string) => {
+        await page.goto(
+          `${gallery.base}${galleryPath}?probe=triage&theme=${theme}&reply=${mode}`,
+        );
+        await page.locator("[data-brief-triage]").first().click();
+        await focus.locator('[data-triage-key="R"]').first().click();
+        const field = focus.locator(
+          "[data-triage-composer] [data-composer] textarea",
+        );
+        await field.pressSequentially("Pode seguir.");
+        if (phone)
+          await focus
+            .locator("[data-triage-composer] [data-composer-send]")
+            .click();
+        else await field.press("Enter");
+      };
+
+      await reply("retry");
+      await expect(status("failed")).toContainText("Não enviada");
+      await expect(thread.locator("[data-outgoing-retry]")).toBeInViewport();
+      await expect(thread.locator("[data-outgoing-discard]")).toBeInViewport();
+      await expect(focus.locator("[data-triage-stamp]")).toHaveCount(0);
+      await shot(page, `triage-reply-failed-${tag}.png`);
+      const refused = await places();
+      // "Tentar de novo" sends the same message once more.
+      await thread.locator("[data-outgoing-retry]").click();
+      await expect(status("sending")).toBeVisible();
+      assert.deepEqual(await places(), refused, `the retry moved a row ${tag}`);
+      const ids = await sends();
+      assert.equal(ids.length, 2, "one request for the retry");
+      assert.equal(ids[0], ids[1], "the retry has the same client_id");
+      await answer();
+      await expect(thread.locator("[data-outgoing]")).toHaveCount(0);
+      assert.deepEqual(await places(), refused, `the copy moved a row ${tag}`);
+
+      // "Apagar" removes the row and sends nothing.
+      await reply("fail");
+      await expect(status("failed")).toBeVisible();
+      await thread.locator("[data-outgoing-discard]").click();
+      await expect(thread.locator("[data-outgoing]")).toHaveCount(0);
+      assert.equal((await sends()).length, 1, "a discard sends nothing");
+      assert.deepEqual(errors, [], `page errors (refused ${tag})`);
+      await context.close();
+    }
   console.info("[triage-reply] ok");
 } finally {
   await browser.close();

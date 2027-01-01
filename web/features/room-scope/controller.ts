@@ -347,6 +347,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     // Your read point in the room as this open found it (the state module's `readPoint`, before this open moves it).
     readPoint: (roomId, thread) =>
       services.stateModule.openedReadPoint(roomId, thread),
+    accountKnown: () => services.stateModule.accountKnown(),
     send,
     render: (value) => project(value),
     selectThread: (thread) => {
@@ -2344,7 +2345,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       ({ me, facts }) => {
         if (!current()) return;
         syncAgent();
-        if (me !== drawnMe || facts !== drawnFacts) project("stay");
+        const line = viewport.accountAnswered();
+        if (line || me !== drawnMe || facts !== drawnFacts) project("stay");
       },
     ),
   );

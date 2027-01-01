@@ -1291,8 +1291,12 @@ export const ConnectResult = z.object({
   id: z.optional(z.string()),
 });
 export type ConnectResult = z.infer<typeof ConnectResult>;
-/** POST /api/smart-inbox: the id of your smart Inbox's room (src/smartInbox.ts). */
-export const SmartInboxResult = z.object({ id: z.string() });
+/** POST /api/smart-inbox: the id of your smart Inbox's room (src/smartInbox.ts), and whose it is: another tab can
+ *  sign in as somebody else, and a page must not take that person's Inbox for its own. */
+export const SmartInboxResult = z.object({
+  id: z.string(),
+  owner: z.optional(z.string()),
+});
 export type SmartInboxResult = z.infer<typeof SmartInboxResult>;
 /** POST /api/smart-inbox/snooze: "Adiar" in the summary's triage (shared/inboxBrief.ts) hides one of its rows (a
  *  thread of a room) until `until` (ms; the server keeps at most 7 days). Only in your own smart Inbox. */
