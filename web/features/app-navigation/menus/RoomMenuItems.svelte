@@ -93,7 +93,7 @@
     side={phone.current ? "bottom" : "right"}
     align={phone.current ? "end" : "start"}
     onmove={moveStarts}
-    data-room-menu-reorder=""
+    data-room-menu-reorder
   />{/if}
 <DropdownMenuSeparator />
 {#if !props.room.dm && !phone.current}<!-- The star of the main thread's top bar, from any thread (FavoriteStar). --><DropdownMenuItem
