@@ -3,16 +3,20 @@
   import type { Translate } from "../../../lib/translate";
   import { dayLabel } from "../../chat/model";
   import Message from "../../chat/Message.svelte";
+  import { hasReplyLine } from "../triageReply";
   import { stillActions, type threadOf } from "./thread";
   /** The thread's newest messages, drawn as the room draws them (chat/Message.svelte, `still`: no actions). */
   let {
     thread,
+    sent,
     t,
     onopen,
     onretry,
     ondiscard,
   }: {
     thread: NonNullable<ReturnType<typeof threadOf>>;
+    /** The client_ids of the replies sent here (reply.svelte.ts): each keeps the line under it. */
+    sent: readonly string[];
     t: Translate;
     onopen: () => void;
     onretry: (id: string) => void;
@@ -51,6 +55,7 @@
       {actions}
       {onretry}
       {ondiscard}
+      line={hasReplyLine(line.message, sent)}
       quiet={line.quiet}
       still
     />{/each}
