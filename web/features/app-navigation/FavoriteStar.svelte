@@ -2,7 +2,7 @@
   import type { ComponentProps } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { createApplicationCopy } from "../application/copy";
   import type { HomeLanguage } from "../home/copy";
   import { isFavorite } from "../home/model";
@@ -34,14 +34,23 @@
     /** After the click (Cmd+K gives the focus back to its field). */
     ontoggle?: () => void;
   } = $props();
-  const personal = $derived(controller.personal.state);
-  const t = $derived(createApplicationCopy(lang));
-  const room = $derived($personal.me?.books.find((room) => room.id === roomId));
+  const {
+    personal: { state: personal },
+  } = $derived(controller);
+  const room = $derived(
+    personal.current.me?.books.find((room) => room.id === roomId),
+  );
   const on = $derived(!!room && isFavorite(room));
+  const label = () =>
+    createApplicationCopy(lang)(on ? "Tirar dos favoritos" : "Favoritar sala");
+  const toggle = () => {
+    controller.favorite(roomId, !on);
+    ontoggle?.();
+  };
 </script>
 
 {#if room && !room.dm}<IconButton
-    label={t(on ? "Tirar dos favoritos" : "Favoritar sala")}
+    label={label()}
     {tooltipSide}
     {size}
     data-favorite-star={roomId}
@@ -53,10 +62,7 @@
         : "text-muted-foreground hover:text-sidebar-foreground",
       className,
     )}
-    onclick={() => {
-      controller.favorite(roomId, !on);
-      ontoggle?.();
-    }}
+    onclick={toggle}
     ><Icon
       icon="star-01"
       size={iconSize}

@@ -50,6 +50,12 @@ import { overRpc } from "../app-navigation/newThread";
 import { createRoomApi, type FetchLike } from "../../app/transport";
 import { createVoiceApi } from "./voiceApi";
 import { noSendRecorder, type SendRecorder } from "./sendMetrics";
+import { asError, createLogger } from "../../lib/logger";
+import { failureDetails } from "../snackbar/errors";
+
+const log = createLogger("composer");
+/** The reasons that the composer itself gives. Any other is the server's text: a log says only its code. */
+const OWN_REASONS = ["offline", "voice-lost", "unconfirmed", "failed"];
 export type ComposerPhase = "idle" | "pending" | "error" | "unconfirmed";
 export type PollDraft = {
   question: string;
@@ -70,14 +76,14 @@ export type ComposerState = {
   pollError: string;
   pollCandidate?: string;
 };
-export const blankPoll = (): PollDraft => ({
+const blankPoll = (): PollDraft => ({
   question: "",
   options: ["", ""],
   multi: false,
   revision: 0,
 });
 /** The poll as it is sent: trimmed, the empty options dropped; null when it can't be one (the dialog's "poll-invalid"). */
-export function cleanPoll(raw: PollDraft) {
+function cleanPoll(raw: PollDraft) {
   const form = {
     question: raw.question.trim(),
     options: raw.options.map((value) => value.trim()).filter(Boolean),
@@ -91,7 +97,6 @@ export function cleanPoll(raw: PollDraft) {
     ? null
     : form;
 }
-export type CleanPoll = NonNullable<ReturnType<typeof cleanPoll>>;
 const blank = (): ComposerState => ({
   text: "",
   quotes: [],
@@ -107,7 +112,7 @@ export type OrphanDraft = Readonly<{
   scope: ComposerScope;
   state: ComposerState;
 }>;
-export const MAX_COMPOSER_DRAFTS = 64;
+const MAX_COMPOSER_DRAFTS = 64;
 type PollOperation = {
   form: PollDraft;
   baseline: Set<string>;
@@ -183,7 +188,7 @@ export interface ComposerEntry {
 /** A send's answer as the send metrics read it: a command that never reached the room (no socket, no answer from
  *  the Worker) is lost there, though the composer treats "offline" as surely not sent. The reason is the transport's
  *  when the HTTP path gave one (`transport`, ws-me-dataflow/dataflow.ts: "network", "http 502"). */
-export function sendAnswer(
+function sendAnswer(
   outcome: "ok" | "refused" | "lost",
   answer: CommandOutcome | undefined,
   error: unknown,
@@ -254,9 +259,9 @@ const appVoice = (): VoicePorts => ({
 const UPLOAD_REFUSED =
   /^(file-|account-changed|forbidden|not a member|this room is archived)/i;
 /** A voice message's upload can take this long (about 2 MB for the longest one). */
-export const VOICE_UPLOAD_MS = 60_000;
+const VOICE_UPLOAD_MS = 60_000;
 /** The message waits this long for its transcript, and a tenth of its own length more; then it goes without one. */
-export const VOICE_TEXT_MS = 20_000;
+const VOICE_TEXT_MS = 20_000;
 /** No persistence: the drafts live in memory only (tests, and a browser without storage). */
 const memoryOnly: DraftStore = {
   read: () => undefined,
@@ -571,12 +576,15 @@ export function createComposerDrafts(
     }
     /** A refused send stays in the thread as "Não enviada · Tentar de novo · Apagar", whatever the reason (the secret
      *  filter too) and even with the box empty: never back in the composer, which stays as it is (the warnings
-     *  standard, Pamela #4624). The reason goes to the console; the row's hint has its known sentence (refusals.ts). */
+     *  standard, Pamela #4624). The reason's code goes to the console; the row's hint has its known sentence (refusals.ts). */
     function fail(clientId: string, error: string) {
       const item = get(outbox).find((one) => one.clientId === clientId);
       if (!item) return;
       metrics.failed(clientId, error);
-      console.warn("send refused", error);
+      log.warn("message not sent", {
+        reason: OWN_REASONS.includes(error) ? error : "refused",
+        ...failureDetails(error),
+      });
       forget(clientId);
       patch(clientId, { status: "failed", error });
       if (backs.has(clientId)) void takeBackVoice(clientId);
@@ -679,7 +687,9 @@ export function createComposerDrafts(
             return text.trim();
           } catch (error) {
             if (again || controller.signal.aborted) {
-              console.warn("voice message without a transcript", error);
+              log.warn("voice message without a transcript", {
+                error: asError(error),
+              });
               return "";
             }
             await new Promise<void>((resolve) => clock.schedule(resolve, 2000));

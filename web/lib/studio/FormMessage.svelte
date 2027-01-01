@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import { useFormField } from "./form";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** The field's error message, or its children while the field is valid; renders nothing when there is neither. */
   let {

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { TINTS } from "../../../shared/schemas";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { createApplicationCopy } from "../application/copy";
   import type { RoomTint } from "../home/api";
   import type { HomeLanguage } from "../home/copy";
-  import { tintDot, tintName } from "./tints";
+  import { knownTint, tintDot, tintName } from "./tints";
   /** The color swatches of "Editar sala…": a click picks one (Gimenes #6163). A folder's color is the folder menu's
    *  "Cor da pasta ›", with the same colors. */
   let {
@@ -18,6 +18,8 @@
     disabled?: boolean;
     onpick: (tint: RoomTint) => void;
   } = $props();
+  const pick = (event: MouseEvent & { currentTarget: HTMLElement }) =>
+    onpick(knownTint(event.currentTarget.dataset.tint));
   const t = $derived(createApplicationCopy(lang));
 </script>
 
@@ -35,7 +37,7 @@
         "grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 outline-offset-2 disabled:cursor-not-allowed",
         on && "outline-2 outline-solid outline-foreground",
       )}
-      onclick={() => onpick(tint)}
+      onclick={pick}
       ><span class={cn("size-6 rounded-full", tintDot(tint))}></span></button
     >
   {/each}

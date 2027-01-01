@@ -1,9 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLButtonAttributes } from "svelte/elements";
-  import { composerModeVariants, type ComposerModeVariants } from "./composer";
+  import { composerModeClass, type ComposerModeVariants } from "./composer";
   import Icon from "./Icon.svelte";
-  import { cn } from "./utils";
 
   /** An active mode, e.g. Plan or Web search. Its icon turns into an × on hover. */
   let {
@@ -32,7 +31,7 @@
   data-slot="composer-mode"
   aria-label={dismissLabel}
   {...rest}
-  class={cn(composerModeVariants({ tone }), className)}
+  class={composerModeClass(tone, className)}
 >
   <span class="group-hover/mode:hidden [&_svg]:text-current!"
     >{@render icon()}</span

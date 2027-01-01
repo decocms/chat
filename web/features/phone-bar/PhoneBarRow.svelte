@@ -1,12 +1,29 @@
+<script lang="ts" module>
+  import {
+    PILL_ACTION,
+    PILL_FOOT,
+    PILL_RETURNS,
+    PILL_ROOM,
+    PILL_ROUND,
+    PILL_SIDE,
+  } from "./look";
+
+  /** The name, as a button and while the room loads. */
+  const PLACE =
+    "h-12 min-w-0 flex-1 shrink flex-col justify-center gap-0 rounded-3xl px-1 text-center font-normal";
+  const BACK = `${PILL_SIDE} flex-col gap-0.5 px-0 text-[0.6875rem] leading-3.5 font-semibold`;
+</script>
+
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { buttonVariants } from "../../lib/studio/button";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { BarLine } from "./model";
   /** The phone's bottom bar as it is drawn: Back, where you are, and the pencil. The room fills it (PhoneRoomBar), and so
-   *  does the room that still loads (RoomSkeleton), so it does not move when the room comes. */
+   *  does the room that still loads (RoomSkeleton), so it does not move when the room comes. A pill over the conversation
+   *  (look.ts): what is around it is the chat's, to see and to touch. */
   let {
     t,
     title,
@@ -18,6 +35,7 @@
     onwrite,
     loading,
     subtitle = false,
+    returns = false,
     root = $bindable(null),
   }: {
     t: (text: string, vars?: Record<string, string | number>) => string;
@@ -35,78 +53,80 @@
     loading?: Snippet<[width?: string]>;
     /** The second line is not known yet either. */
     subtitle?: boolean;
+    /** It comes back in the place of the composer that closed. */
+    returns?: boolean;
     root?: HTMLElement | null;
   } = $props();
-  const PLACE =
-    "h-14 min-w-0 flex-1 shrink justify-between gap-1 rounded-xl px-2 text-left font-normal";
 </script>
 
-{#snippet name()}<span class="flex min-w-0 flex-col items-start"
-    >{#if title || !loading}<span
-        data-phone-bar-title
-        class="max-w-full truncate text-base leading-5 font-semibold"
-        >{title}</span
-      >{:else}<span class="flex h-5 items-center">{@render loading()}</span
-      >{/if}{#if line.text}<span
-        data-phone-bar-line={line.kind}
-        class={[
-          "max-w-full truncate text-xs leading-4",
-          line.kind === "waiting"
-            ? "font-medium text-brand-purple-text"
-            : line.kind === "failed"
-              ? "font-medium text-destructive-text"
-              : "text-muted-foreground",
-        ]}>{line.text}</span
-      >{:else if subtitle && loading}<span class="flex h-4 items-center"
-        >{@render loading("w-24")}</span
-      >{/if}</span
-  ><Icon
-    icon="chevron-up"
-    size={18}
-    class="size-4.5 text-muted-foreground"
-  />{/snippet}
-
-<nav
-  bind:this={root}
-  data-phone-room-bar
-  aria-label={t("Barra da sala")}
-  class="pointer-events-auto flex items-stretch gap-1 border-t border-border bg-background px-1 pt-0.5 pb-[env(safe-area-inset-bottom)] font-sans text-foreground"
->
-  <Button
-    variant="ghost"
-    data-phone-bar-back
-    class="h-14 min-w-11 shrink-0 gap-1 rounded-xl px-2 text-sm font-medium text-muted-foreground"
-    onclick={onback}
-    ><Icon icon="arrow-left" size={20} class="size-5" />{t("Voltar")}</Button
-  >
-  {#if onplace}<Button
-      variant="ghost"
-      data-phone-bar-place={place}
-      aria-haspopup="dialog"
-      aria-label={[title, line.text, t("Abrir o mapa da sala")]
-        .filter(Boolean)
-        .join(". ")}
-      class={PLACE}
-      onclick={onplace}>{@render name()}</Button
-    >{:else}<span class={cn(buttonVariants({ variant: "ghost" }), PLACE)}
-      >{@render name()}</span
-    >{/if}
-  {#if pencil}<Button
-      variant="ghost"
-      data-phone-bar-write
-      aria-label={pencil.label}
-      class="h-14 w-14 shrink-0 rounded-xl px-0"
-      onclick={onwrite}
+{#snippet name()}{#if title || !loading}<span
+      class="flex h-5 max-w-full min-w-0 items-center gap-0.5"
       ><span
-        class="relative flex size-11 items-center justify-center rounded-full bg-primary text-primary-foreground"
-        ><Icon
-          icon="pencil-01"
-          size={20}
-          class="size-5"
-        />{#if pencil.draft}<span
-            data-phone-bar-draft
-            class="absolute -top-0.5 -right-0.5 size-3 rounded-full bg-brand ring-2 ring-background"
-          ></span>{/if}</span
-      ></Button
-    >{/if}
-</nav>
+        data-phone-bar-title
+        class="min-w-0 truncate text-base leading-5 font-semibold">{title}</span
+      ><Icon
+        icon="chevron-up"
+        size={16}
+        class="size-4 shrink-0 text-muted-foreground"
+      /></span
+    >{:else}<span class="flex h-5 items-center">{@render loading("w-24")}</span
+    >{/if}{#if line.text}<span
+      data-phone-bar-line={line.kind}
+      class={[
+        "max-w-full truncate text-xs leading-4",
+        line.kind === "waiting"
+          ? "font-medium text-brand-purple-text"
+          : line.kind === "failed"
+            ? "font-medium text-destructive-text"
+            : "text-muted-foreground",
+      ]}>{line.text}</span
+    >{:else if subtitle && loading}<span class="flex h-4 items-center"
+      >{@render loading("w-24")}</span
+    >{/if}{/snippet}
+
+<div class={["pt-2", PILL_FOOT]}>
+  <nav
+    bind:this={root}
+    data-phone-room-bar
+    aria-label={t("Barra da sala")}
+    class={[PILL_ROOM, returns && PILL_RETURNS]}
+  >
+    <Button variant="ghost" data-phone-bar-back class={BACK} onclick={onback}
+      ><Icon icon="arrow-left" size={22} class="size-5.5" />{t(
+        "Voltar",
+      )}</Button
+    >
+    {#if onplace}<Button
+        variant="ghost"
+        data-phone-bar-place={place}
+        aria-haspopup="dialog"
+        aria-label={[title, line.text, t("Abrir o mapa da sala")]
+          .filter(Boolean)
+          .join(". ")}
+        class={PLACE}
+        onclick={onplace}>{@render name()}</Button
+      >{:else}<span class={cn(buttonVariants({ variant: "ghost" }), PLACE)}
+        >{@render name()}</span
+      >{/if}
+    {#if pencil}<Button
+        variant="ghost"
+        data-phone-bar-write
+        aria-label={pencil.label}
+        class={PILL_ACTION}
+        onclick={onwrite}
+        ><span class={PILL_ROUND}
+          ><Icon
+            icon="pencil-01"
+            size={20}
+            class="size-5"
+          />{#if pencil.draft}<span
+              data-phone-bar-draft
+              class="absolute -top-0.5 -right-0.5 size-3 rounded-full bg-brand ring-2 ring-background"
+            ></span>{/if}</span
+        ></Button
+      >{:else}<!-- The name stays in the middle. --><span
+        aria-hidden="true"
+        class={PILL_SIDE}
+      ></span>{/if}
+  </nav>
+</div>

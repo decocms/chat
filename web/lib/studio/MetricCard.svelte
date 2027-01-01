@@ -11,7 +11,7 @@
 <script lang="ts">
   import type { ComponentProps, Snippet } from "svelte";
   import Card from "./Card.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** A number, its label and what it compares to; children add a chart or a breakdown below. */
   let {

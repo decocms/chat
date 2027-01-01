@@ -5,8 +5,7 @@
     HTMLAttributes,
     HTMLButtonAttributes,
   } from "svelte/elements";
-  import { buttonVariants, type ButtonVariants } from "./button";
-  import { cn } from "./utils";
+  import { buttonClass, type ButtonVariants } from "./button";
 
   /** Ported from @decocms/ui `Button`. With `href` it renders a link, which is what `asChild` was used for. */
   let {
@@ -30,7 +29,7 @@
       ref?: HTMLElement | null;
       children?: Snippet;
     } = $props();
-  const classes = $derived(cn(buttonVariants({ variant, size }), className));
+  const classes = $derived(buttonClass(variant, size, className));
 </script>
 
 {#if href !== undefined && href !== null}

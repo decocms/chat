@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { avatarVariants, type AvatarSize } from "./avatar";
-  import { cn } from "./utils";
+  import { avatarBox, type AvatarSize } from "./avatar";
+  import { cn } from "./cn";
 
   /** `Avatar.Skeleton` in React: Svelte components carry no static members. */
   let {
@@ -16,7 +16,7 @@
 
 <div
   class={cn(
-    avatarVariants({ shape, size }),
+    avatarBox(shape, size),
     "bg-muted animate-pulse motion-reduce:[animation-duration:0.01ms] motion-reduce:[animation-iteration-count:1]",
     className,
   )}

@@ -9,7 +9,7 @@
   import DialogDescription from "./DialogDescription.svelte";
   import DialogHeader from "./DialogHeader.svelte";
   import DialogTitle from "./DialogTitle.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Closing leaves focus where the caller puts it, as the React dialog (which has no trigger) does. `shouldFilter={false}` only when EVERY row is already the answer (a server-side search); a dialog mixing server and local rows keeps it on and gives each server row `keywords`. */
   let {
@@ -29,6 +29,7 @@
     filter?: CommandPrimitive.RootProps["filter"];
     shouldFilter?: CommandPrimitive.RootProps["shouldFilter"];
   } = $props();
+  const keepFocus = (event: Event) => event.preventDefault();
 </script>
 
 <Dialog bind:open {...rest}>
@@ -39,7 +40,7 @@
   <DialogContent
     class={cn("overflow-hidden p-0", className)}
     closeButtonClassName="hidden"
-    onCloseAutoFocus={(event) => event.preventDefault()}
+    onCloseAutoFocus={keepFocus}
   >
     <Command
       {filter}

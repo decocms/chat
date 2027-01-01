@@ -14,7 +14,15 @@ import {
 } from "../app-navigation/railFolders";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import type { StateModule } from "../state";
-import * as intents from "../state/intents";
+import {
+  rail as railIntent,
+  read as readIntent,
+  readRoom as readRoomIntent,
+  rename as renameIntent,
+  resolve as resolveIntent,
+  star as starIntent,
+  unread as unreadIntent,
+} from "../state/intents";
 import {
   createAction,
   transaction,
@@ -27,7 +35,7 @@ import {
 const readClears = (wait: { ref: string }) => /^[um]/.test(wait.ref);
 /** One wait of yours resolved: one intent per wait, so the composer's hold and the send are one key. */
 const resolveWait = (bookId: string, ref: string) =>
-  intents.resolve(
+  resolveIntent(
     `${bookId}/${ref}`,
     (wait) => wait.book_id === bookId && wait.ref === ref,
   );
@@ -60,7 +68,7 @@ export function createRoomsSession(
     op?.drop?.();
   }
   // An operation is confirmed by /api/me as the server sent it, never by what is drawn over it.
-  const stop = personal.server.subscribe((me) => {
+  const stop = personal.answered.on((me) => {
     if (!active || !me) return;
     for (const [key, op] of operations)
       if (op.roomId && !me.books.some((room) => room.id === op.roomId))
@@ -77,7 +85,7 @@ export function createRoomsSession(
     optimistic?: () => Child[] | void,
     onFinish?: (phase: Exclude<Phase, "pending">) => void,
   ) {
-    const me = get(personal.state).me;
+    const me = personal.state.peek().me;
     if (
       !active ||
       !me ||
@@ -125,7 +133,7 @@ export function createRoomsSession(
           );
         }),
       () => {
-        const current = get(personal.server);
+        const current = personal.server.peek();
         return !!current && !!op.matches?.(current);
       },
     );
@@ -153,7 +161,7 @@ export function createRoomsSession(
   function drawRail(shape: RailShape): Child {
     const { submitted, shows } = railOf(shape);
     return stateModule.hold(
-      intents.rail(submitted, (server) => !!server.me && shows(server.me)),
+      railIntent(submitted, (server) => !!server.me && shows(server.me)),
     );
   }
   return {
@@ -169,7 +177,7 @@ export function createRoomsSession(
         },
         (me) => me.books.find((room) => room.id === id)?.title === title,
         id,
-        () => [stateModule.hold(intents.rename(id, title))],
+        () => [stateModule.hold(renameIntent(id, title))],
       );
     },
     archive(id: string) {
@@ -181,7 +189,9 @@ export function createRoomsSession(
             true,
             signal,
             archiveScopeOf(
-              get(personal.state).me?.books.find((room) => room.id === id) ?? {
+              personal.state
+                .peek()
+                .me?.books.find((room) => room.id === id) ?? {
                 id,
               },
             ),
@@ -211,7 +221,9 @@ export function createRoomsSession(
     /** Marks everything in the room as read: the dot and what waits on you there go at once (the state module's
      *  `readRoom`), the server keeps it for your other devices; a refused read brings both back. */
     read(id: string) {
-      const room = get(personal.state).me?.books.find((room) => room.id === id);
+      const room = personal.state
+        .peek()
+        .me?.books.find((room) => room.id === id);
       if (!room) return;
       const upto = Math.max(room.last_human_id, room.last_agent_id);
       return run(
@@ -221,7 +233,7 @@ export function createRoomsSession(
           (me.books.find((room) => room.id === id)?.read_id ?? upto) >= upto &&
           !me.waits.some((wait) => wait.book_id === id && readClears(wait)),
         id,
-        () => [stateModule.hold(intents.readRoom(id))],
+        () => [stateModule.hold(readRoomIntent(id))],
       );
     },
     /** "Marcar como lida" / "Marcar como não lida" on one conversation of a room ("main": the room's own), for you
@@ -242,7 +254,7 @@ export function createRoomsSession(
         id,
         () => [
           stateModule.hold(
-            unread ? intents.unread(id, thread) : intents.read(id, thread, 0),
+            unread ? unreadIntent(id, thread) : readIntent(id, thread, 0),
           ),
         ],
       );
@@ -261,11 +273,11 @@ export function createRoomsSession(
             lastStar = Math.max(
               Date.now(),
               lastStar + 1,
-              ...(get(personal.state).me?.books.map(
-                (room) => (room.favorite_at ?? 0) + 1,
-              ) ?? []),
+              ...(personal.state
+                .peek()
+                .me?.books.map((room) => (room.favorite_at ?? 0) + 1) ?? []),
             );
-          return [stateModule.hold(intents.star(id, on ? lastStar : null))];
+          return [stateModule.hold(starIntent(id, on ? lastStar : null))];
         },
       );
     },
@@ -297,7 +309,7 @@ export function createRoomsSession(
     },
     /** The rail's rooms in a new order. Your DMs are not on the rail, so they are not in `ids` (Gimenes #4234). */
     order(ids: string[]) {
-      const me = get(personal.state).me;
+      const me = personal.state.peek().me;
       const rail = me ? roomsOnly(me.books) : [];
       if (
         !me ||
@@ -320,7 +332,7 @@ export function createRoomsSession(
     /** Your rail with its folders in a new shape (a drop, a new folder, a room out of one): saved whole, and drawn at
      *  once (the state module's `rail`) until /api/me has it. */
     rail(shape: RailShape) {
-      if (!get(personal.state).me) return;
+      if (!personal.state.peek().me) return;
       const { submitted, shows } = railOf(shape);
       return run(
         "rail",
@@ -354,9 +366,9 @@ export function createRoomsSession(
     resolve(bookId: string, ref: string) {
       if (
         !/^[mrbu]/.test(ref) ||
-        !get(personal.server)?.waits.some(
-          (wait) => wait.book_id === bookId && wait.ref === ref,
-        )
+        !personal.server
+          .peek()
+          ?.waits.some((wait) => wait.book_id === bookId && wait.ref === ref)
       )
         return;
       return run(

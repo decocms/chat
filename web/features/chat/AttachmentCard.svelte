@@ -34,6 +34,7 @@
     trailing?: Snippet;
     [key: `data-${string}`]: string | boolean | undefined;
   } = $props();
+  const uid = $props.id();
 </script>
 
 <div
@@ -44,6 +45,7 @@
   <button
     type="button"
     {...openData}
+    aria-labelledby="{uid}-text"
     {disabled}
     class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent p-2 text-left text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default"
     onclick={open}
@@ -52,7 +54,7 @@
       aria-hidden="true"
       class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-input text-muted-foreground"
       ><Icon {icon} size={18} /></span
-    ><span class="min-w-0 flex-1"
+    ><span id="{uid}-text" class="min-w-0 flex-1"
       ><span data-card-name class="block truncate text-base text-foreground"
         >{name}</span
       ><span data-card-meta class="block truncate text-sm text-muted-foreground"

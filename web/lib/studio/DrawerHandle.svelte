@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { HTMLButtonAttributes } from "svelte/elements";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** The grab bar of a phone drawer: a tap closes it, a drag on the drawer moves it. */
   let {

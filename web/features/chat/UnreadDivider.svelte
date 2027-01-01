@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ChatBridge } from "../../app/chatTypes";
+  import { unreadLabel } from "./words";
 
   /** "N mensagens não lidas" over the first unread message of a thread when it opened (WhatsApp, Gimenes df22340d msg
    *  3639). It stays while the thread is open; the next open starts after what you read. */
@@ -14,8 +15,6 @@
 >
   <span
     class="rounded-full bg-card px-3 py-1 text-xs font-semibold text-foreground shadow-edge"
-    >{count === 1
-      ? vb.t("1 mensagem não lida")
-      : vb.t("{n} mensagens não lidas", { n: count })}</span
+    >{unreadLabel(vb, count)}</span
   >
 </div>

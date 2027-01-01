@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { HTMLAttributes } from "svelte/elements";
   import Icon from "./Icon.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** One file or image waiting to be sent. */
   let {
@@ -37,6 +37,8 @@
     <img
       {src}
       alt={name}
+      width="44"
+      height="44"
       class="size-11 rounded-[0.625rem] object-cover outline-1 -outline-offset-1 outline-hairline"
     />
   {:else}

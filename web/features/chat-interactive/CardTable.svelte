@@ -24,6 +24,7 @@
     open?: boolean;
     onOpenChange: (open: boolean) => void;
   } = $props();
+  const TRIGGER = buttonVariants({ variant: "outline", size: "sm" });
 </script>
 
 {#snippet table()}
@@ -50,7 +51,7 @@
 {/snippet}
 <div data-card-table class="space-y-2">
   <Dialog {open} {onOpenChange}>
-    <DialogTrigger class={buttonVariants({ variant: "outline", size: "sm" })}
+    <DialogTrigger class={TRIGGER}
       ><Icon icon="expand-01" size={16} />{vb.t(
         "Abrir em tela cheia",
       )}</DialogTrigger

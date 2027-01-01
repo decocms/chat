@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Command as CommandPrimitive } from "bits-ui";
   import type { Snippet } from "svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** `heading` is cmdk's prop: the label above the rows, hidden from assistive tech because the rows' group is labelled by it. */
   let {
@@ -16,7 +16,7 @@
   } = $props();
 
   const uid = $props.id();
-  let headingRef = $state<HTMLElement | null>(null);
+  let headingRef = $state.raw<HTMLElement | null>(null);
 </script>
 
 <!-- A private value keeps Bits UI from moving whole groups while searching: cmdk sorts rows inside their group and leaves the groups in place. -->

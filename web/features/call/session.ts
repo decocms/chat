@@ -19,6 +19,9 @@ import {
   systemDeviceKey,
   type AudioDevice,
 } from "./devices";
+import { asError, createLogger } from "../../lib/logger";
+
+const log = createLogger("call");
 
 // The noise suppression (RNNoise, denoise.ts) is on unless the person turned it off on this device.
 const DENOISE_KEY = "vb-call-denoise";
@@ -51,6 +54,7 @@ export function joinsByItself(
   );
 }
 
+type ShareNotice = "alone" | "idle" | "failed";
 export type CallView = {
   phase: "idle" | "joining" | "in";
   muted: boolean;
@@ -71,8 +75,9 @@ export type CallView = {
   error: "" | "mic" | "failed" | "dropped";
   /** A screen share was refused: the month's traffic budget is spent (the app offers Google Meet). */
   limit: boolean;
-  /** Why my screen share stopped or did not start: nobody else is in the call, or the screen did not change. */
-  notice: "" | "alone" | "idle";
+  /** Why my screen share stopped or did not start: nobody else is in the call, the screen did not change, or the
+   *  call did not take it. A new object each time, so that the same reason twice is said twice. */
+  notice: { why: ShareNotice } | null;
   /** The people I silenced for me only (emails): this tab does not play their voice; nobody else is told. */
   silenced: string[];
   /** How many other people are in the call (my other tabs and the recorder do not count). 0 while I am in: alone,
@@ -102,7 +107,7 @@ const IDLE: CallView = {
   error: "",
   limit: false,
   silenced: [],
-  notice: "",
+  notice: null,
   others: 0,
 };
 const USAGE_MS = 30_000;
@@ -136,7 +141,7 @@ const MIC_CLEANUP = {
 export type MicCleanup = typeof MIC_CLEANUP;
 const CLEANUP_KEY = "vb-call-cleanup";
 /** The cleanup stored on this device. Only known keys with a boolean value are kept; the rest is the default. */
-export function cleanupStored(raw: string | null): MicCleanup {
+function cleanupStored(raw: string | null): MicCleanup {
   const out = { ...MIC_CLEANUP };
   try {
     const saved = JSON.parse(raw ?? "{}") as Record<string, unknown>;
@@ -166,7 +171,7 @@ export const micCleanup = writable<MicCleanup>(
 const VOLUMES_KEY = "vb-call-volumes";
 export const MAX_VOLUME = 2;
 /** The volumes stored on this device: only numbers from 0 to MAX_VOLUME are kept. */
-export function volumesStored(raw: string | null): Record<string, number> {
+function volumesStored(raw: string | null): Record<string, number> {
   const out: Record<string, number> = {};
   try {
     const saved = JSON.parse(raw ?? "{}") as Record<string, unknown>;
@@ -220,7 +225,7 @@ const CAM_SEND = {
 };
 /** Opus stops sending in silence (DTX) when the description of the other side asks for it: this adds the ask to
  * each Opus line that does not have it. */
-export const withDtx = (sdp: string) =>
+const withDtx = (sdp: string) =>
   sdp.replace(
     /^a=fmtp:(\d+) (.*useinbandfec=1.*)$/gm,
     (line: string, type: string, params: string) =>
@@ -228,7 +233,7 @@ export const withDtx = (sdp: string) =>
   );
 
 /** Which tracks to start receiving and which to stop, from who is in the call and what this tab receives now. */
-export function planTracks(
+function planTracks(
   peers: readonly CallPeer[],
   mySession: string,
   pulled: Iterable<string>,
@@ -259,6 +264,9 @@ export function planTracks(
   };
 }
 
+const stopTracks = (stream: MediaStream | null) =>
+  stream?.getTracks().forEach((track) => track.stop());
+
 export function createCallSession(
   roomId: string,
   api: CallApi,
@@ -283,6 +291,9 @@ export function createCallSession(
     screen: MediaStream | null = null,
     screenMid = "",
     screenAudioMid = "",
+    // The screen on its way to this call: the picker is open (no stream yet), or the SFU answers. It belongs to the
+    // call where the person pressed share. Whoever empties this turned it off.
+    asked: { stream: MediaStream | null } | null = null,
     cam: MediaStream | null = null,
     camMid = "",
     camStop: (() => void) | undefined,
@@ -439,7 +450,7 @@ export function createCallSession(
       .then(() => (at === epoch ? job() : undefined))
       .catch((error) => {
         if (at !== epoch) return;
-        console.error("call", error);
+        log.error("negotiation failed", { error: asError(error) });
         if (pc) patch({ error: "failed" });
       }));
   };
@@ -458,7 +469,7 @@ export function createCallSession(
     try {
       return await (await import("./denoise")).denoise(microphone);
     } catch (error) {
-      console.error("call noise suppression", error);
+      log.error("noise suppression failed", { error: asError(error) });
       return null;
     }
   }
@@ -485,8 +496,8 @@ export function createCallSession(
     for (const boost of boosts.values()) boost.stop();
     boosts.clear();
     stopEcho();
-    for (const stream of [mic, screen])
-      stream?.getTracks().forEach((track) => track.stop());
+    dropAsked();
+    for (const stream of [mic, screen]) stopTracks(stream);
     pc?.close();
     pc = null;
     camStop?.();
@@ -670,14 +681,110 @@ export function createCallSession(
     screenSent = sent;
     if (idleReports >= SCREEN_IDLE_REPORTS) stopShare("idle");
   }
-  function stopShare(notice: CallView["notice"] = "") {
+  /** Turns off the screen that is on its way. With the picker still open there is nothing to turn off yet: the
+   *  answer finds another `asked`, and goes off when it comes. */
+  function dropAsked() {
+    stopTracks(asked?.stream ?? null);
+    asked = null;
+  }
+  /** Asks for a screen and sends it to this call. Each way out without a share turns off the picture and the sound. */
+  async function askScreen() {
+    const mine: { stream: MediaStream | null } = { stream: null };
+    asked = mine;
+    let stream: MediaStream;
+    try {
+      // With the sound of the tab, when the person ticks "share tab audio" in the picker (Chrome; Firefox and Safari
+      // give none). It goes to the call as its own track and, since the recorder hears every audio track, to the
+      // recording. The call's own tab is left out of the picker and no system sound is offered: both would send
+      // the voices of the call back to it.
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: SCREEN_LIMITS,
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+        selfBrowserSurface: "exclude",
+        systemAudio: "exclude",
+      } as DisplayMediaStreamOptions);
+    } catch (error) {
+      if (asked !== mine) return;
+      asked = null;
+      // The person closed the picker: nothing to say.
+      if (asError(error).name === "NotAllowedError") return;
+      log.error("screen capture failed", { error: asError(error) });
+      return say("failed");
+    }
+    const refuse = (why: ShareNotice) => {
+      stopTracks(stream);
+      if (asked === mine) asked = null;
+      // Out of every call there is no share to speak of, and the notice would wait for the next time the room opens.
+      if (get(state).phase !== "idle") say(why);
+    };
+    // The call of this share is over. It never passes to a later one.
+    if (asked !== mine) return refuse("failed");
+    // Everybody left while the picker was open.
+    if (peers.length < 2) return refuse("alone");
+    const [track] = stream.getVideoTracks();
+    if (!track) return refuse("failed");
+    mine.stream = stream;
+    // The browser's own "stop sharing" button, also before the SFU answers.
+    track.onended = () => {
+      if (asked === mine) dropAsked();
+      else if (screen === stream) stopShare();
+    };
+    // Text first: the browser keeps the picture sharp and sends fewer frames.
+    track.contentHint = "detail";
+    await enqueue(async () => {
+      if (asked !== mine) return;
+      const at = epoch,
+        sent: string[] = [];
+      try {
+        const mid = await push(track, "screen");
+        if (asked === mine && (!mid || mid === "limit")) {
+          if (!mid) return refuse("failed");
+          dropAsked();
+          return patch({ limit: true });
+        }
+        if (mid && mid !== "limit") sent.push(mid);
+        // The sound is not worth a failed share: without it, the screen goes on alone.
+        const [sound] = stream.getAudioTracks();
+        if (sound && asked === mine) {
+          const audioMid = await push(sound, "screenaudio").catch(() => "");
+          if (audioMid && audioMid !== "limit") sent.push(audioMid);
+        }
+      } catch (error) {
+        // Stopped meanwhile (the call ended, or the person stopped it): not a failure to tell.
+        if (asked !== mine) return;
+        log.error("screen share failed", { error: asError(error) });
+        return refuse("failed");
+      }
+      if (asked !== mine) {
+        // Stopped while the SFU answered, and the call goes on: the others must not wait for its picture.
+        if (at === epoch && sent.length)
+          await api
+            .close(roomId, session, sent, ["screen", "screenaudio"])
+            .catch((error) =>
+              log.error("screen close failed", { error: asError(error) }),
+            );
+        return;
+      }
+      asked = null;
+      screen = stream;
+      [screenMid = "", screenAudioMid = ""] = sent;
+      patch({ sharing: true, own: stream });
+      await sync();
+    });
+  }
+  const say = (why: ShareNotice) => patch({ notice: { why } });
+  function stopShare(why?: ShareNotice) {
     if (!get(state).sharing) return;
     const mids = [screenMid, screenAudioMid].filter(Boolean);
-    screen?.getTracks().forEach((track) => track.stop());
+    stopTracks(screen);
     screen = null;
     screenMid = screenAudioMid = "";
     idleReports = 0;
-    patch({ sharing: false, own: null, notice });
+    patch({ sharing: false, own: null, notice: why ? { why } : null });
     void enqueue(() =>
       api.close(roomId, session, mids, ["screen", "screenaudio"]),
     );
@@ -817,7 +924,13 @@ export function createCallSession(
       if (!all.some((peer) => peer.session === session)) teardown("dropped");
       else {
         // Nobody is left to see my screen.
-        if (peers.length < 2) stopShare("alone");
+        if (peers.length < 2) {
+          if (asked?.stream) {
+            dropAsked();
+            say("alone");
+          }
+          stopShare("alone");
+        }
         void enqueue(sync);
       }
     },
@@ -877,8 +990,12 @@ export function createCallSession(
           }));
           // The call gets the cleaned microphone; the raw one stays for mute and for the speaking mark. If the
           // cleaning does not start (an old browser), the raw microphone goes.
-          if (track && get(denoiseOn)) denoiser = await cleaned(mic);
-          if (at !== epoch) return leaveServer(joined);
+          const clean = track && get(denoiseOn) ? await cleaned(mic) : null;
+          if (at !== epoch) {
+            clean?.stop();
+            return leaveServer(joined);
+          }
+          denoiser = clean;
           const mid = track ? await push(denoiser?.track ?? track, "mic") : "";
           if (at !== epoch) return leaveServer(joined);
           if (!mid) return teardown("failed");
@@ -901,7 +1018,7 @@ export function createCallSession(
             if (joined) leaveServer(joined);
             return;
           }
-          console.error("call", error);
+          log.error("join failed", { error: asError(error) });
           teardown("failed");
         }
       })();
@@ -924,7 +1041,12 @@ export function createCallSession(
       await micStep(async () => {
         const [track] = mic?.getAudioTracks() ?? [];
         if (!micSender || !mic || !track) return;
-        if (on && !denoiser) denoiser = await cleaned(mic);
+        if (on && !denoiser) {
+          const at = epoch,
+            clean = await cleaned(mic);
+          if (at !== epoch) return clean?.stop();
+          denoiser = clean;
+        }
         await micSender
           ?.replaceTrack(on && denoiser ? denoiser.track : track)
           .catch(() => {});
@@ -1020,68 +1142,33 @@ export function createCallSession(
       send({ t: "call.mute", muted });
     },
     share() {
-      if (get(state).phase !== "in" || get(state).sharing) return;
+      // One at a time: a second press with the picker open, or while the SFU answers, does nothing.
+      if (get(state).phase !== "in" || get(state).sharing || asked) return;
       // A screen is for someone to see: alone in the call, there is no share.
-      if (peers.length < 2) return patch({ notice: "alone" });
-      patch({ notice: "" });
-      // With the sound of the tab, when the person ticks "share tab audio" in the picker (Chrome; Firefox and Safari
-      // give none). It goes to the call as its own track and, since the recorder hears every audio track, to the
-      // recording. The call's own tab is left out of the picker and no system sound is offered: both would send
-      // the voices of the call back to it.
-      const media = navigator.mediaDevices.getDisplayMedia({
-        video: SCREEN_LIMITS,
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-        },
-        selfBrowserSurface: "exclude",
-        systemAudio: "exclude",
-      } as DisplayMediaStreamOptions);
-      void enqueue(async () => {
-        let stream: MediaStream;
-        try {
-          stream = await media;
-        } catch {
-          return; // the person closed the picker
-        }
-        const [track] = stream.getVideoTracks();
-        const mid = track ? await push(track, "screen") : "";
-        if (!track || !mid || mid === "limit") {
-          stream.getTracks().forEach((t) => t.stop());
-          if (mid === "limit") patch({ limit: true });
-          return;
-        }
-        screen = stream;
-        screenMid = mid;
-        // The sound is not worth a failed share: without it, the screen goes on alone.
-        const [sound] = stream.getAudioTracks();
-        if (sound) {
-          const audioMid = await push(sound, "screenaudio").catch(() => "");
-          if (audioMid && audioMid !== "limit") screenAudioMid = audioMid;
-        }
-        // The browser's own "stop sharing" button.
-        track.onended = () => stopShare();
-        // Text first: the browser keeps the picture sharp and sends fewer frames.
-        track.contentHint = "detail";
-        patch({ sharing: true, own: stream });
-        await sync();
-      });
+      if (peers.length < 2) return say("alone");
+      patch({ notice: null });
+      void askScreen();
     },
     stopShare() {
       stopShare();
     },
     /** My camera, as the person confirmed it (CameraDialog): the stream to send, and what stops it. */
     startCamera(stream: MediaStream, stop: () => void) {
-      if (get(state).phase !== "in" || get(state).camera) return stop();
+      // `camStop` is there from the start: a hang-up while the SFU answers turns the camera off too.
+      if (get(state).phase !== "in" || camStop) return stop();
+      camStop = stop;
       void enqueue(async () => {
         const [track] = stream.getVideoTracks();
         const mid = track ? await push(track, "cam") : "";
-        if (!track || !mid || mid === "limit") return stop();
+        if (camStop !== stop || !mid || mid === "limit") return;
         cam = stream;
-        camStop = stop;
         camMid = mid;
         patch({ camera: true, ownCam: stream });
+      }).then(() => {
+        // The call did not take it (a limit, a failed request): it does not stay on.
+        if (camStop !== stop || cam === stream) return;
+        camStop = undefined;
+        stop();
       });
     },
     stopCamera() {

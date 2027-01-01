@@ -1,20 +1,21 @@
 <script lang="ts" module>
-  import { SvelteSet } from "svelte/reactivity";
-  /** The bot picture URLs that answered an error (404: none set): their zap tile stays, one request per page. */
-  const failed = new SvelteSet<string>();
-  /** A bot's picture was set or changed: its URL (versioned or not) may be tried again, in the chat too (the chat's URL
-   *  has no `?v=`, so a 404 from before the upload would hide it until a reload). */
-  export const forgetPicture = (url: string) =>
-    failed.delete(url.split("?")[0]);
+  import type { AvatarSize } from "../studio/avatar";
+  export { forgetPicture } from "./BotAvatar.svelte";
+
+  const GROUP_BOX: Partial<Record<AvatarSize, [string, AvatarSize]>> = {
+    xs: ["size-6", "2xs"],
+    sm: ["size-8", "xs"],
+    base: ["size-10", "sm"],
+    chat: ["size-14", "base"],
+  };
 </script>
 
 <script lang="ts">
   import type { HTMLAttributes } from "svelte/elements";
   import AvatarTile from "../studio/AvatarTile.svelte";
-  import type { AvatarSize } from "../studio/avatar";
-  import Icon from "../studio/Icon.svelte";
-  import { cn } from "../studio/utils";
+  import { cn } from "../studio/cn";
   import Self from "./Avatar.svelte";
+  import BotAvatar from "./BotAvatar.svelte";
   import { AGENT_TILES } from "./agent";
   import { avatarOf, type AvatarSubject } from "./avatar";
   import { beam, marble } from "./boring";
@@ -50,18 +51,6 @@
   const uid = $props.id();
   // Typed loosely on the way through: the tile's prop union is too large for TypeScript to re-check after a spread.
   const passthrough = $derived<Record<string, unknown>>(rest);
-
-  const BOT_BOX: Partial<Record<AvatarSize, [string, number]>> = {
-    xs: ["size-5 rounded-md", 12],
-    base: ["size-10 rounded-lg", 20],
-    chat: ["size-14 rounded-xl", 28],
-  };
-  const GROUP_BOX: Partial<Record<AvatarSize, [string, AvatarSize]>> = {
-    xs: ["size-6", "2xs"],
-    sm: ["size-8", "xs"],
-    base: ["size-10", "sm"],
-    chat: ["size-14", "base"],
-  };
 </script>
 
 {#snippet face(seed: string)}
@@ -199,25 +188,7 @@
     class={className}
   />
 {:else if look.fallback.kind === "zap"}
-  {@const [box, icon] = BOT_BOX[size] ?? BOT_BOX.base!}
-  {@const picture = look.picture}
-  <span
-    data-hook-face
-    aria-hidden="true"
-    class={cn(
-      "flex shrink-0 items-center justify-center overflow-hidden bg-primary text-primary-foreground",
-      box,
-      className,
-    )}
-    {...rest}
-    >{#if picture && !failed.has(picture.split("?")[0])}<img
-        src={picture}
-        alt=""
-        data-webhook-picture
-        class="size-full object-cover"
-        onerror={() => failed.add(picture.split("?")[0])}
-      />{:else}<Icon icon="zap" size={icon} />{/if}</span
-  >
+  <BotAvatar {...rest} picture={look.picture} {size} class={className} />
 {:else if look.fallback.kind === "group"}
   {@const [box, faceSize] = GROUP_BOX[size] ?? GROUP_BOX.sm!}
   {@const [first, second] = look.fallback.people}

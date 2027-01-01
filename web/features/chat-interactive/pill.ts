@@ -1,5 +1,5 @@
 import { buttonVariants, type ButtonVariants } from "../../lib/studio/button";
-import { cn } from "../../lib/studio/utils";
+import { cn } from "../../lib/studio/cn";
 
 /**
  * Every button inside a message is the same DS pill (Valls): a card's buttons and links, an agent's choices, a
@@ -7,6 +7,10 @@ import { cn } from "../../lib/studio/utils";
  * tall like the composer's controls; a long label grows it to two lines instead of widening the thread.
  */
 export const PILL = "h-auto min-h-8 max-w-full py-1.5 text-left";
+
+/** A card's button keeps its whole label: it wraps inside the pill, never past the card. */
+export const CARD_WRAP = "whitespace-pre-wrap wrap-anywhere";
+export const CARD_PILL = cn(PILL, CARD_WRAP);
 
 /** A card's `style` (primary, danger) or none: the DS secondary is the outline pill. */
 export type PillTone = "primary" | "danger" | "outline";

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { gaugeTone, type GaugeTone } from "./model";
   /** How much of its plan's week an agent used, in its row of "Seus agents": a small thick ring, lime while it is low,
    *  amber, then red near the end; the number is in the row's title and in its card (Gimenes, thread 0d4fa0f9 msgs

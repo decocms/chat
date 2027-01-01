@@ -2,7 +2,7 @@
   import type { ComponentProps } from "svelte";
   import { useFormField } from "./form";
   import Label from "./Label.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** The field's label: points at the control and turns red while the field is invalid. */
   let {

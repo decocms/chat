@@ -24,10 +24,10 @@ import {
 const OPENER =
   /^(⏸ Seu Claude (pede permissão|quer seguir)|❓ Seu Claude pergunta)/;
 
-export type AskKind = "permission" | "plan" | "question";
+type AskKind = "permission" | "plan" | "question";
 
 /** A question of your Claude, from its message: whether it is still open does not matter here. */
-export const ownAsk = (room: Room, message: Message | undefined) =>
+const ownAsk = (room: Room, message: Message | undefined) =>
   !!message &&
   message.kind === "agent" &&
   message.author === room.me &&
@@ -35,7 +35,7 @@ export const ownAsk = (room: Room, message: Message | undefined) =>
   !!choicesOf(message.choices);
 
 /** Too old to answer in the room: whatever asked it stopped waiting (shared/room.ts ASK_LIFE_MS). */
-export const askExpired = (message: Message, now = Date.now()) =>
+const askExpired = (message: Message, now = Date.now()) =>
   now - message.ts > ASK_LIFE_MS;
 
 /** The questions of your Claude that wait on you in this thread, the oldest first. */
@@ -320,7 +320,7 @@ export const approvedPermission = (
   askView(message).kind === "permission";
 
 /** A permission's tool without the `mcp__<server>__` of an MCP tool: the server is a small label of its own. */
-export function permissionTool(header: string): {
+function permissionTool(header: string): {
   tool: string;
   server: string;
 } {

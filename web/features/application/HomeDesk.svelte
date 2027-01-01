@@ -6,12 +6,7 @@
   import type { ApplicationInbox, InboxBinding } from "./inbox";
   import type { ApplicationRoomList } from "./shellTypes";
   import { editable, moveKey, stepKey } from "./listKeys";
-  import {
-    inboxTarget,
-    inboxThreadRows,
-    threadKey,
-    type ThreadInboxRow,
-  } from "./threadInbox";
+  import { deskActions, openThread } from "./deskThread";
   /**
    * The desktop Home's page (Gimenes, Inbox v3), right of the app's sidebar (SmartSidebar: Conversas, or the
    * DMs). Nothing open: `idle` (AppShell: the smart Inbox opening, or why it could not open; Pamela's notice,
@@ -23,13 +18,7 @@
    * the DMs. Alt+↓ / Alt+↑ open the next / previous row from anywhere on the page, the composer too: read a thread,
    * go to the next one without the mouse (Viktor: a keyboard user works the list with you).
    */
-  let {
-    owner,
-    binding,
-    services,
-    room,
-    idle,
-  }: {
+  const props: {
     owner: ApplicationInbox;
     binding: InboxBinding;
     services: BrowserApplicationServices;
@@ -38,73 +27,28 @@
     /** Beside the list with no thread open (AppShell: the smart Inbox opening, or its error and retry). */
     idle?: Snippet;
   } = $props();
-  const opening = untrack(() => binding),
-    inbox = untrack(() => owner.state),
-    personal = untrack(() => services.personal.state),
-    facts = untrack(() => services.personal.facts),
-    application = untrack(() => services.state),
-    t = untrack(() => services.t);
-  // The Inbox's rows, in the sidebar's order (one list, newest first): Done opens the next one.
-  const rows = $derived(
-    inboxThreadRows(
-      $facts,
-      "threads",
-      new Set($inbox.threads.map((thread) => threadKey(thread))),
-      $personal.me?.notification_level,
-    ),
-  );
-  const current = () => owner.owns(opening);
-
-  /** The thread open beside the list: the route's (`?inbox=1`), so Back and Forward follow what you opened. */
-  const open = $derived.by(() => {
-    const route = $application.route;
-    return route.kind === "room" && route.target.inbox === true
-      ? {
-          key: `${route.target.roomId}/${route.target.thread || "main"}`,
-          roomId: route.target.roomId,
-          thread: route.target.thread || "main",
-        }
-      : null;
-  });
-  function show(row: ThreadInboxRow, replace = false) {
-    if (!current()) return;
-    services.actions.navigate({ ...inboxTarget(row), inbox: true }, replace);
-  }
-  /** Closing the thread keeps the Inbox's list in the sidebar. */
-  function close() {
-    if (current() && open) services.actions.navigate("/?inbox");
-  }
-  /** Marked done here: its row leaves the list (ThreadInbox animates it out) and the next thread opens in its place,
-   *  or the one above when it was the last (Gimenes: "avança para a próxima thread"; opening it reads it). None left:
-   *  `/?inbox`, which opens the smart Inbox (AppShell). The done thread is not a step of Back. */
-  function advance(key: string) {
-    if (!current()) return;
-    const at = rows.findIndex((row) => row.key === key);
-    const next = at < 0 ? undefined : (rows[at + 1] ?? rows[at - 1]);
-    if (next) show(next, true);
-    else services.actions.navigate("/?inbox", true);
-    owner.markDone(opening, key);
-  }
-  const list = $derived.by((): ApplicationRoomList | null => {
-    const value = open;
-    if (!value) return null;
-    return {
-      onroom: () => {
-        if (current())
-          services.actions.navigate({
-            roomId: value.roomId,
-            thread: value.thread,
-            inbox: false,
-          });
-      },
-      onclose: close,
-      ondone: (thread) => advance(`${value.roomId}/${thread}`),
-    };
-  });
+  const { opening, owner, services, inbox, personal, facts, application, t } =
+    untrack(() => ({
+      opening: props.binding,
+      owner: props.owner,
+      services: props.services,
+      inbox: props.owner.state,
+      personal: props.services.personal.state,
+      facts: props.services.personal.facts,
+      application: props.services.state,
+      t: props.services.t,
+    }));
+  const open = $derived(openThread($application.route));
+  const thread = deskActions(owner, opening, services, () => ({
+    open,
+    facts: facts.current,
+    inbox: $inbox,
+    me: personal.current.me,
+  }));
   function keys(event: KeyboardEvent) {
-    if (current() && !event.defaultPrevented && stepKey(event)) return;
+    if (thread.current() && !event.defaultPrevented && stepKey(event)) return;
     if (
-      !current() ||
+      !thread.current() ||
       event.defaultPrevented ||
       event.metaKey ||
       event.ctrlKey ||
@@ -119,7 +63,7 @@
         paneFocus.set(false);
       } else if (open) {
         event.preventDefault();
-        close();
+        thread.close();
       }
       return;
     }
@@ -140,15 +84,15 @@
     class={[
       "min-h-0 min-w-0 flex-1",
       // Nothing open: right of the Inbox's box, which the page runs under (AppShell `data-list-open`).
-      !(open && room) && "my-2 mr-2 in-data-list-open:ml-[281px]",
+      !(open && props.room) && "my-2 mr-2 in-data-list-open:ml-[281px]",
     ]}
   >
-    {#if open && list && room}<div
+    {#if open && props.room}<div
         data-room-root
         class="h-full min-h-0 min-w-0 overflow-hidden"
       >
-        {@render room(list)}
+        {@render props.room(thread.list(open))}
       </div>
-    {:else}{@render idle?.()}{/if}
+    {:else}{@render props.idle?.()}{/if}
   </div>
 </section>

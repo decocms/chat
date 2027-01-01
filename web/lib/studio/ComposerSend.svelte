@@ -2,7 +2,7 @@
   import type { ComponentProps } from "svelte";
   import Button from "./Button.svelte";
   import Icon from "./Icon.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Sends the message, or stops the agent while it streams. With children it is a labelled button. */
   let {

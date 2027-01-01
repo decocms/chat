@@ -4,6 +4,9 @@ import {
   type ErrorCode,
 } from "../../../shared/errorCodes";
 import { refusalText } from "./refusals";
+import { createLogger, type LogDetails } from "../../lib/logger";
+
+const log = createLogger("failure");
 /**
  * The app's one error translator (warnings pass 2, deco.chat thread eaf90a50). A failure becomes one sentence of the
  * catalogue (chat-ux `guia-texto-de-erro.md`), as a `t()` key (application/copy.ts has the English):
@@ -13,7 +16,8 @@ import { refusalText } from "./refusals";
  * 3. a known refusal of the room (refusals.ts);
  * 4. else the action that failed, "Não deu para <ação>.", that the caller knows.
  *
- * The server's or the exception's own text is never shown: it goes to the console.
+ * The server's or the exception's own text is never shown. Its text does not go to the console either: a refusal can
+ * name people ("owner must be a member email: …"). The console gets what `failureDetails` keeps.
  */
 export const RATE_COPY = "Muitas tentativas. Aguarde um pouco.";
 /** The sentence for each code that says more than the action. A code that is not here falls to the action. */
@@ -64,6 +68,22 @@ export function failureCode(reason: unknown): ErrorCode | undefined {
   const status = field(reason, "status");
   return typeof status === "number" ? statusErrorCode(status) : undefined;
 }
+/** Errors that the browser makes: their text has no words of the server or of a person. A SyntaxError is not one: for
+ *  a bad JSON it quotes the text that it read. */
+const BROWSER_ERRORS = [TypeError, RangeError, ReferenceError, DOMException];
+/** What a log can say of a failure: its code and status, and the browser's own error with its stack. */
+export function failureDetails(reason: unknown): LogDetails {
+  const status = field(reason, "status");
+  return {
+    code: failureCode(reason) ?? "none",
+    ...(typeof status === "number" ? { status } : {}),
+    ...(reason instanceof Error
+      ? BROWSER_ERRORS.some((kind) => reason instanceof kind)
+        ? { error: reason }
+        : { kind: reason.name }
+      : {}),
+  };
+}
 /** The server said "too many": the code, an HTTP 429, or one of the old texts ("rate limited", "Muitas tentativas"). */
 export function isRateLimited(reason: unknown): boolean {
   if (failureCode(reason) === "rate_limited") return true;
@@ -92,7 +112,10 @@ export function translateFailure(reason: unknown, action: string): Failure {
   const refusal = refusalText(reason);
   if (refusal) return { text: refusal, action: false, rate: false };
   if (reason !== undefined && reason !== null && reason !== "")
-    console.info("failure", action, reason);
+    log.info("failure with no known reason", {
+      action,
+      ...failureDetails(reason),
+    });
   return { text: action, action: true, rate: false };
 }
 /** The sentence for a failure (a `t()` key): never the server's text. `action`: "Não deu para <ação>." */

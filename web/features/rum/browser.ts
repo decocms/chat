@@ -99,7 +99,7 @@ export function markBoot(name: "app" | "room") {
 }
 
 /** Drop optional origin classes from reports above the UTF-8 body cap. */
-export function fitRumReport(body: RumReportBody): RumReportBody {
+function fitRumReport(body: RumReportBody): RumReportBody {
   const { unclean } = body;
   if (!unclean?.some((exit) => exit.dev)) return body;
   if (new TextEncoder().encode(JSON.stringify(body)).byteLength <= RUM_BODY_MAX)

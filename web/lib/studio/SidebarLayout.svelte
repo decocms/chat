@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** The row holding the sidebar and the page. The two widths are classes here, where React writes them as inline custom properties; override them with a class. */
   let {

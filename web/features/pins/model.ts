@@ -5,6 +5,7 @@ import {
 } from "../../../shared/appArgs";
 import type { Attachment, Pin, Room } from "../../../shared/room";
 import { kb } from "../../app/panels";
+import type { PinRowItem } from "./types";
 
 export type PinAppTarget = {
   connectionId: string;
@@ -64,7 +65,7 @@ export function normalizePinLink(value: string): string | null {
   }
 }
 
-export function pinAppTarget(ref: string): PinAppTarget | null {
+function pinAppTarget(ref: string): PinAppTarget | null {
   const { target, args } = splitAppRef(ref);
   const match = /^(?:((?:[a-f0-9]{12}|room))\/)?([\w.-]{1,100})$/.exec(target);
   if (!match || !args) return null;
@@ -155,9 +156,7 @@ export function resolvePin(
 }
 
 /** "PDF · 2.1 MB": the file name's extension (or MIME subtype) and size, both already on the record. */
-export function pinFileDetail(
-  file: Pick<Attachment, "name" | "type" | "size">,
-) {
+function pinFileDetail(file: Pick<Attachment, "name" | "type" | "size">) {
   const extension = /\.([a-z0-9]{1,8})$/i.exec(file.name)?.[1];
   const subtype = /^[\w.+-]+\/([\w-]{1,12})$/.exec(file.type)?.[1];
   const kind = (extension ?? subtype ?? "").toUpperCase();
@@ -181,3 +180,32 @@ export function samePinApp(
     formatAppArgs(open.args) === formatAppArgs(pin.args)
   );
 }
+
+export const pinRows = (room: Room): PinRowItem[] =>
+  (room.pins ?? []).map((pin) => ({ pin, target: resolvePin(pin, room) }));
+
+/** Is one of the pins a file that this browser does not know yet? */
+export const hasUnloadedFile = (room: Room) =>
+  pinRows(room).some((row) => row.target.kind === "file-unloaded");
+
+export const pinIds = (room: Room) => (room.pins ?? []).map((pin) => pin.id);
+
+export const pinKind = (target: PinTarget) =>
+  target.kind === "file-unloaded" ? "file" : target.kind;
+
+/** Where a click on the row goes: a new tab, or inside deco.chat. A broken target opens nothing. */
+export function pinOpens(target: PinTarget) {
+  if (target.kind === "unavailable") return undefined;
+  return target.kind === "link" ? "tab" : "inline";
+}
+
+/** The pin that the floating window shows, while the room has it and it is live. */
+export function livePin(room: Room, id: string | null) {
+  const pin = id ? room.pins?.find((pin) => pin.id === id) : null;
+  const target = pin ? resolvePin(pin, room) : null;
+  return target?.kind === "live" ? target : null;
+}
+
+/** The name of the person who pinned it, for "fixado por". */
+export const pinnedBy = (room: Room, author: string) =>
+  room.names?.[author] ?? author.split("@")[0] ?? "";

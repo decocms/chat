@@ -4,7 +4,7 @@
 // activity, a dismissal, done, a resolved wait, a star, a rename, the rail) is one intent, and no view keeps a draw of
 // its own. The views that read the personal session's `me` see the same: it draws the facts' rooms and what the
 // intents changed (`changes`).
-import { derived, get, writable, type Readable } from "svelte/store";
+import { computed, createCell, type Reading } from "../../lib/cell.svelte";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { attempt, CONFIRM_MS, createOverlay, type Child } from "../optimistic";
 import {
@@ -59,7 +59,7 @@ export function draw(server: Server, intents: readonly Intent[]): Facts {
 /** The waits overlay (waits/optimistic.ts: what a reply, a reaction or an answer resolved, and what an alert said is
  *  unread for you a moment ago) drawn over the facts, until its writers send intents (the `resolve` and `arrived`
  *  intents). Same object when it draws nothing. */
-export function withWaits(
+function withWaits(
   drawn: Facts,
   waits: Pick<OptimisticWaits, "apply" | "applyCounts">,
 ): Facts {
@@ -112,14 +112,14 @@ export function createState(
     /** Nothing confirmed an intent in CONFIRM_MS: read /api/me again, so the screen shows the server's copy. */
     reread?: () => void;
     /** The waits overlay drawn over the facts (withWaits). */
-    waits?: Pick<OptimisticWaits, "subscribe" | "apply" | "applyCounts">;
+    waits?: Pick<OptimisticWaits, "apply" | "applyCounts">;
   } = {},
 ) {
   const clock = options.clock ?? clientClock;
-  const server = writable<Server>(EMPTY);
+  const server = createCell<Server>(EMPTY);
   const overlay = createOverlay<Intent>({
     clock,
-    confirmed: (intent) => intent.confirmed(get(server)),
+    confirmed: (intent) => intent.confirmed(server.peek()),
   });
   /** The newest intent of each key that is not answered yet: a newer one with the same key replaces it. */
   const pending = new Map<string, Child>();
@@ -129,11 +129,11 @@ export function createState(
   const threadPoint = (value: Server, room: string, thread: string) =>
     value.threads.get(conversationKey(room, thread))?.read_id ?? 0;
   const pointNow = (room: string, thread = "main") => {
-    const value = get(drawn);
+    const value = drawn.peek();
     return !savedMe && value.conversations.has(`${room}/main`)
       ? Math.max(
           readPoint(value, room, "main"),
-          threadPoint(get(server), room, thread),
+          threadPoint(server.peek(), room, thread),
         )
       : undefined;
   };
@@ -147,17 +147,15 @@ export function createState(
 
   const waits = options.waits;
   /** What the module's intents change, before the waits overlay: what the old shapes draw (`changes`). */
-  const own: Readable<Facts> = derived([server, overlay], ([value]) =>
-    draw(value, overlay.values()),
-  );
+  const own = computed(() => draw(server.current, overlay.values()));
   /** The facts every view reads. */
-  const drawn: Readable<Facts> = waits
-    ? derived([own, waits], ([value]) => withWaits(value, waits))
+  const drawn: Reading<Facts> = waits
+    ? computed(() => withWaits(own.current, waits))
     : own;
 
   function change(patch: (value: Server) => Server) {
     if (!active) return;
-    const was = get(server),
+    const was = server.peek(),
       next = patch(was);
     if (next === was) return;
     server.set(next);
@@ -183,7 +181,7 @@ export function createState(
         if (!active || outcome === "refused") return;
         const timer = clock.schedule(() => {
           timers.delete(timer);
-          if (active && !intent.confirmed(get(server))) options.reread?.();
+          if (active && !intent.confirmed(server.peek())) options.reread?.();
         }, CONFIRM_MS);
         timers.add(timer);
       },
@@ -202,14 +200,14 @@ export function createState(
   }
 
   return {
-    server: { subscribe: server.subscribe } as Readable<Server>,
+    server: server as Reading<Server>,
     drawn,
     /** A /api/me answer. Another account clears the threads, the room's copy and every intent. `saved`: the
      *  account's saved copy (state/accountCache.ts), drawn before the first /api/me answer. */
     setMe(me: MeResult | null, saved = false) {
       savedMe = saved && !!me;
       const account = me?.email ?? null;
-      if (active && account !== get(server).account) {
+      if (active && account !== server.peek().account) {
         overlay.clear();
         pending.clear();
         change(() => ({ ...EMPTY, account, me }));
@@ -279,13 +277,13 @@ export function createState(
     /** Now, for an activity intent (`sent`, `arrived`): newer than every conversation drawn, so it goes to the top
      *  even when this device's clock is behind the server's; with what the server's copies had then. */
     activity(room: string, thread: string) {
-      const value = get(drawn);
+      const value = drawn.peek();
       let at = Date.now();
       for (const one of value.conversations.values())
         at = Math.max(at, one.at + 1);
       for (const one of value.rooms.values())
         at = Math.max(at, (one.updated_at ?? 0) + 1);
-      return { at, since: since(get(server), room, thread) };
+      return { at, since: since(server.peek(), room, thread) };
     },
     setOnline(next: Readonly<Record<string, boolean>>) {
       change((value) =>
@@ -294,21 +292,21 @@ export function createState(
     },
     hold,
     act,
-    changes: derived([server, own], ([value, facts]) =>
-      changes(value, facts),
-    ) as Readable<ReadonlyMap<string, Conversation>>,
-    badge: (scope: Scope) => derived(drawn, (value) => badge(value, scope)),
+    changes: computed(() => changes(server.current, own.current)),
+    badge: (scope: Scope) => computed(() => badge(drawn.current, scope)),
     threadRows: (scope: Scope) =>
-      derived(drawn, (value) => threadRows(value, scope)),
+      computed(() => threadRows(drawn.current, scope)),
     roomRows: (scope: Scope, open: string | null = null) =>
-      derived(drawn, (value) => roomRows(value, scope, open)),
+      computed(() => roomRows(drawn.current, scope, open)),
     readPoint: (room: string, thread: string) =>
-      derived(drawn, (value) => readPoint(value, room, thread)),
+      computed(() => readPoint(drawn.current, room, thread)),
     /** A room opens (the root room session's `onOpen`, before this open reads anything): its read point now is where
      *  its unread line goes (`openedReadPoint`). Your reads a moment ago count; this open's do not. */
     opened(room: string) {
-      openedAt = { room, point: pointNow(room), server: get(server) };
+      openedAt = { room, point: pointNow(room), server: server.peek() };
     },
+    /** The server answered /api/me: the account is not only its saved copy. */
+    accountKnown: () => !savedMe && server.peek().me !== null,
     /** The read point that a thread would have if the room opened now. */
     pointNow,
     /** The read point of the room as it opened (`opened`). A room the account did not know then (a reload: /api/me
@@ -316,7 +314,7 @@ export function createState(
     openedReadPoint(room: string, thread = "main") {
       if (openedAt?.room !== room || openedAt.point === undefined) {
         if (savedMe) return undefined;
-        const value = get(server);
+        const value = server.peek();
         if (!facts(value).conversations.has(`${room}/main`)) return undefined;
         // Kept: a thread that opens later does not take the reads since.
         openedAt = {
@@ -330,7 +328,7 @@ export function createState(
         threadPoint(openedAt.server, room, thread),
       );
     },
-    online: (email: string) => derived(server, (value) => online(value, email)),
+    online: (email: string) => computed(() => online(server.current, email)),
     dispose() {
       if (!active) return;
       active = false;

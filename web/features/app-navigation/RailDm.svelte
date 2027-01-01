@@ -6,11 +6,11 @@
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { homeText, type HomeLanguage } from "../home/copy";
   import { targetHref, type DmEntry, type RoomTarget } from "../home/model";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { RAIL_COUNT, RAIL_COUNT_AT } from "../rooms/railBadges";
   import { roomMenuTrigger, type MenuPoint } from "./roomMenuTrigger";
-  import { badgeLabel } from "../waits/badge";
-  import { createApplicationCopy } from "../application/copy";
+  import { opensInPlace } from "./linkClick";
+  import { dmLabel } from "./rail/words";
   import type { RoomRow } from "../../../shared/state/select";
   /**
    * A DM with something new, under Home in the rail (like Discord): the person's picture with its row's red number
@@ -36,17 +36,15 @@
     /** Opens the DM's menu (a right-click, a long press, Shift+F10). */
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
   } = $props();
-  const label = $derived(
-    [
-      entry.self ? homeText(lang, "you") : entry.name,
-      badgeLabel(
-        { count: row.red, unread: row.newCount },
-        createApplicationCopy(lang),
-      ),
-    ]
-      .filter(Boolean)
-      .join(" · "),
-  );
+  const name = () => (entry.self ? homeText(lang, "you") : entry.name);
+  const label = $derived(dmLabel(name(), row, lang));
+  const target = () => ({ roomId: entry.room.id });
+  const href = () => targetHref(target());
+  const openMenu = (trigger: HTMLElement, point?: MenuPoint) =>
+    onmenu?.(entry.room.id, trigger, point);
+  const open = (event: MouseEvent & { currentTarget: HTMLElement }) => {
+    if (opensInPlace(event)) onnavigate(target());
+  };
 </script>
 
 {#snippet face()}
@@ -71,16 +69,14 @@
   role="listitem"
   data-rail-dm={entry.room.id}
   class={cn("relative", named && "w-full")}
-  use:roomMenuTrigger={onmenu
-    ? (trigger, point) => onmenu(entry.room.id, trigger, point)
-    : undefined}
+  use:roomMenuTrigger={onmenu ? openMenu : undefined}
 >
   <Tooltip>
     <TooltipTrigger>
       {#snippet child({ props })}
         <a
           {...props}
-          href={targetHref({ roomId: entry.room.id })}
+          href={href()}
           aria-label={label}
           class={cn(
             "relative flex shrink-0 outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
@@ -88,24 +84,11 @@
               ? "h-9 w-full min-w-0 items-center gap-2.5 rounded-xl pr-2 pl-2 text-sm font-semibold text-sidebar-foreground no-underline transition-colors duration-150 hover:bg-sidebar-accent motion-reduce:transition-none"
               : "size-9 rounded-full",
           )}
-          onclick={(event) => {
-            if (
-              !event.currentTarget.isConnected ||
-              event.ctrlKey ||
-              event.metaKey ||
-              event.shiftKey ||
-              event.altKey ||
-              event.button !== 0
-            )
-              return;
-            event.preventDefault();
-            onnavigate({ roomId: entry.room.id });
-          }}
+          onclick={open}
         >
           {#if named}<span class="relative flex size-9 shrink-0"
               >{@render face()}</span
-            ><span class="min-w-0 truncate"
-              >{entry.self ? homeText(lang, "you") : entry.name}</span
+            ><span class="min-w-0 truncate">{name()}</span
             >{:else}{@render face()}{/if}
         </a>
       {/snippet}
