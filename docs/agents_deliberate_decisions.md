@@ -10949,3 +10949,62 @@ an image somewhere else.
 - Risk: low. Every drawer uses `DrawerContent`, but without `grow` its page and its timing are the same.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-31 · refactor/svelte-doctor-lot1 · The shared components and the development pages in smaller pieces
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor` and to mute none. This lot is `web/lib`, `web/dev`, `web/app` and `web/build`. The request does not choose the shape of the code.
+- Decision:
+  - The props, the snippets and the classes of the shared components stay the same. The new components are parts of one component and have its name first: `AvatarTileFallback`, `CalendarMonth`, `DrawerPanel`, `FilterBarSteps`. Other code must import the whole component, not a part.
+  - The classes of a variant come from one function next to it (`buttonClass(variant, size, className)`). The variants that no other file uses are not exported.
+  - `AvatarTile` keeps one finding of the tool (its size). It is in each message and each row, and three more components made 1,000 avatars mount in 163 ms in place of 138 ms. Only the fallback, which owns a timer, is a component of its own.
+  - Each public component writes its own props. The types are in the component, and not in a file next to it.
+  - `DateTimeInput` has no error of its own: nothing set it. It shows the `error` of its owner, as before.
+  - In a `MultiSelect`, a click on a row goes to the row, and no longer to a `div` in it. The same values are selected. The row is now also the highlighted one after the click, if the pointer did not move over it before.
+  - The data of the gallery's pages is in `.ts` files, one for each page. `web/dev/gallery/fixture.ts` has what they share. The parts of the design system's stories are in `web/dev/design-system/parts`, because each file in `stories` is a page.
+  - Code that nothing used is deleted: `dismissDialogs`, `globalFailure`, `createAccountApi`, `escapeHtml`, `landing`, `drawerProgress` and types without a reader. `registerDialog` stays until the other folders no longer call it.
+- Other options: One large object of settings for each component (the parts then draw again together). A context for the parts (more code, and an order of mounts to keep).
+- Risk: medium. These components are in every screen. The Svelte stores of `AvatarTile`, `roomStore.ts` and three gallery pages stay for the change of all stores.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · fix/camera-stream-left-open · The camera dialog turns off every camera it opened
+
+- Agent: claude-opus-5-6
+- Context: The camera dialog asked the browser for the camera two times and turned off only the last one. The first stayed on after the dialog closed. The coordinator asked for a small fix from main.
+- Decision:
+  - The state of the preview moves from `CameraDialog.svelte` to `camera/cameraPreview.svelte.ts`, so that a unit test with fake streams can hold each way out. `refactor/svelte-doctor-call` has the same file, so the fix goes there with no new design.
+  - Each request has a number. An answer to an old request is turned off when it comes.
+  - In `session.ts`, a camera on its way to the call is turned off if the call ends, or if the request to send it fails.
+- Other options: A fix inside the component (a unit test cannot run it). A browser test only (slow, and it cannot choose when the browser answers).
+- Risk: low. The dialog looks and works the same. A real camera was not tested.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · fix/screen-share-left-open · A shared screen belongs to the call that asked
+
+- Agent: claude-opus-5-6
+- Context: A screen could stay captured after the call ended or after the call refused it, and it could pass to a later call. The coordinator gave the rules: the capture belongs to the call where the person pressed share, and the person sees the truth.
+- Decision:
+  - `session.ts` keeps the screen on its way to the call (`asked`). The end of the call, the browser's own "stop sharing" and an empty call turn it off at once. A second press does nothing while it is there.
+  - The picker no longer holds the queue of the call: voices and screens of other people go on while it is open.
+  - A failed share says "Não deu para compartilhar a tela.". Before, it said "Não deu para entrar na call.", with a button to try to join, to a person who was in the call. A closed picker says nothing.
+  - Each notice of a share is an object and is said once. Before, a notice came again each time that someone spoke.
+  - With no call at all when the picker answers, the capture goes off and there is no notice.
+  - Noise suppression that is ready after the call ended is stopped.
+- Other options: To stop the capture only in the error path (a late picker still passes to the next call). To share the screen in the next call (the person did not ask for it there).
+- Risk: low. Tested with fake streams, not with a real screen.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · fix/recorder-warning-timer · The wait for the recorder starts with the second person
+
+- Agent: claude-opus-5-6
+- Context: In a room whose calls are recorded, the warning "Esta call não está sendo gravada" must come 45 seconds after the recorder should be there. Each change of who speaks started the wait again, so it did not come while people talked. The coordinator asked for the fix.
+- Decision:
+  - The wait moves to `web/features/call/recorderWait.svelte.ts`, which depends only on "the recorder is missing", so that a unit test can hold it.
+  - The wait starts when the server asks for the recorder: with the second person, or when both said yes in a DM. Before, it started when I entered. With the timer fixed and the old start, a person who waited alone for 45 seconds would get a false warning as soon as a colleague came.
+- Other options: Only the timer (the false warning above). A wait that the server counts (a change of the protocol).
+- Risk: low. The stage starts the wait again when it is drawn again (the chat opens or closes the stage), as before.
+- Undo: Revert the pull request.
+- Status: open
