@@ -15,7 +15,7 @@ export const interactiveIdentity = (room: Room, message: Message) =>
     message.kind,
   ]);
 
-export function interactiveCurrent(room: Room, message: Message): boolean {
+function interactiveCurrent(room: Room, message: Message): boolean {
   const canonical = messageById(room, message.id);
   return (
     !!canonical &&

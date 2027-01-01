@@ -23,6 +23,7 @@
       ? translateFailure(status.error, "Resposta não enviada.")
       : null,
   );
+  const retry = () => onretry();
 </script>
 
 {#if status.phase === "pending"}<p
@@ -56,7 +57,7 @@
         size="sm"
         data-answer-retry
         class="h-auto px-1 text-xs"
-        onclick={() => onretry()}>{t("Tentar de novo")}</Button
+        onclick={retry}>{t("Tentar de novo")}</Button
       >{/if}
   </p>
 {:else if failure}<p
