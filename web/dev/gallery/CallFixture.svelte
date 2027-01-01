@@ -131,7 +131,7 @@
     own: null,
     error: "",
     limit: false,
-    notice: "",
+    notice: null,
     // `silenced=i`: the i-th person is muted for me only.
     silenced: emails.filter((_, index) => index + 1 === number("silenced")),
     others: emails.length - 1,
@@ -223,7 +223,7 @@
       devices.update((value) => ({ ...value, speaker: id }));
       return true;
     },
-    share: () => patch({ notice: "alone" }),
+    share: () => patch({ notice: { why: "alone" } }),
     stopShare: () => patch({ sharing: false }),
     startCamera: (stream) => patch({ camera: true, ownCam: stream }),
     stopCamera: () => patch({ camera: false, ownCam: null }),
