@@ -15,10 +15,10 @@
     items: Snippet;
     vb: Pick<SidebarBridge, "t">;
   } = $props();
+  const uid = $props.id();
   const chevron = () => (pins.open ? "chevron-down" : "chevron-right");
 </script>
 
-{#snippet name()}<span>{vb.t("Fixados")}</span>{/snippet}
 <div
   data-inbox-pinned
   data-open={pins.open || undefined}
@@ -29,10 +29,12 @@
       type="button"
       data-inbox-pinned-toggle
       aria-expanded={pins.open}
+      aria-labelledby="{uid}-name {uid}-count"
       class="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-3 text-left font-sans text-[13px] leading-5 text-muted-foreground outline-none transition-colors hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
       onclick={pins.toggle}
-      ><Icon icon={chevron()} size={14} />{@render name()}{#if count}<span
-          class="tabular-nums">{count}</span
+      ><Icon icon={chevron()} size={14} /><span id="{uid}-name"
+        >{vb.t("Fixados")}</span
+      >{#if count}<span id="{uid}-count" class="tabular-nums">{count}</span
         >{/if}</button
     >
     {#if !pins.open}<button
