@@ -430,10 +430,7 @@
                   class="flex min-w-0 cursor-pointer items-center gap-2.5 px-3 py-2 hover:bg-accent/40"
                   ><Checkbox
                     checked={sweep.picked.includes(s.key)}
-                    onCheckedChange={(on) =>
-                      (sweep.picked = on
-                        ? [...picked, s.key]
-                        : sweep.picked.filter((k) => k !== s.key))}
+                    onCheckedChange={(on) => sweep.pick(s.key, on)}
                   />{@render avatar(s.book, s.room)}<span
                     class="min-w-0 flex-1 truncate">{s.title}</span
                   ><span
