@@ -107,6 +107,30 @@ export function notificationAvailability(view: {
   return "ready" as const;
 }
 
+type NotificationView = Parameters<typeof notificationAvailability>[0] & {
+  notifications: boolean;
+  enabling: boolean;
+  error: string;
+};
+/** What the Notifications switch and the line under it show. */
+export function notificationAlerts(
+  view: NotificationView,
+  push: PushState["status"],
+) {
+  const availability = notificationAvailability(view),
+    on = availability === "ready" && view.notifications,
+    { enabling } = view;
+  return {
+    availability,
+    on,
+    enabling,
+    failed: on && !enabling && (view.error === "enable" || push === "failed"),
+    /** The server has no push key. */
+    unavailable: on && push === "unavailable",
+  };
+}
+export type NotificationAlerts = ReturnType<typeof notificationAlerts>;
+
 export type EnableOutcome =
   "on" | "denied" | "dismissed" | "off" | "unavailable" | "failed";
 
