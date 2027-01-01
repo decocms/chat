@@ -4,7 +4,7 @@
   import { channelBotId } from "../../../../shared/channelBot";
   import CardPopover from "../../profile/CardPopover.svelte";
   import { isBot } from "../model";
-  import { cardAgent, cardLang } from "./look";
+  import { cardAgent, cardBot, cardLang } from "./look";
   import type { MessageScene } from "./types";
   /** The author's avatar and name open the same card (Gimenes): a person's, an agent's own, chat's, or a bot's own, as
    *  one on its @mention does (Gimenes #12343). */
@@ -21,6 +21,9 @@
     class?: string;
     children: Snippet;
   } = $props();
+  // By the message only: an open card asks for its agent's state again when this object is new.
+  const agentOf = () => cardAgent(message);
+  const agent = $derived.by(agentOf);
   function botInfo() {
     const bot = channelBotId(message.author),
       { id } = room;
@@ -41,7 +44,7 @@
     {children}
   />{:else if isBot(message)}<CardPopover
     email={message.author}
-    agent={cardAgent(room.id, message, vb)}
+    agent={cardBot(room.id, message, vb)}
     picture={botAvatarUrl(room.id, message)}
     botInfo={botInfo()}
     lang={cardLang(vb)}
@@ -50,7 +53,7 @@
     {children}
   />{:else}<CardPopover
     email={message.author}
-    agent={cardAgent(room.id, message, vb)}
+    {agent}
     lang={cardLang(vb)}
     ondm={actions.openPerson}
     {label}
