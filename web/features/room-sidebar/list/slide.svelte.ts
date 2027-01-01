@@ -15,11 +15,11 @@ export function slideRows(
     else flip.forget();
     drawn = next;
   };
-  // The text, not the room that it is made from: an event with the rows in the same places measures nothing.
-  const place = $derived(scope());
+  // It runs at each event of the room, not only when the order changes: with fewer measures, rows that change places
+  // in the step in which another one goes out did not slide.
   $effect.pre(() => {
     void order();
-    const next = place;
+    const next = scope();
     untrack(() => before(next));
   });
   $effect(() => {
