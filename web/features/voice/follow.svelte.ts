@@ -33,12 +33,13 @@ export function createFollow(props: () => Follow) {
   let marks = $state.raw<Box[]>([]);
 
   const following = $derived(!!places.length && props().playback.started);
-  const moment = $derived(
-    following ? wordsAt(places, props().playback.pos + SLACK_MS) : undefined,
+  /** The first word that is still to come. A number, so that nothing below runs again for each frame of the same word. */
+  const next = $derived.by(() =>
+    following ? wordsAt(places, props().playback.pos + SLACK_MS)[1] : 0,
   );
-  // Two numbers, so that nothing below runs again for each frame of the same word.
-  const first = $derived(moment?.[0] ?? 0);
-  const next = $derived(moment?.[1] ?? 0);
+  /** The words that start with this one: a phrase, when its words have one time. */
+  const together = (word: WordPlace | undefined) =>
+    word ? places.slice(...wordsAt(places, word.start)) : [];
 
   /** A box for each line of these words, which are one after the other. */
   function boxes(words: readonly WordPlace[]): Box[] {
@@ -64,7 +65,7 @@ export function createFollow(props: () => Follow) {
   /** An effect: the marks of the words of this moment. */
   function mark() {
     void layout;
-    const now = places.slice(first, next);
+    const now = together(places[next - 1]);
     if (following) showLine(now[0]?.range);
     else if (box) box.scrollTop = 0;
     marks = boxes(now);
@@ -101,7 +102,7 @@ export function createFollow(props: () => Follow) {
     get hover() {
       void layout;
       // A click plays from the time of the word, so all the words of that time are one.
-      return hover ? boxes(places.slice(...wordsAt(places, hover.start))) : [];
+      return boxes(together(hover));
     },
     /** The box of the text (its first element is the text). */
     text(node: HTMLElement) {
