@@ -78,7 +78,7 @@ export function createOnboardingSession(
   let dismissed = stored(ONBOARDING_DONE),
     active = true,
     account = "",
-    revision = get(personal.state).identityRevision,
+    revision = personal.state.peek().identityRevision,
     /** The name and @ as the server has them: only what changed is saved. */
     nameWas = "",
     handleWas = "",
@@ -89,7 +89,7 @@ export function createOnboardingSession(
   const current = () =>
     active &&
     !!account &&
-    get(personal.state).identityRevision === revision &&
+    personal.state.peek().identityRevision === revision &&
     personal.peek()?.email === account;
   /** Whether an answer that started at `ticket` still belongs to what is on screen. */
   const fresh = (ticket: number) => current() && ticket === generation;
@@ -125,7 +125,7 @@ export function createOnboardingSession(
   }
   function begin(email: string, name: string) {
     account = email;
-    revision = get(personal.state).identityRevision;
+    revision = personal.state.peek().identityRevision;
     nameWas = name;
     const ticket = ++generation;
     state.set({ ...blank(), visible: true, name });
@@ -141,9 +141,10 @@ export function createOnboardingSession(
     );
     readRooms(email);
   }
-  const stopPersonal = personal.state.subscribe((data) => {
+  function follow() {
     if (!active) return;
-    const me = data.me;
+    const data = personal.state.peek(),
+      me = data.me;
     if (
       account &&
       (data.identityRevision !== revision || (me && me.email !== account))
@@ -169,7 +170,9 @@ export function createOnboardingSession(
     // The account's saved copy can be from before your first room: only an /api/me answer says that you are new.
     if (data.fromCopy) return;
     if (onboardingEligible(me, dismissed)) begin(me.email, me.name ?? "");
-  });
+  }
+  follow();
+  const stopPersonal = personal.answered.on(follow);
   /** Whether the rooms step has something: rooms to join (or on their way), or you have no room yet. */
   const roomsStep = () => {
     const rooms = get(state).rooms;
@@ -258,7 +261,7 @@ export function createOnboardingSession(
     const value = get(state);
     if (!current() || value.busy) return;
     const binding = value.creatorBinding;
-    if (!binding || !get(personal.draft).create.trim()) return go("continue");
+    if (!binding || !personal.draft.peek().create.trim()) return go("continue");
     const ticket = generation;
     state.update((s) => ({ ...s, busy: true, error: "" }));
     const created = await creator.submit(binding);

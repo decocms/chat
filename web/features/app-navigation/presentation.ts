@@ -57,7 +57,7 @@ export function createNavigationPresentation<T>(
   const bindings = writable(values),
     state = writable<NavigationDialogIntent | null>(null);
   const module = createDeferredModule(load, { current: () => active, clock });
-  const identity = () => get(controller.personal.state);
+  const identity = () => controller.personal.state.peek();
   const owns = (intent: NavigationDialogIntent) => {
     const person = identity();
     return (
@@ -141,7 +141,7 @@ export function createNavigationPresentation<T>(
     if (active && Object.values(values).some(Boolean)) void module.ensure();
   };
   const stops = [
-    controller.personal.state.subscribe(sync),
+    controller.personal.identified.on(sync),
     controller.search.state.subscribe(sync),
     controller.creator.state.subscribe(sync),
     controller.state.subscribe(sync),
