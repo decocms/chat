@@ -18,14 +18,16 @@ export class Pins {
   /** The list was opened with the keyboard, so it takes the focus. */
   keyboard = false;
   #clickedAt = -Infinity;
-  #key: () => string;
+  #email: () => string;
+  /** Derived: an update of the account that keeps the email does not read the storage again, which would undo a click. */
+  #key = $derived.by(() => `vb:pins-open:${this.#email()}`);
   #threads: PinnedThreads;
   constructor(email: () => string, threads: PinnedThreads) {
-    this.#key = () => `vb:pins-open:${email()}`;
+    this.#email = email;
     this.#threads = threads;
     const read = (key: string) => (this.folderOpen = keptOpen(key));
     $effect(() => {
-      const key = this.#key();
+      const key = this.#key;
       untrack(() => read(key));
     });
   }
@@ -35,7 +37,7 @@ export class Pins {
     // Opening it reads the hover lists ahead (?via=folder counts it: pinned_folder_opened).
     if (this.folderOpen) void this.#threads.read(false, "folder");
     try {
-      localStorage.setItem(this.#key(), this.folderOpen ? "1" : "0");
+      localStorage.setItem(this.#key, this.folderOpen ? "1" : "0");
     } catch {
       /* Disabled storage: the folder stays as it is for this page. */
     }

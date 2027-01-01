@@ -16,7 +16,7 @@
   import { personVersion, roomIconById } from "../home/model";
   import { rowAgo } from "../room-sidebar/inbox";
   import type { BrowserApplicationServices } from "./browser";
-  import { inboxFoot, type ApplicationInbox, type InboxBinding } from "./inbox";
+  import { inboxFoot, type ApplicationInbox } from "./inbox";
   import InboxZero from "./InboxZero.svelte";
   import ThreadInbox from "./ThreadInbox.svelte";
   import { EMPTY_INBOX, inboxRows } from "./threadInbox";
@@ -36,16 +36,11 @@
   const view = $derived($inbox);
   const me = () => personal.current.me ?? null;
   const lang = () => (props.services.language === "en" ? "en" : "pt");
-  // Zero: no thread for you and no invite or message request, once this
-  // binding has read it (a later refresh keeps the cube up), and nothing failed.
-  let loaded = $state.raw<InboxBinding | null>(null);
-  $effect(() => {
-    if (view.phase === "ready" && view.binding) loaded = view.binding;
-  });
   const rows = $derived(inboxRows(facts.current, view.threads, me()));
   const left = () => rows.length + asked(me());
-  const zero = () =>
-    !!view.binding && loaded === view.binding && !view.error && left() === 0;
+  // Zero: no thread for you and no invite or message request, once this
+  // binding has read it (a later refresh keeps the cube up), and nothing failed.
+  const zero = () => view.read && !view.error && left() === 0;
   const ago = (ts: number) => rowAgo(ts, Date.now(), t("agora"));
   const versionOf = (email: string) => personVersion(me(), email);
   const open = (row: ThreadInboxRow) =>
