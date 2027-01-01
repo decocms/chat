@@ -130,15 +130,13 @@ const under = (page: Page) =>
       const card = document.querySelector("[data-room-composer]")!,
         top = Math.min(foot.top, card.getBoundingClientRect().top),
         last = [...chat.querySelectorAll("[data-chat-message]")].at(-1);
-      // A short result covers the end of the conversation for its few seconds (ComposerSlot).
-      const covers = shown("[data-slot-covers]")[0];
-      if (
-        chat.scrollHeight - chat.scrollTop - chat.clientHeight < 2 &&
-        last &&
-        !covers
-      ) {
+      // A short result covers the end of the conversation for its few seconds (ComposerSlot): its own row, and the 4px
+      // over it, no more.
+      const row = shown("[data-slot-covers]")[0],
+        covered = row ? row.getBoundingClientRect().height + 4 : 0;
+      if (chat.scrollHeight - chat.scrollTop - chat.clientHeight < 2 && last) {
         const end = last.getBoundingClientRect().bottom;
-        if (end > top + 0.5)
+        if (end > top + covered + 0.5)
           found.push(`the last message ends ${end - top}px under it`);
       }
     }
@@ -1496,7 +1494,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await page.unroute(/\/stt(\?|$)/);
   });
 
-  await once("the focus when the composer and the search close", async () => {
+  await trial("the focus when the composer and the search close", async () => {
     await open(`/b/${room}?t=${thread}`);
     const focused = (selector: string) =>
       expect
@@ -1540,11 +1538,16 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(layout).not.toHaveAttribute("data-sheet", "doc");
     await focused("[data-phone-top-search]");
     assert.equal(await scroll(), was, "the conversation moved");
-    // A finger closes it: the focus goes nowhere.
-    await press(lens);
-    await press(arrow);
-    await expect(layout).not.toHaveAttribute("data-sheet", "doc");
-    await resting();
+    // Closed by a finger or by the system's Back, the same: the focus does not fall to the page.
+    for (const close of [() => press(arrow), () => page.goBack()]) {
+      await press(lens);
+      await alone();
+      await close();
+      await expect(layout).not.toHaveAttribute("data-sheet", "doc");
+      await resting();
+      await focused("[data-phone-top-search]");
+      assert.equal(await scroll(), was, "the conversation moved");
+    }
   });
 
   await trial("an answer with the composer open keeps it open", async () => {
@@ -1930,6 +1933,7 @@ async function sizes() {
     ["320", 320, 568, 16],
     ["landscape", 667, 375, 16],
     ["large-text", 390, 844, 24],
+    ["320-large-text", 320, 568, 24],
     ["430", 430, 932, 16],
   ] as const) {
     const { context, page } = await phone(me.email, {
@@ -1985,7 +1989,14 @@ async function sizes() {
           box.y + box.height <= height - covered,
         `${id}: the composer is out of the screen`,
       );
+      await words.fill("Oi");
+      const round = (await open.locator("[data-composer-send]").boundingBox())!;
+      assert(
+        Math.abs(round.width - round.height) < 1,
+        `${id}: the send button is ${round.width}×${round.height}`,
+      );
       await page.screenshot({ path: `${output}/24-${id}-writing.png` });
+      await words.fill("");
       pictures.push(`24-${id}-writing.png`);
       await keyboard(0);
       await expect(words).not.toBeFocused();

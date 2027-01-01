@@ -5,9 +5,15 @@ const BUTTONS = ["[data-phone-bar-back]", "[data-phone-bar-place]"];
 export const heldButton = () =>
   BUTTONS.find((button) => document.activeElement?.closest(button)) ?? null;
 
-/** Nothing has the focus: it went away with the row, the bar or the map. */
-export const focusLost = () =>
-  !document.activeElement || document.activeElement === document.body;
+/** Nothing on screen has the focus: it went away with the row, the bar, the map or the search. */
+export function focusLost() {
+  const focused = document.activeElement;
+  return (
+    !focused ||
+    focused === document.body ||
+    !focused.checkVisibility({ visibilityProperty: true })
+  );
+}
 
 /** A key that closes what is open: Escape, or Enter and Space on one of the two arrows. */
 export const closedByKey = (event: KeyboardEvent) =>
