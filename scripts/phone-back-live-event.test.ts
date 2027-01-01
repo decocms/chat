@@ -11,7 +11,7 @@ const ME = "ana@example.com",
   ROOM = "aaaaaaaaaaaa";
 const tick = () => new Promise((done) => setTimeout(done, 5));
 
-function app() {
+function app(bar = false) {
   let href = "http://x/",
     entry: unknown = null,
     popped = (_drawn?: boolean) => {},
@@ -27,6 +27,7 @@ function app() {
         name: "Ana",
         books: [],
         waits: [],
+        flags: bar ? { phone_bar: true } : {},
         v: "1",
       };
     },
@@ -89,13 +90,14 @@ function app() {
     personalConnection: () =>
       ({ start() {}, dispose() {}, visibility() {}, online() {} }) as never,
   });
-  /** The open room's page, as RoomScene gives it: its layout. */
+  /** The open room's page, as RoomScene gives it: its layout, with the bar's layers. */
   function page() {
     const scope = services.roomScope()!;
     const layout = createRoomLayout({
       scopeKey: "room",
       current: () => services.ownsRoom(scope),
       onDocumentClosed() {},
+      phoneBar: () => get(services.phoneBar),
       leaving: () => services.leavingPage(),
       browser: {
         href: () => href,
@@ -177,14 +179,21 @@ test("an event of the room before the slide starts keeps the room on screen", as
 });
 
 type Layout = ReturnType<typeof createRoomLayout>;
-test.each<[string, (layout: Layout) => void]>([
-  ["a pane", (layout) => layout.setPane("doc", { open: true, toggle: true })],
-  ["the sheet", (layout) => layout.openSheet("doc")],
-  ["the Doc's button", (layout) => layout.toggleDocument()],
-])(
-  "a tap while Back waits for its slide opens nothing (%s), and the page changes",
-  async (_name, open) => {
-    const { services, event, back, slide, page, wait } = app();
+const taps: [string, boolean, (layout: Layout) => void][] = [
+  ["a pane", false, (layout) => layout.setPane("doc", { open: true })],
+  ["the sheet", false, (layout) => layout.openSheet("doc")],
+  ["the Doc's button", false, (layout) => layout.toggleDocument()],
+  [
+    "a pane, with the bar",
+    true,
+    (layout) => layout.setPane("doc", { open: true }),
+  ],
+  ["the map", true, (layout) => layout.openLayer("map")],
+  ["the composer", true, (layout) => layout.openLayer("compose")],
+];
+for (const [name, bar, open] of taps)
+  test(`a tap while Back waits for its slide opens nothing (${name}), and the page changes`, async () => {
+    const { services, event, back, slide, page } = app(bar);
     services.start();
     await tick();
     services.actions.navigate({ roomId: ROOM });
@@ -193,23 +202,64 @@ test.each<[string, (layout: Layout) => void]>([
     const layout = page();
 
     back();
+    expect(services.leavingPage()).toBe(true);
     open(layout);
+    expect(get(layout.layer)).toBeNull();
     expect(layout.read().sheet).toBeNull();
     slide();
     expect(get(services.state).route.kind).toBe("home");
     expect(services.roomScope()).toBeNull();
-
-    // A slide that never comes does not hold the page for good.
-    services.actions.navigate({ roomId: ROOM });
-    expect(services.leavingPage()).toBe(true);
-    wait(1_000);
     expect(services.leavingPage()).toBe(false);
     services.dispose();
-  },
-);
+  });
+
+test("a slide that never comes does not hold the page for good", async () => {
+  const { services, event, back, slide, page, wait } = app();
+  services.start();
+  await tick();
+  services.actions.navigate({ roomId: ROOM });
+  slide();
+  event(STATE);
+  const layout = page();
+  back();
+  wait(1_000);
+  expect(services.leavingPage()).toBe(false);
+  layout.setPane("doc", { open: true });
+  expect(layout.read().sheet).toBe("doc");
+  services.dispose();
+});
+
+for (const bar of [false, true])
+  test(`a tap that goes to a page stops nothing ${bar ? "with" : "without"} the bar: a link to another thread's doc opens the doc after it`, async () => {
+    const { services, event, slide, page } = app(bar);
+    services.start();
+    await tick();
+    services.actions.navigate({ roomId: ROOM });
+    slide();
+    event(STATE);
+    const layout = page();
+    services.actions.navigate({ roomId: ROOM, thread: "0a1b2c3d" });
+    expect(services.leavingPage()).toBe(false);
+    layout.setPane("doc", { open: true });
+    expect(layout.read().sheet).toBe("doc");
+    services.dispose();
+  });
+
+test("a tap to a page that takes the place of a Back: the address is still the other page's", async () => {
+  const { services, event, back, slide } = app();
+  services.start();
+  await tick();
+  services.actions.navigate({ roomId: ROOM });
+  slide();
+  event(STATE);
+  back();
+  services.actions.navigate({ roomId: ROOM, thread: "0a1b2c3d" });
+  expect(services.leavingPage()).toBe(true);
+  services.dispose();
+});
 
 test("the page that slid out is let go", async () => {
-  const { services, event, back, slide } = app();
+  const { services, event, back, slide } = app(true);
   services.start();
   await tick();
   services.actions.navigate({ roomId: ROOM });

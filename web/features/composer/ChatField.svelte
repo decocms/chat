@@ -102,6 +102,9 @@
     keptVoice = null,
     onkeepvoice,
     onrecordissue,
+    resting = false,
+    settles = false,
+    onvoicestate,
   }: {
     /** The text in the field. */
     value: string;
@@ -185,6 +188,13 @@
     /** You left while you recorded: the recording, for the next time this box opens. */
     onkeepvoice?: (recording: VoiceRecording | null) => void;
     onrecordissue?: (issue: VoiceIssue) => void;
+    /** The phone's composer at rest (ComposerForm `rest`): the row of controls is not on screen. */
+    resting?: boolean;
+    /** The microphone takes no press right after a send or after the box opens: a second tap of the same finger would
+     *  start a recording (ComposerForm `rest`). */
+    settles?: boolean;
+    /** A recording is on or waits here. */
+    onvoicestate?: (waiting: boolean) => void;
   } = $props();
 
   let active = true,
@@ -374,7 +384,7 @@
       if (active) voiceIssue = issue;
     },
     ended: () => {
-      void focus(undefined, () => !covered());
+      void focus(undefined, () => !covered() && !resting);
     },
   });
   $effect(() => {
@@ -463,7 +473,8 @@
   $effect(() => {
     if (!mic || !recorder) return;
     return holdMicrophone(mic, {
-      enabled: () => ok() && !waiting && !busy && !dictating && !voiceOn,
+      enabled: () =>
+        ok() && !waiting && !busy && !dictating && !voiceOn && !still,
       start: () => record(true),
       drag: (x, y) => (voiceDrag = { x, y }),
       end: (how) => {
@@ -489,6 +500,15 @@
   /** Stops dictation without sending. A voice message stops and stays: pausing loses nothing. */
   export function cancel() {
     speech.cancel();
+    if (voiceView.phase === "opening") recorder?.cancel();
+    else void recorder?.pause();
+    menuOpen = false;
+    emoji = false;
+  }
+  /** The phone's composer goes to rest: the words said so far, and those still on their way, go to the draft. What you
+   *  sent while it was finished is still sent. */
+  export function rest() {
+    if (!waiting) speech.stop();
     if (voiceView.phase === "opening") recorder?.cancel();
     else void recorder?.pause();
     menuOpen = false;
@@ -564,10 +584,57 @@
     void focus(from + md.length);
     return true;
   }
+  // The phone's bottom bar: the arrow stays after a send, off, until the finger is up and a moment has passed. The same
+  // moment after the box opens, where the mic comes up under the finger.
+  const SETTLE_MS = 600;
+  let sent = $state(false),
+    still = $state(false),
+    pressing = false,
+    settleTimer: ReturnType<typeof setTimeout> | undefined;
+  function settled() {
+    if (pressing) return;
+    sent = still = false;
+  }
+  function settle() {
+    if (!settles) return;
+    still = true;
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      settleTimer = undefined;
+      settled();
+    }, SETTLE_MS);
+  }
+  $effect(() => {
+    if (!settles) return;
+    const down = () => (pressing = true),
+      up = () => {
+        pressing = false;
+        if (still && settleTimer === undefined) settled();
+      };
+    document.addEventListener("pointerdown", down, true);
+    document.addEventListener("pointerup", up, true);
+    document.addEventListener("pointercancel", up, true);
+    return () => {
+      clearTimeout(settleTimer);
+      document.removeEventListener("pointerdown", down, true);
+      document.removeEventListener("pointerup", up, true);
+      document.removeEventListener("pointercancel", up, true);
+    };
+  });
+  let rested = untrack(() => resting);
+  $effect(() => {
+    if (rested && !resting) untrack(settle);
+    rested = resting;
+  });
+  $effect(() => onvoicestate?.(voiceOn));
   async function submit() {
     if (!ok() || waiting) return;
     if (!speech.working()) {
       speech.cancel();
+      if (settles && filled && !sendDisabled) {
+        sent = true;
+        settle();
+      }
       onsubmit();
       return;
     }
@@ -577,6 +644,12 @@
       if (!snapshot || !ok()) return;
       if (currentRevision() !== snapshot.revision || value !== snapshot.text)
         return;
+      if (settles && (voiceIssue || snapshot.late || !filled)) {
+        // The words did not come. The phone's box can be closed by now: the rest stays in the draft, and the row over
+        // the bar says why.
+        voiceIssue ||= "failed";
+        return;
+      }
       speech.cancel();
       if (ok() && currentRevision() === snapshot.revision) onsubmit();
     } finally {
@@ -674,7 +747,10 @@
         menuOpen = false;
     };
     const voiceEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && ok() && !covered()) speech.cancel();
+      // With the phone's bar, Escape in the field drops what you dictate now (`keydown`). Any other one closes the box,
+      // which loses nothing (`rest`).
+      if (event.key === "Escape" && ok() && !covered() && !settles)
+        speech.cancel();
     };
     const visibility = () => {
       if (document.visibilityState === "visible") return;
@@ -697,7 +773,7 @@
   // Phones: one cell, like WhatsApp (Gimenes #3821): the mic while the box is empty, send once there is
   // something to send, stop while you dictate. A computer has room for both: the mic stays next to send,
   // so you can dictate into text that is already there (Daniel, 2026-11-25).
-  const swap = $derived(filled && !dictating && !refining);
+  const swap = $derived((filled || sent) && !dictating && !refining);
   // While you dictate, the box is a recording bar: a red dot and the time, the text as it comes,
   // a trash on the left that puts the text back as it was before the dictation.
   let dictatedFrom = "",
@@ -757,6 +833,7 @@
     class={[
       "relative flex items-end gap-0.5",
       voiceOn && "[&>:not([data-voice-bar])]:invisible",
+      resting && "hidden",
       dock ? "min-h-12 px-1 py-1" : COMPOSER_ROW,
     ]}
   >
@@ -949,7 +1026,7 @@
         onfocus={() => (focused = true)}
         onblur={() => {
           focused = false;
-          if (!waiting) speech.cancel();
+          if (!waiting && !resting) speech.cancel();
           onblurfield?.();
         }}
       />
@@ -1027,6 +1104,7 @@
             SLOT,
             CONTROL,
             FIELD_ICON,
+            still && "pointer-events-none",
             "touch-none [-webkit-touch-callout:none] select-none max-md:group-data-[swap=true]:invisible max-md:group-data-[swap=true]:scale-75 max-md:group-data-[swap=true]:opacity-0",
           )}
           disabled={off || busy}

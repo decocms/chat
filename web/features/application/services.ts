@@ -51,6 +51,11 @@ import {
   type DataflowApi,
   type DataflowHub,
 } from "../ws-me-dataflow/dataflow";
+import {
+  forgetPhoneBar,
+  rememberedPhoneBar,
+  rememberPhoneBar,
+} from "../phone-bar/flag";
 import { keptThread, type KeptThread } from "../room-shell/keptThread";
 import { ringNotice } from "../call/ring";
 import {
@@ -308,6 +313,33 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       ? me.flags?.dataflow === "wsme"
       : rememberedDataflow(browser.storage);
   };
+  /** The phone's bottom bar (web/features/phone-bar): the server's flag, and the last answer until /api/me comes. */
+  const phoneBar = writable(
+    rememberedPhoneBar(browser.storage, options.accountCopy?.key ?? null),
+  );
+  // Whose answer the bar has now: "email revision on". Another account starts without it, until its own answer.
+  let phoneBarOf = "",
+    phoneBarRevision = get(personal.state).identityRevision;
+  function dropPhoneBar() {
+    phoneBarOf = "";
+    forgetPhoneBar(browser.storage);
+  }
+  const stopPhoneBar = personal.state.subscribe(({ me, identityRevision }) => {
+    if (identityRevision !== phoneBarRevision) {
+      phoneBarRevision = identityRevision;
+      dropPhoneBar();
+      if (!me) phoneBar.set(false);
+    }
+    if (!me) return;
+    const on = me.flags?.phone_bar === true,
+      of = `${me.email} ${identityRevision} ${on}`;
+    if (of === phoneBarOf) return;
+    phoneBarOf = of;
+    phoneBar.set(on);
+    if (on)
+      void rememberPhoneBar(browser.storage, me.email, () => phoneBarOf === of);
+    else forgetPhoneBar(browser.storage);
+  });
   options.dropThreadWindows?.();
   const dataflowApi: DataflowApi | null = options.contentRpc
     ? createDataflowApi(options.contentRpc)
@@ -734,6 +766,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       if (from.kind === "home" && to.kind !== "home")
         browser.listPlace?.leave();
       if (motion) {
+        // The browser moved the address first. A newer tap that takes its place does not move it back.
+        addressMoved =
+          kind === "back" ||
+          kind === "forward" ||
+          (leaving !== null && addressMoved);
         leaving = shown;
         leavingAt = now();
         const home = to.kind === "home",
@@ -928,6 +965,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       options.roomCache?.clear();
       options.dropThreadWindows?.();
       clearCopy();
+      dropPhoneBar();
       browser.navigateDocument("/login?out=1");
     },
   });
@@ -947,12 +985,15 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   /** The page on screen until its slide starts. On Back, the address is already the next page's: without this, an
    *  event of the room in that moment draws the room as gone, and that is the picture that slides out. */
   let leaving: string | null = null,
-    leavingAt = 0;
+    leavingAt = 0,
+    addressMoved = false;
   const now = () => browser.clock?.now() ?? Date.now();
-  /** The page on screen is on its way out, and on Back the address is already the next page's. What opens now would
-   *  write its history entry there, and take the Back as its own. A slide that never comes stops nothing for longer
-   *  than LEAVING_MS. */
-  const leavingPage = () => leaving !== null && now() - leavingAt < LEAVING_MS;
+  /** Back (or the browser's forward) moved the address, and this page is still on screen until its slide starts. What
+   *  opens now would write its history entry at the next page's address, and take the Back as its own. A tap that goes
+   *  to a page moves the address only with its slide, so it stops nothing: a link to another thread's doc opens the
+   *  doc right after it. A slide that never comes stops nothing for longer than LEAVING_MS. */
+  const leavingPage = () =>
+    leaving !== null && addressMoved && now() - leavingAt < LEAVING_MS;
   function currentRoomId() {
     const href = leaving ?? browser.href();
     if (href !== lastHref) {
@@ -1362,6 +1403,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     pwa,
     agents,
     personalChannel: channel,
+    phoneBar: readonly(phoneBar),
+    leavingPage,
     rootRoom: {
       state: readonly(root.state),
       read: root.read,
@@ -1376,7 +1419,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       pop,
       generation: router.generation,
     },
-    leavingPage,
     roomScope,
     ownsRoom: owns,
     syncAgents,
@@ -1556,6 +1598,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       stopRoomFacts();
       stateModule.dispose();
       stopDataflowFlag();
+      stopPhoneBar();
       if (callChannel) releaseCallChannel(callChannel);
       router.dispose();
       root.dispose();

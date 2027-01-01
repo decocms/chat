@@ -10783,6 +10783,25 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-31 · feat/phone-bottom-bar · The phone's one bottom bar, for one person
+
+- Agent: claude-opus-5-6
+- Context: Gimenes approved a mock of one bar at the bottom of a phone's room, asked for it only on their account, and decided what the bar, the map and the composer do. The mock did not choose how the app builds it.
+- Decision:
+  - The Doc and Equipe are in the map, not in a bar (AGENTS.md rule 14). Gimenes approved this exception for the flag `phone_bar` only. Gui must be asked before the flag is on for other people.
+  - The flag's list has the hash of the email, as the repository is public. The secret `PHONE_BOTTOM_BAR` with the value `off` turns it off without a code deploy (a plain variable of the dashboard goes away at the next deploy). In local development it is on for `DEV_EMAIL` only, so one Worker shows both phones.
+  - The bar is in the smart Inbox's threads too, because they are threads of a room. The smart Inbox's main keeps the home's tabs until the home has its own change.
+  - The map, its actions and the composer have a history entry each. A reload with one open opens it again. Forward does not.
+  - The composer over a pane says in its field where the message goes, in place of a line over it.
+  - The room switcher in the map has the 12 newest conversations and the Inbox. The Inbox and Salas have the full lists.
+  - The floating + of the threads list is hidden with CSS, so that list does not change for the others.
+  - A dictation goes on when the composer closes. If you had tapped send, it is sent; if not, its words go to the draft. Without the flag, leaving the field still cancels it.
+  - While Back waits for its slide, the page opens no layer or pane.
+- Other options: A second composer in a sheet (two drafts and two slots). One history entry for all the layers (Back would close the actions and the map together).
+- Risk: medium for the people of the flag, low for the others: the composer and the room's layout have new conditions, which are off without the flag.
+- Undo: Set the secret `PHONE_BOTTOM_BAR` to `off`, or revert the pull request.
+- Status: open
+
 ### 2026-12-31 · feat/phone-one-search · One search in a phone's room, in the bar
 
 - Agent: claude-opus-5-6
@@ -10803,9 +10822,10 @@ an image somewhere else.
 - Agent: claude-opus-5-6
 - Context: On a phone, Back changes the address at once, and the page changes when its slide is ready (up to about 200 ms later). A tap on the Doc in that time wrote its history entry at the next page's address. The Back was then taken as the Doc's own, so the page never changed: the room's Doc showed at a thread's address.
 - Decision:
-  - While the slide is pending, a tap opens no pane or sheet. The tap is not kept for later, because its page is gone by then.
+  - While Back (or the browser's forward) waits for its slide, a tap opens no pane, sheet or file, for everyone on a phone, and no layer of the phone's bottom bar. The tap is not kept for later, because its page is gone by then.
+  - A tap that goes to a page stops nothing: the address moves with the slide, and a link to another thread's doc opens the doc right after it.
   - This stops after 1 second, so a slide that never comes does not hold the page.
 - Other options: Change the route before the slide (the browser would take its picture of the wrong page). Keep the tap and run it on the next page (it is another conversation).
-- Risk: low. A tap in that time does nothing; before, it stopped the Back.
+- Risk: low. A tap in that time does nothing; before, the Doc's stopped the Back.
 - Undo: Revert the pull request.
 - Status: open
