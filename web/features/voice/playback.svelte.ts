@@ -68,7 +68,8 @@ export function createPlayback(props: () => VoicePlayerProps) {
   /** From a word of the text. */
   function playFrom(to: number) {
     seek(to);
-    if (audio && !playing) void play(audio);
+    // The sound itself, not `playing`: its event comes a moment after a pause.
+    if (audio?.paused) void play(audio);
   }
   function seek(to: number) {
     pos = Math.max(0, Math.min(props().ms, to));

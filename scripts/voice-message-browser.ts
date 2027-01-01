@@ -759,6 +759,11 @@ try {
     const selected = await bia.evaluate(() => getSelection()!.toString());
     assert(SAID.startsWith(selected) && selected.length > 5, selected);
     assert((await now(two)).paused, "a selection plays");
+    // A selection in another message does not stop a click here.
+    await one.locator("[data-rich-content]").selectText();
+    await click(two, "numbers");
+    await expect.poll(async () => (await now(two)).paused).toBe(false);
+    await play(two);
 
     // A message with no times: the sound, and the text as it was.
     await click(old, "numbers");

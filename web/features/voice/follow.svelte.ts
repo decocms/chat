@@ -109,8 +109,14 @@ export function createFollow(props: () => Follow) {
         layout++;
       };
       const click = (event: MouseEvent) => {
-        // The end of a selection is not a click on a word.
-        if (event.button || !getSelection()?.isCollapsed) return;
+        // The end of a selection in this text is not a click on a word.
+        const selection = getSelection();
+        if (
+          event.button ||
+          (selection?.isCollapsed === false &&
+            selection.containsNode(inner, true))
+        )
+          return;
         const word = under(event);
         if (word) props().playback.playFrom(word.start);
       };
