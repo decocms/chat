@@ -11011,6 +11011,17 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2027-01-01 · fix/app-question-in-view · An app's question is under the fold
+
+- Agent: claude-opus-5-6
+- Context: The question of an app in a message ("Este app quer postar, como você") was drawn in the part that folds, so a press in the app had no visible answer. The coordinator gave two designs to select from.
+- Decision:
+  - The message draws the question under its fold. The message neither opens nor folds, and the chat moves by no more than the height of the question.
+  - The chat scrolls to the question only if the app that asks has the focus and is on the screen.
+  - The focus stays in the app, and a `status` says the question. An answer with the keys gives the focus back to the app.
+- Other options: To open the message while the question waits. That moves the chat by the whole hidden part of the message, and again when it folds.
+- Risk: low
+
 ### 2027-01-01 · fix/recorder-warning-timer · The wait for the recorder starts with the second person
 
 - Agent: claude-opus-5-6

@@ -1,7 +1,7 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
   import { MESSAGE_AVATAR, MESSAGE_ROW } from "../room-shell/shape";
-  import { onDestroy, tick } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { refusalText } from "../snackbar/refusals";
   import DeferredInteractiveBody from "../chat-interactive/DeferredInteractiveBody.svelte";
   import RichContent from "../rich-text/RichContent.svelte";
@@ -59,6 +59,12 @@
   import MessageActions from "./MessageActions.svelte";
   import MessageEditor from "./MessageEditor.svelte";
   import MessageFold from "./MessageFold.svelte";
+  import AppQuestions from "./embed/AppQuestions.svelte";
+  import {
+    withQuestion,
+    type OpenQuestion,
+    type SetQuestion,
+  } from "./embed/questions";
   import { editingMessage } from "./editing";
   import MessageFooter from "./MessageFooter.svelte";
   import MessageReactions from "./MessageReactions.svelte";
@@ -175,6 +181,16 @@
   const hasThread = $derived(
     origin || outgoing ? undefined : threadFrom(room, m),
   );
+  // What the apps posted in this message ask (Embed). Drawn under the fold: inside it, a folded message hid the question
+  // and the person's press had no answer.
+  let appQuestions = $state.raw<readonly OpenQuestion[]>([]);
+  const setQuestion: SetQuestion = (fileId, open) => {
+    appQuestions = withQuestion(
+      untrack(() => appQuestions),
+      fileId,
+      open,
+    );
+  };
   const editable = $derived(!origin && !outgoing && canEditMessage(room, m));
   // Edited in place (like Discord): the text is a box until Enter or Esc; no toolbar meanwhile.
   const editing = $derived(
@@ -903,6 +919,7 @@
               ? m.files?.filter((file) => file !== spoken)
               : m.files}
             {actions}
+            {setQuestion}
             {vb}
           />
           {#if m.text && !editing}{#each tweetIds(m.text) as id (id)}<TweetCard
@@ -916,6 +933,11 @@
               {vb}
             />{/if}
         </MessageFold>
+        {#if appQuestions.length}<AppQuestions
+            questions={appQuestions}
+            named={(m.files?.filter((file) => file.embed).length ?? 0) > 1}
+            {vb}
+          />{/if}
       {:else if kind === "reminder"}<details class="space-y-2">
           <summary class={SUMMARY}
             >{#if reminder.name}<b>{reminder.name}</b>
