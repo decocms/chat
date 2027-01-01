@@ -15748,10 +15748,11 @@ async function phoneClsScreens(
             shown,
           );
           const f = foot?.getBoundingClientRect();
-          // The home's search and floating +, loading (HomeSkeleton) or loaded (HomePanel).
+          // The home's search and its +, loading (HomeSkeleton) or loaded (HomePanel). The + floats over the list, or
+          // it is the round button at the end of the phone's floating bar (the flag `phone_bar`).
           const home = [
             "[data-home-search-skeleton], [data-home-search]",
-            "[data-home-fab-skeleton], [data-home-fab]",
+            "[data-home-fab-skeleton], [data-home-fab], :root:has([data-home-search-skeleton], [data-home-search]) [data-phone-tabs] > :last-child:not([data-phone-tab])",
           ].flatMap((selector) => {
             const node = [...document.querySelectorAll(selector)].find(shown);
             const box = node?.getBoundingClientRect();
