@@ -1,0 +1,8 @@
+{
+  "web/features/voice/VoicePlayer.svelte": {
+    "media-has-caption": 1
+  },
+  "web/features/voice/heard.ts": {
+    "prefer-runes": 1
+  }
+}

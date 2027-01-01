@@ -116,6 +116,8 @@ export function createChatViewport(options: {
   /** The server answered who you are: what `readPoint` says now is what it says of this open. False while the app has
    *  only the account's saved copy. */
   accountKnown?: () => boolean;
+  /** The phone's bottom bar is on: a chat that got shorter at its end is not a reader who scrolled up. */
+  followsShorter?: () => boolean;
 }) {
   const size = options.size ?? (() => CHAT_WINDOW);
   let active = true,
@@ -990,6 +992,7 @@ export function createChatViewport(options: {
           // the top before this event, not the reader. With the height that it had, it is at its end.
           else if (
             pinned &&
+            options.followsShorter?.() &&
             value.client < lastClient &&
             value.height - value.top - lastClient < 80
           ) {

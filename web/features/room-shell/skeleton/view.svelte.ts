@@ -142,8 +142,8 @@ export class RoomSkeletonView {
   get roomBar() {
     return !this.dm && !this.solo;
   }
-  /** Phone: a thread of a room (the smart Inbox's too): the room's name over the thread's title (RoomHeader's
-   *  threadBar). */
+  /** Phone: a thread of a room (the smart Inbox's too): the room's name over the thread's title (the top
+   *  bar's PhoneThreadName). */
   get phoneThread() {
     return !this.dm && !this.main;
   }
