@@ -113,7 +113,7 @@ export default [
       });
       await t.step("a room's menu: move", async () => {
         await memberMenu(t);
-        await see(t, "[data-room-menu-move]").click();
+        await see(t, "[data-room-menu-folders]").click();
         await see(t, "[data-room-menu-take-out]").waitFor();
       });
       await t.step("out of the folder", async () => {
