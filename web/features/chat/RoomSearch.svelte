@@ -1,7 +1,12 @@
 <script lang="ts" module>
   import type { RoomSearchResult } from "../../../shared/schemas";
   import type { SearchFilter } from "./roomSearch";
-  import type { Hit, SearchThread, SearchWords } from "./search/hits";
+  import type {
+    AgentPictures,
+    Hit,
+    SearchThread,
+    SearchWords,
+  } from "./search/hits";
   /** A group's name, when the list has threads and messages. */
   const GROUP =
     "px-2.5 pt-2 pb-0.5 text-xs font-semibold text-muted-foreground";
@@ -18,7 +23,7 @@
     epicTitle: (thread: string) => string | null;
     vb: SearchWords;
     /** The room's roster by agent id: an agent's own picture comes from it. */
-    agentsById?: Readonly<Record<string, { avatar?: number | null }>>;
+    agentsById?: AgentPictures;
     search: (
       filter: SearchFilter & { before?: number },
       signal: AbortSignal,
@@ -28,7 +33,6 @@
 </script>
 
 <script lang="ts">
-  import { agentPictureOf } from "../../lib/components/avatar";
   import Spinner from "../../lib/studio/Spinner.svelte";
   import {
     mergeHits,
@@ -101,7 +105,7 @@
     {#each hits as hit (hit.id)}<HitRow
         {hit}
         roomId={props.roomId}
-        picture={agentPictureOf(props.roomId, hit.agent_id, props.agentsById)}
+        agentsById={props.agentsById}
         query={filter.text}
         epicTitle={props.epicTitle}
         vb={props.vb}
