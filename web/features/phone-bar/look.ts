@@ -17,6 +17,10 @@ export const PILL_WIDTH =
 export const PILL_FOOT =
   "pb-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))]";
 
+/** 8px over it, for what is fixed to the screen (AppShell's results where there is no composer). */
+export const PILL_OVER =
+  "max-md:bottom-[calc(max(0.75rem,env(safe-area-inset-bottom)-0.375rem)+4.25rem)]";
+
 /** What scrolls behind it (RoomLayoutFrame sets `--phone-bar`, its height with the card over it): the end stops above
  *  it, and a message that you jump to does not land under it. */
 export const PILL_CLEAR = "pb-(--phone-bar) scroll-pb-(--phone-bar)";
