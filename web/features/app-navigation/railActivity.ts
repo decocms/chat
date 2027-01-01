@@ -1,7 +1,7 @@
 // The rail's active rooms (Gui, deco.chat thread ee29f46e and msg 5229: the sidebar is the rooms where your agent is
 // on, plus the rooms you opened in the last 24 h, Gui and Pamela, msg m7666): the rail shows the rooms with activity for you and folds the others into a "+N", one at the end of each folder
 // (opens them in place) and one "Outras salas (N)" at the end of the rooms outside folders (opens Cmd+K with only
-// them, each with "Ligar agent"). Pure: AppNavigation draws it.
+// them, each with "Ligar agent"). Pure: rail/drawing.ts uses it, rail/RailRooms draws it.
 import { roomRows, type RoomRow } from "../../../shared/state/select";
 import type { Facts } from "../../../shared/state/types";
 import type { RoomSummary } from "../home/model";

@@ -2,7 +2,8 @@ import type { Ack } from "../../../shared/room";
 import { agentProvider, type AgentProvider } from "../../lib/components/agent";
 import { prettyModel } from "../chat/model";
 import { roomAgentText } from "../agents/roomCopy";
-import { agentLive, type AgentLive } from "../profile/agentLive";
+import { agentLive, usageAccount, type AgentLive } from "../profile/agentLive";
+import { profileText } from "../profile/copy";
 import { contextPercent, presenceRows, type Presence } from "./model";
 
 /** How an agent mark beside a person in Equipe looks: green listening, amber working, gray off or offline. */
@@ -103,3 +104,42 @@ export const markStatus = (mark: TeamMark, lang: "pt" | "en"): string =>
           ? "rowOff"
           : "agentOffline",
   );
+
+/** "Agents de Ana · 2 · @claude trabalhando": what a screen reader says for the chip. */
+export function chipLabel(
+  marks: readonly TeamMark[],
+  person: string,
+  lang: "pt" | "en",
+) {
+  const [lead] = marks;
+  if (!lead) return "";
+  return [
+    roomAgentText(lang, "teamAgentsOf").replace("{person}", person),
+    String(marks.length),
+    `${markName(lead)} ${markStatus(lead, lang)}`,
+  ].join(" · ");
+}
+
+/** An agent's @name, else the name of its client. */
+export const markName = (mark: TeamMark) =>
+  mark.name ? `@${mark.name}` : PROVIDER_NAME[mark.provider];
+
+export const MUTED = "truncate text-[0.6875rem] text-muted-foreground";
+
+/** "Visto há 3 min", or null for an agent that nobody saw. */
+export const lastSeen = (
+  mark: TeamMark,
+  lang: "pt" | "en",
+  ago: (ts: number) => string,
+) =>
+  mark.live?.seen_at != null
+    ? profileText(lang, "agentSeen", { when: ago(mark.live.seen_at) })
+    : null;
+
+/** Its account, its plan and its model, in one line. */
+export function agentPlan(mark: TeamMark) {
+  const account = usageAccount(mark.live?.usage ?? null);
+  return [account?.email, account?.plan, mark.model?.replace(/^Claude\s+/i, "")]
+    .filter(Boolean)
+    .join(" · ");
+}

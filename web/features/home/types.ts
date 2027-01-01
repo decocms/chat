@@ -59,6 +59,8 @@ export type HomeBridge = {
   /** A phone's foot bar tab (PhoneTabs, drawn by the shell). Threads (the bar's Inbox): the threads for you, under the
    *  pinned "chat"; Salas: your rooms; DMs: your DMs and groups. No tab (no foot bar): every room, group and DM. */
   smartTab?: "threads" | "rooms" | "dms";
+  /** That bar is the floating one (the flag `phone_bar`), and the + is its round button. */
+  pill?: boolean;
   /** The pinned "chat" on top of a phone's Inbox: opens the smart Inbox's room. */
   oninbox?: () => void;
   /** Another page is on screen, and the phone keeps this one under it, not drawn, so Back
