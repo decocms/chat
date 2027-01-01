@@ -1,66 +1,70 @@
 <script lang="ts">
-  import type {
-    CommandOutcome,
-    RoomCommand,
-  } from "../../../../shared/commands";
+  import { untrack } from "svelte";
   import Chat from "../../chat/Chat.svelte";
   import Composer from "../../composer/Composer.svelte";
-  import { createComposerDrafts } from "../../composer/drafts";
+  import type { ComposerDrafts } from "../../composer/drafts";
   import type { ComposerAgent, ComposerUpload } from "../../composer/types";
   import { dmRoom, NO_ACTIONS, welcomeBridge } from "./chatParts";
   import type { Company } from "./company.svelte";
+  import { createDmSend, DM_ROOM } from "./dmSend";
   import { historyMessages, type Listener } from "./speech";
   import { welcomeText } from "../copy";
   import type { WelcomeLine } from "../model";
+  import type { WelcomeSession } from "../session";
   /**
    * Your DM with @chat: the room's own chat (Chat.svelte) in the room's chat column (RoomLayoutFrame's data-room-chat:
    * full width, 24px gutters, at the foot), the welcome's lines as its history. Under it, the app's composer. @chat
    * reads no message (it answers nothing, and its channel is receive-only: src/chatChannel.ts), so what you send goes
-   * to your Inbox (`toInbox`), where your agents answer; the line over the composer says so, and the Inbox opens. No
-   * line is made up here, and nobody answers in this DM.
+   * to your Inbox (`toInbox`), where your agents answer; the line over the composer says so, and the Inbox opens once
+   * it has the message. Until then the message shows here, as an unsent one does in a room (dmSend.ts). No line is made
+   * up here, and nobody answers in this DM.
    */
   let {
     listener,
     lines,
     company,
+    drafts,
     toInbox,
     oninbox,
   }: {
     listener: Listener;
     lines: readonly WelcomeLine[];
     company: Company;
-    toInbox: (text: string) => Promise<void>;
+    /** The app's: what you wrote is kept for your account, and sign-out removes it. */
+    drafts: ComposerDrafts;
+    toInbox: WelcomeSession["toInbox"];
     oninbox: () => void;
   } = $props();
   const history = $derived(historyMessages(lines, listener, company));
   const room = $derived(dmRoom(listener.me, listener.lang, history));
   const bridge = $derived(welcomeBridge(listener.me, listener.lang));
-  const drafts = createComposerDrafts();
-  // `dispose` reads `this`.
-  const stop = () => drafts.dispose();
-  $effect(() => stop);
   function agentsOf({ me, progress, live }: Listener): ComposerAgent[] {
     const name = live.online ?? progress.pick;
     return name
       ? [{ name, email: me.email, kind: progress.pick ?? "claude" }]
       : [];
   }
-  async function send(command: RoomCommand): Promise<CommandOutcome> {
-    const failed = { ok: false as const, error: say("sendFailed") };
-    if (command.t !== "msg" || !command.text?.trim()) return failed;
-    try {
-      await toInbox(command.text);
-    } catch {
-      return failed;
-    }
-    oninbox();
-    return { ok: true };
-  }
   const noUpload: ComposerUpload = async () => {
     throw new Error(say("sendFailed"));
   };
   const say = (key: "sendFailed" | "dmFoot") => welcomeText(listener.lang, key);
   const nowhere = () => {};
+  const writing = $derived({ ...room, id: DM_ROOM });
+  let shown = true;
+  const dm = untrack(() =>
+    createDmSend({
+      drafts,
+      account: listener.me.email,
+      toInbox: (text, clientId) => toInbox(text, clientId),
+      // You left the DM while it went: you stay where you are.
+      onaccepted: () => shown && oninbox(),
+      noUpload,
+    }),
+  );
+  $effect(() => {
+    untrack(() => dm.resume(writing));
+    return () => (shown = false);
+  });
 </script>
 
 <div
@@ -73,6 +77,7 @@
     list={history}
     vb={bridge}
     actions={NO_ACTIONS}
+    outbox={dm.outbox}
     onloadolder={nowhere}
     live={false}
     rum={false}
@@ -83,11 +88,11 @@
     {say("dmFoot")}
   </p>
   <Composer
-    {room}
+    room={writing}
     thread="main"
     vb={bridge}
     {drafts}
-    request={send}
+    request={dm.request(writing)}
     upload={noUpload}
     navigate={nowhere}
     agents={agentsOf(listener)}

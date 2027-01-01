@@ -2,7 +2,13 @@
 // few seconds while the guide waits for your agent. One per signed-in person, owned by the app's shell (AppShell), so
 // the sidebar's row and the conversation read the same state.
 import { get, writable, type Readable } from "svelte/store";
-import type { AgentGrant, AgentsResult } from "../../../shared/schemas";
+import type { CommandOutcome } from "../../../shared/commands";
+import { errorCode } from "../../../shared/errorCodes";
+import type {
+  AgentGrant,
+  AgentsResult,
+  PostMessageResult,
+} from "../../../shared/schemas";
 import { createRoomApi } from "../../app/transport";
 import { createAgentsApi } from "../agents/api";
 import { createHomeApi } from "../home/api";
@@ -45,8 +51,9 @@ export type WelcomeSession = {
     },
   ): void;
   /** A message to your Inbox room (where your agents answer), from the DM's composer after the welcome: @chat reads no
-   *  message, so the composer sends where somebody does. Throws when the room refuses it. */
-  toInbox(text: string): Promise<void>;
+   *  message, so the composer sends where somebody does. The same `clientId` again is the same message: the room keeps
+   *  one. "disconnected": no answer came, so the room may have it. */
+  toInbox(text: string, clientId: string): Promise<CommandOutcome>;
   /** Read the server now and every `every` ms until your agent is online. */
   watch(every?: number): () => void;
 };
@@ -60,8 +67,12 @@ export function createWelcomeSession(
   reset = false,
   agentsApi = createAgentsApi(),
   homeApi = createHomeApi(),
-  post: (room: string, text: string) => Promise<unknown> = (room, text) =>
-    createRoomApi(room).postMessage({ text }),
+  post: (
+    room: string,
+    text: string,
+    clientId?: string,
+  ) => Promise<PostMessageResult> = (room, text, clientId) =>
+    createRoomApi(room).postMessage({ text, client_id: clientId }),
 ): WelcomeSession {
   const key = progressKey(email);
   const kept = (() => {
@@ -115,9 +126,19 @@ export function createWelcomeSession(
   }
   // Your own DM is made only when a page or a socket opens it, so a post there before that is refused (403); your
   // Inbox always exists (POST /api/smart-inbox makes it).
-  async function toInbox(text: string) {
-    inbox ??= (await homeApi.smartInbox(AbortSignal.timeout(15_000))).id;
-    await post(inbox, text);
+  async function toInbox(
+    text: string,
+    clientId: string,
+  ): Promise<CommandOutcome> {
+    try {
+      inbox ??= (await homeApi.smartInbox(AbortSignal.timeout(15_000))).id;
+      const answer = await post(inbox, text, clientId);
+      return answer.ok ? { ok: true } : { ok: false, error: answer.error };
+    } catch (error) {
+      // With a code the server refused it. Without one no answer came, or a broken one: it may be in the room.
+      const refused = error instanceof Error && errorCode(error);
+      return { ok: false, error: refused ? error.message : "disconnected" };
+    }
   }
   return {
     state,
