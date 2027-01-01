@@ -79,13 +79,13 @@ export type AppNavigationCallbacks = {
   meApp?: (signal: AbortSignal) => Promise<MeAppResult>;
 };
 /** Where a room's menu opens (the pointer, or under the row from the keyboard) and for which room. */
-export type RoomMenuAnchor = Readonly<{ id: string; x: number; y: number }>;
+type RoomMenuAnchor = Readonly<{ id: string; x: number; y: number }>;
 /** A folder's menu: where it opens, and for which folder of yours. */
-export type FolderMenuAnchor = Readonly<{ id: string; x: number; y: number }>;
+type FolderMenuAnchor = Readonly<{ id: string; x: number; y: number }>;
 /** The folder whose name field is open, and whether it was just made. */
-export type FolderNaming = Readonly<{ id: string; made: boolean }>;
+type FolderNaming = Readonly<{ id: string; made: boolean }>;
 /** A folder just deleted: its name for the notice, and what "Desfazer" puts back. */
-export type FolderGone = Readonly<{
+type FolderGone = Readonly<{
   id: string;
   name: string | null;
   tint: RoomTint;
@@ -93,7 +93,7 @@ export type FolderGone = Readonly<{
   before: RailShape;
 }>;
 /** How long "<Pasta> excluída · Desfazer" stays. */
-export const FOLDER_UNDO_MS = 5000;
+const FOLDER_UNDO_MS = 5000;
 export function createAppNavigationSession(
   personal: PersonalSession,
   rooms: RoomsSession,
@@ -452,6 +452,14 @@ export function createAppNavigationSession(
     openSearch(element?: HTMLElement, only?: readonly string[]) {
       trigger = element ?? null;
       search.open(false, only);
+    },
+    /** ⌘K: opens the search dialog, in place of another dialog of the bar, or closes it. */
+    toggleSearch(element?: HTMLElement) {
+      if (get(search.state).open) return search.close();
+      creator.close();
+      close();
+      trigger = element ?? null;
+      search.open(false);
     },
     openCreate(element?: HTMLElement) {
       trigger = element ?? null;

@@ -16,10 +16,10 @@ import { APP_ORIGINS, appLink } from "../../../shared/inline/urls";
 import { applicationRoute } from "./router";
 import type { RecentPlace } from "../navigation/recent";
 /** How many recent places the dialog lists before anything is typed. */
-export const RECENT_PLACES = 3;
+const RECENT_PLACES = 3;
 /** A pasted link to a room of this app (on its origins or on the page's `origin`, with or without the scheme), as the
  *  place the router opens for it. null for other text: that is a search. */
-export function linkTarget(query: string, origin: string): RoomTarget | null {
+function linkTarget(query: string, origin: string): RoomTarget | null {
   const text = query.trim();
   if (!text || /\s/.test(text)) return null;
   const hrefs = /^https?:\/\//i.test(text)

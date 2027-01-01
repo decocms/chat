@@ -13,7 +13,7 @@ export type NavigationDialogIntent = Readonly<{
   scopeRoomId: string | null;
   trigger: HTMLElement | null;
 }>;
-export type NavigationDialogBindings = Readonly<
+type NavigationDialogBindings = Readonly<
   Record<NavigationDialogKind, NavigationDialogIntent | null>
 >;
 export type NavigationDialogOwners = {
@@ -150,6 +150,8 @@ export function createNavigationPresentation<T>(
     state,
     bindings,
     module,
+    /** The dialogs' code is not here yet: the loading dialog is the one on screen. */
+    loading: () => get(module.state).phase !== "ready",
     owns,
     close(intent: NavigationDialogIntent) {
       if (!owns(intent)) return;
