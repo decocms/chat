@@ -62,9 +62,11 @@ export function createAgentWizard(
     if (!props().phone && machine && !machine.startsWith("sb_"))
       owner().askRunner?.();
   }
+  /** An agent came in: the dialog closes on it. Not the editor: it was opened while an earlier add was still going, and
+   *  may hold a name that is not saved. */
   function added(name: string) {
+    if (step !== "edit") close();
     props().onadded?.(name);
-    close();
   }
   const bringing = createBringing(
     owner,

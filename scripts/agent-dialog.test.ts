@@ -5,6 +5,7 @@ import {
   createAgentWizard,
   type AgentDialogProps,
 } from "../web/features/agents/dialog/agentDialog.svelte";
+import { createAgentDialog } from "../web/features/agents/foot/dialog.svelte";
 import type { RoomAgentSession } from "../web/features/agents/room";
 import type { RunnerState } from "../web/features/agents/runner";
 
@@ -104,4 +105,42 @@ test("an add that is refused after the dialog closed shows nothing in another ag
   expect(t.isOpen()).toBe(true);
   expect(t.added).toEqual([]);
   t.stop();
+});
+
+test("an add closes its dialog, and says the name", async () => {
+  const t = setup();
+  void t.wizard.bringing.bring("m1", "codex");
+  await t.answer(null);
+  expect(t.isOpen()).toBe(false);
+  expect(t.added).toEqual(["codex"]);
+  t.stop();
+});
+
+test("an add that works after the dialog closed leaves another agent's editor open, with what was typed", async () => {
+  const t = setup();
+  void t.wizard.bringing.bring("m1", "codex");
+  t.close();
+  t.show("a1");
+  t.wizard.editing.name = "typed";
+  await t.answer(null);
+  expect(t.isOpen()).toBe(true);
+  expect(t.wizard.editing.name).toBe("typed");
+  expect(t.added).toEqual(["codex"]);
+  t.stop();
+});
+
+test("on a phone, a new agent opens the sheet with your agents, but not over an editor", () => {
+  const sheet: boolean[] = [];
+  const dialog = createAgentDialog(
+    (open) => void sheet.push(open),
+    () => true,
+  );
+  dialog.add();
+  dialog.open = false;
+  dialog.added("codex");
+  expect(sheet).toEqual([false, true]);
+  dialog.edit("a1");
+  dialog.added("codex-2");
+  expect(sheet).toEqual([false, true, false]);
+  expect(dialog.fresh).toBe("codex-2");
 });

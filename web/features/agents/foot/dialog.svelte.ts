@@ -31,7 +31,8 @@ export function createAgentDialog(
     edit: (id: string) => show(id),
     added(name: string) {
       fresh = name;
-      if (inSheet()) showMine(true);
+      // Not over the editor of another agent, opened while this one was still on its way.
+      if (inSheet() && !open) showMine(true);
     },
   };
 }
