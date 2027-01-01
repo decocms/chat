@@ -1,0 +1,17 @@
+{
+  "web/features/app-navigation/controller.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/app-navigation/newThreadLauncher.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/app-navigation/presentation.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/app-navigation/railNames.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/app-navigation/search.ts": {
+    "prefer-runes": 1
+  }
+}
