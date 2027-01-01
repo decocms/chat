@@ -75,7 +75,7 @@
       class={[
         "min-w-0 truncate font-medium md:shrink-0",
         "md:@max-xl:shrink",
-        failed && "max-md:hidden @max-3xl:hidden",
+        failed && "max-md:hidden @max-xl:hidden",
       ]}
       ><span class="md:@max-sm:hidden"
         >{count === 1
