@@ -1,11 +1,11 @@
 <script lang="ts">
   import CardBox from "../../lib/studio/Card.svelte";
   import { countVotes, pollView } from "./model";
-  import PollClose from "./PollClose.svelte";
-  import PollFoot from "./PollFoot.svelte";
-  import PollRow from "./PollRow.svelte";
-  import { createVoting, type PollProps } from "./voting.svelte";
-  import { votesText } from "./words";
+  import PollClose from "./poll/PollClose.svelte";
+  import PollFoot from "./poll/PollFoot.svelte";
+  import PollRow from "./poll/PollRow.svelte";
+  import { createVoting, type PollProps } from "./poll/voting.svelte";
+  import { votesText } from "./poll/words";
 
   /** A poll: its question, a row for each option, and its close. */
   const props: PollProps = $props();

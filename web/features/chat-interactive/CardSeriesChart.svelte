@@ -9,10 +9,10 @@
     type ChartKind,
     type SeriesChart,
   } from "./chartProjection";
-  import SeriesBars from "./SeriesBars.svelte";
-  import SeriesLegend from "./SeriesLegend.svelte";
-  import SeriesPlot from "./SeriesPlot.svelte";
-  import SeriesTip from "./SeriesTip.svelte";
+  import SeriesBars from "./chart/SeriesBars.svelte";
+  import SeriesLegend from "./chart/SeriesLegend.svelte";
+  import SeriesPlot from "./chart/SeriesPlot.svelte";
+  import SeriesTip from "./chart/SeriesTip.svelte";
   // LineChart, AreaChart and BarChart of docs/card-charts.md, drawn in SVG at the real width.
   let {
     chart,

@@ -1,9 +1,27 @@
+<script lang="ts" module>
+  import type { Card } from "../../../shared/card";
+  import type { Message, Room } from "../../../shared/room";
+  import type { ChatActions, ChatBridge } from "../../app/chatTypes";
+
+  export type CardViewProps = {
+    card: Card;
+    room: Room;
+    vb: Pick<ChatBridge, "t">;
+  } & (
+    | { readOnly?: false; message: Message; actions: ChatActions }
+    | {
+        readOnly: true;
+        message?: never;
+        actions: Pick<ChatActions, "navigate" | "navigateRich" | "openApp">;
+      }
+  );
+</script>
+
 <script lang="ts">
   import AnswerStatus from "./AnswerStatus.svelte";
-  import { createCardBody } from "./cardBody.svelte";
-  import { cardFileLine } from "./cardFile.svelte";
-  import CardNode from "./CardNode.svelte";
-  import type { CardViewProps } from "./types";
+  import { createCardBody } from "./card/cardBody.svelte";
+  import { cardFileLine } from "./card/cardFile.svelte";
+  import CardNode from "./card/CardNode.svelte";
 
   /** A card of an agent's message, or of a doc (`readOnly`): its elements, the file it reads and its answer. */
   const props: CardViewProps = $props();

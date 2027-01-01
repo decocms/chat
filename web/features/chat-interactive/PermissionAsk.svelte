@@ -1,10 +1,14 @@
 <script lang="ts">
   import AnswerStatus from "./AnswerStatus.svelte";
-  import { createPermission } from "./permission.svelte";
-  import PermissionButtons from "./PermissionButtons.svelte";
+  import { createPermission } from "./choices/permission.svelte";
+  import PermissionButtons from "./choices/PermissionButtons.svelte";
   import { quietPill } from "./pill";
-  import type { ChoicesProps } from "./types";
-  import { closedText, permissionAnswerText, waitingForText } from "./words";
+  import type { ChoicesProps } from "./choices/types";
+  import {
+    closedText,
+    permissionAnswerText,
+    waitingForText,
+  } from "./choices/words";
 
   /** Your Claude asks to do something: Aprovar or Negar, the answer, or whose permission it is. */
   const props: ChoicesProps = $props();

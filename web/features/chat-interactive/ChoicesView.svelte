@@ -1,10 +1,10 @@
 <script lang="ts">
-  import ChoiceAnswered from "./ChoiceAnswered.svelte";
-  import { createChoosing } from "./choosing.svelte";
-  import ChoicePicker from "./ChoicePicker.svelte";
-  import ChoiceQuiet from "./ChoiceQuiet.svelte";
-  import type { ChoicesProps } from "./types";
-  import { closedText, waitingForText } from "./words";
+  import ChoiceAnswered from "./choices/ChoiceAnswered.svelte";
+  import { createChoosing } from "./choices/choosing.svelte";
+  import ChoicePicker from "./choices/ChoicePicker.svelte";
+  import ChoiceQuiet from "./choices/ChoiceQuiet.svelte";
+  import type { ChoicesProps } from "./choices/types";
+  import { closedText, waitingForText } from "./choices/words";
 
   /** An agent's question. The options are real buttons in every state: yours to pick (they fill the reply box), the one
    *  picked (filled, ✓), or someone else's question (disabled, with whose it is under them). */

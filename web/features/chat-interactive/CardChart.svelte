@@ -1,13 +1,18 @@
+<script lang="ts" module>
+  import { buttonVariants } from "../../lib/studio/button";
+
+  const TRIGGER = buttonVariants({ variant: "outline", size: "sm" });
+</script>
+
 <script lang="ts">
   import type { CardEl } from "../../../shared/card";
   import type { ChatBridge } from "../../app/chatTypes";
-  import ChartFigure from "./ChartFigure.svelte";
+  import ChartFigure from "./chart/ChartFigure.svelte";
   import Dialog from "../../lib/studio/Dialog.svelte";
   import DialogContent from "../../lib/studio/DialogContent.svelte";
   import DialogHeader from "../../lib/studio/DialogHeader.svelte";
   import DialogTitle from "../../lib/studio/DialogTitle.svelte";
   import DialogTrigger from "../../lib/studio/DialogTrigger.svelte";
-  import { buttonVariants } from "../../lib/studio/button";
   import Icon from "../../lib/studio/Icon.svelte";
   let {
     chart,
@@ -22,7 +27,6 @@
     open?: boolean;
     onOpenChange: (open: boolean) => void;
   } = $props();
-  const TRIGGER = buttonVariants({ variant: "outline", size: "sm" });
 </script>
 
 <div data-card-chart class="space-y-2">
