@@ -3,7 +3,7 @@
 // at 220 characters). A tool with no arguments sends `{}`. The composer, the user center and the tests read it here, so
 // an empty input shows nothing and an object shows as fields, not as raw JSON.
 
-export type PermissionField = { key: string; value: string };
+type PermissionField = { key: string; value: string };
 export type PermissionInput =
   | { kind: "none" }
   | { kind: "code"; text: string }
@@ -50,7 +50,7 @@ function fromJson(value: unknown): PermissionInput {
 }
 
 /** The input of a permission, from its code line (without the backticks). `tool` is the tool's name: Bash is a command. */
-export function permissionInput(raw: string, tool = ""): PermissionInput {
+function permissionInput(raw: string, tool = ""): PermissionInput {
   const text = raw.trim();
   if (EMPTY.test(text)) return NONE;
   if (tool === "Bash") return { kind: "code", text };
