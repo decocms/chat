@@ -10859,3 +10859,21 @@ an image somewhere else.
 - Risk: low. A test that compiles `.svelte.ts` files another way must do it in its own process.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-31 · refactor/svelte-doctor-lot1 · The shared components and the development pages in smaller pieces
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor` and to mute none. This lot is `web/lib`, `web/dev`, `web/app` and `web/build`. The request does not choose the shape of the code.
+- Decision:
+  - The props, the snippets and the classes of the shared components stay the same. The new components are parts of one component and have its name first: `AvatarTileFallback`, `CalendarMonth`, `DrawerPanel`, `FilterBarSteps`. Other code must import the whole component, not a part.
+  - The classes of a variant come from one function next to it (`buttonClass(variant, size, className)`). The variants that no other file uses are not exported.
+  - `AvatarTile` keeps one finding of the tool (its size). It is in each message and each row, and three more components made 1,000 avatars mount in 163 ms in place of 138 ms. Only the fallback, which owns a timer, is a component of its own.
+  - Each public component writes its own props. The types are in the component, and not in a file next to it.
+  - `DateTimeInput` has no error of its own: nothing set it. It shows the `error` of its owner, as before.
+  - In a `MultiSelect`, a click on a row goes to the row, and no longer to a `div` in it. The result is the same.
+  - The data of the gallery's pages is in `.ts` files, one for each page. `web/dev/gallery/fixture.ts` has what they share. The parts of the design system's stories are in `web/dev/design-system/parts`, because each file in `stories` is a page.
+  - Code that nothing used is deleted: `dismissDialogs`, `globalFailure`, `createAccountApi`, `escapeHtml`, `landing`, `drawerProgress` and types without a reader. `registerDialog` stays until the other folders no longer call it.
+- Other options: One large object of settings for each component (the parts then draw again together). A context for the parts (more code, and an order of mounts to keep).
+- Risk: medium. These components are in every screen. The Svelte stores of `AvatarTile`, `roomStore.ts` and three gallery pages stay for the change of all stores.
+- Undo: Revert the pull request.
+- Status: open

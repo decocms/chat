@@ -6,7 +6,7 @@
 
   let { story }: { story: string } = $props();
 
-  let range = $state<TimeRange>({ from: "now-24h", to: "now" });
+  let range = $state.raw<TimeRange>({ from: "now-24h", to: "now" });
   const DAYS = QUICK_RANGES.filter((quick) => quick.value.endsWith("d"));
 </script>
 
