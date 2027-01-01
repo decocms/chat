@@ -34,7 +34,7 @@
     count > 0 &&
       (state === "blocked" || state === "busy" || state === "queued"),
   );
-  const pulse = $derived(state === "blocked" || state === "opening");
+  const pulse = () => state === "blocked" || state === "opening";
 </script>
 
 <span
@@ -58,14 +58,14 @@
         state === "blocked"
           ? "bg-destructive text-destructive-foreground"
           : "bg-brand text-brand-foreground",
-        pulse && "animate-pulse motion-reduce:animate-none",
+        pulse() && "animate-pulse motion-reduce:animate-none",
       )}>{count > 99 ? "99+" : count}</span
     >{:else if tone[state]}<span
       aria-hidden="true"
       class={cn(
         "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full shadow-[0_0_0_2px_var(--vb-background)]",
         tone[state],
-        pulse && "animate-pulse motion-reduce:animate-none",
+        pulse() && "animate-pulse motion-reduce:animate-none",
       )}
     ></span>{/if}</span
 >
