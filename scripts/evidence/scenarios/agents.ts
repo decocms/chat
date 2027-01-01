@@ -166,6 +166,8 @@ export default [
         await t.press(see(t, "[data-agent-picture-remove]"));
         await gone(t, "[data-agent-picture-remove]");
         await gone(t, rowPicture);
+        // The bin goes with the focus. Where the dialog puts it depends on which answer comes first: not compared.
+        await see(t, "[data-agent-edit-name]").focus();
       });
       await t.step("a name that is not good", async () => {
         await see(t, "[data-agent-edit-name]").fill("a b!");
