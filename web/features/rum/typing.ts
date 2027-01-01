@@ -9,9 +9,9 @@
  *   frames over JANK_MS), so the refresh rate does not change it.
  * - A hide drops what is being measured (its time is not the app's).
  */
-export const BURST_MS = 200;
+const BURST_MS = 200;
 const MAX_WAITING = 50;
-export type TypingEnvironment = {
+type TypingEnvironment = {
   /** performance.now() */
   now(): number;
   /** requestAnimationFrame: `fn` gets the frame's time. */
