@@ -608,7 +608,7 @@ async function run(width: number, scheme: "light" | "dark") {
     assert.deepEqual(await tabs.boundingBox(), box, "the bar moved");
     // "chat", with the day's summary: the room's bar.
     await tab("inbox").tap();
-    await page.locator("[data-chat-pinned] :is(a, button)").first().tap();
+    await page.locator("[data-chat-pinned] button:visible").first().tap();
     await expect(place).toBeVisible();
     await expect(tabs).toHaveCount(0);
     await page.waitForTimeout(700);

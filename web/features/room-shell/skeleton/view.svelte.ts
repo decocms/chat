@@ -92,6 +92,10 @@ export class RoomSkeletonView {
   get solo() {
     return !!this.#props.roomId && isSmartInboxId(this.#props.roomId);
   }
+  /** The smart Inbox's own chat. */
+  get soloMain() {
+    return this.solo && this.main;
+  }
   /** The app shell draws what is at the left (the DM list, or the Home's list): this is the right half. */
   get half() {
     return this.dm || this.beside || this.solo;
