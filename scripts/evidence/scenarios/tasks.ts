@@ -106,6 +106,12 @@ export default [
         await see(t, bar).waitFor();
       };
       await t.open(`/b/${t.world.site}`);
+      // Beside the doc at 1280 px the bar is wider than the chat, and its buttons are cut off.
+      if (!t.phone)
+        await t.step("close the panel", async () => {
+          await see(t, "[data-side-panel-close]").click();
+          await gone(t, "[data-side-panel-close]");
+        });
       await t.step("pick a message", start);
       await t.step("pick another one", () =>
         t.press(t.page.locator("[data-forward-pick=off]:visible").last()),
