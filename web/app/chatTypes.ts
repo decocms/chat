@@ -11,7 +11,6 @@ import type { OutboxItem } from "../features/composer/outbox";
 import type { ComposerAgent } from "../features/composer/types";
 import type { Readable } from "svelte/store";
 import type { Reading } from "../lib/cell.svelte";
-import type { Reading } from "../lib/cell.svelte";
 import type {
   ChatBelow,
   ChatUnread,
