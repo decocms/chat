@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cn } from "../../../lib/studio/cn";
   import { studioType } from "../../../lib/components/type";
   import Button from "../../../lib/studio/Button.svelte";
   import DropdownMenu from "../../../lib/studio/DropdownMenu.svelte";
@@ -52,7 +53,7 @@
     align="end"
     sideOffset={6}
     data-side-panel-overflow-menu
-    class={`${studioType} w-64`}
+    class={cn(studioType, "w-64")}
     >{#each tabs as tab (tab.pane)}<DropdownMenuItem
         data-side-panel-overflow-item={tab.pane}
         class="group/item gap-2.5 py-1.5"
