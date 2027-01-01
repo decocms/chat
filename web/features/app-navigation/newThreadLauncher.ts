@@ -120,7 +120,7 @@ const draftOf = (account: string, roomId: string) =>
 
 /** Esc: the Inbox's launcher comes back on this room while its draft has text. */
 export function keepDraft(account: string, roomId: string | null) {
-  const text = roomId ? get(draftOf(account, roomId).state).text : "";
+  const text = roomId ? draftOf(account, roomId).state.peek().text : "";
   rememberRoom(text.trim() ? roomId : null);
 }
 
@@ -130,8 +130,8 @@ export function carryText(account: string, from: string | null, to: string) {
   if (!from || from === to) return;
   const before = draftOf(account, from),
     after = draftOf(account, to);
-  const text = get(before.state).text;
-  if (!text || get(after.state).text) return;
+  const text = before.state.peek().text;
+  if (!text || after.state.peek().text) return;
   after.edit(text);
   before.edit("");
 }
@@ -148,11 +148,11 @@ export const dropSent = (account: string, roomId: string, clientId: string) =>
 export function textBack(account: string, roomId: string, clientId?: string) {
   const entry = draftOf(account, roomId);
   const item = clientId
-    ? get(entry.outbox).find((one) => one.clientId === clientId)
+    ? entry.outbox.peek().find((one) => one.clientId === clientId)
     : undefined;
   // A voice message comes back by itself (voiceBack).
   if (!item || item.voice) return;
-  if (!get(entry.state).text) entry.edit(item.text);
+  if (!entry.state.peek().text) entry.edit(item.text);
   entry.discard(item.clientId);
 }
 

@@ -11,6 +11,7 @@ import type { OutboxItem } from "../features/composer/outbox";
 import type { ComposerAgent } from "../features/composer/types";
 import type { Readable } from "svelte/store";
 import type { Reading } from "../lib/cell.svelte";
+import type { Reading } from "../lib/cell.svelte";
 import type {
   ChatBelow,
   ChatUnread,
@@ -36,7 +37,7 @@ export type ChatMessage = Message & {
 };
 /** The unsent messages of the chat's thread (composer/outbox.ts) and their actions. */
 export type ChatOutbox = {
-  items: Readable<readonly OutboxItem[]>;
+  items: Reading<readonly OutboxItem[]>;
   /** Sends it again with the same client_id (a new one only after "idempotency conflict": nothing was stored). */
   retry(clientId: string): void;
   /** Removes it from this device only (the room may still have it, when its send was unclear). */

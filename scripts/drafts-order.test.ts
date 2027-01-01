@@ -10,6 +10,7 @@ import {
   type ComposerEntry,
 } from "../web/features/composer/drafts";
 import type { VoiceRecording } from "../web/features/voice/recorder";
+import { computed, watch } from "../web/lib/cell.svelte";
 import { memoryVoices } from "../web/features/voice/store";
 
 /** The value now, as code outside components reads it. */
@@ -17,7 +18,7 @@ const now = <T>(source: Parameters<typeof get<T>>[0] | { peek(): T }) =>
   "peek" in source ? source.peek() : get(source);
 
 const keep = (entry: ComposerEntry, recording: VoiceRecording | null) =>
-  entry.keptVoice.set(recording);
+  entry.keepVoice(recording);
 
 const ME = "ana@x.test",
   scope = (thread = "main") => ({ account: ME, roomId: "r1", thread });
@@ -332,4 +333,22 @@ test("the 65th draft takes the place of an empty one, never of one with text", (
   expect(log).toEqual([]);
   expect(owner.entry(scope("t6")).available()).toBe(true);
   expect(now(owner.entry(scope("t6")).state).text).toBe("x");
+});
+
+// Only the cells have this one: a cell refuses a write while a value is being made.
+test("a component can ask for a draft while it draws, also the 65th, and hears its changes", async () => {
+  const { owner } = app();
+  for (let i = 0; i < 64; i++) owner.entry(scope(`t${i}`));
+  const draft = computed(() => owner.entry(scope("new")));
+  const texts: string[] = [];
+  const stop = watch(
+    () => draft.current.state.current.text,
+    (text) => texts.push(text),
+  );
+  await settle();
+  draft.peek().edit("oi");
+  await settle();
+  expect(texts).toEqual(["", "oi"]);
+  expect(draft.peek()).toBe(owner.entry(scope("new")));
+  stop();
 });
