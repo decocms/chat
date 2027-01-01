@@ -52,7 +52,7 @@
       {#each found as room (room.id)}<CompanyRoom
           {lang}
           {room}
-          inside={company.joined.has(room.id)}
+          inside={company.joined.includes(room.id)}
           joining={company.joining === room.id}
           onjoin={company.join}
           {onland}

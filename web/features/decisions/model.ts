@@ -6,7 +6,7 @@ type DecisionsState = {
   pending: Record<number, boolean>;
   issues: Record<number, string>;
 };
-export type DecisionsClock = {
+type DecisionsClock = {
   schedule(callback: () => void, ms: number): unknown;
   cancel(handle: unknown): void;
 };

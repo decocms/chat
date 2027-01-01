@@ -24,7 +24,8 @@
     return [
       ...rooms,
       ...(company.open ?? []).filter(
-        (r) => company.joined.has(r.id) && !rooms.some((o) => o.id === r.id),
+        (r) =>
+          company.joined.includes(r.id) && !rooms.some((o) => o.id === r.id),
       ),
     ];
   }

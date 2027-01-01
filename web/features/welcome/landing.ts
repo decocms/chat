@@ -8,7 +8,7 @@ import type { WelcomeAgent } from "./model";
 /** Your agent in the room you landed in. calling: the app is asking the server for its seat and posting your request;
  *  called: your request is in the room and your agent has a seat there that is on; away: your request is in the room but
  *  no computer of yours can open your agent there now (it reads the request once you turn it on); failed: no request. */
-export type LandingAgentStatus = "calling" | "called" | "away" | "failed";
+type LandingAgentStatus = "calling" | "called" | "away" | "failed";
 export type Landing = {
   room: string;
   title: string;

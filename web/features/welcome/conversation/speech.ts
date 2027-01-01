@@ -21,11 +21,9 @@ export type Listener = {
   live: WelcomeLive;
 };
 /** The AI you said you use (Claude, ChatGPT) in what the guide says. */
-export const clientName = ({ pick }: WelcomeProgress) =>
-  pick ? AI_NAME[pick] : "";
+const clientName = ({ pick }: WelcomeProgress) => (pick ? AI_NAME[pick] : "");
 /** The tool it opens (Claude Code, Codex) on the card of a computer that has it. */
-export const toolName = ({ pick }: WelcomeProgress) =>
-  pick ? AGENT_NAME[pick] : "";
+const toolName = ({ pick }: WelcomeProgress) => (pick ? AGENT_NAME[pick] : "");
 const names = ({ me, progress, live }: Listener) => ({
   name: (me.name || me.email).split(/\s+/)[0] ?? "",
   client: clientName(progress),
@@ -109,10 +107,12 @@ export function historyMessages(
   const say = (key: WelcomeCopyKey, vars?: Record<string, string | number>) =>
     welcomeText(lang, key, vars);
   const own = roomCards(me.books)
-    .filter((r) => !company.joined.has(r.id) && r.id !== progress.created?.id)
+    .filter(
+      (r) => !company.joined.includes(r.id) && r.id !== progress.created?.id,
+    )
     .map((r) => r.title ?? "");
   const entered = (company.open ?? [])
-    .filter((r) => company.joined.has(r.id))
+    .filter((r) => company.joined.includes(r.id))
     .map((r) => r.title);
   return historyOf(lines, { rooms: own, joined: entered }).map((line, i) => {
     if (line.who === "you") return messageAt(i, me.email, line.text);

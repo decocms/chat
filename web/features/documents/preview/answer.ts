@@ -6,7 +6,7 @@ import { threadWorkers } from "../../chat/model";
 // Contexto and Decisões).
 const SEED =
   /## Contexto\s*\n\s*-\s*\n[\s\S]*## Decisões\s*\n\s*-\s*(?:\n## Tarefas[\s\S]*)?$|^#\s.*\s+\*\*Objetivo:\*\*.*\s*(?:## Tarefas[\s\S]*)?$/;
-export const isAnswer = (room: Room, epic: string | null) =>
+const isAnswer = (room: Room, epic: string | null) =>
   !!epic && !!room.epics.find(({ id }) => id === epic)?.answer;
 /** An answer epic's doc starts as just its title (+ the task list at the end, Gui #2767). */
 const onlyTitle = (text: string) =>

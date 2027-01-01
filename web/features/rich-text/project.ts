@@ -141,7 +141,7 @@ function mentions(text: string, context: RichContext): RichNode[] {
 }
 /** A link's text when it names someone: one word of 1-64 characters, with or without its `@` (`[@franca-vedita](…)`,
  *  `[dex](…)`), as the tag without the `@`. A sentence (`[the agent of Ana](…)`) is no name: it stays a link. */
-export function mentionLabel(label: string): string | null {
+function mentionLabel(label: string): string | null {
   const trimmed = label.trim();
   const tag = trimmed.startsWith("@") ? trimmed.slice(1) : trimmed;
   return tag && [...tag].length <= 64 && !/[\s@]/u.test(tag) ? tag : null;

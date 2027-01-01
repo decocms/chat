@@ -7,7 +7,7 @@ export function createCompany(onrooms: () => void) {
   const account = createAccountApi();
   /** null while they are read. */
   let open = $state.raw<OrgRoom[] | null>(null),
-    joined = $state.raw<ReadonlySet<string>>(new Set()),
+    joined = $state.raw<readonly string[]>([]),
     joining = $state.raw<string | null>(null),
     query = $state.raw("");
   const read = () => {
@@ -39,7 +39,7 @@ export function createCompany(onrooms: () => void) {
       joining = room;
       try {
         await account.joinOrg(room, AbortSignal.timeout(15_000));
-        joined = new Set([...joined, room]);
+        joined = [...joined, room];
         onrooms();
       } catch {
         /* The button stays: try again. */

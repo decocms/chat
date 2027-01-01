@@ -159,7 +159,7 @@ export const NO_LIVE: WelcomeLive = {
 };
 
 /** How long the guide waits for the agent before it says "Ainda não vi o seu agent". */
-export const LATE_MS = 60_000;
+const LATE_MS = 60_000;
 
 /** The live state from the Inbox room's agents and your connected agents (GET /api/agents). */
 export function liveOf(
@@ -202,7 +202,7 @@ export type WelcomeLine =
 /** What the guide knows about your rooms when it talks about them: how many rooms you are in (its cards) and how many
  *  are open to your company (null while it reads them). It talks only about what is there: no rooms, no line about
  *  them (Rafael: no empty sections). */
-export type WelcomeFacts = { rooms: number; org: number | null };
+type WelcomeFacts = { rooms: number; org: number | null };
 const SOME_ROOMS: WelcomeFacts = { rooms: 1, org: 1 };
 
 /** What the guide says about your rooms follows what is there (no heading over an empty list). A room you join or make
@@ -212,12 +212,12 @@ export function factsOf(
   { created, landed }: WelcomeProgress,
   company: {
     open: readonly unknown[] | null;
-    joined: ReadonlySet<string>;
+    joined: readonly string[];
   },
 ): WelcomeFacts {
   const yours = roomCards(books).filter(
     ({ id }) =>
-      !company.joined.has(id) && id !== created?.id && id !== landed?.id,
+      !company.joined.includes(id) && id !== created?.id && id !== landed?.id,
   );
   return { rooms: yours.length, org: company.open?.length ?? null };
 }
