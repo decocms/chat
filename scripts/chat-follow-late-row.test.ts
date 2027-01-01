@@ -11,7 +11,7 @@ import { createChatPresentation } from "../web/features/chat-viewport/presentati
 // observer does not follow a growth under the pointer (Gui #5740), so with the mouse on the chat it stayed there.
 const CLIENT = 864;
 
-function setup({ height = 2100, client = CLIENT } = {}) {
+function setup({ height = 2100, client = CLIENT, bar = true } = {}) {
   let top = 0,
     scroll = () => {},
     growth = () => {};
@@ -36,6 +36,7 @@ function setup({ height = 2100, client = CLIENT } = {}) {
     notice() {},
     schedule: () => 0,
     cancel() {},
+    followsShorter: () => bar,
   });
   const room = {
     id: "r1",
@@ -100,6 +101,13 @@ test("a chat that gets shorter at its end follows it, when the browser moves its
   phone.keyboard({ height: 873, client: 420, top: 113 });
   expect(phone.viewport.pinned()).toBe(true);
   expect(phone.gap()).toBe(0);
+});
+
+test("without the phone's bottom bar the same keyboard is read as before", () => {
+  const phone = setup({ height: 861, client: 740, bar: false });
+  phone.scrollTo(2100);
+  phone.keyboard({ height: 873, client: 420, top: 113 });
+  expect(phone.viewport.pinned()).toBe(false);
 });
 
 test("the keyboard does not move a reader who scrolled up", () => {
