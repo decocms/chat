@@ -23,6 +23,7 @@
     ago,
     t,
     covered = false,
+    onwrites,
     composer,
   }: {
     owner: RoomAgentSession;
@@ -33,11 +34,18 @@
     t: (pt: string, vars?: Record<string, string | number>) => string;
     /** A phone's sheet is over it: the results go to the foot. */
     covered?: boolean;
+    /** The composer is on screen, not the bar that takes its place (the phone's bottom bar asks). */
+    onwrites?: (writes: boolean) => void;
     /** The composer, with its placeholder (undefined: its own). */
     composer: Snippet<[string | undefined]>;
   } = $props();
   const view = untrack(() => owner.state);
   const mode = $derived(smartComposer($view.data, owner.account));
+  $effect(() =>
+    onwrites?.(
+      mode.kind !== "off" && (mode.kind !== "unknown" || !!$view.readError),
+    ),
+  );
   let adding = $state(false);
 </script>
 
