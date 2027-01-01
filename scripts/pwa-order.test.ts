@@ -2,11 +2,10 @@
 // it asks the browser or the server. The same steps, in the same order, passed when its state was a Svelte store.
 //   bun test scripts/pwa-order.test.ts
 import { afterEach, expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { Message, Room } from "../shared/room";
 import { createPwaService, type PwaService } from "../web/features/pwa/service";
 
-const now = (service: PwaService) => get(service.state);
+const now = (service: PwaService) => service.state.peek();
 
 const settle = async () => {
   for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));

@@ -1,5 +1,5 @@
-import { get, writable } from "svelte/store";
 import type { Message, Room } from "../../../shared/room";
+import { createCell } from "../../lib/cell.svelte";
 import { createPushApi, withPushEndpointLock } from "../notifications/api";
 import { createPushReconciler } from "../notifications/reconcile";
 import { notificationPolicy } from "../notifications/policy";
@@ -39,7 +39,7 @@ const pushSupported = () =>
   "serviceWorker" in navigator && "PushManager" in window;
 export function createPwaService() {
   const storage = deviceStorage();
-  const state = writable({
+  const state = createCell({
     ...platform(),
     pushSupported: pushSupported(),
     permission: currentPermission(),
@@ -93,7 +93,7 @@ export function createPwaService() {
     install: InstallEvent | null = null;
   const observed = new Set<string>();
   const observedActivity = new Set<string>();
-  const supported = () => pushSupported() && !get(state).iosWeb;
+  const supported = () => pushSupported() && !state.peek().iosWeb;
   const refresh = () => {
     if (active)
       state.update((value) => ({
@@ -108,7 +108,7 @@ export function createPwaService() {
     refresh();
     if (!active || !account || leaving || !supported())
       return Promise.resolve();
-    const value = get(state);
+    const value = state.peek();
     // The push endpoint exists only while the Notifications switch is on.
     return push.set(
       account,
@@ -133,7 +133,7 @@ export function createPwaService() {
     if (!document.hidden) void sync();
   };
   const beforeInstall = (event: Event) => {
-    if (!active || get(state).ios || !installEvent(event)) return;
+    if (!active || state.peek().ios || !installEvent(event)) return;
     event.preventDefault();
     install = event;
     state.update((value) => ({ ...value, canInstall: true }));
@@ -189,7 +189,7 @@ export function createPwaService() {
         await sync();
         return;
       }
-      if (get(state).enabling) return;
+      if (state.peek().enabling) return;
       const epoch = accountRevision;
       const live = () => active && !leaving && epoch === accountRevision;
       state.update((value) => ({ ...value, enabling: true, error: "" }));
@@ -211,7 +211,7 @@ export function createPwaService() {
             await sync();
             return push.state.peek().status;
           },
-          wanted: () => live() && get(state).notifications,
+          wanted: () => live() && state.peek().notifications,
           endpoint: async () => {
             const reg = await existingPushRegistration();
             return (await reg?.pushManager.getSubscription())?.endpoint ?? null;
@@ -236,13 +236,13 @@ export function createPwaService() {
     },
     /** "Try again" after a failed turn-on: the same path; the switch stays on. */
     retry() {
-      if (get(state).notifications) void this.setNotifications(true);
+      if (state.peek().notifications) void this.setNotifications(true);
       else void sync();
     },
     /** Something in a room you do not have open is for you (a DM, a mention, your agent asks): the same chime as a
      *  message in the open room. With several tabs open, only the tab that takes the lock plays it. */
     alert() {
-      if (!active || leaving || !account || !get(state).sound) return;
+      if (!active || leaving || !account || !state.peek().sound) return;
       const locks =
         typeof navigator === "undefined" ? undefined : navigator.locks;
       if (!locks) return sound.play();
@@ -282,7 +282,7 @@ export function createPwaService() {
     },
     /** The composer's send gesture: ask once if this device never chose. */
     offerOnSend() {
-      if (active && !leaving && account && notificationOffer(get(state)))
+      if (active && !leaving && account && notificationOffer(state.peek()))
         this.askNotifications();
     },
     dismissInstall() {
@@ -291,7 +291,7 @@ export function createPwaService() {
       state.update((value) => ({ ...value, dismissed: true }));
     },
     async install() {
-      if (!active || leaving || get(state).installBusy) return;
+      if (!active || leaving || state.peek().installBusy) return;
       const event = install;
       if (!event) {
         state.update((value) => ({ ...value, steps: !value.steps }));
@@ -334,7 +334,7 @@ export function createPwaService() {
       if (notices.has(key)) return;
       notices.add(key);
       if (notices.size > 500) notices.delete(notices.values().next().value!);
-      const alerts = get(state);
+      const alerts = state.peek();
       const policy = activity
         ? {
             chime: activity.chime && alerts.sound,
@@ -352,7 +352,7 @@ export function createPwaService() {
         if (activity) this.alert();
         else sound.play();
       }
-      if (policy.browser && get(state).permission === "granted") {
+      if (policy.browser && state.peek().permission === "granted") {
         const tag = activity
           ? `vb-activity-${room.id}-${message.thread}`
           : `vb-${room.id}`;

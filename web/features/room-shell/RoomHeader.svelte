@@ -45,7 +45,7 @@
       return lang === "en";
     },
     get pwa() {
-      return $pwa;
+      return pwa.current;
     },
   };
   const t = (text: string, vars?: Record<string, string | number>) =>
