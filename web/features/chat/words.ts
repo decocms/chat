@@ -2,6 +2,15 @@ import type { ChatBridge } from "../../app/chatTypes";
 
 type Words = Pick<ChatBridge, "t">;
 
+/** "21:12–21:14", or one time when both are in the same minute. */
+export const timesText = (
+  vb: Pick<ChatBridge, "hhmm">,
+  { from, to }: { from: number; to: number },
+) =>
+  vb.hhmm(from) === vb.hhmm(to)
+    ? vb.hhmm(to)
+    : `${vb.hhmm(from)}–${vb.hhmm(to)}`;
+
 /** The ↓ button over the composer: how many messages came below since you left the newest one. */
 export const latestLabel = (vb: Words, count: number) =>
   count === 1

@@ -4,12 +4,8 @@
   import type { ReplyIndex } from "../chat-interactive/eligibility";
   import { approvalSummary } from "../composer/asks";
   import Icon from "../../lib/studio/Icon.svelte";
-  import {
-    approvedText,
-    approvedTimes,
-    phoneRest,
-    timesText,
-  } from "./approvals";
+  import { approvedText, approvedTimes, phoneRest } from "./approvals";
+  import { timesText } from "./words";
   /**
    * A run of your Claude's approved permissions, one agent's in a row (chat/model.ts foldMessages), as one line (owner's
    * pick "B", Dec 2026): "Aprovado 22 · computer ×7 · javascript_tool ×5 · +4 · claude-in-chrome · 21:12–21:14". The
