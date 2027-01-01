@@ -4,7 +4,7 @@
   import Tooltip from "../studio/Tooltip.svelte";
   import TooltipContent from "../studio/TooltipContent.svelte";
   import TooltipTrigger from "../studio/TooltipTrigger.svelte";
-  import { cn } from "../studio/utils";
+  import { cn } from "../studio/cn";
   /**
    * A list's filter pill, one tab of a `role="tablist"` row (list-pills/ListPills): the Inbox's Pra você, DMs, Não
    * lidas, Esperando você and Abertas, a room's Pra você, Todas, Não lidas and Fixados (version B; Gimenes, deco.chat

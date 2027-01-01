@@ -11,7 +11,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import RailButton from "./RailButton.svelte";
   import RailRoom from "./RailRoom.svelte";
   import RailDm from "./RailDm.svelte";

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { HTMLTextareaAttributes } from "svelte/elements";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `Textarea`; `defaultValue` is an initial `value`. */
   let {

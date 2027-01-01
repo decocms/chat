@@ -3,7 +3,7 @@
   import Button from "./Button.svelte";
   import { composerLevelHeight } from "./composer";
   import Icon from "./Icon.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Replaces the toolbar while recording: the live levels, cancel and confirm. */
   let {

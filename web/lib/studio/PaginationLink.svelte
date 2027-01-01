@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { HTMLAnchorAttributes } from "svelte/elements";
   import { buttonVariants, type ButtonVariants } from "./button";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   let {
     isActive,

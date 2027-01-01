@@ -19,6 +19,7 @@ import {
   systemDeviceKey,
   type AudioDevice,
 } from "./devices";
+import { logger } from "../../lib/logger";
 
 // The noise suppression (RNNoise, denoise.ts) is on unless the person turned it off on this device.
 const DENOISE_KEY = "vb-call-denoise";
@@ -439,7 +440,7 @@ export function createCallSession(
       .then(() => (at === epoch ? job() : undefined))
       .catch((error) => {
         if (at !== epoch) return;
-        console.error("call", error);
+        logger.error("call", error);
         if (pc) patch({ error: "failed" });
       }));
   };
@@ -458,7 +459,7 @@ export function createCallSession(
     try {
       return await (await import("./denoise")).denoise(microphone);
     } catch (error) {
-      console.error("call noise suppression", error);
+      logger.error("call noise suppression", error);
       return null;
     }
   }
@@ -901,7 +902,7 @@ export function createCallSession(
             if (joined) leaveServer(joined);
             return;
           }
-          console.error("call", error);
+          logger.error("call", error);
           teardown("failed");
         }
       })();

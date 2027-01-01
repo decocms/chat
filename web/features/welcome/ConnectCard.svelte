@@ -3,7 +3,7 @@
   import { AGENT_TILES } from "../../lib/components/agent";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { ApplicationLanguage } from "../application/copy";
   import { welcomeText, type WelcomeCopyKey } from "./copy";
   import { AI_NAME, WELCOME_AGENTS, type WelcomeAgent } from "./model";

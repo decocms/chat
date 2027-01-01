@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Checkbox as CheckboxPrimitive } from "bits-ui";
   import Icon from "./Icon.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `Checkbox`. Radix's `checked="indeterminate"` is the separate `indeterminate` prop, as in Bits UI. */
   let {

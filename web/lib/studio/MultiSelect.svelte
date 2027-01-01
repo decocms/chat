@@ -12,7 +12,7 @@
   import Popover from "./Popover.svelte";
   import PopoverContent from "./PopoverContent.svelte";
   import PopoverTrigger from "./PopoverTrigger.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `MultiSelect`. As there, the selection always follows `defaultValue`: update it from `onValueChange`. */
   let {

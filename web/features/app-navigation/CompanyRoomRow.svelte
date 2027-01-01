@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { roomIconUrl } from "../../../shared/avatar";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { HomeLanguage } from "../home/copy";
   import type { OrgRoom } from "../../../shared/schemas";
   /** One room open to your company: its tile, title and who opened it, and its action at the right. "Salas da

@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { RAIL_CALL_AT } from "./railBadges";
   /**
    * A call is on in the room (or in a room of a closed folder): a solid green

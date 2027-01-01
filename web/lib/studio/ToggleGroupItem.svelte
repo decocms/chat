@@ -6,7 +6,7 @@
   import Tooltip from "./Tooltip.svelte";
   import TooltipContent from "./TooltipContent.svelte";
   import TooltipTrigger from "./TooltipTrigger.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `ToggleGroupItem`. `tooltip` is shown on hover and names an icon-only item. */
   let {

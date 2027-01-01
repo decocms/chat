@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ComponentProps } from "svelte";
   import Separator from "./Separator.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   let {
     ref = $bindable(null),

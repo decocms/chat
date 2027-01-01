@@ -41,7 +41,7 @@
   import { callColors, callGrid, FITTED_ONE } from "./layout";
   import HoldMusicCard from "./HoldMusicCard.svelte";
   import { holdMusic, type HoldMusic } from "./holdMusic";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   /** How long a recorded room's call can be without its recorder before the warning shows. */
   const RECORDER_GRACE_MS = 45_000;
   /** The room's call. In the call: the stage (a top bar, the people or the shared screen, a bar of round

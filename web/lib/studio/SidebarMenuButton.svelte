@@ -10,7 +10,7 @@
   import Tooltip from "./Tooltip.svelte";
   import TooltipContent from "./TooltipContent.svelte";
   import TooltipTrigger from "./TooltipTrigger.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** One destination in the sidebar. `tooltip` names it when the rail is collapsed. `asChild` became the `child` snippet: spread `props` on your own element. */
   let {
