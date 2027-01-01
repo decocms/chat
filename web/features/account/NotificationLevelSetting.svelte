@@ -6,6 +6,7 @@
   import SelectTrigger from "../../lib/studio/SelectTrigger.svelte";
   import SelectValue from "../../lib/studio/SelectValue.svelte";
   import { createApplicationCopy } from "../application/copy";
+  import { levelDescription, levelOptions } from "./notificationLevel";
 
   let {
     value,
@@ -25,18 +26,12 @@
 
   const t = $derived(createApplicationCopy(lang));
   const id = $props.id();
-  const items = $derived([
-    { value: "mentions", label: t("Só menções") },
-    { value: "activity", label: t("Atividade") },
-    { value: "verbose", label: t("Detalhado") },
-  ]);
-  const descriptions = $derived({
-    mentions: t("Menções, respostas e avisos dirigidos a você."),
-    activity: t("Também avisa sobre atividade nas threads que você acompanha."),
-    verbose: t(
-      "Inclui a atividade e os avisos de threads paradas ou fechadas.",
-    ),
-  });
+  const levels = $derived(levelOptions(t));
+  function choose(choice: string) {
+    if (busy) return;
+    const level = NotificationLevel.safeParse(choice);
+    if (level.success) onchange(level.data);
+  }
 </script>
 
 <div
@@ -46,7 +41,7 @@
   <span class="flex min-w-0 flex-col gap-0.5">
     <span id="{id}-label">{t("Nível de notificações")}</span>
     <span id="{id}-hint" class="text-xs leading-4 text-muted-foreground">
-      {descriptions[value]}
+      {levelDescription(value, t)}
       {#if legacyStale}
         {t(
           "Os avisos de threads paradas continuam ligados até você escolher um nível.",
@@ -61,12 +56,9 @@
   </span>
   <Select
     value={legacyStale && !busy ? "" : value}
-    {items}
+    items={levels}
     disabled={busy}
-    onValueChange={(choice) => {
-      const level = NotificationLevel.safeParse(choice);
-      if (!busy && level.success) onchange(level.data);
-    }}
+    onValueChange={choose}
   >
     <SelectTrigger
       size="sm"
@@ -76,7 +68,7 @@
       ><SelectValue placeholder={t("Só menções")} /></SelectTrigger
     >
     <SelectContent>
-      {#each items as item (item.value)}
+      {#each levels as item (item.value)}
         <SelectItem value={item.value} label={item.label}
           >{item.label}</SelectItem
         >
