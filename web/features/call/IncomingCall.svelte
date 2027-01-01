@@ -1,11 +1,11 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
-  import { onDestroy } from "svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { incomingRing, RING_REPEAT_MS } from "./ring";
   import { callHub, type CallHub } from "./hub";
   import { createCallApi } from "./callApi";
+  import { callingText } from "./words";
   /** A DM's call ringing me while I am elsewhere in the app (another room, Home): a small card in the corner, like a
    *  phone's. The DM itself shows the ring in its chat (CallLine), so the card is not there. */
   let {
@@ -28,31 +28,24 @@
     $incomingRing && $incomingRing.book !== current ? $incomingRing : null,
   );
   const api = createCallApi();
-  let timer: ReturnType<typeof setTimeout> | undefined,
-    sound: ReturnType<typeof setInterval> | undefined;
   // It rings until its time runs out (the server says stop too; this is for a lost notice), with the chime again
   // every few seconds.
   $effect(() => {
     const value = $incomingRing;
-    clearTimeout(timer);
     if (!value) return;
-    timer = setTimeout(
+    const timer = setTimeout(
       () => incomingRing.update((r) => (r === value ? null : r)),
       Math.max(0, value.until - Date.now()),
     );
+    return () => clearTimeout(timer);
   });
   // The sound follows the ring itself, not the card: a DM that is open shows the ring in its chat (CallLine) and
   // has no card, and it must ring too.
   $effect(() => {
-    clearInterval(sound);
     if (!$incomingRing) return;
     chime();
-    sound = setInterval(chime, RING_REPEAT_MS);
+    const sound = setInterval(chime, RING_REPEAT_MS);
     return () => clearInterval(sound);
-  });
-  onDestroy(() => {
-    clearTimeout(timer);
-    clearInterval(sound);
   });
   // `ring` follows the store: once the ring is cleared it is null, so each click reads it first (Atender used to
   // read it after clearing it, threw, and went nowhere, 2026-11-25).
@@ -77,7 +70,7 @@
 {#if ring}<div
     data-incoming-call
     role="alertdialog"
-    aria-label={t("{name} está ligando", { name: ring.name })}
+    aria-label={callingText(ring.name, t)}
     class="fixed top-4 right-4 z-[70] flex w-[min(20rem,calc(100vw-2rem))] items-center gap-3 rounded-xl bg-foreground py-3 pr-3 pl-3.5 font-sans text-sm text-background shadow-lg"
   >
     <Avatar

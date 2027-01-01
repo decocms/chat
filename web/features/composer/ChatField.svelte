@@ -625,6 +625,8 @@
       document.removeEventListener("pointercancel", up, true);
     };
   });
+  /** `resting`, as the last effect saw it. The field's blur reads this one: a field that has the focus gets a blur also
+   *  while its thread leaves the page, and a prop must not be read then (Svelte's `derived_inert`). */
   let rested = untrack(() => resting);
   $effect(() => {
     if (rested && !resting) untrack(settle);
@@ -1031,7 +1033,7 @@
         onfocus={() => (focused = true)}
         onblur={() => {
           focused = false;
-          if (!waiting && !resting) speech.cancel();
+          if (!waiting && !rested) speech.cancel();
           onblurfield?.();
         }}
       />
