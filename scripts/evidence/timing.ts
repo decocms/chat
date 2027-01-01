@@ -19,9 +19,11 @@ import {
 import { NOW, type World } from "./seed";
 import { ORIGIN, startServer } from "./server";
 
-const ROUNDS = 14;
+/** Throw-away: one action, in SESSIONS new pairs of browsers, ROUNDS pairs in each. */
+const ROUNDS = 20,
+  SESSIONS = 4;
 /** The first rounds fill caches and compile code. */
-const WARM = 2;
+const WARM = 4;
 const SLOWER_RATIO = 1.25;
 const SLOWER_MS = 8;
 
@@ -146,6 +148,16 @@ async function side(build: string) {
       await page.waitForTimeout(250);
       return (((await metrics(cdp)).TaskDuration ?? 0) - before) * 1000;
     },
+    async spent(run: () => Promise<void>) {
+      const before = await metrics(cdp);
+      await run();
+      await page.waitForTimeout(250);
+      const after = await metrics(cdp);
+      return WHAT.map(
+        (what) =>
+          Math.round(((after[what] ?? 0) - (before[what] ?? 0)) * 1e5) / 100,
+      );
+    },
     page,
     kept: () => kept(cdp),
     async stop() {
@@ -155,59 +167,74 @@ async function side(build: string) {
   };
 }
 
-const sides = [
-  await side(resolve(values.base)),
-  await side(resolve(values.head)),
+const WHAT = [
+  "TaskDuration",
+  "ScriptDuration",
+  "RecalcStyleDuration",
+  "LayoutDuration",
 ] as const;
-const result: TimingResult = { timings: [], growth: [] };
-try {
-  const samples = Object.keys(actions).map(() => [[], []] as number[][]);
-  const start: Awaited<ReturnType<typeof kept>>[] = [];
-  for (let round = 0; round < ROUNDS + WARM; round++) {
-    if (round === WARM) for (const one of sides) start.push(await one.kept());
-    for (const [index, action] of Object.values(actions).entries())
-      // The order changes each round: the second place is not always the same build.
-      for (const which of round % 2 ? [1, 0] : [0, 1]) {
-        const one = sides[which]!,
-          spent = await one.busy(() => action(one.page, world));
-        if (round >= WARM)
-          samples[index]![which]!.push(Math.round(spent * 10) / 10);
-      }
+const run = actions["open a thread and come back"]!;
+const all: {
+  session: number;
+  round: number;
+  first: string;
+  before: number[];
+  after: number[];
+}[] = [];
+for (let session = 0; session < SESSIONS; session++) {
+  // The build that starts first changes too.
+  const builds = [resolve(values.base), resolve(values.head)];
+  const sides = [] as unknown as [
+    Awaited<ReturnType<typeof side>>,
+    Awaited<ReturnType<typeof side>>,
+  ];
+  for (const which of session % 2 ? [1, 0] : [0, 1])
+    sides[which] = await side(builds[which]!);
+  try {
+    for (let round = 0; round < ROUNDS + WARM; round++) {
+      const got: number[][] = [[], []];
+      for (const which of round % 2 ? [1, 0] : [0, 1])
+        got[which] = await sides[which]!.spent(() =>
+          run(sides[which]!.page, world),
+        );
+      if (round >= WARM)
+        all.push({
+          session,
+          round,
+          first: round % 2 ? "after" : "before",
+          before: got[0]!,
+          after: got[1]!,
+        });
+    }
+  } finally {
+    for (const one of sides) await one?.stop();
   }
-  Object.keys(actions).forEach((action, index) => {
-    const [before, after] = samples[index]! as [number[], number[]];
-    result.timings.push({
-      profile: profile.name,
-      action,
-      before,
-      after,
-      verdict: judge(before, after),
-    });
-  });
-  const end = [await sides[0].kept(), await sides[1].kept()];
-  for (const what of ["nodes", "listeners"] as const) {
-    const before = end[0]![what] - start[0]![what],
-      after = end[1]![what] - start[1]![what];
-    result.growth.push({
-      profile: profile.name,
-      what,
-      before,
-      after,
-      // At least two more for each round: something is left behind each time.
-      verdict: after - Math.max(0, before) > ROUNDS * 2 ? "more" : "same",
-    });
-  }
-} finally {
-  for (const one of sides) await one.stop();
 }
+const sum: Record<string, unknown> = {};
+WHAT.forEach((what, k) => {
+  const d = all.map((p) => p.after[k]! - p.before[k]!),
+    med = (v: number[]) => quantile(v, 0.5);
+  let seed = 1;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const boot = Array.from({ length: 4000 }, () =>
+    med(d.map(() => d[Math.floor(random() * d.length)]!)),
+  );
+  sum[what] = {
+    before: med(all.map((p) => p.before[k]!)),
+    after: med(all.map((p) => p.after[k]!)),
+    middleDifference: med(d),
+    interval95: [quantile(boot, 0.025), quantile(boot, 0.975)],
+    slower: d.filter((v) => v > 0).length,
+    pairs: d.length,
+    bySession: Array.from({ length: SESSIONS }, (_, n) =>
+      med(d.filter((_, i) => all[i]!.session === n)),
+    ),
+  };
+});
+console.log("SUMMARY " + profile.name + " " + JSON.stringify(sum));
+const result: TimingResult = { timings: [], growth: [] };
 await mkdir(out, { recursive: true });
 await writeFile(
   join(out, `timing-${profile.name}.json`),
-  JSON.stringify(result, null, 1),
+  JSON.stringify({ ...result, sum, all }, null, 1),
 );
-for (const { action, verdict, before, after } of result.timings)
-  console.log(
-    `${verdict} · ${action}: ${quantile(before, 0.5)} ms, ${quantile(after, 0.5)} ms`,
-  );
-for (const { what, verdict, before, after } of result.growth)
-  console.log(`${verdict} · ${what} left behind: ${before}, ${after}`);
