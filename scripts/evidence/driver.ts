@@ -117,9 +117,9 @@ const REST_MS = 400;
 const LONG_REST_MS = 2000;
 /** The server keeps the "seen" marks for 2 s and then sends them together (Book.pushReceiptsSoon). */
 const OTHERS_REST_MS = 2500;
-/** The app gets its other code one file at a time, for many seconds after it opens. Code that the screen waits for
- *  changes the page when it comes, and that starts the wait again. */
-const CODE_REST_MS = 200;
+/** The app gets its other code one file after the other, for many seconds after it opens. A step waits for code only
+ *  while something else happened this short ago. Code that the screen needs changes the page when it comes. */
+const CODE_MS = 2000;
 const REST_LIMIT_MS = 9000;
 const ACTION_MS = 12_000;
 /** Heartbeats and measurements (settings-usage: a section was on the screen for a second): their number depends on the
@@ -538,9 +538,10 @@ export async function record(options: {
       lastCode = 0,
       writes: string[] = [],
       messages: string[] = [];
+    const isCode = (request: Request) =>
+      new URL(request.url()).pathname.startsWith("/assets/");
     const seen = (request: Request) => {
-      if (new URL(request.url()).pathname.startsWith("/assets/"))
-        lastCode = performance.now();
+      if (isCode(request)) lastCode = performance.now();
       else lastRequest = performance.now();
     };
     page.on("request", (request) => {
@@ -630,12 +631,17 @@ export async function record(options: {
     const rest = async (dayPill: boolean) => {
       const until = performance.now() + REST_LIMIT_MS;
       while (performance.now() < until) {
+        const now = performance.now(),
+          code = [...waiting].filter(isCode).length,
+          codeRests = code === 0 && now - lastCode > quiet;
         if (
-          waiting.size === 0 &&
-          performance.now() - lastRequest > quiet &&
-          performance.now() - lastCode > CODE_REST_MS &&
+          waiting.size === code &&
+          now - lastRequest > (codeRests ? quiet : Math.max(quiet, CODE_MS)) &&
           (await page
-            .evaluate(pageRests, { quiet, dayPill })
+            .evaluate(pageRests, {
+              quiet: codeRests ? quiet : Math.max(quiet, CODE_MS),
+              dayPill,
+            })
             .catch(() => false))
         )
           return false;
@@ -691,14 +697,19 @@ export async function record(options: {
             .split("\nCall log:")[0]!,
         ).slice(0, 600);
       }
-      entry.restless = await rest(extra?.dayPill ?? false);
-      entry.picture = await page.screenshot({
-        animations: "disabled",
-        caret: "hide",
-        scale: "css",
-        ...(extra?.mask ? { mask: extra.mask } : {}),
-      });
-      entry.tree = await accessibleTree(cdp, clean);
+      // A read behind can start between the wait and the picture. Then the page is not what the tree says: once more.
+      for (let take = 1; take <= 3; take++) {
+        entry.restless = await rest(extra?.dayPill ?? false);
+        entry.tree = await accessibleTree(cdp, clean);
+        entry.picture = await page.screenshot({
+          animations: "disabled",
+          caret: "hide",
+          scale: "css",
+          ...(extra?.mask ? { mask: extra.mask } : {}),
+        });
+        const after = await accessibleTree(cdp, clean);
+        if (after.join("\n") === entry.tree.join("\n")) break;
+      }
       entry.focus = clean(await page.evaluate(describeFocus));
       entry.shift = await page.evaluate(() => {
         const evidence = (
