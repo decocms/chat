@@ -48,7 +48,7 @@ export const invitedTo = (room: PeopleRoom) => [
   ...room.members.filter((email) => isInvited(room, email)),
   ...(room.invited ?? []).filter((email) => !room.members.includes(email)),
 ];
-export function peopleModel(room: PeopleRoom, friends: readonly string[]) {
+function peopleModel(room: PeopleRoom, friends: readonly string[]) {
   const joined = room.members.filter((email) => !isInvited(room, email));
   // You first: your block in Equipe holds your agents' switches and "Adicionar agent".
   const online = joined
@@ -65,7 +65,7 @@ export function peopleModel(room: PeopleRoom, friends: readonly string[]) {
   };
 }
 /** One heading of the members pane, with who is under it. */
-export type MemberGroup = { key: string; title: string; list: string[] };
+type MemberGroup = { key: string; title: string; list: string[] };
 /** Online, Offline and Convidados, in this order; a group with nobody does not show. */
 export function memberGroups(
   room: PeopleRoom,
@@ -145,7 +145,7 @@ export function inviteOptions(
   return found;
 }
 /** Where a suggested person stands: in the room, invited and waiting, or free to invite. */
-export function suggestionState(
+function suggestionState(
   room: PeopleRoom,
   email: string,
 ): "member" | "invited" | null {
@@ -165,7 +165,7 @@ export const canStillAsk = (room: PeopleRoom, person: PersonToRemove) =>
     ? canRemove(room, person.email)
     : !!room.requests?.some((request) => request.email === person.email);
 /** The invite field's suggestions: people you share rooms with whose name or email has the typed text, not picked yet. */
-export function inviteSuggestions(
+function inviteSuggestions(
   friends: readonly string[],
   query: string,
   picked: readonly string[],
