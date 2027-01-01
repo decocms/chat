@@ -11114,3 +11114,20 @@ an image somewhere else.
 - Risk: low. A tap in that time does nothing; before, the Doc's stopped the Back.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-01 · feat/camera-warning · The camera dialog warns when the picture is black or stopped
+
+- Agent: claude-opus-5-6
+- Context: The camera's preview had only a name for a person who does not see it, and it said nothing when the camera was covered or unplugged. Gimenes approved the warning for everybody (mock "captions-mock", part 2, message 12738).
+- Decision:
+  - Nearly all black: the third brightest of 144 points is under 32 of 255 (40 to be good again), in three looks in a row, one each second. Not the mean: it called a face in a dark room black, and a covered lens with grey noise good.
+  - Stopped ("A câmera parou de enviar imagem."): the camera's track ended.
+  - No new picture ("Nenhuma imagem nova da câmera."): the track is muted or gives no frame, for a camera that once sent 5 frames or more between two looks, or that never gave a picture. These words are new, not in the mock: a camera that froze and a picture that does not change are the same from the page, so the words must be true for both.
+  - The frames are counted (`requestVideoFrameCallback`), not compared: a person who does not move still gives new ones. With the blur on, the blurred picture and the camera itself (in a second video) are both counted, because each can freeze alone. The blurred one is frozen after 5 looks and not 3, so that a slow machine gets no false warning. A hidden tab and a paused video say nothing.
+  - The warning is over the picture, in the call's dark chip. A screen reader gets the same words from one status line, with the camera's name and the blur; the chip itself is hidden from it, so that nothing is read twice.
+  - The words are also a WebVTT track with `kind="descriptions"`, the kind that HTML has for what a picture shows. No browser or screen reader reads such a track aloud today. The status line does not depend on it.
+  - The warning does not stop "Ligar a câmera": a dark room is a choice.
+- Other options: The dialog that stays open when the browser refuses the camera (in the mock, not in the approval: today's message stays). Say if the face is in the frame (it loads a model of 16 MB; not approved). An event for each warning (the browser has no way to send one; call events are counted on the server).
+- Risk: low. The limit for "nearly all black" is not measured with many cameras. A virtual camera that moved and then shows a still picture gets "Nenhuma imagem nova da câmera.", which is true.
+- Undo: Revert the pull request.
+- Status: open

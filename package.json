@@ -75,6 +75,7 @@
     "check:protocol": "bun scripts/protocol-check.ts",
     "test:browser": "bun scripts/browser-check.ts",
     "test:room-layout:browser": "bun scripts/room-layout-browser.ts",
+    "test:camera-warning:browser": "bun scripts/camera-warning-browser.ts",
     "test:triage-reply:browser": "bun scripts/triage-reply-browser.ts",
     "test:triage-continuous:browser": "bun scripts/triage-continuous-browser.ts",
     "check:room-layout": "node node_modules/@typescript/native/bin/tsc -p tsconfig.room-layout-tools.json && svelte-check --tsconfig web/tsconfig.room-layout.json",
