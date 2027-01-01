@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Icon from "../../lib/studio/Icon.svelte";
   import type { IconName } from "../../lib/studio/icons";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import {
@@ -9,7 +8,7 @@
   } from "../account/settings";
   import type { HomeLanguage } from "../home/copy";
   import HomeRow from "./HomeRow.svelte";
-  import RoomRow from "./RoomRow.svelte";
+  import SettingsNavRow from "./SettingsNavRow.svelte";
   /**
    * The settings page's sidebar (desktop), built like the DM list (DmNav):
    * "Configurações" names it in the header row, then the Home row, then the
@@ -60,18 +59,13 @@
   <ul class="m-0 flex min-h-0 list-none flex-col gap-0.5 overflow-y-auto p-0">
     <li><HomeRow selected={false} waiting={0} {lang} {onhome} /></li>
     {#each SETTINGS_SECTIONS as id (id)}<li>
-        <RoomRow
-          href={`#${id}`}
-          label={settingsText(lang, id)}
+        <SettingsNavRow
+          {id}
+          icon={icons[id]}
           selected={current === id}
-          onopen={() => go(id)}
-        >
-          {#snippet leading()}<Icon
-              icon={icons[id]}
-              size={16}
-              class="shrink-0 text-muted-foreground"
-            />{/snippet}
-        </RoomRow>
+          {lang}
+          onopen={go}
+        />
       </li>{/each}
   </ul>
 </nav>
