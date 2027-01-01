@@ -10,7 +10,7 @@
 
 <script lang="ts">
   import { Tabs as TabsPrimitive } from "bits-ui";
-  import type { TabsVariant } from "./tabs";
+  import { tabsLook, type TabsVariant } from "./tabs";
   import { cn } from "./cn";
 
   let {
@@ -23,7 +23,7 @@
     class?: string;
   } = $props();
 
-  const parentVariant = $derived(variant || "pill");
+  const parentVariant = $derived(tabsLook(variant));
 </script>
 
 <TabsPrimitive.Trigger

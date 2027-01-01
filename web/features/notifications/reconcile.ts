@@ -1,12 +1,12 @@
 import { get, writable } from "svelte/store";
 import type { PushApi } from "./api";
-export type Subscription = {
+type Subscription = {
   endpoint: string;
   unsubscribe(): Promise<boolean>;
   options?: { applicationServerKey: ArrayBuffer | null };
   toJSON(): { endpoint?: string; keys?: Record<string, string> };
 };
-export type SubscriptionPort = {
+type SubscriptionPort = {
   get(): Promise<Subscription | null>;
   subscribe(key: string): Promise<Subscription>;
   matchesKey?: (subscription: Subscription, key: string) => boolean;
