@@ -44,13 +44,14 @@
 {#each openings as opened (opened.revision)}<Snapshot value={opened}
     >{#snippet children(intent)}{@const dialog = opening(intent)}
       {#if intent.kind === "search"}
-        <SearchPalette {...dialog} search={controller.search} me={$personal.me} />
+        <SearchPalette
+          {...dialog}
+          search={controller.search}
+          me={$personal.me}
+        />
       {:else if intent.kind === "create"}
         {@const binding = $creator.binding}
-        {#if binding}<NewRoomDialog
-            {...dialog}
-            {binding}
-          />{/if}
+        {#if binding}<NewRoomDialog {...dialog} {binding} />{/if}
       {:else if intent.kind === "icon"}
         {@const room = iconRoom()}
         {#if room}<EditRoomIcon {...dialog} {room} />{/if}
