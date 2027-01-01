@@ -32,7 +32,7 @@
     actions.remove(reminder, event.currentTarget);
 </script>
 
-<Card class="space-y-3 p-4">
+<Card class="space-y-3 p-4" data-rem-row={reminder.id}>
   <div class="flex items-start gap-2">
     <button
       type="button"

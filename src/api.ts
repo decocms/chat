@@ -1468,7 +1468,8 @@ export const api = roomPosts
       return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     const id = await svc.openSmartInbox();
     svc.track("smart_inbox_opened");
-    return c.json({ id } satisfies SmartInboxResult, 200);
+    const owner = c.get("email");
+    return c.json({ id, owner } satisfies SmartInboxResult, 200);
   })
   // "Adiar" (S) in the summary of your smart Inbox (shared/inboxBrief.ts): the row comes back after `until`.
   .post("/api/smart-inbox/snooze", body(BriefSnoozeBody), async (c) => {

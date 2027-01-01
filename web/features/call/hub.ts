@@ -27,7 +27,7 @@ type CallSocket = {
   dispose(): void;
   send(command: RoomCommand): boolean;
 };
-export type CallHubOptions = {
+type CallHubOptions = {
   api?: CallApi;
   /** The call's own socket to a room. */
   connect?: (
@@ -87,7 +87,7 @@ function browserSocket(
   });
 }
 
-export function createCallHub(options: CallHubOptions = {}) {
+function createCallHub(options: CallHubOptions = {}) {
   const api = options.api ?? createCallApi(),
     connect = options.connect ?? browserSocket;
   const live = writable<LiveCall | null>(null);
@@ -214,8 +214,4 @@ export type CallHub = ReturnType<typeof createCallHub>;
 let shared: CallHub | null = null;
 export function callHub() {
   return (shared ??= createCallHub());
-}
-/** Tests: the app's hub is this one (null: a new one next time). */
-export function setCallHub(hub: CallHub | null) {
-  shared = hub;
 }

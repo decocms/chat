@@ -13,7 +13,7 @@ import {
   type BriefLocal,
   type SettleKind,
 } from "../brief";
-import type { FocusActions, FocusItem } from "../TriageFocus.svelte";
+import type { FocusActions, FocusItem } from "../triage/types";
 import { REPLY_BEAT_MS } from "../triageReply";
 import { TriageReads } from "./reads.svelte";
 import type { BriefSource } from "./source.svelte";
@@ -63,6 +63,8 @@ export class BriefTriage {
     Math.max(0, Math.min(this.#local.triage?.at ?? 0, this.items.length - 1)),
   );
   on = $derived.by(() => !!this.#local.triage);
+  /** Derived: each update of the room gives the port again, and that must not start the minute again. */
+  #refreshes = $derived.by(() => this.on && !!this.#source.port.refresh);
   constructor(source: BriefSource, summary: BriefSummary, undo: UndoLast) {
     this.#source = source;
     this.#summary = summary;
@@ -71,7 +73,7 @@ export class BriefTriage {
     const stop = () => clearTimeout(this.#soon);
     $effect(() => stop);
     $effect(() => {
-      if (!this.on || !source.port.refresh) return;
+      if (!this.#refreshes) return;
       const timer = setInterval(() => void source.port.refresh?.(), REFRESH_MS);
       return () => clearInterval(timer);
     });
