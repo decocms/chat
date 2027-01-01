@@ -1,4 +1,4 @@
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import { agentsUnauthenticated, type AgentsApi } from "../agents/api";
 import { agentClock, createAgentLease, type AgentClock } from "../agents/lease";
 import { AGENT_REQUEST_TIMEOUT } from "../agents/model";
@@ -75,7 +75,7 @@ export function createTerminalSession(
 ) {
   const clock = options.clock ?? agentClock,
     lease = createAgentLease(clock),
-    state = writable<TerminalState>(blank(0)),
+    state = createCell<TerminalState>(blank(0)),
     encoder = new TextEncoder();
   let active = true,
     generation = 0,
@@ -88,7 +88,7 @@ export function createTerminalSession(
     connectTimer: unknown | null = null;
   const owned = (ticket: number) =>
     active &&
-    get(state).open &&
+    state.peek().open &&
     ticket === generation &&
     options.current() &&
     !!target &&
