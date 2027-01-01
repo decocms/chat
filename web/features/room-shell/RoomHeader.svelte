@@ -18,6 +18,7 @@
   import type { ComponentProps, Snippet } from "svelte";
   import Separator from "../../lib/studio/Separator.svelte";
   import RoomBarTitle from "./RoomBarTitle.svelte";
+  import { roomSubtitle } from "./phoneSubtitle";
   import RoomActions from "../room-sidebar/RoomActions.svelte";
   import EpicActions from "../room-sidebar/EpicActions.svelte";
   import EpicStatusChoices from "../room-sidebar/EpicStatusChoices.svelte";
@@ -127,6 +128,7 @@
     panes = [],
     hasPanel = false,
     onopenlist,
+    bare = false,
   }: {
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
@@ -163,6 +165,9 @@
     hasPanel?: boolean;
     /** ◫ where the card does not show: the panel opens on its list of items, as the card's home (Gimenes msg 3032). */
     onopenlist?: () => void;
+    /** The phone's bottom bar (web/features/phone-bar) has the place, the buttons and the ⋮ of these bars: only the page's
+     *  title, the icon's dot and the keys stay here. */
+    bare?: boolean;
     /** Phone: drawn before the panes: your agents' marks in a room, the "Seus agents" button in the smart Inbox. */
     agents?: Snippet;
   } = $props();
@@ -244,12 +249,6 @@
         email,
         version: roomAvatarVersion(header.room, $personal.me, email),
       })),
-  );
-  // Phone, a room: how many other members are online now.
-  const othersOnline = $derived(
-    header.room.members.filter(
-      (email) => email !== header.room.me && header.room.online.includes(email),
-    ).length,
   );
   const en = $derived(presentation.services.language === "en");
   const t = (text: string, vars?: Record<string, string | number>) =>
@@ -358,38 +357,8 @@
   $effect(() => {
     if (!phoneRenamable || header.thread !== renameThreadId) renameOpen = false;
   });
-  // Phone, one bar (B, Gimenes #6016, #6030, #6052): the main thread's subtitle is like a WhatsApp group's. With
-  // someone online, "3 online · 2 agentes"; with only agents, "2 agentes trabalhando"; else the members' names.
-  const mainSubtitle = $derived.by(() => {
-    const online = othersOnline;
-    if (online)
-      return [
-        t("{n} online", { n: online }),
-        agentsOnline
-          ? t(agentsOnline === 1 ? "1 agente" : "{n} agentes", {
-              n: agentsOnline,
-            })
-          : "",
-      ]
-        .filter(Boolean)
-        .join(" · ");
-    if (agentsOnline)
-      return t(
-        agentsOnline === 1 ? "1 agente trabalhando" : "{n} agentes trabalhando",
-        { n: agentsOnline },
-      );
-    const room = header.room;
-    const names = room.members
-      .filter((email) => email !== room.me)
-      .map(
-        (email) =>
-          (room.names?.[email] ?? email.split("@")[0] ?? "").split(" ")[0],
-      );
-    const shown = names.slice(0, 5).join(", ");
-    return names.length > 5
-      ? t("{names} e mais {n}", { names: shown, n: names.length - 5 })
-      : shown;
-  });
+  // Phone, one bar (B, Gimenes #6016, #6030, #6052): the main thread's subtitle.
+  const mainSubtitle = $derived(roomSubtitle(header.room, agentsOnline, t));
   const peerOnline = $derived(!!peer && header.room.online.includes(peer));
   const peerName = $derived(
     peer
@@ -467,6 +436,7 @@
   // Inbox's main (its home has the tabs) or the chat channel's.
   const footBar = $derived(
     $geometry.mobile &&
+      !bare &&
       !conversation &&
       (header.thread !== "main" || (!solo && !isChatChannelId(header.room.id))),
   );
@@ -599,7 +569,10 @@
 <header
   data-room-bar
   data-room-document-toolbar
+  hidden={(bare && !searching) || undefined}
   class={[
+    // With the phone's bottom bar, the search is the only thing up here: its field, over the results.
+    bare && (searching ? "px-4 pt-3 pb-1" : "hidden!"),
     HEADER_CONTAINER,
     "flex min-w-0 flex-1 flex-wrap items-center gap-1 font-sans text-sm text-foreground md:flex-nowrap",
   ]}
@@ -618,7 +591,14 @@
           tooltipSide="bottom"
           data-phone-back
           size="icon"
-          class={[HEADER_PHONE_ICON, HEADER_PHONE_TOUCH, "md:hidden"].join(" ")}
+          class={[
+            HEADER_PHONE_ICON,
+            HEADER_PHONE_TOUCH,
+            "md:hidden",
+            bare && "hidden",
+          ]
+            .filter(Boolean)
+            .join(" ")}
           onclick={(event) => {
             if (!live(event)) return;
             // The threads list is the room's page on a phone: ← leaves the room, as Back does (Gui, a7a426c0).
