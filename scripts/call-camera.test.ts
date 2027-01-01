@@ -317,18 +317,15 @@ async function inCall(tracks: () => Promise<unknown>) {
     () => true,
     () => "main",
   );
-  let view!: { phase: string; camera: boolean };
-  const off = call.state.subscribe((value) => (view = value));
   call.join();
   await settle();
-  expect(view.phase).toBe("in");
+  expect(call.state.peek().phase).toBe("in");
   return {
     call,
-    view: () => view,
+    view: () => call.state.peek(),
     answer,
     end() {
       call.leave();
-      off();
       page.RTCPeerConnection = kept.pc;
       page.document = kept.document;
     },

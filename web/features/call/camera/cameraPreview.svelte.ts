@@ -11,6 +11,7 @@ import {
 } from "../devices";
 import { CAM_CAPTURE } from "../session";
 import type { Translate } from "../../../lib/translate";
+import { watchPicture, type Picture } from "./cameraPicture";
 
 const log = createLogger("call");
 
@@ -39,6 +40,7 @@ export function createCameraPreview(host: CameraHost) {
   // The cameras of this machine (their names come after the browser allowed one) and the one in use.
   let cameras = $state.raw<AudioDevice[]>([]);
   let camera = $state.raw(storedDevice("videoinput"));
+  let picture = $state.raw<Picture>("fine");
   // Each request of a camera has a number. An answer to an old one (the dialog closed, or another camera was chosen,
   // while the browser asked for the permission) is turned off when it comes.
   let turn = 0;
@@ -127,6 +129,21 @@ export function createCameraPreview(host: CameraHost) {
     get on() {
       return !!raw;
     },
+    /** The name of the camera that is on, as the browser gives it. */
+    get name() {
+      return raw?.getVideoTracks()[0]?.label ?? "";
+    },
+    /** What is wrong with the camera's picture, if something is. */
+    get picture() {
+      return picture;
+    },
+    /** The `<video>` of the preview: it is looked at while a camera is on, and again from the start with another one. */
+    watch: (video: HTMLVideoElement) =>
+      raw
+        ? watchPicture(video, raw, (now) => {
+            picture = now;
+          })
+        : undefined,
     get cameras() {
       return cameras;
     },

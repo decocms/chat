@@ -21,7 +21,7 @@
     call: CallSession;
     t: Translate;
   } = $props();
-  const volume = $derived(Math.round(($callVolumes[email] ?? 1) * 100));
+  const volume = $derived(Math.round((callVolumes.current[email] ?? 1) * 100));
   const silence = () => call.toggleSilence(email);
   const setVolume = ([next]: number[]) =>
     call.setVolume(email, (next ?? 100) / 100);

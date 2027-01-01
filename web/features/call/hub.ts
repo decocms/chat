@@ -5,13 +5,14 @@
 // path) that channel is HTTP: the `call` event comes live over /realtime, the commands go by room.command
 // (createHttpCallChannel). Only when the data flow is off is it the deprecated socket (/ws/:id?call=1,
 // Book.isCallSocket).
-import { get, writable, type Readable } from "svelte/store";
 import type { RoomCommand } from "../../../shared/commands";
 import type { RoomEvent } from "../../../shared/room";
 import {
   createRoomConnection,
   type RoomConnectionOptions,
 } from "../../app/roomConnection";
+import { createCell, type Reading } from "../../lib/cell.svelte";
+import { createEvent, type Occurrence } from "../../lib/event";
 import { createCallApi, type CallApi } from "./callApi";
 import { createCallSession, type CallSession } from "./session";
 
@@ -90,7 +91,8 @@ function browserSocket(
 function createCallHub(options: CallHubOptions = {}) {
   const api = options.api ?? createCallApi(),
     connect = options.connect ?? browserSocket;
-  const live = writable<LiveCall | null>(null);
+  const live = createCell<LiveCall | null>(null),
+    moved = createEvent<LiveCall | null>();
   const entries = new Map<string, Entry>();
   let me = "",
     socket: CallSocket | null = null,
@@ -107,12 +109,14 @@ function createCallHub(options: CallHubOptions = {}) {
     entries.delete(room);
   }
   function promote(room: string, entry: Entry) {
-    const now = get(live);
-    if (now?.session === entry.session) return;
-    // One call at a time: joining another room's call hangs up this one.
-    if (now) now.session.leave();
+    const before = live.peek();
+    if (before?.session === entry.session) return;
+    const now = { room, title: entry.title(), session: entry.session };
+    live.set(now);
+    // One call at a time: joining another room's call hangs up this one. It is not the live call any more, so its
+    // hang-up does not come back here as the end of the live one.
+    before?.session.leave();
     closeSocket();
-    live.set({ room, title: entry.title(), session: entry.session });
     const opened = connect(
       room,
       {
@@ -123,20 +127,24 @@ function createCallHub(options: CallHubOptions = {}) {
         onRemoved: () => entry.session.leave(),
         onUnavailable: () => entry.session.leave(),
       },
-      () => get(entry.session.state).phase === "in",
+      () => entry.session.state.peek().phase === "in",
     );
     socket = opened;
     opened.start();
+    moved.tell(now);
   }
   function demote(room: string, entry: Entry) {
-    if (get(live)?.session !== entry.session) return;
+    if (live.peek()?.session !== entry.session) return;
     closeSocket();
     live.set(null);
     if (stage?.room === room) stage = null;
     if (entry.released) forget(room, entry);
+    moved.tell(null);
   }
   return {
-    live: { subscribe: live.subscribe } as Readable<LiveCall | null>,
+    live: live as Reading<LiveCall | null>,
+    /** Another call is the live one, or none is. Told when the old call is over and the new one has its channel. */
+    moved: moved as Occurrence<LiveCall | null>,
     /** Who I am: the session's own mark in the call. */
     setMe(email: string) {
       me = email;
@@ -166,7 +174,7 @@ function createCallHub(options: CallHubOptions = {}) {
         () => entry.thread(),
       );
       entries.set(room, entry);
-      entry.stop = entry.session.state.subscribe((view) => {
+      entry.stop = entry.session.changed.on((view) => {
         if (view.phase !== "idle") promote(room, entry);
         else demote(room, entry);
       });
@@ -186,16 +194,16 @@ function createCallHub(options: CallHubOptions = {}) {
     },
     /** Is this session the call I am in? */
     isLive(session: CallSession) {
-      return get(live)?.session === session;
+      return live.peek()?.session === session;
     },
     /** In a call of another room than this one. */
     busyElsewhere(room: string) {
-      const now = get(live);
+      const now = live.peek();
       return !!now && now.room !== room;
     },
     /** The room's title changed: the panel follows. */
     retitle(room: string, title: string) {
-      const now = get(live);
+      const now = live.peek();
       if (now?.room === room && now.title !== title && title)
         live.set({ ...now, title });
     },
@@ -204,7 +212,7 @@ function createCallHub(options: CallHubOptions = {}) {
       const entry = entries.get(room);
       if (!entry || entry.session !== session) return;
       entry.released = true;
-      if (get(live)?.session !== session) forget(room, entry);
+      if (live.peek()?.session !== session) forget(room, entry);
     },
   };
 }
