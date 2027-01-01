@@ -14,6 +14,9 @@
   let { story }: { story: string } = $props();
 
   let open = $state(false);
+  const show = () => {
+    open = true;
+  };
 </script>
 
 {#if story === "default"}
@@ -49,7 +52,7 @@
     </CommandList>
   </Command>
 {:else if story === "as-dialog"}
-  <Button variant="outline" onclick={() => (open = true)}>
+  <Button variant="outline" onclick={show}>
     Open command palette
     <span class="text-muted-foreground text-xs">⌘K</span>
   </Button>

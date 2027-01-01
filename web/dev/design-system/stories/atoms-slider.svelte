@@ -4,7 +4,7 @@
 
   let { story }: { story: string } = $props();
 
-  let temperature = $state([0.7]);
+  let temperature = $state.raw([0.7]);
 </script>
 
 {#if story === "default"}

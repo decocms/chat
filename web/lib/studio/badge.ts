@@ -1,3 +1,4 @@
+import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
 /** A status, a count or a tag. Entities (a goal, an app) are `Chip`s, not badges.
@@ -7,7 +8,7 @@ import { tv, type VariantProps } from "tailwind-variants";
 const PLAIN = "text-foreground [a&]:hover:bg-accent [button&]:hover:bg-accent";
 const TONED = `${PLAIN} before:size-1.5 before:shrink-0 before:rounded-full before:bg-(--badge-tone) before:content-[''] has-[>svg]:before:hidden has-[>[data-slot=badge-dot]]:before:hidden [&>svg]:text-(--badge-tone)`;
 
-export const badgeVariants = tv(
+const badgeVariants = tv(
   {
     base: "inline-flex items-center justify-center rounded-full bg-card shadow-edge text-xs font-medium w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1.5 [&>svg]:pointer-events-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring focus-visible:outline-offset-2 transition-[color,background-color] overflow-hidden [button&]:cursor-pointer [button&]:disabled:cursor-not-allowed",
     variants: {
@@ -41,3 +42,9 @@ export const badgeVariants = tv(
 );
 
 export type BadgeVariants = VariantProps<typeof badgeVariants>;
+
+export const badgeClass = (
+  variant: BadgeVariants["variant"],
+  size: BadgeVariants["size"],
+  className?: string,
+) => cn(badgeVariants({ variant, size }), className);
