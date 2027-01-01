@@ -15,7 +15,6 @@
   const { owner, views, current } = untrack(() => scene.room);
   const open = $derived(scene.read.layout.pane);
   const lang = $derived(scene.kind.lang);
-  const doc = () => view.document;
   /** The doc "Hoje" (approved mock v5): the week's usage on a computer, then the doc the agent keeps. No "Precisa de você"
    *  here: chat's summary in the chat has it (Pamela, 2026-12-17, "Tira os repetidos"). */
   const today = () =>
@@ -43,7 +42,7 @@
         onopen={scene.dialogs.openUsage}
       />
     </div>{/if}
-  <DocumentPanel {...doc()} {decisions} />
+  <DocumentPanel {...view.documentPane} {decisions} />
 </Pane>
 <Pane name="view" {open}>
   <DeferredPane view={views.side} label={VIEW_LABEL.side} {lang} {current}

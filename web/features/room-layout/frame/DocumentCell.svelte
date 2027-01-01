@@ -21,7 +21,7 @@
     drawn: boolean;
     panelHeader: RoomLayoutProps["panelHeader"];
     launcher: RoomLayoutProps["launcher"];
-    children: RoomLayoutProps["document"];
+    children: RoomLayoutProps["documentPane"];
   } = $props();
   const column = $derived(!now.mobile && now.columnShown);
 </script>

@@ -37,7 +37,7 @@ export type RoomScopePresentation = {
   chat: ChatProps | null;
   composer: ComposerProps | null;
   suggestion: SuggestionPreviewProps | null;
-  document: { owner: DocumentSession; props: DocumentProps };
+  documentPane: { owner: DocumentSession; props: DocumentProps };
   toolbar: ComponentProps<typeof DocumentToolbar>;
   peek: ComponentProps<typeof DocumentToolbar>;
   files: FilesProps;

@@ -123,7 +123,7 @@
   onCells={oncells}
   tabbar={kind.threadBarSpace && !writing.bar ? threadBarRow : undefined}
   phoneBar={phoneBar()}
-  document={panes}
+  documentPane={panes}
 >
   {#snippet sidebar()}{#if read.view}<SidebarHere
         {scene}
