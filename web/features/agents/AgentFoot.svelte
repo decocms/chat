@@ -36,6 +36,12 @@
     showMine,
   );
   const { dialog } = foot;
+  // Planted: 10 ms at each change of thread, to check that the measure sees it.
+  const thread = $derived($view.thread);
+  $effect(() => {
+    void thread;
+    for (const end = performance.now() + 10; performance.now() < end; );
+  });
 </script>
 
 {#snippet rows()}{#if foot.data && !foot.is?.empty}<AgentRows
