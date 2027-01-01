@@ -6,7 +6,7 @@
   import type { z } from "zod";
   import type { MeWait } from "../../../shared/schemas";
   import { createApplicationCopy } from "../application/copy";
-  import { agentAsks } from "./asks";
+  import { agentAsks, needYou } from "./asks";
   import Notice from "./Notice.svelte";
 
   let {
@@ -21,6 +21,7 @@
   } = $props();
   const t = $derived(createApplicationCopy(lang));
   const n = $derived(agentAsks(waits).length);
+  const openInbox = () => onopen();
 </script>
 
 <Notice show={n > 0}>
@@ -28,12 +29,9 @@
     type="button"
     data-inbox-shortcut={n}
     class="flex h-9 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-    onclick={() => onopen()}
+    onclick={openInbox}
     ><span class="size-1.5 shrink-0 rounded-full bg-destructive"></span><span
-      class="shrink-0 whitespace-nowrap"
-      >{n === 1
-        ? t("{n} precisa de você", { n: 1 })
-        : t("{n} precisam de você", { n })}</span
+      class="shrink-0 whitespace-nowrap">{needYou(t, n)}</span
     ><span aria-hidden="true">·</span><span
       class="min-w-0 truncate font-medium text-foreground"
       >{t("Abrir Inbox")}</span
