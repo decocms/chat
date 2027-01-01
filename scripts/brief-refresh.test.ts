@@ -15,6 +15,7 @@ const { effect_root, flush } =
     flush(): void;
   };
 const row = (thread: string) => ({
+  key: `r1/${thread}`,
   book: "r1",
   room: "Produto",
   thread,
