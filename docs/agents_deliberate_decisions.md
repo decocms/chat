@@ -10902,7 +10902,7 @@ an image somewhere else.
   - A screen is a component with small parts under it. What it knows and does is in `.svelte.ts` controllers, one for each subject (the call: who is on the stage, full screen, the Meet link, the recording mark). A part gets only the values and callbacks that it uses.
   - A controller that must outlive a part is made by the parent. The Meet link that a person typed and the 45 s wait of the recording warning stay when the stage closes. An open voice transcript stays open when its text is edited.
   - New files are in a folder for each screen (`people/invite`, `people/panel`, `chat-interactive/card`, `chart`, `choices`, `poll`, `call/stage`, `settings`, `camera`, `music`). Files that were on main keep their path.
-  - Your own row in the members pane keeps its "Seus agents" button, hidden until the pointer or the focus is in the row. A plain surface under the row's other controls takes the press on the row, in place of a click handler on the row.
+  - Your own row in the members pane keeps its "Seus agents" button, hidden until the pointer or the focus is in the row. A plain surface under the row's other controls takes the press on the row, in place of a click handler on the row. The invite field has a label under its chips, in place of a click handler on the box.
   - `scripts/svelte-html.ts` draws components to HTML for a unit test, with the server build of Svelte.
 - Other options: One large controller for each screen (each part then depends on all of it). A click handler added from code (it hides the click from the accessibility checks). happy-dom as a new dependency for the tests.
 - Risk: medium. Real call media, a change of device in a call and a recording from start to end have no automatic test.
