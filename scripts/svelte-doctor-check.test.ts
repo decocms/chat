@@ -7,6 +7,7 @@ import {
   compare,
   count,
   entryPoints,
+  fromLog,
   higherTotals,
   moveCounts,
   parseRecords,
@@ -14,6 +15,7 @@ import {
   recordOf,
   scannedPath,
   suppressions,
+  toLog,
 } from "./svelte-doctor-check";
 
 const A = "web/features/chat/A.svelte";
@@ -34,6 +36,13 @@ describe("records", () => {
     expect(recordOf("web/lib/breakpoints.ts")).toBe("lib.json");
     expect(recordOf("web/dev/design-system/stories/a.ts")).toBe("dev.json");
     expect(recordOf("web/main.ts")).toBe("root.json");
+  });
+
+  test("the counts go through a CI log", () => {
+    const counts = count([finding(A, "x"), finding("web/main.ts", "y")]);
+    const log = toLog(counts).map((line) => `2027-01-01T00:00:00.1Z ${line}\r`);
+    expect(fromLog(["PASS x", ...log, "end"].join("\n"))).toEqual(counts);
+    expect(() => fromLog("PASS x")).toThrow("no Svelte Doctor counts");
   });
 
   test("the order of the findings does not change the text", () => {

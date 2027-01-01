@@ -120,7 +120,7 @@ The base branch is `main`, or the branch that the pull request goes to. On a man
 `scripts/data/svelte-doctor/` records the findings that are left, for each file and rule, in one JSON file for each folder:
 
 - When you fix findings, you do not have to change the record. The check passes and shows the two totals. A fixed finding cannot come back, because the check compares with the base branch and not with the record.
-- To lower the record, run `bun run check:svelte-doctor --lower` and commit the files. It writes all the records again. Do this in a pull request of its own, or after the last fix of a folder. Two pull requests that lower the same record can conflict.
+- To lower the record, run `bun run check:svelte-doctor --lower` and commit the files. It writes all the records again. When the record is not exact, the log of `verify` has the counts: save the log of that job in a file, and `bun run check:svelte-doctor --lower --log <file>` writes them without a scan. Do this in a pull request of its own, or after the last fix of a folder. Two pull requests that lower the same record can conflict.
 - The total of each rule in the record does not go up. The check and `--lower` refuse it.
 - If a record has a merge conflict, merge `main`, resolve the conflicts in the code, then run `--lower`.
 - When no record is left, the check fails on each finding of a change.

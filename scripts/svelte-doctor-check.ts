@@ -541,6 +541,27 @@ function readRecords(): Counts {
   );
 }
 
+const LOG_MARK = "svelte-doctor-record ";
+
+/** The records as lines of a CI log, and back. Then `--lower --log <file>` needs no scan. */
+export const toLog = (counts: Counts): string[] =>
+  [...recordFiles(counts)].map(
+    ([name, text]) => `${LOG_MARK}${name} ${JSON.stringify(JSON.parse(text))}`,
+  );
+
+export function fromLog(log: string): Counts {
+  const found = [
+    ...log.matchAll(
+      new RegExp(`(?:^|\\s)${LOG_MARK}(\\S+\\.json) (\\{.*\\})\\s*$`, "gm"),
+    ),
+  ];
+  if (!found.length)
+    throw new Error(
+      "the log has no Svelte Doctor counts: its record is exact, or the check did not run",
+    );
+  return parseRecords(new Map(found.map(([, name, text]) => [name!, text!])));
+}
+
 function writeRecords(counts: Counts) {
   const folder = join(ROOT, RECORDS);
   rmSync(folder, { recursive: true, force: true });
@@ -712,7 +733,7 @@ const printFindings = (findings: readonly Finding[]) =>
     ),
   );
 
-// bun scripts/svelte-doctor-check.ts [--lower] [--base <rev>] [--jobs <n>] [--timeout <seconds>]
+// bun scripts/svelte-doctor-check.ts [--lower [--log <CI log>]] [--base <rev>] [--jobs <n>] [--timeout <seconds>]
 async function main(): Promise<boolean> {
   const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
   const paths = listPaths();
@@ -745,10 +766,13 @@ async function main(): Promise<boolean> {
     );
 
   if (process.argv.includes("--lower")) {
-    const counts = count([
-      ...(await scanDeadCode(ROOT, files)),
-      ...(await scanRules(ROOT, files, jobs)),
-    ]);
+    const log = option("--log");
+    const counts = log
+      ? fromLog(readFileSync(log, "utf8"))
+      : count([
+          ...(await scanDeadCode(ROOT, files)),
+          ...(await scanRules(ROOT, files, jobs)),
+        ]);
     const higher = old ? higherTotals(counts, old) : [];
     if (higher.length) {
       console.error(
@@ -797,6 +821,14 @@ async function main(): Promise<boolean> {
         known,
       );
     const over = higherTotals(counts, records);
+    const differs = compare(counts, records);
+    if (
+      process.env.GITHUB_ACTIONS &&
+      (differs.higher.length || differs.lower.length)
+    )
+      console.info(
+        `The counts, for "--lower --log <this log>":\n${toLog(counts).join("\n")}\n`,
+      );
     const raised = old ? higherTotals(records, old) : [];
     let fresh = newIn([
       ...rules.filter(({ file }) => !changed.has(file)),
