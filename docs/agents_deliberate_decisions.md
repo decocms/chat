@@ -10882,9 +10882,11 @@ an image somewhere else.
 - Context: Gimenes decided to fix all the findings of `svelte-doctor`, in lots by folder. The lots need a shared base first. The request does not choose its shape.
 - Decision:
   - `cn` comes only from `web/lib/studio/cn.ts`. The old `utils.ts` is gone.
-  - `web/lib/logger.ts` is the console itself, with only `info`, `warn` and `error`. The console thus still shows the line that called it. Five calls stay on `console` until the open pull requests on their files land.
+  - `createLogger("call")` (`web/lib/logger.ts`) gives `info`, `warn` and `error`: each line has the scope, a fixed message and named details. The scope is bound to the console's own functions, so the console still shows the line that called. It sends nothing to the server.
+  - A log never has the server's text. A refusal can name people ("owner must be a member email: …" has the emails of the room). `failureDetails` keeps the code, the status and the browser's own error.
+  - Six logs are gone. The error translator (`snackbar/errors.ts`) logs the same failure, or the person reads its reason on the screen.
   - `bunfig.toml` loads `scripts/svelte-modules.ts` before `bun test`, so a test can import a session that uses `createCell`. A script that Bun runs without `test` does not get it.
-- Other options: A logger with its own functions (the console then shows the logger's line for each message). The Svelte plugin in each test file (each test that imports a session, also through other files, needs it).
+- Other options: The console under another name (it only hides the call from the rule). A logger with its own functions (the console then shows the logger's line for each message). The Svelte plugin in each test file (each test that imports a session, also through other files, needs it).
 - Risk: low. A test that compiles `.svelte.ts` files another way must do it in its own process.
 - Undo: Revert the pull request.
 - Status: open
