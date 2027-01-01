@@ -16,7 +16,8 @@ import {
 import type { FocusActions, FocusItem } from "../TriageFocus.svelte";
 import { REPLY_BEAT_MS } from "../triageReply";
 import { TriageReads } from "./reads.svelte";
-import type { BriefSource, BriefSummary } from "./summary.svelte";
+import type { BriefSource } from "./source.svelte";
+import type { BriefSummary } from "./summary.svelte";
 import type { UndoLast } from "./undo.svelte";
 
 const REFRESH_MS = 60_000,
@@ -52,7 +53,7 @@ export class BriefTriage {
   /** The items whose E, S, D or M is on its way: no stamp yet, and their actions wait for the answer. */
   #saving = $state.raw<readonly string[]>([]);
   #soon: ReturnType<typeof setTimeout> | undefined;
-  #read: () => BriefSource;
+  #source: BriefSource;
   #summary: BriefSummary;
   #undo: UndoLast;
   items = $derived.by(() =>
@@ -62,20 +63,20 @@ export class BriefTriage {
     Math.max(0, Math.min(this.#local.triage?.at ?? 0, this.items.length - 1)),
   );
   on = $derived.by(() => !!this.#local.triage);
-  constructor(read: () => BriefSource, summary: BriefSummary, undo: UndoLast) {
-    this.#read = read;
+  constructor(source: BriefSource, summary: BriefSummary, undo: UndoLast) {
+    this.#source = source;
     this.#summary = summary;
     this.#undo = undo;
-    this.reads = new TriageReads(() => read().port);
+    this.reads = new TriageReads(() => source.port);
     const stop = () => clearTimeout(this.#soon);
     $effect(() => stop);
     $effect(() => {
-      if (!this.on || !read().port.refresh) return;
-      const timer = setInterval(() => void read().port.refresh?.(), REFRESH_MS);
+      if (!this.on || !source.port.refresh) return;
+      const timer = setInterval(() => void source.port.refresh?.(), REFRESH_MS);
       return () => clearInterval(timer);
     });
     $effect(() => {
-      const { brief } = read();
+      const { brief } = source;
       untrack(() => this.#merge(brief));
     });
     $effect(() => {
@@ -102,10 +103,10 @@ export class BriefTriage {
     this.#errors = text ? { ...rest, [key]: text } : rest;
   }
   #refreshSoon() {
-    if (!this.#read().port.refresh) return;
+    if (!this.#source.port.refresh) return;
     clearTimeout(this.#soon);
     this.#soon = setTimeout(
-      () => void this.#read().port.refresh?.(),
+      () => void this.#source.port.refresh?.(),
       SETTLED_REFRESH_MS,
     );
   }
@@ -122,7 +123,7 @@ export class BriefTriage {
     this.#summary.remember(queue);
     local.triage = { keys, at: 0 };
     void this.reads.peek(queue);
-    void this.#read().port.refresh?.();
+    void this.#source.port.refresh?.();
   }
   /** The summary changed (built again): what came back is open again ("voltou: nova resposta"), and in a triage what
    *  it does not have yet goes next. */
@@ -153,7 +154,7 @@ export class BriefTriage {
   #advance() {
     const local = this.#local;
     if (!local.triage) return;
-    this.#merge(this.#read().brief);
+    this.#merge(this.#source.brief);
     const triage = local.triage;
     const next = nextOpen(
       this.items.map((i) => i.key),
@@ -202,7 +203,7 @@ export class BriefTriage {
     if (!item || this.#saving.includes(item.key) || !canSettle(item.did, kind))
       return;
     if (kind === "kept" && item.row.group !== "done") return;
-    const { port, t } = this.#read();
+    const { port, t } = this.#source;
     const summary = this.#summary;
     const { row } = item,
       triage = this.#local.triage;

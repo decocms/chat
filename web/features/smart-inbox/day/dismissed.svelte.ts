@@ -1,6 +1,7 @@
 import type { BriefDismissed } from "../../../../shared/inboxBrief";
 import { dismissedList } from "../brief";
-import type { BriefSource, BriefSummary } from "./summary.svelte";
+import type { BriefSource } from "./source.svelte";
+import type { BriefSummary } from "./summary.svelte";
 
 /** "N dispensadas · ver": what you dismissed privately today. "Trazer de volta" ends the dismissal ("voltou"). */
 export class Dismissed {
@@ -8,18 +9,18 @@ export class Dismissed {
   #open = $state(false);
   /** The rows on their way back. */
   bringing = $state.raw<readonly string[]>([]);
-  #read: () => BriefSource;
+  #source: BriefSource;
   #summary: BriefSummary;
   rows = $derived.by(() =>
-    dismissedList(this.#read().brief, this.#summary.local),
+    dismissedList(this.#source.brief, this.#summary.local),
   );
-  constructor(read: () => BriefSource, summary: BriefSummary) {
-    this.#read = read;
+  constructor(source: BriefSource, summary: BriefSummary) {
+    this.#source = source;
     this.#summary = summary;
   }
   /** There is something to bring back here. */
   get any() {
-    return !!this.rows.length && !!this.#read().port.undismiss;
+    return !!this.rows.length && !!this.#source.port.undismiss;
   }
   get shown() {
     return this.any && this.#open;
@@ -35,7 +36,7 @@ export class Dismissed {
     this.#open = false;
   };
   async bringBack(row: BriefDismissed) {
-    const { port, t } = this.#read();
+    const { port, t } = this.#source;
     const summary = this.#summary;
     if (!port.undismiss || this.bringing.includes(row.key)) return;
     summary.error = null;
@@ -50,6 +51,6 @@ export class Dismissed {
     // Back in the summary at once (its receipt goes); the summary built again draws it with "voltou".
     if (summary.local.gone.includes(row.key)) summary.reopen(row.key);
     if (!this.rows.length) this.#open = false;
-    void this.#read().port.refresh?.();
+    void this.#source.port.refresh?.();
   }
 }
