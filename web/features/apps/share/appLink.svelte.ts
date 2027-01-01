@@ -6,24 +6,27 @@ export function createAppLink(
   share: () => AppShare,
   fileId: () => string,
   /** As last seen in this tab. Undefined: not known yet. */
-  link: () => ShareResult | null | undefined,
+  read: () => ShareResult | null | undefined,
 ) {
   let busy = $state.raw(false);
+  // The same link again, in a new list of links or a new row, stops here: the button and the popover do not run.
+  const link = $derived(read()),
+    isPublic = $derived(!!link);
   // Reads only the file, not the links: another card's answer must not run it again.
   $effect(() => askShareLink(share(), fileId()));
   return {
     get link() {
-      return link();
+      return link;
     },
     get public() {
-      return !!link();
+      return isPublic;
     },
     /** It cannot change now: a change is on its way, or the link is not known yet. */
     get locked() {
-      return busy || link() === undefined;
+      return busy || link === undefined;
     },
     async showTo(next: "private" | "public") {
-      const now = link(),
+      const now = link,
         file = fileId();
       if (busy || (next === "public") === !!now) return;
       busy = true;
