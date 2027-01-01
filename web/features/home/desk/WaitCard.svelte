@@ -43,6 +43,10 @@
   const place = () =>
     roomLabel(props.me, props.wait.book_id, props.wait.room, props.home.lang) +
     (props.wait.topic ? ` › ${props.wait.topic}` : "");
+  // The card with the focus goes behind the fan when you scroll up: it keeps the focus until you leave it.
+  let focused = $state(false);
+  const focus = () => (focused = true);
+  const blur = () => (focused = false);
   const open = (event: MouseEvent & { currentTarget: HTMLElement }) => {
     if (opensElsewhere(event)) return;
     event.preventDefault();
@@ -54,7 +58,7 @@
   href={targetHref(target)}
   data-home-card={props.wait.ref}
   data-wait-kind={kind()}
-  inert={!props.reachable}
+  inert={!props.reachable && !focused}
   class={[
     "group/card flex flex-col gap-2 overflow-hidden rounded-[22px] bg-card px-[18px] py-4 text-foreground no-underline shadow-[0_0_0_1px_var(--vb-hairline),0_1px_2px_rgb(0_0_0/.04),0_-6px_28px_-12px_rgb(0_0_0/.18)] outline-none transition-shadow duration-150 focus-visible:ring-2 focus-visible:ring-ring",
     props.dealt
@@ -64,6 +68,8 @@
           fanClasses(props.place, props.count),
         ],
   ]}
+  onfocus={focus}
+  onblur={blur}
   onclick={open}
   ><span
     class={[
