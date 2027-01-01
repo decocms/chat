@@ -1,7 +1,7 @@
 import { mount } from "svelte";
 import { AuthPageMetadata } from "../../../shared/authPage";
 import AuthRoot from "./AuthRoot.svelte";
-export function readAuthPageMetadata(document: Document) {
+function readAuthPageMetadata(document: Document) {
   const consentFailure = document.querySelector(
     'meta[name="vb-consent-failure"]',
   );
@@ -28,7 +28,7 @@ export function readAuthPageMetadata(document: Document) {
   return parsed.success ? parsed.data : null;
 }
 /** Restore only a validated explicit preference; browser storage may be disabled. */
-export function restoreAuthTheme(
+function restoreAuthTheme(
   document: Document,
   storage?: Pick<Storage, "getItem">,
 ) {

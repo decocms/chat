@@ -4,7 +4,16 @@ import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import type { FilesRoom } from "./types";
 import { currentFile } from "./model";
 export type FileRequest = (command: RoomCommand) => Promise<CommandOutcome>;
-export const FILES_CONFIRMATION_TIMEOUT = 10_000;
+const FILES_CONFIRMATION_TIMEOUT = 10_000;
+export type FilesState = {
+  kind: string;
+  directory: string;
+  /** The pin change on its way. */
+  pending: null | { id: string; pin: boolean; pinId?: string; ack: boolean };
+  error: string;
+  loading: boolean;
+  loadError: string;
+};
 export type FilesClock = {
   schedule(callback: () => void, ms: number): unknown;
   cancel(handle: unknown): void;
@@ -17,15 +26,10 @@ export function createFilesSession(
   roomId: string,
   clock: FilesClock = defaultClock,
 ) {
-  const state = writable({
+  const state = writable<FilesState>({
     kind: "all",
     directory: "",
-    pending: null as null | {
-      id: string;
-      pin: boolean;
-      pinId?: string;
-      ack: boolean;
-    },
+    pending: null,
     error: "",
     loading: false,
     loadError: "",

@@ -24,7 +24,7 @@ export const threadWaitText = (
 ) => `${status}|${done}/${total}`;
 
 /** A thread wait's ref: e<epicId>. */
-export const isThreadWait = (wait: { ref: string }) => wait.ref.startsWith("e");
+const isThreadWait = (wait: { ref: string }) => wait.ref.startsWith("e");
 
 export function threadWait(wait: {
   ref: string;

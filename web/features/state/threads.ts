@@ -7,7 +7,7 @@ import {
   type NoticeAction,
 } from "../room-sidebar/threadActions";
 import type { StateModule } from "./index";
-import * as intents from "./intents";
+import { dismiss, done } from "./intents";
 
 type Module = Pick<StateModule, "act" | "hold" | "setDismissed">;
 
@@ -28,7 +28,7 @@ export async function dismissThread(
   let answer: Awaited<ReturnType<typeof dismissThreadNotification>> | null =
     null;
   const { error } = await state.act({
-    ...intents.dismiss(row.book_id, row.thread, seenId, row.ts),
+    ...dismiss(row.book_id, row.thread, seenId, row.ts),
     send: async () => {
       answer = await dismissThreadNotification(
         request,
@@ -58,5 +58,5 @@ export async function dismissThread(
 /** The thread was marked done (its room or `threadDone` has it): out of every list at once, until a copy of the
  *  server has it done. */
 export function threadDone(state: Module, room: string, thread: string) {
-  void state.act(intents.done(room, thread));
+  void state.act(done(room, thread));
 }

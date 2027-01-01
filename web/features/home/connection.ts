@@ -7,7 +7,7 @@ export type PresenceUpdate = {
   /** The full list a new socket gets first: it replaces what the app knew. */
   all: boolean;
 };
-export type PersonalNotice =
+type PersonalNotice =
   | { kind: "account"; book?: string; message?: boolean }
   | { kind: "agents"; book: string }
   /** `unread`: the conversation (`thread`) became unread for you (src/book.ts pingUnread). */
@@ -34,7 +34,7 @@ export type RoomNotice = {
   what?: string;
   seq?: number;
 };
-export function decodePersonalNotice(raw: unknown): PersonalNotice | null {
+function decodePersonalNotice(raw: unknown): PersonalNotice | null {
   const event = parsePersonEvent(raw);
   return event?.t === "me"
     ? { kind: "account", book: event.book, message: event.msg === 1 }

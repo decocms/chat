@@ -1,3 +1,4 @@
+import type { Snippet } from "svelte";
 import type { Attachment, Room } from "../../../shared/room";
 import type { ChatActions } from "../../app/chatTypes";
 import type { RichFileReader } from "./roomFiles";
@@ -124,3 +125,15 @@ export type RichNode =
       /** A GFM table from Markdown (see `markdownTree`): a doc can show it as cards. */
       markdownTable?: true;
     };
+/** What a doc draws inside its text (DocumentPreview.svelte). */
+export type RichDocument = {
+  taskSlot: Snippet;
+  appSlot: Snippet<[number]>;
+  appKey(slot: number): string;
+  cardSource(node: RichNode): string | null;
+  cardSlot: Snippet<[string, RichNode]>;
+  /** In read mode, narrow (under 600 px): a GFM table of 3+ columns shows as cards (`DocTableCards`). */
+  tableCards: boolean;
+  /** The language of the cards' toggle and fallback titles. */
+  lang: string;
+};

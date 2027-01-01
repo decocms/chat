@@ -1,5 +1,5 @@
-// What "done" is for each kind of wait (MeWait.ref): the actions the composer's slot offers (ComposerSlot),
-// the same in a room, in the Inbox and in the Home's workspace. Pure: it says what each action does; the caller runs it.
+// What "done" is for each kind of wait (MeWait.ref) in the composer's slot (ComposerSlot), the same in a room, in the
+// Inbox and in the Home's workspace. Pure: it gives a wait's title, which one is first, and where a review goes.
 //   m  a message for you:        Responder (your reply resolves it) · ✓ Feito (resolves it, with Desfazer)
 //   t  your task in review:      no card: its row in the slot goes to the agent's message that
 //                                asks for the ok (reviewJumps; shared/reviewAsk.ts, the wait's `about`; Pamela, deco.chat
@@ -8,8 +8,6 @@
 //   b  your agent stopped:       its row in the slot comes from the room (chat/stopped.ts ownStopped), with "Tentar de novo".
 //   e  an open thread of yours:  Marcar feito (the thread is done) · Ainda não (this tab stops asking)
 // Every wait in /api/me is for the person who reads it, so "Feito" only ever shows to the person the wait is for.
-import type { RoomCommand } from "../../../shared/commands";
-import { choicesOf } from "../chat-interactive/model";
 import { reviewAgentName, reviewAsk } from "../../../shared/reviewAsk";
 
 export type DoneWait = {
@@ -20,27 +18,10 @@ export type DoneWait = {
   about?: string | null;
   ts?: number;
 };
-/** What an action does. `compose`: the composer takes the turn (its reply resolves the wait on the server). */
-export type DoneEffect =
-  | { kind: "compose" }
-  | { kind: "resolve"; undo: boolean }
-  | { kind: "command"; command: RoomCommand }
-  | { kind: "answer"; text: string }
-  | { kind: "dismiss" };
-export type DoneAction = {
-  /** The button's text, in Portuguese (the app's copy translates it). */
-  label: string;
-  effect: DoneEffect;
-  /** The main action (the first, Enter's). */
-  primary?: boolean;
-  /** A ✓ before the label. */
-  check?: boolean;
-};
-
 /** The kinds the bar handles, in the order it shows them (a › m › t › e). */
-export const DONE_ORDER = ["a", "m", "t", "e"] as const;
-export type DoneKind = (typeof DONE_ORDER)[number];
-export const doneKind = (wait: Pick<DoneWait, "ref">): DoneKind | null =>
+const DONE_ORDER = ["a", "m", "t", "e"] as const;
+type DoneKind = (typeof DONE_ORDER)[number];
+const doneKind = (wait: Pick<DoneWait, "ref">): DoneKind | null =>
   (DONE_ORDER as readonly string[]).includes(wait.ref[0] ?? "")
     ? (wait.ref[0] as DoneKind)
     : null;
@@ -56,54 +37,6 @@ export function doneTitle(wait: Pick<DoneWait, "ref">): string {
       return "Isso foi entregue. Marcar a thread como feita?";
     default:
       return "";
-  }
-}
-
-/** The actions for a wait, the main one first. Nothing for a kind the bar does not know. */
-export function doneActions(wait: DoneWait): DoneAction[] {
-  const id = wait.ref.slice(1);
-  switch (doneKind(wait)) {
-    case "m":
-      return [
-        { label: "Responder", effect: { kind: "compose" }, primary: true },
-        {
-          label: "Feito",
-          effect: { kind: "resolve", undo: true },
-          check: true,
-        },
-      ];
-    case "a": {
-      const choices = choicesOf(wait.about ?? null);
-      const options =
-        choices && !choices.multi && !choices.closed ? choices.options : [];
-      return [
-        ...options.map((option, index): DoneAction => ({
-          label: option,
-          effect: { kind: "answer", text: option },
-          primary: index === 0,
-        })),
-        {
-          label: "Outra coisa…",
-          effect: { kind: "compose" },
-          primary: !options.length,
-        },
-      ];
-    }
-    case "e":
-      return [
-        {
-          label: "Marcar feito",
-          effect: {
-            kind: "command",
-            command: { t: "epic.status", id, status: "done" },
-          },
-          primary: true,
-          check: true,
-        },
-        { label: "Ainda não", effect: { kind: "dismiss" } },
-      ];
-    default:
-      return [];
   }
 }
 
