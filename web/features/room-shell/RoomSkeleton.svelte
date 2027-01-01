@@ -36,6 +36,7 @@
   import { threadsBox } from "../room-layout/threadsBox";
   import KeptThread from "./KeptThread.svelte";
   import { barLine } from "../phone-bar/model";
+  import { barStyle } from "../phone-bar/barStyle";
   import SlotRow from "../composer/SlotRow.svelte";
   import { reviewRow, stoppedRow } from "../composer/slotRows";
   import { reviewJumps } from "../waits/doneAction";
@@ -83,8 +84,9 @@
     kept,
     panel,
   }: {
-    /** The room's threads list (ThreadsPreview), in the place of the chat and the composer: the phone's panel. */
-    panel?: Snippet;
+    /** The room's threads list (ThreadsPreview), in the place of the chat and the composer: the phone's panel. It gets whether the
+     *  phone's bottom bar floats over its end. */
+    panel?: Snippet<[underBar: boolean]>;
     roomId: string | null;
     /** Drawn beside the Home's list (`?inbox=1`): no room sidebar and no doc, as a DM's. */
     beside?: boolean;
@@ -112,6 +114,8 @@
   // Phone: a room's main thread reads its icon and name, like RoomHeader.
   const roomMain = $derived(thread === "main" && !dm);
   const barOn = $derived($phoneBar && !(solo && thread === "main"));
+  let cardHeight = $state.raw(0),
+    barHeight = $state.raw(0);
   const room = $derived(
     roomId
       ? personal.current.me?.books.find((book) => book.id === roomId)
@@ -412,7 +416,12 @@
       </header>{/if}
 
     <main
-      class="flex min-h-0 min-w-0 flex-col bg-background md:col-start-2 md:row-start-2"
+      class={[
+        "flex min-h-0 min-w-0 flex-col bg-background md:col-start-2 md:row-start-2",
+        // The chat goes on behind the bar, as in RoomLayoutFrame.
+        barOn && "max-md:*:data-under-phone-bar:mb-[calc(var(--phone-bar)*-1)]",
+      ]}
+      use:barStyle={barOn ? cardHeight + barHeight : undefined}
     >
       <!-- Phones: RoomHeader's row, in RoomLayoutFrame's header cell. -->
       {#if barOn}<div
@@ -509,11 +518,16 @@
         </span>
       </header>
 
-      {#if panel}{@render panel()}{:else if kept}<KeptThread
+      {#if panel}{@render panel(barOn)}{:else if kept}<KeptThread
           {kept}
           {services}
+          underBar={barOn}
         />{:else}<div
-          class="flex min-h-0 flex-1 flex-col overflow-hidden px-4 md:px-6"
+          data-under-phone-bar={barOn ? "" : undefined}
+          class={[
+            "flex min-h-0 flex-1 flex-col overflow-hidden px-4 md:px-6",
+            barOn && "max-md:pb-(--phone-bar)",
+          ]}
         >
           <div
             class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center"
@@ -559,8 +573,10 @@
       <!-- The composer, alone at the bottom on phones: it carries the home-bar inset. -->
       <div
         aria-hidden="true"
+        bind:offsetHeight={cardHeight}
         class={[
           "shrink-0",
+          barOn && "max-md:z-10",
           // The foot bar's place carries the home-bar inset (RoomLayoutFrame's composer cell with tabs).
           !phoneFoot && !barOn && "max-md:pb-[env(safe-area-inset-bottom)]",
         ]}
@@ -611,6 +627,7 @@
         {#if barOn}<!-- The composer at rest (ComposerForm): only what waits for you, over the bar. -->
           {#if waitingRow}<div class={[COMPOSER_REST, "md:hidden"]}>
               <div
+                data-chat-box
                 data-chat-box-skeleton
                 class={["flex flex-col text-muted-foreground", COMPOSER_BOX]}
               >
@@ -653,7 +670,10 @@
             /></PhoneBar
           >{/if}
       </div>
-      {#if barOn}<div class="shrink-0 md:hidden">
+      {#if barOn}<div
+          bind:offsetHeight={barHeight}
+          class="z-10 shrink-0 md:hidden"
+        >
           <PhoneBarRow
             {t}
             title={panel
