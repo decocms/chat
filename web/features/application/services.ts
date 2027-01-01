@@ -60,6 +60,7 @@ import {
   rememberedPhoneBar,
   rememberPhoneBar,
 } from "../phone-bar/flag";
+import { deferPastSheet, sheetPop } from "../phone-bar/sheetBack";
 import { keptThread, type KeptThread } from "../room-shell/keptThread";
 import { ringNotice } from "../call/ring";
 import {
@@ -856,6 +857,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     const next = entryPlace(browser.history.state),
       kind = next > place ? "forward" : "back";
     place = next;
+    if (sheetPop()) return;
     animated(
       applicationRoute(browser.href()),
       kind,
@@ -1215,6 +1217,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       };
       return;
     }
+    // Before the slide takes its picture of this page.
+    if (deferPastSheet(() => navigate(value, replace, presentationThread)))
+      return;
     // Only the cube's own target keeps its mark; roomHome marks a room it reopens.
     if (value !== resumed) resumed = null;
     value = keepListFlag(get(state).route, roomHome(value));

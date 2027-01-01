@@ -1,6 +1,6 @@
 <script lang="ts" module>
-  import { PILL_OVER } from "../phone-bar/look";
-  /** Where a result shows with no composer on screen: over the phone's tabs, or over its bottom bar in a room. */
+  import { PILL_ACTION, PILL_OVER, PILL_ROUND } from "../phone-bar/look";
+  /** Where a result shows with no composer on screen: over the phone's tabs, or over its bottom bar where it floats. */
   const FOOT_OVER_TABS =
     "fixed bottom-22 z-60 max-md:bottom-[calc(4.375rem+env(safe-area-inset-bottom))]";
   const FOOT_OVER_PILL = `fixed bottom-22 z-60 ${PILL_OVER}`;
@@ -116,6 +116,7 @@
   import { preloadedViews } from "../deferred-view/preloaded";
   import DeferredRouteStatus from "../deferred-view/DeferredRouteStatus.svelte";
   import HomeSkeleton from "../home/HomeSkeleton.svelte";
+  import NewButton from "../home/phone/NewButton.svelte";
   import ThreadInboxSkeleton from "./ThreadInboxSkeleton.svelte";
   import type { HomeBridge } from "../home/types";
   import { MediaQuery } from "svelte/reactivity";
@@ -571,7 +572,8 @@
   const phoneTabs = $derived(
     phone.current &&
       !$application.sessionDenied &&
-      ($application.route.kind === "home" || smartPhoneRoom),
+      // The smart Inbox's room has the room's own floating bar (RoomScene), for the people who have it.
+      ($application.route.kind === "home" || (smartPhoneRoom && !$phoneBar)),
   );
   function pickPhone(tab: PhoneTab) {
     if (!current()) return;
@@ -851,6 +853,7 @@
     },
     inbox,
     smartTab: phoneTabs || homeKept ? smartTab : undefined,
+    pill: $phoneBar,
     oninbox: () => {
       if (current())
         void services.navigation.callbacks.smartInbox?.().catch(() => {});
@@ -1344,6 +1347,7 @@
             {...home}
           />{:else if $homeModuleView.phase !== "error"}<HomeSkeleton
             page
+            pill={$phoneBar}
             label={services.language === "en" ? "Loading…" : "Carregando…"}
             lang={services.language === "en" ? "en" : "pt"}
           />{:else}<DeferredRouteStatus
@@ -1434,7 +1438,17 @@
     </div>{/if}
   <!-- The bar draws while your account loads too (its counts and your face land later), so the home's loading state
     and the smart Inbox's have the real bar, not a copy (Gimenes, df22340d msg 3437). -->
+  {#snippet newInBar()}{#if personal.current.me}<NewButton
+        {home}
+        me={personal.current.me}
+      />{:else}<span
+        aria-hidden="true"
+        class={[PILL_ACTION, "flex items-center"]}
+        ><span class={PILL_ROUND}><Icon icon="plus" class="size-5" /></span
+        ></span
+      >{/if}{/snippet}
   {#if phoneTabs && !phoneWelcome}<PhoneTabs
+      pill={$phoneBar}
       current={smartPhoneRoom || smartTab === "threads" ? "inbox" : smartTab}
       facts={personal.current.me ? facts.current : undefined}
       t={services.t}
@@ -1443,6 +1457,7 @@
       onprofile={() => {
         if (current()) services.actions.navigate(settingsHref());
       }}
+      action={$phoneBar ? newInBar : undefined}
     />{/if}
   <IncomingCall
     current={$room.roomId ?? null}
@@ -1492,7 +1507,7 @@
   <ComposerSlot
     t={services.t}
     place="foot"
-    class={$phoneBar && $application.route.kind === "room"
+    class={$phoneBar && ($application.route.kind === "room" || phoneTabs)
       ? FOOT_OVER_PILL
       : FOOT_OVER_TABS}
   />
