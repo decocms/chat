@@ -3,8 +3,8 @@
   import { cn } from "../../lib/studio/cn";
   import { FOOT_FACE } from "./footShape";
   import { roomAgentText } from "./roomCopy";
-  /** "Adicionar agent", always the last row of "Seus agents" (Gimenes, thread 0d4fa0f9 msg 11141): the list and its
-   *  loading skeleton draw this same row, so it never moves. Without `onclick` (loading) it does nothing yet. */
+  /** "Adicionar agent", always the last row of "Seus agents" (Gimenes, thread 0d4fa0f9 msg 11141).
+   *  Until the room loads, the row is disabled. */
   let { lang, onclick }: { lang: "pt" | "en"; onclick?: () => void } = $props();
 </script>
 
@@ -12,8 +12,8 @@
   type="button"
   data-agent-new={onclick ? "" : undefined}
   aria-haspopup="dialog"
-  aria-disabled={onclick ? undefined : true}
-  class="mt-px flex h-12 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent pr-2 pl-2.5 text-left font-sans text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+  disabled={!onclick}
+  class="mt-px flex h-12 w-full min-w-0 items-center gap-2.5 rounded-lg border-0 bg-transparent pr-2 pl-2.5 text-left font-sans text-sm text-muted-foreground enabled:cursor-pointer enabled:hover:bg-sidebar-accent enabled:hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
   {onclick}
   ><span
     class={cn(

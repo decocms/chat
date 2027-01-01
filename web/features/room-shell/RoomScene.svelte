@@ -1138,7 +1138,6 @@
       />
     </div>{:else}<AgentFootSkeleton
       lang={services.language === "en" ? "en" : "pt"}
-      room={captured.roomId}
       summary={smartRoom}
     />{/if}{/snippet}
 <!-- Decisões inside the Doc pane (chat-desktop #156): DocumentPanel draws it in place of the doc. -->

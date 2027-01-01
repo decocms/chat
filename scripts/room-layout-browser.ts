@@ -398,19 +398,18 @@ try {
     "Initial mobile Chat must have positive usable height with real setup content and default closed sheets",
   );
 
-  // Your agents (Gimenes): every face one box, the open list's faces in one column, vertically centred in its row,
-  // and the loading skeleton's face on the loaded face's exact pixels (no shift when the agents land).
+  // Your agents: the loading row stays at the foot. The loaded list aligns every face in one column.
   await page.goto(`${base}${galleryPath}?probe=agent-foot`, {
     waitUntil: "domcontentloaded",
   });
   const foot = page.locator("[data-agent-foot-probe]");
+  const loading = foot.locator('[data-agent-foot="loading"]');
+  const add = foot.getByRole("button", { name: "Add agent", exact: true });
   const faces = () =>
     foot.evaluate((root) =>
       [...root.querySelectorAll('[data-avatar="agent"]')].map((face) => {
         const box = face.getBoundingClientRect();
-        const row = face.closest(
-          "[data-agent-skeleton], [data-agent], [data-agent-sandbox]",
-        )!;
+        const row = face.closest("[data-agent], [data-agent-sandbox]")!;
         const line = row.getBoundingClientRect();
         return {
           width: box.width,
@@ -418,7 +417,6 @@ try {
           x: box.x,
           centerY: box.y + box.height / 2,
           rowCenterY: line.y + line.height / 2,
-          loading: !!face.closest('[data-agent-foot="loading"]'),
         };
       }),
     );
@@ -449,22 +447,20 @@ try {
     }
     return first;
   };
-  await expect(foot.locator('[data-agent-foot="loading"]')).toBeVisible();
-  const loadingFaces = await faces();
-  assert.equal(loadingFaces.length, 1);
-  const skeletonFace = sameFaces(loadingFaces);
+  await expect(loading).toBeVisible();
+  await expect(add).toBeDisabled();
+  await expect(loading.getByText("Your agents", { exact: true })).toHaveCount(
+    0,
+  );
+  assert.deepEqual(await faces(), []);
+  const loadingAdd = await add.boundingBox();
   await page.getByRole("button", { name: "Load agents", exact: true }).click();
   await expect(foot.locator("[data-agent-sandbox]")).toBeVisible();
+  await expect(add).toBeEnabled();
+  assert.deepEqual(await add.boundingBox(), loadingAdd);
   const loadedFaces = await faces();
   assert.equal(loadedFaces.length, 4, JSON.stringify(loadedFaces));
   sameFaces(loadedFaces);
-  // The one loading row was the last row of the list.
-  const lastFace = loadedFaces.at(-1)!;
-  for (const key of ["width", "height", "x", "centerY"] as const)
-    assert(
-      Math.abs(lastFace[key] - skeletonFace[key]) < 0.5,
-      `skeleton face ${key} ${skeletonFace[key]} vs loaded ${lastFace[key]}`,
-    );
   await page.getByRole("button", { name: "Arrive", exact: true }).click();
   await expect(foot.locator("[data-agent]")).toHaveCount(4);
   // Each agent's status beside its name, the week in its gauge, and the switch over the gauge with the mouse on its row
@@ -500,9 +496,11 @@ try {
   await foot.locator("[data-agent]").first().hover();
   await foot.locator("[data-agent-remove]").first().click();
   await expect(foot.locator("[data-agent]")).toHaveCount(3);
-  // A second visit loads with as many rows as the room had.
+  // A second visit with no data yet has only the disabled add row.
   await page.getByRole("button", { name: "Unload", exact: true }).click();
-  await expect(foot.locator("[data-agent-skeleton]")).toHaveCount(4);
+  await expect(loading).toBeVisible();
+  await expect(add).toBeDisabled();
+  assert.deepEqual(await faces(), []);
   await page.getByRole("button", { name: "Load agents", exact: true }).click();
   await expect(foot.locator("[data-agent-sandbox]")).toBeVisible();
   // The dialog: a click opens your computers, the other way keeps its button in place, and a name in use (409) takes
@@ -540,7 +538,19 @@ try {
   // A click on the row opens the agent's card.
   await foot.locator('[data-agent="codex"] [data-card-trigger]').click();
   await expect(page.locator('[data-agent-card="codex"]')).toBeVisible();
-  report.agentFaces = { loading: loadingFaces, loaded: loadedFaces };
+  report.agentFaces = { loadingAdd, loaded: loadedFaces };
+
+  await page.goto(`${base}${galleryPath}?probe=agent-foot&agents=0`, {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(add).toBeDisabled();
+  const emptyLoadingAdd = await add.boundingBox();
+  await page.getByRole("button", { name: "Load agents", exact: true }).click();
+  await expect(add).toBeEnabled();
+  await expect(foot.locator("[data-agent], [data-agent-sandbox]")).toHaveCount(
+    0,
+  );
+  assert.deepEqual(await add.boundingBox(), emptyLoadingAdd);
 
   // A thread row's one end slot (RowEnd): a red @, else the red number, else the tasks, else a done thread's ✓. The
   // same in the room's list and in the Inbox, on one axis, and hover moves nothing.

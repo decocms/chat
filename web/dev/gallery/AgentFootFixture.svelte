@@ -2,9 +2,8 @@
   import AgentFoot from "../../features/agents/AgentFoot.svelte";
   import { agentFoot } from "./agentFoot";
   import { noop } from "./fixture";
-  /** "Your agents" loading, then loaded with every face kind (working, on, off, a cloud sandbox): the browser check
-   *  (scripts/room-layout-browser.ts) measures each face against the others and the skeleton's, and that "Adicionar
-   *  agent" stays in one place while the list changes. Adding works: a colleague of nobody, no server. */
+  /** Loads agents with each face kind. The browser check measures face alignment and keeps the Add agent row in
+   *  one place while the list changes. Adding works with fixture data. */
   /** `?agents=0`: none yet. `?computers=0`: no computer on (the dialog opens on the prompt). `?phone`: the top bar's
    *  marks. `?lang=pt`. */
   const q = new URLSearchParams(location.search);
