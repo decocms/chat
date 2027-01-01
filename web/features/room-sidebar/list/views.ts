@@ -3,6 +3,7 @@ import { dismissSeenId } from "../threadAsk";
 import { rowShortcut } from "../threadRow";
 import { macKeys } from "../../app-navigation/shortcut";
 import { aboutOf, askOf, badgeOf, lastOf, tileOf } from "./facts";
+import { sameData } from "./same";
 import type { InboxListProps } from "./types";
 
 /** Where a row is in the list now. */
@@ -65,26 +66,6 @@ export function viewOf(row: InboxRow, place: Place, props: InboxListProps) {
 }
 export type RowView = ReturnType<typeof viewOf>;
 
-const isObject = (value: unknown): value is object =>
-  typeof value === "object" && value !== null;
-/** The two say the same: plain data by what is in it, a function by itself. */
-export function sameView(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (!isObject(a) || !isObject(b)) return false;
-  const keys = Object.keys(a);
-  return (
-    keys.length === Object.keys(b).length &&
-    keys.every(
-      (key) =>
-        key in b &&
-        sameView(
-          (a as Record<string, unknown>)[key],
-          (b as Record<string, unknown>)[key],
-        ),
-    )
-  );
-}
-
 /**
  * Keeps the view of each row that says the same as before. The room and its bridge are new objects at each event of the
  * room (room-scope/controller.ts), so a row that read them was drawn again at each message of any thread. With its view
@@ -95,7 +76,7 @@ export function createViewKeeper() {
   return (views: readonly RowView[]) => {
     const now = views.map((view) => {
       const before = kept.get(view.id);
-      return before && sameView(before, view) ? before : view;
+      return before && sameData(before, view) ? before : view;
     });
     kept = new Map(now.map((view) => [view.id, view]));
     return now;

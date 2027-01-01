@@ -13,6 +13,7 @@ import { factsOf, openElsewhere } from "./facts";
 import { createPillRows } from "./motion.svelte";
 import { createRoomPill } from "./pill.svelte";
 import { createPinsBlock } from "./pins.svelte";
+import { createKeeper } from "./same";
 import { slideRows } from "./slide.svelte";
 import { createRoomThreads } from "./threads.svelte";
 import type { InboxListProps } from "./types";
@@ -28,8 +29,11 @@ function rowBridge(props: () => InboxListProps) {
     avatarVersion: (email: string) => vb().avatarVersion(email),
     ago: (ts: number) => vb().ago(ts),
     open: (id: string) => props().onopen(id),
-    menu: ({ id, seen, at }: RowView, trigger: HTMLElement, point?: MenuPoint) =>
-      props().onmenu?.(id, seen ?? 0, at)(trigger, point),
+    menu: (
+      { id, seen, at }: RowView,
+      trigger: HTMLElement,
+      point?: MenuPoint,
+    ) => props().onmenu?.(id, seen ?? 0, at)(trigger, point),
   };
 }
 export type RowBridge = ReturnType<typeof rowBridge>;
@@ -46,10 +50,11 @@ export function createThreadList(
     openElsewhere(pill.active, threads.whole, props().room.messages);
   const open = $derived.by(openNow);
   // Pra você and Todas, then Não lidas, each with its tooltip (listHead.ts, shared with RoomSkeleton).
+  const keepPills = createKeeper<ReturnType<typeof roomPillRow>>();
   const pillsNow = () => {
     const { vb } = props();
     const { unread } = listCounts(threads.whole.rows, factsOf(vb));
-    return roomPillRow(ROOM_PILL_IDS, vb.t, unread);
+    return keepPills(roomPillRow(ROOM_PILL_IDS, vb.t, unread));
   };
   const pills = $derived.by(pillsNow);
   const rows = createPillRows(props, threads, () => pill.active);

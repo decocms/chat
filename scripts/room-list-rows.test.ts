@@ -121,9 +121,17 @@ const message = (thread: string, more: Partial<Message> = {}) =>
   ({ id: 99, thread, author: BIA, text: "Nova", ts: 2000, ...more }) as Message;
 
 test("an event that says nothing new draws no row", () => {
-  const { event, list } = listOf();
+  const { event, facts, list } = listOf();
+  const { pills } = list;
   expect(list.drawn.length).toBe(12);
   expect(event()).toEqual([]);
+  // An answer of /api/me gives the same waits in new objects.
+  const wait = { book_id: "sala", thread: "t1", ref: "m2", text: "Pode ver?" };
+  facts.waits = [{ ...wait, author: BIA, author_name: "Bia", ts: 1 } as MeWait];
+  expect(event()).toEqual(["t1"]);
+  facts.waits = facts.waits.map((one) => ({ ...one }));
+  expect(event()).toEqual([]);
+  expect(list.pills).toBe(pills);
 });
 test("one new message draws one row", () => {
   const { event, facts } = listOf();
