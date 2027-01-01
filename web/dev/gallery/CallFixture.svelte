@@ -3,11 +3,12 @@
   import CallControls from "../../features/call/CallControls.svelte";
   import CallSidebarRow from "../../features/call/CallSidebarRow.svelte";
   import CallPanel from "../../features/call/CallPanel.svelte";
-  import { callPage, t } from "./call";
+  import { callPage } from "./call";
+  import { galleryPage } from "./fixture";
   // The call's stage with no SFU: a fake session whose state comes from the URL, for screenshots and design
-  // review (`dev/gallery.html?probe=call&n=4&speaking=1&muted=2&share=1&cam=1&recording=1&chat=1`). `stage=0`:
+  // review (`dev/gallery.html?probe=call&n=4&speaking=1&muted=2&share=1&cam=1&recording=1&chat=1&theme=dark&lang=en`). `stage=0`:
   // in the call with the stage closed (the sidebar's call panel opens it).
-  const params = new URL(location.href).searchParams;
+  const { params, t } = galleryPage();
   const { room, call, music, name, dispose } = callPage(params);
   $effect(() => dispose);
   let chatHidden = $state(params.get("chat") !== "1");

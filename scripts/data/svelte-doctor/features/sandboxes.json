@@ -1,0 +1,11 @@
+{
+  "web/features/sandboxes/credentials.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/sandboxes/session.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/sandboxes/terminalSession.ts": {
+    "prefer-runes": 1
+  }
+}
