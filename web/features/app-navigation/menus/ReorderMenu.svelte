@@ -28,7 +28,7 @@
     align?: "start" | "end";
     /** Before the move. */
     onmove?: () => void;
-    "data-room-menu-reorder"?: string;
+    "data-room-menu-reorder"?: boolean;
   } = $props();
   const t = $derived(createApplicationCopy(lang));
   const move = (by: -1 | 1) => {
