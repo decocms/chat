@@ -11,12 +11,14 @@ export class TitleRename {
   pencil = $state.raw<HTMLButtonElement | null>(null);
   #props: RoomBarTitleProps;
   #title: BarTitle;
+  /** Derived: a room event gives the same thread again, and that must not close the field while you type. */
+  #thread = $derived.by(() => this.#props.thread);
   constructor(props: RoomBarTitleProps, title: BarTitle) {
     this.#props = props;
     this.#title = title;
     // Another thread, or the right to rename gone: the field closes without saving.
     $effect(() => {
-      void props.thread;
+      void this.#thread;
       if (!title.renamable) this.editing = false;
       return () => {
         this.editing = false;
