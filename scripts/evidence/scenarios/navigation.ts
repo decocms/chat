@@ -11,6 +11,22 @@ const tile = (t: Driver, id: string) =>
   see(t, `[data-rail-item="${id}"], [data-rail-member="${id}"]`);
 const settle = (t: Driver, ms = 700) => t.page.waitForTimeout(ms);
 
+/** The pointer leaves the rail, so no tooltip is over it. */
+const away = (t: Driver) => t.page.mouse.move(700, 400);
+/** The menu of a room in the folder, by keys. */
+const memberMenu = async (t: Driver) => {
+  await away(t);
+  await settle(t, 300);
+  const member = see(t, `[data-rail-member="${t.world.site}"] a`);
+  if (!(await member.count())) {
+    await see(t, "[data-rail-folder-tile]").focus();
+    await t.page.keyboard.press("Enter");
+  }
+  await member.focus();
+  await t.page.keyboard.press("Shift+F10");
+  await see(t, "[data-room-menu]").waitFor();
+};
+
 /** Drags a tile as a person does: a press, small moves, a stop over the target, a release. */
 async function carry(
   t: Driver,
@@ -37,6 +53,7 @@ async function carry(
   await settle(t, 400);
   await over();
   await t.page.mouse.up();
+  await away(t);
 }
 
 const openPlus = async (t: Driver) => {
@@ -95,12 +112,7 @@ export default [
         await settle(t);
       });
       await t.step("a room's menu: move", async () => {
-        const inside = t.page.locator(
-          `[data-rail-member="${t.world.site}"]:visible`,
-        );
-        if (!(await inside.count())) await folder().click();
-        await inside.waitFor();
-        await tile(t, t.world.site).click({ button: "right" });
+        await memberMenu(t);
         await see(t, "[data-room-menu-move]").click();
         await see(t, "[data-room-menu-take-out]").waitFor();
       });
@@ -109,7 +121,9 @@ export default [
         await settle(t);
       });
       await t.step("a room's menu: order", async () => {
-        await tile(t, t.world.site).click({ button: "right" });
+        await away(t);
+        await tile(t, t.world.site).locator("a").first().focus();
+        await t.page.keyboard.press("Shift+F10");
         await see(t, "[data-room-menu-reorder]").click();
         await settle(t);
       });
