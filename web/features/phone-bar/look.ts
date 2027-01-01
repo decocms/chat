@@ -19,7 +19,7 @@ export const PILL_FOOT =
 
 /** The home's tabs (PhoneBar) as the same pill: in its place on the screen, with the same surface. It goes while the
  *  keyboard is open, as the room's does. */
-export const PILL_TABS = `fixed inset-x-0 bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))] z-40 flex px-1.5 md:hidden [:root[data-keyboard]_&]:hidden *:h-15 *:rounded-3xl ${PILL} ${PILL_GLASS} ${PILL_WIDTH}`;
+export const PILL_TABS = `fixed inset-x-0 bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))] z-40 flex px-1.5 md:hidden [:root[data-keyboard]_&]:hidden *:h-15 *:rounded-3xl **:data-rail-pill:bottom-1 ${PILL} ${PILL_GLASS} ${PILL_WIDTH}`;
 
 /** 12px over it: the home's floating +. */
 export const PILL_FAB =

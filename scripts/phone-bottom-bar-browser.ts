@@ -565,6 +565,8 @@ async function run(width: number, scheme: "light" | "dark") {
       "aria-label",
       /\S/,
     );
+    // The browser keeps the list of the trial before.
+    await tab("inbox").tap();
     await expect(tab("inbox")).toHaveAttribute("aria-current", "page");
     await shot("26-home-inbox");
     await tab("dms").tap();
