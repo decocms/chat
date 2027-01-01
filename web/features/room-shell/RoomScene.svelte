@@ -1262,7 +1262,7 @@
             lang={services.language}
             row
           /><AppOffer
-            installed={$appInstalled}
+            installed={appInstalled.current}
             lang={services.language === "en" ? "en" : "pt"}
           />{#if personal.current.me}<Requests
               center
@@ -1388,7 +1388,7 @@
           </div>{/if}
         <!-- "Abrir links de sala no app?" (approved mock, thread 93ce4320): a computer only, once. -->
         {#if !$geometry.mobile}<DesktopAsk
-            desktop={$desktopApp}
+            desktop={desktopApp.current}
             lang={services.language === "en" ? "en" : "pt"}
           />{/if}
         <!-- The welcome turned into this room (web/features/welcome/landing.ts): one dialog, "Sua sala está pronta", with

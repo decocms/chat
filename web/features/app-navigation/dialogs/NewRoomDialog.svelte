@@ -28,7 +28,7 @@
     personal: { draft },
     orgs,
   } = $derived(props.controller);
-  const { open, inline, busy, error } = $derived($creator);
+  const { open, inline, busy, error } = $derived(creator.current);
   const { create: words } = $derived(draft.current);
   const room = createNewRoom(() => ({
     controller: props.controller,
@@ -106,9 +106,9 @@
     />
     <!-- One of your deco organizations, when you have one: the room belongs to it, private at first.
       Only with ?preview=orgs (web/features/orgs/flag.ts). -->
-    {#if ORGS_PREVIEW && $orgs.list.length}<NewRoomOrg
+    {#if ORGS_PREVIEW && orgs.current.list.length}<NewRoomOrg
         bind:org={room.org}
-        orgs={$orgs.list}
+        orgs={orgs.current.list}
         disabled={busy}
         lang={props.lang}
       />{/if}

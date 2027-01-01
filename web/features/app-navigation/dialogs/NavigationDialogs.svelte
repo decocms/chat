@@ -39,7 +39,8 @@
     {lang}
     {presentation}
     {fallback}
-  />{:else if $opening}{#key $opening}<Snapshot value={$opening}
+  />{:else if opening.current}{#key opening.current}<Snapshot
+      value={opening.current}
       >{#snippet children(intent)}<NavigationDialogLoading
           {intent}
           {presentation}

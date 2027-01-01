@@ -35,7 +35,7 @@
     rooms: { state: mutations },
   } = $derived(controller);
   const t = $derived(createApplicationCopy(lang));
-  const anchor = $derived($nav.menu);
+  const anchor = $derived(nav.current.menu);
   const roomOf = (id: string) =>
     personal.current.me?.books.find((room) => room.id === id);
   const label = (room: RoomSummary) => {
@@ -57,7 +57,7 @@
   const giveFocusBack = (event: Event) => {
     event.preventDefault();
     // A dialog the menu opened (archive, leave, rename) or a new folder's name field takes the focus itself.
-    const { archiveId, leaveId, deleteId, renameId, folderName } = $nav;
+    const { archiveId, leaveId, deleteId, renameId, folderName } = nav.current;
     if (archiveId || leaveId || deleteId || renameId || folderName) return;
     controller.returnFocus(null)?.focus({ preventScroll: true });
   };

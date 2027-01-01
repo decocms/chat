@@ -3,7 +3,6 @@
 // fails and the page says that too. The page's session does it (`follow`, home/session.ts), and the page only calls it
 // when it opens. Before, the component did it: the same steps passed there, and with Svelte stores (09952df7b6).
 import { afterEach, expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { ArchivedResult, MeResult } from "../shared/schemas";
 import type { HomeApi } from "../web/features/home/api";
 import { HomeFailure } from "../web/features/home/api";
@@ -11,6 +10,7 @@ import { createArchivedSession } from "../web/features/home/session";
 import { createState } from "../web/features/state";
 import { createPersonalSession } from "../web/features/state/account";
 import * as intents from "../web/features/state/intents";
+import { watch } from "../web/lib/cell.svelte";
 import { createOptimisticWaits } from "../web/features/waits/optimistic";
 
 const ROOM = "aaaaaaaaaaaa",
@@ -93,14 +93,17 @@ async function page() {
   await personal.refresh();
   await settle();
   const session = createArchivedSession(personal);
-  const stopView = session.state.subscribe((view) => {
-    const now = view.loading
-      ? "refreshing"
-      : view.error
-        ? "error"
-        : `list ${view.books.map((room) => room.id).join()}`;
-    if (now !== seen.at(-1)) seen.push(now);
-  });
+  const stopView = watch(
+    () => session.state.current,
+    (view) => {
+      const now = view.loading
+        ? "refreshing"
+        : view.error
+          ? "error"
+          : `list ${view.books.map((room) => room.id).join()}`;
+      if (now !== seen.at(-1)) seen.push(now);
+    },
+  );
   const unmount = session.follow();
   await settle();
   end = () => {
@@ -144,7 +147,7 @@ test("a room that you restore leaves the list", async () => {
   void app.session.restore(OTHER);
   await settle();
   expect(app.seen.at(-1)).toBe("list ");
-  expect(get(app.session.state).pending).toBeNull();
+  expect(app.session.state.peek().pending).toBeNull();
 });
 
 test("a change that only this device made reads the list again: a star", async () => {
@@ -181,7 +184,9 @@ test("offline: a restore that does not go keeps the room, with the error", async
   void app.session.restore(OTHER);
   await settle();
   expect(app.seen.at(-1)).toBe("error");
-  expect(get(app.session.state).books.map((room) => room.id)).toEqual([OTHER]);
+  expect(app.session.state.peek().books.map((room) => room.id)).toEqual([
+    OTHER,
+  ]);
 });
 
 test("the clock and who is online do not read it again", async () => {

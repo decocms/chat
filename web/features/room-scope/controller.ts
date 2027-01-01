@@ -309,7 +309,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   let chatSurface: ReturnType<typeof createChatSurface> | null = null;
   let chatRevision = 0;
   /** The account and the facts that the last project() read. */
-  let drawnMe: unknown, drawnFacts: unknown;
+  let drawnMe: unknown, drawnFacts: unknown, drawnCompany: unknown;
   // The room's notices are the app's one snackbar (features/snackbar/, proposta of warnings pass 2): those shown
   // here go away with the room, so no button of theirs is in another one.
   const noticeIds: number[] = [];
@@ -1368,6 +1368,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         if (!snapshot || !value) break;
         drawnMe = me();
         drawnFacts = services.personal.facts.peek();
+        drawnCompany = services.navigation.company.peek();
         const thread = snapshot.thread,
           owned = () => forThread(thread),
           writesTo = composerThread(),
@@ -1782,7 +1783,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           knownRoomIcon(
             value.id,
             me()?.books,
-            get(services.navigation.company),
+            services.navigation.company.peek(),
           ),
         );
         const pre = suggestionAt(value, thread);
@@ -2351,13 +2352,14 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     ),
   );
   // A room opened from "Da sua empresa" takes its icon from that list (knownRoomIcon): it can arrive after the room.
-  let projectedCompany: unknown;
+  // Late is right: a draw that came first has the list already.
   track(
-    services.navigation.company.subscribe((value) => {
-      if (!current() || value === projectedCompany) return;
-      projectedCompany = value;
-      project("stay");
-    }),
+    watch(
+      () => services.navigation.company.current,
+      (value) => {
+        if (current() && value !== drawnCompany) project("stay");
+      },
+    ),
   );
   let lastPane = layout.read().pane;
   let layoutProjection = "";

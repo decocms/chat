@@ -3,7 +3,7 @@
 // steps, in the same order, passed on Svelte stores.
 //   bun test scripts/navigation-order.test.ts
 import { expect, test } from "bun:test";
-import { get, writable } from "svelte/store";
+import { writable } from "svelte/store";
 import { fakePersonal } from "./fake-personal";
 import { createAppNavigationSession } from "../web/features/app-navigation/controller";
 import { createNavigationPresentation } from "../web/features/app-navigation/presentation";
@@ -34,7 +34,7 @@ function app() {
     notice() {},
     api: {
       startRoom: async () => {
-        log.push(["startRoom", get(nav.creator.state).busy]);
+        log.push(["startRoom", nav.creator.state.peek().busy]);
         return { id: B, unknown: [] };
       },
     },
@@ -58,8 +58,8 @@ function app() {
         log.push([
           "navigate",
           target.roomId,
-          get(nav.search.state).open,
-          get(nav.creator.state).open,
+          nav.search.state.peek().open,
+          nav.creator.state.peek().open,
         ]),
       home() {},
       archived() {},
@@ -77,7 +77,7 @@ function app() {
   return { nav, shown, personal, answer, pending, log };
 }
 const openings = (shown: ReturnType<typeof app>["shown"]) =>
-  Object.values(get(shown.bindings))
+  Object.values(shown.bindings.peek())
     .filter((intent) => intent !== null)
     .sort((a, b) => a.revision - b.revision)
     .map((intent) => [
@@ -92,18 +92,18 @@ test("the openings: who each one is for, in the order in which they opened, and 
   nav.syncPath(`https://x.test/r/${A}`);
   expect(openings(shown)).toEqual([]);
   nav.openSearch(button("search"));
-  const search = get(shown.bindings).search!;
+  const search = shown.bindings.peek().search!;
   expect(openings(shown)).toEqual([["search", 1, null, "search"]]);
-  expect([shown.owns(search), get(shown.state) === search]).toEqual([
+  expect([shown.owns(search), shown.state.peek() === search]).toEqual([
     true,
     true,
   ]);
   await settle();
-  expect(get(shown.module.state).phase).toBe("ready");
+  expect(shown.module.state.peek().phase).toBe("ready");
 
   // Words typed are the same opening.
   nav.search.edit("au");
-  expect(get(shown.bindings).search).toBe(search);
+  expect(shown.bindings.peek().search).toBe(search);
 
   nav.toggleSearch();
   expect(openings(shown)).toEqual([]);
@@ -111,20 +111,20 @@ test("the openings: who each one is for, in the order in which they opened, and 
   expect(shown.returnFocus(search, null)).toBe(search.trigger);
 
   nav.openCreate(button("plus"));
-  const create = get(shown.bindings).create!;
+  const create = shown.bindings.peek().create!;
   // An opening after it: the old one returns no focus.
   expect(shown.returnFocus(search, null)).toBe(null);
   nav.askArchive(B);
-  const archive = get(shown.bindings).archive!;
+  const archive = shown.bindings.peek().archive!;
   expect(openings(shown)).toEqual([
     ["create", 2, null, "plus"],
     ["archive", 3, B, "plus"],
   ]);
-  expect(get(shown.state)).toBe(archive);
+  expect(shown.state.peek()).toBe(archive);
   // Under another one, it returns no focus either.
   expect(shown.returnFocus(create, null)).toBe(null);
   shown.close(archive);
-  expect(get(shown.state)).toBe(create);
+  expect(shown.state.peek()).toBe(create);
   // Another room of the same kind is another opening.
   nav.askDelete(A);
   await settle();
@@ -135,11 +135,11 @@ test("the openings: who each one is for, in the order in which they opened, and 
   ]);
   // Another page closes all of them.
   nav.syncPath(`https://x.test/r/${B}`);
-  expect([openings(shown), get(shown.state)]).toEqual([[], null]);
+  expect([openings(shown), shown.state.peek()]).toEqual([[], null]);
   expect(shown.owns(create)).toBe(false);
   nav.openCreate();
   shown.dispose();
-  expect([openings(shown), get(shown.state)]).toEqual([[], null]);
+  expect([openings(shown), shown.state.peek()]).toEqual([[], null]);
 });
 
 test("search in the page and the welcome's new room open no dialog", () => {
@@ -152,7 +152,7 @@ test("search in the page and the welcome's new room open no dialog", () => {
 test("a new room: it is busy when it is asked, and closed when the app opens it", async () => {
   const { nav, shown, log } = app();
   nav.openCreate();
-  const binding = get(nav.creator.state).binding!;
+  const binding = nav.creator.state.peek().binding!;
   nav.creator.edit("Nova", binding);
   await nav.creator.submit(binding);
   expect(log).toEqual([
@@ -173,7 +173,7 @@ test("a folder waits for the rail's change before it, and its name field is open
   const { nav, pending, log } = app();
   pending.set({ pending: { rail: true }, issues: {} });
   nav.newFolder(A);
-  expect(get(nav.state).folderName?.made).toBe(true);
+  expect(nav.state.peek().folderName?.made).toBe(true);
   await settle();
   expect(log).toEqual([]);
   pending.set({ pending: {}, issues: {} });
@@ -185,7 +185,7 @@ test("the company's rooms: what the list showed is told as seen, then it is not 
   const { nav, log } = app();
   nav.openCompany();
   await settle();
-  const list = () => get(nav.company).map((room) => [room.id, !!room.new]);
+  const list = () => nav.company.peek().map((room) => [room.id, !!room.new]);
   expect([log, list()]).toEqual([
     [["seen", 7]],
     [
@@ -200,5 +200,8 @@ test("the company's rooms: what the list showed is told as seen, then it is not 
   ]);
   await nav.joinCompany("c1");
   expect(list()).toEqual([["c2", false]]);
-  expect([get(nav.appInstalled), get(nav.desktopApp)]).toEqual([true, false]);
+  expect([nav.appInstalled.peek(), nav.desktopApp.peek()]).toEqual([
+    true,
+    false,
+  ]);
 });

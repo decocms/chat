@@ -909,7 +909,7 @@
       )
         return;
       event.preventDefault();
-      if (!get(newThreadTarget)) openNewThread({ mode: "inbox" });
+      if (!newThreadTarget.peek()) openNewThread({ mode: "inbox" });
     };
     // ⌘[ / ⌘] on a Mac: the history's Back and Forward (Alt+← / Alt+→ stay the browser's).
     const historyKey = (event: KeyboardEvent) => {
@@ -1002,7 +1002,7 @@
   data-app-shell
   class={[
     // The rail's column: 68 px, 232 px with the rooms' names (railNames.ts, ◧ at its foot or ⌘⇧D).
-    $railNames ? "[--rail-w:232px]" : "[--rail-w:68px]",
+    railNames.current ? "[--rail-w:232px]" : "[--rail-w:68px]",
     roomPage
       ? [
           "grid h-dvh min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden md:bg-sidebar",
@@ -1203,7 +1203,7 @@
             lang={services.language}
             row
           /><AppOffer
-            installed={$appInstalled}
+            installed={appInstalled.current}
             lang={services.language === "en" ? "en" : "pt"}
           />{#if personal.current.me}<Requests
               center

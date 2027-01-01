@@ -13,7 +13,7 @@ export function closeWhatIsGone(
   now: () => {
     controller: AppNavigationSession;
     books: readonly RoomSummary[] | undefined;
-    nav: ValueOf<AppNavigationSession["state"]>;
+    nav: AppNavigationSession["state"]["current"];
     mutations: ValueOf<RoomsSession["state"]>;
   },
 ) {
