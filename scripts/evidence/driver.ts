@@ -697,7 +697,8 @@ export async function record(options: {
             .split("\nCall log:")[0]!,
         ).slice(0, 600);
       }
-      // A read behind can start, and end, around the picture. So the page is read two times, and both must be the same.
+      // A read behind can start, and end, around the picture. So a step with `behind` is read two times, and both must
+      // be the same. Not the others: a word such as "Copied" stays for a moment only.
       const look = async () => {
         entry.tree = await accessibleTree(cdp, clean);
         entry.picture = await page.screenshot({
@@ -710,8 +711,9 @@ export async function record(options: {
       };
       for (let take = 1; take <= 3; take++) {
         entry.restless = await rest(extra?.dayPill ?? false);
-        const first = await look(),
-          second = await look();
+        const first = await look();
+        if (!extra?.behind) break;
+        const second = await look();
         if (
           first.tree === second.tree &&
           comparePixels(first.picture, second.picture) === null
