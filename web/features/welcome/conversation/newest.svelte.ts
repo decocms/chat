@@ -25,3 +25,18 @@ export function keepNewestInView(
     });
   });
 }
+
+/** A message of yours that waits is at the end of the DM: it comes into view when it is sent and when it was refused
+ *  ("Não enviada", "Tentar de novo"). With a phone's keyboard open the end is out of view. */
+export function keepUnsentInView(
+  props: () => { scroller: HTMLElement | null; unsent: readonly unknown[] },
+) {
+  $effect(() => {
+    const { scroller, unsent } = props();
+    if (!scroller || !unsent.length) return;
+    scroller.scrollTo({
+      top: scroller.scrollHeight,
+      behavior: prefersReducedMotion.current ? "auto" : "smooth",
+    });
+  });
+}

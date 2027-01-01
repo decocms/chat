@@ -53,10 +53,7 @@ export const MetricChunkInput = z.object({
   ),
 });
 export type MetricChunkInput = z.infer<typeof MetricChunkInput>;
-export function staticChunkClosure(
-  report: ChunkDiagnostic,
-  roots: readonly string[],
-) {
+function staticChunkClosure(report: ChunkDiagnostic, roots: readonly string[]) {
   const known = new Map(report.assets.map((asset) => [asset.fileName, asset]));
   const seen = new Set<string>();
   const queue = [...roots];
@@ -71,7 +68,7 @@ export function staticChunkClosure(
   return [...seen].sort();
 }
 /** Actual source import witness, not a causal allocation of compressed bytes. */
-export function importWitness(
+function importWitness(
   report: ChunkDiagnostic,
   target: string,
   allowed: Set<string>,

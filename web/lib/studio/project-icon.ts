@@ -1,3 +1,4 @@
+import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
 /** Ported 1:1 from @decocms/ui `project-icon.tsx`: the project's colour at 14% behind its icon, drawn in the full colour. */
@@ -23,3 +24,9 @@ export const projectIconVariants = tv(
 );
 
 export type ProjectIconVariants = VariantProps<typeof projectIconVariants>;
+
+export const projectIconClass = (
+  color: ProjectIconVariants["color"],
+  size: ProjectIconVariants["size"],
+  className?: string,
+) => cn(projectIconVariants({ color, size }), className);

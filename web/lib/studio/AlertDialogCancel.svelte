@@ -1,8 +1,7 @@
 <script lang="ts">
   import { AlertDialog as AlertDialogPrimitive } from "bits-ui";
-  import { buttonVariants } from "./button";
+  import { buttonClass } from "./button";
   import { withoutDataState } from "./overlay";
-  import { cn } from "./cn";
 
   let {
     class: className,
@@ -15,7 +14,7 @@
 
 <AlertDialogPrimitive.Cancel
   bind:ref
-  class={cn(buttonVariants({ variant: "outline" }), className)}
+  class={buttonClass("outline", undefined, className)}
   {...rest}
 >
   {#snippet child({ props })}

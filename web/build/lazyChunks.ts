@@ -13,7 +13,7 @@ type BundleItem =
 /** The JS chunks that the page does not load at start. At start it loads the entry, its static imports, and one of the
  *  entry's own dynamic imports (web/main.ts: the app or the auth page) with its static imports. Sorted, so the same
  *  build gives the same HTML. */
-export function lazyChunkFiles(
+function lazyChunkFiles(
   bundle: Record<string, BundleItem>,
   entry: string,
 ): string[] {
