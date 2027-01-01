@@ -16,11 +16,11 @@ export type AgentRow = {
   kind?: string | null;
   email: string;
 };
-export type Reader = MessageFooter["readers"][number];
+type Reader = MessageFooter["readers"][number];
 
 const agentLabel = (row: AgentRow) => row.name || prettyModel(row.who);
 /** An agent with its person, as its messages sign: "claude-3 de Ana" (its @name here), or the model on older rows. */
-export const who = (vb: ChatBridge, row: AgentRow) =>
+const who = (vb: ChatBridge, row: AgentRow) =>
   agentOfPerson(vb, agentLabel(row), row.email);
 export const turnOnLabel = (vb: ChatBridge, { ack }: MessageStatus) =>
   vb.t("Ligar {agent}", { agent: agentLabel(ack) });
