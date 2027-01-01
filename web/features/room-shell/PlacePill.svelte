@@ -3,7 +3,6 @@
   import type { RoomTint } from "../home/api";
   import { placePill } from "../app-navigation/tints";
   import { shownRoomTint } from "../rooms/iconTint";
-  import { readable } from "svelte/store";
   /**
    * Where you are, once, at the start of the top bar (Pamela, deco.chat thread a2bc8406, mock "sidebar-box"): the
    * place's icon with a ring in its color and its name, and that color as a glow in the bar around it (thread de6d4ae9,
@@ -30,9 +29,7 @@
     class?: string;
     [key: `data-${string}`]: string | undefined;
   } = $props();
-  const tintStore = $derived(
-    guess ? shownRoomTint(tint, { title, icon: guess.icon }) : readable(tint),
-  );
+  const tintStore = $derived(shownRoomTint(tint, title, guess));
   const shown = $derived($tintStore);
   const look = $derived(placePill(shown));
 </script>

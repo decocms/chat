@@ -114,11 +114,13 @@ export async function blurCamera(source: MediaStream, level: () => Blur) {
     timer = setTimeout(frame, FRAME_MS);
   }
   frame();
+  const stream = out.canvas.captureStream(24);
   return {
-    stream: out.canvas.captureStream(24),
+    stream,
     stop() {
       active = false;
       clearTimeout(timer);
+      stream.getTracks().forEach((track) => track.stop());
       video.srcObject = null;
       segmenter.close();
     },

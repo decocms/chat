@@ -1,3 +1,4 @@
+import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
 export const buttonGroupVariants = tv(
@@ -17,3 +18,8 @@ export const buttonGroupVariants = tv(
 );
 
 export type ButtonGroupVariants = VariantProps<typeof buttonGroupVariants>;
+
+export const buttonGroupClass = (
+  orientation: ButtonGroupVariants["orientation"],
+  className?: string,
+) => cn(buttonGroupVariants({ orientation }), className);

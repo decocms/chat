@@ -22,18 +22,7 @@
    * only when its action is given. `allowed` fences a click before the menu
    * closes and the action runs.
    */
-  let {
-    t,
-    close,
-    allowed = () => true,
-    onattach,
-    ondictate,
-    onmention,
-    onroom,
-    onpoll,
-    schedule,
-    before,
-  }: {
+  const props: {
     t: (text: string, vars?: Record<string, string | number>) => string;
     close: () => void;
     allowed?: (event: Event) => boolean;
@@ -51,72 +40,83 @@
     before?: Snippet;
   } = $props();
   let times = $state(false),
-    scheduleItem = $state<HTMLElement | null>(null);
+    scheduleItem = $state.raw<HTMLElement | null>(null);
   async function back() {
     times = false;
     await tick();
     scheduleItem?.focus();
   }
   const run = (event: Event, action: () => void) => {
-    if (!allowed(event)) return;
-    close();
+    if (props.allowed && !props.allowed(event)) return;
+    props.close();
     action();
   };
+  const pick = (action: () => void) => (event: Event) => run(event, action);
+  const goBack = () => void back();
+  const pickTime = (at: number, event: Event) =>
+    run(event, () => props.schedule?.pick(at));
+  const pickCustom = (event: Event) =>
+    run(event, () => props.schedule?.custom());
+  function openSchedule(event: Event) {
+    const { schedule } = props;
+    if (!schedule || schedule.off) return;
+    if (schedule.list) run(event, schedule.list);
+    else if (!props.allowed || props.allowed(event)) times = true;
+  }
 </script>
 
-{#if times && schedule}<ScheduleTimes
-    {t}
-    locale={schedule.locale}
-    onpick={(at, event) => run(event, () => schedule.pick(at))}
-    oncustom={(event) => run(event, schedule.custom)}
-    onback={() => void back()}
-  />{:else}{@render before?.()}<Button
+{#if times && props.schedule}<ScheduleTimes
+    t={props.t}
+    locale={props.schedule.locale}
+    onpick={pickTime}
+    oncustom={pickCustom}
+    onback={goBack}
+  />{:else}{@render props.before?.()}<Button
     variant="menu"
     role="menuitem"
-    onclick={(event) => run(event, onattach)}
-    ><Icon icon="paperclip" />{t("Anexar arquivo")}
-    <small class="max-md:hidden">{t("ou Cmd+V")}</small></Button
-  >{#if ondictate}<Button
+    onclick={pick(props.onattach)}
+    ><Icon icon="paperclip" />{props.t("Anexar arquivo")}
+    <small class="max-md:hidden">{props.t("ou Cmd+V")}</small></Button
+  >{#if props.ondictate}<Button
       variant="menu"
       role="menuitem"
       data-composer-dictate
-      onclick={(event) => run(event, ondictate)}
-      ><Icon icon="microphone-01" />{t("Ditar texto")}</Button
-    >{/if}{#if onmention}<Button
+      onclick={pick(props.ondictate)}
+      ><Icon icon="microphone-01" />{props.t("Ditar texto")}</Button
+    >{/if}{#if props.onmention}<Button
       variant="menu"
       role="menuitem"
-      onclick={(event) => run(event, onmention)}
-      ><Icon icon="at-sign" />{t("Mencionar alguém")}</Button
-    >{/if}{#if onroom}<Button
+      onclick={pick(props.onmention)}
+      ><Icon icon="at-sign" />{props.t("Mencionar alguém")}</Button
+    >{/if}{#if props.onroom}<Button
       variant="menu"
       role="menuitem"
-      onclick={(event) => run(event, onroom)}
-      ><Icon icon="hash-02" />{t("Mencionar sala")}</Button
-    >{/if}{#if onpoll}<Button
+      onclick={pick(props.onroom)}
+      ><Icon icon="hash-02" />{props.t("Mencionar sala")}</Button
+    >{/if}{#if props.onpoll}<Button
       variant="menu"
       role="menuitem"
-      onclick={(event) => run(event, onpoll)}
-      ><Icon icon="bar-chart-square-02" />{t("Criar votação")}</Button
-    >{/if}{#if schedule}<Button
+      onclick={pick(props.onpoll)}
+      ><Icon icon="bar-chart-square-02" />{props.t("Criar votação")}</Button
+    >{/if}{#if props.schedule}<Button
       bind:ref={scheduleItem}
       variant="menu"
       role="menuitem"
-      data-composer-schedule={schedule.off
+      data-composer-schedule={props.schedule.off
         ? "off"
-        : schedule.list
+        : props.schedule.list
           ? "list"
           : "times"}
-      aria-haspopup={schedule.off || schedule.list ? undefined : "menu"}
-      aria-disabled={schedule.off ? "true" : undefined}
+      aria-haspopup={props.schedule.off || props.schedule.list
+        ? undefined
+        : "menu"}
+      aria-disabled={props.schedule.off ? "true" : undefined}
       class="aria-disabled:cursor-default aria-disabled:text-subtle-foreground aria-disabled:hover:bg-transparent aria-disabled:hover:text-subtle-foreground aria-disabled:[&_svg]:text-subtle-foreground!"
-      onclick={(event) => {
-        if (schedule.off) return;
-        if (schedule.list) run(event, schedule.list);
-        else if (allowed(event)) times = true;
-      }}
-      ><Icon icon="clock" />{t(
-        schedule.list ? "Ver programadas" : "Programar envio",
-      )}{#if schedule.off}<small class="ml-auto pl-6 text-sm max-md:text-base"
-          >{schedule.off}</small
+      onclick={openSchedule}
+      ><Icon icon="clock" />{props.t(
+        props.schedule.list ? "Ver programadas" : "Programar envio",
+      )}{#if props.schedule.off}<small
+          class="ml-auto pl-6 text-sm max-md:text-base"
+          >{props.schedule.off}</small
         >{/if}</Button
     >{/if}{/if}
