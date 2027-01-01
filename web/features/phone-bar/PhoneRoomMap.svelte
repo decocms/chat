@@ -185,21 +185,21 @@
     );
   }
 
-  const conversations = $derived(conversationEntries($personal.me));
+  const conversations = $derived(conversationEntries(personal.current.me));
   const rooms = $derived(
     open
-      ? roomRows($facts, "all")
+      ? roomRows(facts.current, "all")
           .filter((row) => row.room.id !== room.id)
           .slice(0, ROOMS)
       : [],
   );
-  const inboxCount = $derived(badge($facts, "threads"));
+  const inboxCount = $derived(badge(facts.current, "threads"));
   const faces = $derived(
     room.members
       .filter((email) => email !== room.me)
       .map((email) => ({
         email,
-        version: roomAvatarVersion(room, $personal.me, email),
+        version: roomAvatarVersion(room, personal.current.me, email),
       })),
   );
 </script>
@@ -260,7 +260,7 @@
               person={peer
                 ? {
                     email: peer,
-                    version: roomAvatarVersion(room, $personal.me, peer),
+                    version: roomAvatarVersion(room, personal.current.me, peer),
                   }
                 : null}
               {lang}
