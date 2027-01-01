@@ -59,7 +59,7 @@ type Searchable = {
  * posted in their name (kind "agent"). With text: every word in its text or in a file's name. With a person and no
  * text: each of their messages that has text or files.
  */
-export function matchesSearch(message: Searchable, filter: SearchFilter) {
+function matchesSearch(message: Searchable, filter: SearchFilter) {
   if (message.deleted) return false;
   if (
     filter.person &&
