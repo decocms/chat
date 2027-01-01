@@ -14,7 +14,9 @@ import type { InboxBriefPort } from "../smart-inbox/brief";
 import type { TriageRoomPort } from "../smart-inbox/triageReply";
 import { loadLauncherRoom } from "../app-navigation/newThreadRoom";
 import { classify } from "../optimistic";
+import { untrack } from "svelte";
 import { derived, get, readonly, writable } from "svelte/store";
+import { computed, watch } from "../../lib/cell.svelte";
 import type {
   Ack,
   Attachment,
@@ -278,9 +280,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   );
   /** The threads of this room done as drawn (a thread marked done a moment ago too). */
   let doneNow: ReadonlySet<string> = new Set();
-  const roomDone = derived(services.personal.facts, (facts) => {
+  const roomDone = computed(() => {
     const out = new Set<string>();
-    for (const one of facts.conversations.values())
+    for (const one of services.personal.facts.current.conversations.values())
       if (one.room === scope.roomId && one.done) out.add(one.thread);
     if (out.size !== doneNow.size || [...out].some((id) => !doneNow.has(id)))
       doneNow = out;
@@ -306,6 +308,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     attentionElement: HTMLElement | null = null;
   let chatSurface: ReturnType<typeof createChatSurface> | null = null;
   let chatRevision = 0;
+  /** The account and the facts that the last project() read. */
+  let drawnMe: unknown, drawnFacts: unknown;
   // The room's notices are the app's one snackbar (features/snackbar/, proposta of warnings pass 2): those shown
   // here go away with the room, so no button of theirs is in another one.
   const noticeIds: number[] = [];
@@ -1193,7 +1197,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     synchronizing = true;
     try {
       const value = snapshot.room;
-      suggestionIntent = mutations.suggestionIntent();
+      suggestionIntent = untrack(() => mutations.suggestionIntent());
       const changed = viewport.sync(
         value,
         snapshot.thread,
@@ -1360,6 +1364,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               reportOffRoster,
             );
         if (!snapshot || !value) break;
+        drawnMe = me();
+        drawnFacts = services.personal.facts.peek();
         const thread = snapshot.thread,
           owned = () => forThread(thread),
           writesTo = composerThread(),
@@ -1523,9 +1529,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           },
           threadMenu: {
             unread: (id) => {
-              const one = get(services.personal.facts).conversations.get(
-                `${value.id}/${id}`,
-              );
+              const one = services.personal.facts
+                .peek()
+                .conversations.get(`${value.id}/${id}`);
               return !!one && threadBold(one);
             },
             markRead: (id, read) => {
@@ -1543,9 +1549,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             },
             dismiss: (id, seenId) => {
               if (!owned()) return;
-              const one = get(services.personal.facts).conversations.get(
-                `${value.id}/${id}`,
-              );
+              const one = services.personal.facts
+                .peek()
+                .conversations.get(`${value.id}/${id}`);
               void dismissThread(
                 services.stateModule,
                 threadRequest,
@@ -1745,16 +1751,16 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             ),
           waitsInRoom: () => waits.filter((wait) => wait.book_id === value.id),
           readPoint: () =>
-            readPoint(get(services.personal.facts), value.id, "main"),
+            readPoint(services.personal.facts.peek(), value.id, "main"),
           needsYouIn: (target: string) =>
-            badge(get(services.personal.facts), {
+            badge(services.personal.facts.peek(), {
               room: value.id,
               thread: target,
             }),
           boldIn: (target: string) => {
-            const one = get(services.personal.facts).conversations.get(
-              `${value.id}/${target}`,
-            );
+            const one = services.personal.facts
+              .peek()
+              .conversations.get(`${value.id}/${target}`);
             return !!one && threadBold(one);
           },
           markRead: (target: string, read: boolean) => {
@@ -2326,26 +2332,20 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     state.set(null);
   }
   track(services.rootRoom.state.subscribe((snapshot) => sync(snapshot)));
-  // project() reads only `me` from this state; its clock changes `now` up to every 60 s (more often while a room is busy).
-  let projectedMe: unknown;
+  // project() reads `me` and the state module's facts (needsYouIn's red numbers): a change of them that it did not draw
+  // yet draws again. The clock of the personal state changes `now` up to every 60 s, and draws nothing here.
   track(
-    services.personal.state.subscribe((value) => {
-      if (current()) {
+    watch(
+      () => ({
+        me: services.personal.state.current.me,
+        facts: services.personal.facts.current,
+      }),
+      ({ me, facts }) => {
+        if (!current()) return;
         syncAgent();
-        if (value.me === projectedMe) return;
-        projectedMe = value.me;
-        project("stay");
-      }
-    }),
-  );
-  // The red numbers (needsYouIn) read the state module's facts: a change of them draws again too.
-  let projectedFacts: unknown;
-  track(
-    services.personal.facts.subscribe((value) => {
-      if (!current() || value === projectedFacts) return;
-      projectedFacts = value;
-      project("stay");
-    }),
+        if (me !== drawnMe || facts !== drawnFacts) project("stay");
+      },
+    ),
   );
   // A room opened from "Da sua empresa" takes its icon from that list (knownRoomIcon): it can arrive after the room.
   let projectedCompany: unknown;
