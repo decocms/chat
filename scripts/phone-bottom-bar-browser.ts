@@ -904,8 +904,27 @@ async function run(width: number, scheme: "light" | "dark") {
     };
     await more(() => sheet.locator("[data-new-room]").tap());
     await stays("Nova sala");
+    await page.route(
+      "**/api/books/start",
+      async (route) => {
+        const reply = await route.fetch();
+        await route.fulfill({
+          response: reply,
+          json: { ...(await reply.json()), unknown: ["Pessoa de teste"] },
+        });
+      },
+      { times: 1 },
+    );
     await dialog("Nova sala").locator("#new-room").fill(`Sala nova ${tag}`);
     await dialog("Nova sala").locator('[type="submit"]').tap();
+    const notice = page.locator('[data-view="home-notice"]');
+    await expect(notice).toContainText(
+      "Pessoa de teste não está nas suas salas.",
+    );
+    await expect(roomTabs).toBeVisible();
+    await roomTab("threads").tap({ trial: true });
+    await roomTab("chat").tap({ trial: true });
+    await shot("room-tabs-with-notice");
     await opens(null);
     for (const [at, title] of [
       ["[data-new-thread-row]", "Nova thread"],
@@ -1911,7 +1930,10 @@ async function run(width: number, scheme: "light" | "dark") {
       await expect(roomTabs).toHaveCount(showsRoomTabs ? 1 : 0);
       const foot = showsRoomTabs ? (await roomTabs.boundingBox())! : box;
       if (showsRoomTabs)
-        assert(box.y + box.height <= foot.y, `${at}: overlaps room tabs`);
+        assert(
+          Math.abs(foot.y - (box.y + box.height) - 8) <= 0.5,
+          `${at}: expected 8px above the room tabs`,
+        );
       assert.equal(screen.height - foot.y - foot.height, 12, `${at}: the foot`);
     };
     await open(`/b/${archived}`);

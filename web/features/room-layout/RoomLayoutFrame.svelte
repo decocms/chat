@@ -543,6 +543,8 @@
                     // Around what floats here, the conversation is to touch.
                     "pointer-events-none [&>*]:pointer-events-auto",
                     !phoneBar.writes && PILL_CARD,
+                    phoneBar.rowInConversation &&
+                      "has-[[data-archived-composer]]:pb-2",
                     (composing ||
                       (phoneBar.talk && !phoneBar.rowInConversation)) && [
                       PILL_FOOT,
