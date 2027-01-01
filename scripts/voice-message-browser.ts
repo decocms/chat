@@ -624,6 +624,15 @@ try {
     await say({ text: SAID, words: TIMES });
     await say({ text: SAID });
     stt = { text: SAID, words: TIMES };
+    // The live ranges in the texts: the browser moves each one at each change of the page.
+    await bia.addInitScript(() => {
+      const start = Range.prototype.setStart;
+      Range.prototype.setStart = function (node, offset) {
+        if (node.parentElement?.closest("[data-voice-transcript]"))
+          document.documentElement.dataset.voiceRanges = "yes";
+        start.call(this, node, offset);
+      };
+    });
     await open(bia, words);
     await expect(messages(bia)).toHaveCount(3);
     const [one, two, old] = [0, 1, 2].map((at) => messages(bia).nth(at)) as [
@@ -673,7 +682,7 @@ try {
       );
       return seen;
     };
-    const click = async (message: typeof one, word: string) => {
+    const pointOf = async (message: typeof one, word: string) => {
       const point = await message.evaluate((node, word) => {
         const box = node.querySelector("[data-rich-content]")!,
           walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT),
@@ -689,7 +698,11 @@ try {
         }
       }, word);
       assert(point, `no ${word}`);
-      await bia.mouse.click(point.x, point.y);
+      return point;
+    };
+    const click = async (message: typeof one, word: string) => {
+      const { x, y } = await pointOf(message, word);
+      await bia.mouse.click(x, y);
     };
     const play = (message: typeof one) =>
       message.locator("[data-voice-play]").click();
@@ -701,6 +714,26 @@ try {
         .locator("[data-voice-transcript]")
         .locator("a, button, [tabindex], [role]"),
     ).toHaveCount(1);
+    // A text that never played costs nothing: its words have no places yet.
+    await expect(bia.locator("html")).not.toHaveAttribute("data-voice-ranges");
+    // The first tap has no move before it, and it still finds its word.
+    const first = await pointOf(two, "looked");
+    await two.locator("[data-rich-content]").evaluate(
+      (node, { x, y }) =>
+        void node.dispatchEvent(
+          new MouseEvent("click", {
+            bubbles: true,
+            clientX: x,
+            clientY: y,
+          }),
+        ),
+      first,
+    );
+    await expect.poll(async () => (await now(two)).paused).toBe(false);
+    await expect(two.locator("[data-voice-word]")).toHaveCount(1);
+    assert((await follows(two)).at >= 0.09, "not from the word");
+    await play(two);
+
     await play(one);
     await expect(one.locator("[data-voice-word]")).toHaveCount(1);
     for (let i = 0; i < 5; i++) {
