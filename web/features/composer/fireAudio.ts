@@ -33,7 +33,7 @@ type AudioLevels = {
 };
 /** Explicit browser effects. The generic stream/timer preserve actual
  * browser types without a DOM/global mock or type assertion in owner tests. */
-export type FireAudioPorts<Stream extends AudioStream, Timer> = {
+type FireAudioPorts<Stream extends AudioStream, Timer> = {
   stream(): Promise<Stream>;
   recorder(stream: Stream): AudioRecorder;
   levels(stream: Stream): AudioLevels;
@@ -227,14 +227,14 @@ export function createFireCaptureFactory<Stream extends AudioStream, Timer>(
 }
 /** A voice message's format, the first that the browser records: AAC in MP4 plays everywhere (Safari and the iPhone app
  *  too); Opus in WebM is for a browser with no AAC encoder (Firefox, Chromium on Linux). */
-export const VOICE_TYPES = [
+const VOICE_TYPES = [
   "audio/mp4;codecs=mp4a.40.2",
   "audio/webm;codecs=opus",
   "audio/mp4",
   "audio/ogg;codecs=opus",
 ];
 /** Enough for speech; 5 minutes (VOICE_MAX_MS) are about 2 MB. */
-export const VOICE_BITRATE = 48_000;
+const VOICE_BITRATE = 48_000;
 export function browserFireCapture(
   scope: Window & typeof globalThis,
   /** For a voice message: its format and bitrate, in place of the browser's own. */

@@ -31,6 +31,12 @@
   // the list (mentionPicks), and a person their email (@room has none).
   const rowKey = (item: (typeof items)[number]) =>
     item.agent ? `agent/${item.handle}` : `person/${item.email}`;
+  const choose = (index: number) => () => onchoose(index);
+  /** On the press: the field keeps the focus. */
+  const press = (index: number) => (event: Event) => {
+    event.preventDefault();
+    onchoose(index);
+  };
 </script>
 
 {#each items as item, index (rowKey(item))}<button
@@ -42,11 +48,8 @@
     class={selected === index
       ? "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-accent px-2 py-1.5 text-left"
       : "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent"}
-    onpointerdown={(event) => {
-      event.preventDefault();
-      onchoose(index);
-    }}
-    onclick={() => onchoose(index)}
+    onpointerdown={press(index)}
+    onclick={choose(index)}
     >{#if item.kind === CHANNEL_KIND}<Avatar
         subject={{
           kind: "bot",

@@ -3,6 +3,7 @@
   import type { HTMLAttributes } from "svelte/elements";
   import { createSortable } from "@dnd-kit/svelte/sortable";
   import { ROOT_GROUP } from "./SortableList.svelte";
+  import { sortKind } from "./sortOrder";
 
   /** One row of a SortableList. Rows sort only within their group. `id` stays the element's own. */
   let {
@@ -22,7 +23,7 @@
     children: Snippet;
   } = $props();
 
-  const kind = $derived(`sort:${group}`);
+  const kind = $derived(sortKind(group));
   const sortable = createSortable({
     get id() {
       return sortId;
