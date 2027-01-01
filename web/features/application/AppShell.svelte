@@ -1306,8 +1306,9 @@
         >
           <Home {...home} />
         </div>{/if}
-      {#if welcomeShown && welcome && personal.current.me}<WelcomeChat
+      {#if welcomeShown && welcome && drafts && personal.current.me}<WelcomeChat
           session={welcome}
+          {drafts}
           me={personal.current.me}
           lang={services.language}
           onopen={(room) => {
