@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatUnread } from "../../../app/chatTypes";
+import type { ChatMessage, ChatProps } from "../../../app/chatTypes";
 import type { Room } from "../../../../shared/room";
 import type { ReplyIndex } from "../../chat-interactive/eligibility";
 import {
@@ -70,7 +70,7 @@ export const answeredRows = (
 /** The row the "N mensagens não lidas" line goes over: the first one that holds the first unread message. */
 export function unreadRow(
   rows: readonly ChatMessage[],
-  unread: ChatUnread | null | undefined,
+  unread: ChatProps["unread"],
 ) {
   if (!unread) return -1;
   const { id } = unread;

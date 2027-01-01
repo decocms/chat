@@ -3,7 +3,7 @@
     ChatActions,
     ChatBridge,
     ChatMessage,
-    ChatUnread,
+    ChatProps,
   } from "../../../app/chatTypes";
   import type { Room } from "../../../../shared/room";
   import { rowKey } from "../../composer/outbox";
@@ -29,7 +29,7 @@
     before: ChatMessage | undefined;
     next: ChatMessage | undefined;
     /** The line of unread messages goes over this row. */
-    unread: ChatUnread | null | undefined;
+    unread: ChatProps["unread"];
     view: ChatView;
     room: Room;
     vb: ChatBridge;
