@@ -210,7 +210,8 @@ export default [
     async run(t) {
       const { dm } = t.world,
         bruno = t.as("bruno");
-      for (let n = 1; n <= 30; n++) await bruno.say(dm, `Orçamento ${n}`);
+      // More than one page of the server (30).
+      for (let n = 1; n <= 33; n++) await bruno.say(dm, `Orçamento ${n}`);
       const box = () => see(t, "[data-list-top-bar] input"),
         results = "[data-smart-search-results]",
         rest = () => t.page.waitForTimeout(900);
