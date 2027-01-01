@@ -803,6 +803,8 @@ async function main(): Promise<boolean> {
         ? higherTotals(counts, old).map(({ rule }) => rule)
         : [],
     );
+    for (const { rule } of old ? higherTotals(old, records) : [])
+      onMain.delete(rule);
     const above = over.filter(({ rule }) => !onMain.has(rule));
     if (above.length && !fresh.length) {
       console.error(

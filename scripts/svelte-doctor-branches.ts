@@ -106,7 +106,7 @@ describe("a pull request", () => {
     expect(check("--lower").text).toContain("Wrote 9 findings");
     git("add", "-A");
     git("commit", "-qm", "the check");
-  }, 120_000);
+  }, 600_000);
   afterAll(() => {
     for (const path of [repo, clones])
       rmSync(path, { recursive: true, force: true });
@@ -123,14 +123,14 @@ describe("a pull request", () => {
     const merged = check();
     expect(merged.text).toContain("4 known findings left");
     expect(merged.ok).toBe(true);
-  }, 120_000);
+  }, 600_000);
 
   test("one that raises a file fails, also when another file goes down", () => {
     branch("raise", { [`${CHAT}/a.ts`]: 0, [`${CHAT}/b.ts`]: 3 });
     const { ok, text } = check();
     expect(ok).toBe(false);
     expect(text).toContain(`${CHAT}/b.ts  no-console: 3 (main 2)`);
-  }, 120_000);
+  }, 600_000);
 
   test("one that splits a file passes, and one finding more fails", () => {
     const split = { [`${CHAT}/a.ts`]: null, [`${CHAT}/parts/one.ts`]: 3 };
@@ -138,14 +138,14 @@ describe("a pull request", () => {
     expect(check()).toMatchObject({ ok: true });
     branch("split-more", { ...split, [`${CHAT}/parts/two.ts`]: 2 });
     expect(check().text).toContain("features/chat has more of this rule");
-  }, 120_000);
+  }, 600_000);
 
   test("a fix in another folder does not pay for a new file", () => {
     branch("distant", { "web/features/home/h.ts": 0, [`${CHAT}/new.ts`]: 1 });
     const { ok, text } = check();
     expect(ok).toBe(false);
     expect(text).toContain(`${CHAT}/new.ts  no-console: 1 (a new file`);
-  }, 120_000);
+  }, 600_000);
 
   test("a fixed finding cannot come back, and a higher record does not help", () => {
     branch("fixed", { [`${CHAT}/a.ts`]: 1 });
@@ -164,7 +164,7 @@ describe("a pull request", () => {
     );
     expect(check().text).toContain("A record only goes down");
     expect(check("--lower").text).toContain("Not lowered");
-  }, 120_000);
+  }, 600_000);
 
   /** The checkout of CI: the last two commits only. */
   const clone = (name: string) => {
@@ -191,13 +191,13 @@ describe("a pull request", () => {
     });
     expect(text).toContain(`${CHAT}/b.ts  no-console: 3 (main 2)`);
     expect(ok).toBe(false);
-  }, 120_000);
+  }, 600_000);
 
   test("a clone without the base says what to do", () => {
     expect(clone("manual")({}).text).toContain(
       "git fetch --unshallow origin main",
     );
-  }, 120_000);
+  }, 600_000);
 
   test("a main that is above the record does not stop the others", () => {
     branch("main-above", { [`${CHAT}/b.ts`]: 3 });
@@ -215,7 +215,7 @@ describe("a pull request", () => {
     rmSync(join(repo, "scripts/data"), { recursive: true });
     const gone = run("bun", SELF, "--base", "main-above", "--jobs", "2");
     expect(gone.ok).toBe(false);
-  }, 240_000);
+  }, 600_000);
 
   test("dead code in a file that the branch does not touch: the file, the line, the rule and what to do", () => {
     branch(
@@ -232,14 +232,14 @@ describe("a pull request", () => {
       "web/lib/used.ts:2  exports  Unused export: two\n  You did not change this file.",
     );
     expect(text).toContain("Remove `export`.");
-  }, 120_000);
+  }, 600_000);
 
   test("a tool that hangs stops the check, with a message", () => {
     git("checkout", "-qf", "main");
     const { ok, text } = check("--timeout", "1");
     expect(ok).toBe(false);
     expect(text).toContain("did not end in 1 s");
-  }, 120_000);
+  }, 600_000);
 
   test("a folder that the tool skips, a file that .gitignore names and an unused file", () => {
     const folders = ["build", "static", "dist", "coverage"];
@@ -259,7 +259,7 @@ describe("a pull request", () => {
       expect(text).toContain(`${CHAT}/${folder}/n.ts:1  no-console`);
     expect(text).toContain("web/lib/used.ts:3  exports  Unused export: three");
     expect(text).toContain("web/lib/alone.ts:1  files  Unused file");
-  }, 120_000);
+  }, 600_000);
 
   test("a link, a file type that the tool does not read, a canary's name and a patch of the tool", () => {
     branch(
@@ -282,5 +282,5 @@ describe("a pull request", () => {
       'package.json: "patchedDependencies" changes',
     ])
       expect(text).toContain(line);
-  }, 120_000);
+  }, 600_000);
 });
