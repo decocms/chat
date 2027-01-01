@@ -46,13 +46,13 @@ const SETTLE_MS = 220;
  *  message toolbar and popovers are not cut at other times. */
 const CLIP = "overflow-x-clip";
 /** Where the finger is → where the message is, in px. */
-export const swipeOffset = (dx: number) =>
+const swipeOffset = (dx: number) =>
   Math.min(
     96,
     dx <= FREE_DX ? Math.max(0, dx) : FREE_DX + (dx - FREE_DX) * RESIST,
   );
 /** Holding a message this long, without moving more than HOLD_SLOP px, opens its actions (Gimenes #4402). */
-export const HOLD_MS = 500;
+const HOLD_MS = 500;
 const HOLD_SLOP = 8;
 /** A message's touch gestures (Gimenes #4440): a right swipe replies; holding it opens the actions sheet, which has
  *  everything else (react, thread, copy, link, edit, delete). The left swipe (copy and link) and the long right swipe
