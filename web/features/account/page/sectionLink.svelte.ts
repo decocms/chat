@@ -1,10 +1,9 @@
 import { tick } from "svelte";
-import { SETTINGS_SECTIONS } from "../settings";
-const isSection = (id: string) =>
-  (SETTINGS_SECTIONS as readonly string[]).includes(id);
+import { createSectionLanding } from "../sectionLanding";
+import type { AccountState } from "../session";
 
-/** A link to a section (`/settings#cloud`) lands on it, once the sections are drawn. */
-export function followSectionLink(drawn: () => boolean) {
+/** A link to a section (`/settings#cloud`) lands on it, once the sections are drawn (sectionLanding.ts says when). */
+export function followSectionLink(account: () => AccountState) {
   let hash = $state.raw(location.hash);
   $effect(() => {
     const changed = () => (hash = location.hash);
@@ -15,9 +14,14 @@ export function followSectionLink(drawn: () => boolean) {
       removeEventListener("popstate", changed);
     };
   });
+  const land = createSectionLanding();
+  const page = $derived(
+    account().open && account().me ? account().binding : null,
+  );
+  const loaded = $derived(!!account().logins || !!account().loginsError);
   $effect(() => {
-    const id = hash.slice(1);
-    if (drawn() && isSection(id))
+    const id = land({ page, hash, loaded });
+    if (id)
       void tick().then(() =>
         document.getElementById(id)?.scrollIntoView({ block: "start" }),
       );

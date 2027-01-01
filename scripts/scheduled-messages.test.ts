@@ -3,7 +3,9 @@
 //   bun test scripts/scheduled-messages.test.ts
 import { Database } from "bun:sqlite";
 import {
+  afterAll,
   afterEach,
+  beforeAll,
   describe,
   expect,
   mock,
@@ -46,7 +48,11 @@ const ANA = "ana@x.com",
   NOW = Date.parse("2026-12-28T12:00:00Z");
 afterEach(() => void setSystemTime());
 // No model and no network: a posted line asks the router, which fails here.
-globalThis.fetch = (async () => new Response("", { status: 503 })) as never;
+const realFetch = globalThis.fetch;
+beforeAll(() => {
+  globalThis.fetch = (async () => new Response("", { status: 503 })) as never;
+});
+afterAll(() => void (globalThis.fetch = realFetch));
 
 // The DO's SQLite (ctx.storage.sql) over bun:sqlite.
 function sqlStorage(db: Database) {
