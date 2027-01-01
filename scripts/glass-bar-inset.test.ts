@@ -1,5 +1,6 @@
 // On a computer the chat scrolls under the glass top bar (RoomLayoutFrame). `scroll-padding-top` says how much of the
-// chat the bar covers, and what the viewport measures from the chat's top starts under the bar.
+// chat the bar covers, and what the viewport measures from the chat's top starts under the bar. On a phone with the
+// bottom bar, `scroll-padding-bottom` says the same of its foot (web/features/phone-bar/look.ts).
 import { expect, test } from "bun:test";
 import {
   coveredTop,
@@ -12,8 +13,9 @@ const box = (top: number, height: number) => ({
   bottom: top + height,
 });
 
-/** A chat at y 8, 600 px tall, with three 40 px messages; the bar covers its first `covered` px. */
-function chat(covered: string, tops: number[]) {
+/** A chat at y 8, 600 px tall, with three 40 px messages; the bar covers its first `covered` px, the phone's its last
+ *  `foot` px. */
+function chat(covered: string, tops: number[], foot = "auto") {
   const rows = tops.map((top, index) => ({
     dataset: { chatMessage: String(index + 1) },
     isConnected: true,
@@ -28,7 +30,10 @@ function chat(covered: string, tops: number[]) {
     firstElementChild: null,
     ownerDocument: {
       defaultView: {
-        getComputedStyle: () => ({ scrollPaddingTop: covered }),
+        getComputedStyle: () => ({
+          scrollPaddingTop: covered,
+          scrollPaddingBottom: foot,
+        }),
       },
     },
     getClientRects: () => [1],
@@ -60,6 +65,21 @@ test("a message under the bar is not the first one in view", () => {
 test("a message is centered in the part of the chat that you see", () => {
   // The part in view goes from 60 to 608: its middle is 334, a 40 px message's top is then 314.
   const { surface } = chat("52px", [314, 263, 400]);
+  expect(surface.message(1)!.centered()).toBe(true);
+  expect(surface.message(2)!.centered()).toBe(false);
+});
+
+test("what is under the phone's bottom bar is not in view", () => {
+  // The chat goes to y 608, and the bar takes its last 80 px.
+  expect(chat("auto", [10, 490, 560]).surface.anchor("last")?.id).toBe(3);
+  const { surface } = chat("auto", [10, 490, 560], "80px");
+  expect(surface.covered!()).toBe(80);
+  expect(surface.anchor("last")?.id).toBe(2);
+});
+
+test("a message is centered over the phone's bottom bar", () => {
+  // The part in view goes from 8 to 528: its middle is 268, a 40 px message's top is then 248.
+  const { surface } = chat("auto", [248, 288, 400], "80px");
   expect(surface.message(1)!.centered()).toBe(true);
   expect(surface.message(2)!.centered()).toBe(false);
 });

@@ -219,6 +219,9 @@ export async function removePinnedItem(
   if (!session.pins.some((pin) => pin.id === id)) return;
   return queue(session, roomId, request, { t: "pin.del", id });
 }
+/** The room's file list was asked for and did not arrive yet. */
+export const pinFilesPending = (session: PinsSession) =>
+  get(session.state).filesPending;
 /** Load missing pinned-file metadata once, including across temporary rail unmounts. No automatic retries. */
 export function requestPinnedFiles(
   session: PinsSession,

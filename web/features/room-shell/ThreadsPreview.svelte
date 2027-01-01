@@ -18,16 +18,19 @@
     room,
     services,
     drafts,
+    underBar = false,
   }: {
     room: Room;
     services: BrowserApplicationServices;
     drafts?: ComposerDrafts;
+    /** The phone's bottom bar floats over its end (RoomSkeleton). */
+    underBar?: boolean;
   } = $props();
   /** The rows of the tallest phone. */
   const ROWS = 12;
   const personal = untrack(() => services.personal.state),
     facts = untrack(() => services.personal.facts);
-  const me = $derived($personal.me ?? null);
+  const me = $derived(personal.current.me ?? null);
   const none = () => {};
   const vb: SidebarBridge = $derived({
     t: services.t,
@@ -39,17 +42,17 @@
       (me?.waits ?? []).filter(
         (wait) => wait.book_id === room.id && wait.thread === thread,
       ),
-    readPoint: () => readPoint($facts, room.id, "main"),
-    needsYouIn: (thread) => badge($facts, { room: room.id, thread }),
+    readPoint: () => readPoint(facts.current, room.id, "main"),
+    needsYouIn: (thread) => badge(facts.current, { room: room.id, thread }),
     boldIn: (thread) => {
-      const one = $facts.conversations.get(`${room.id}/${thread}`);
+      const one = facts.current.conversations.get(`${room.id}/${thread}`);
       return !!one && threadBold(one);
     },
     notificationLevel: () => me?.notification_level ?? "mentions",
   });
   const dismissed = $derived(
     new Set(
-      [...$facts.conversations.values()]
+      [...facts.current.conversations.values()]
         .filter((one) => one.room === room.id && one.dismissed)
         .map((one) => one.thread),
     ),
@@ -69,6 +72,7 @@
 
 <!-- The panel's own classes (RoomLayoutFrame: its box, and the 16px of a phone's fields). -->
 <div
+  data-under-phone-bar={underBar ? "" : undefined}
   class="flex min-h-0 flex-1 flex-col overflow-hidden px-4 max-md:bg-background [&_input]:text-[16px]"
 >
   <div class="flex h-full flex-col overflow-hidden p-2 text-sm leading-5">
