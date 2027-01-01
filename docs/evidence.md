@@ -78,11 +78,10 @@ If you change the comparison, run `main` against `main` two times and run each f
 - Real agents, the sign-in at Studio, email and other outside services. The scenario "sign-in errors" shows what happens when Studio does not answer.
 - Work that a Durable Object alarm does later, such as a scheduled message. The Worker clock is in the future. Only the scenarios with the variable `EVIDENCE_ALARMS` (the broadcasts) have alarms.
 - The order of a direct message and its thread in the Inbox when the same message made both new. The server reads the time two times, so the order changes from one message to the next. The scenario "broadcast: follow" makes one of them newer.
-- The line "Atualizando…" that comes and goes on the home of a person with no agent, each time the page looks for one. The scenario "first steps" hides it.
 - Which page comes first after a sign-out. The scenarios "sign out" hold `/api/me` back, because its 401 can send the app to `/login` before `/login?out=1`.
 - Slow networks, very long rooms and hours of use.
 
-`docs/evidence-coverage.md` lists each feature and what covers it.
+`docs/evidence-coverage.md` lists each feature and what covers it. Its last part lists each place where the check hides or ignores something, and what compares it instead.
 
 ## Add a scenario
 
@@ -92,4 +91,5 @@ If you change the comparison, run `main` against `main` two times and run each f
 4. Give it in `covers` the folders of `web/` that it proves. `evidence_scope=changed` uses them. `common: true` puts it in each run.
 5. For a part behind a flag, give the Worker variable in `variables`. For code that runs only with animations, use `motion: true`.
 6. Keep it under a minute. A longer one can see a "5 min ago" change to "6 min ago".
-7. Update `docs/evidence-coverage.md`.
+7. Update `docs/evidence-coverage.md`. If the scenario masks, holds or replaces something, add a row to its last part.
+8. To compare a state that shows only during a request, hold the request with `t.hold(address)`. Record the state, let the request go on, and record the page again.

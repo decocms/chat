@@ -144,49 +144,45 @@ export default [
     covers: ["features/onboarding"],
     async run(t) {
       await beforeEva(t);
-      // A person with no agent: the page behind reads the agents again and again, and a line comes and goes each time.
-      // It is out of this scenario (docs/evidence.md, "Not covered").
-      await t.page.addInitScript(() =>
-        addEventListener("DOMContentLoaded", () => {
-          const style = document.createElement("style");
-          style.textContent =
-            'p[role="status"].text-xs:not([role="dialog"] *) { display: none }';
-          document.head.append(style);
-        }),
-      );
       await t.open("/?preview=welcome-off", "the name and the handle");
       const handle = see(t, "#onboarding-handle");
-      // A saved name makes the page behind read its lists again.
-      const settled = () => t.page.waitForTimeout(1500);
-      await t.step("a name", async () => {
-        await see(t, "#onboarding-name").fill("Eva Melo");
-        await settled();
-      });
-      await t.step("a handle with a space", async () => {
-        await handle.fill("eva melo!");
-        await settled();
-      });
-      await t.step("a handle that Bruno has", async () => {
-        await handle.fill("bruno-reis");
-        await t.press(button(t, /^(Continuar|Continue)$/));
-        await settled();
-      });
-      await t.step("a free handle", async () => {
-        await handle.fill("eva-melo");
-        await t.press(button(t, /^(Continuar|Continue)$/));
-        await see(t, "[data-onboarding-step=rooms]").waitFor();
-        await settled();
-      });
+      // A saved name makes the page behind read the account again, with a line that comes and goes ("home: no agent").
+      const behind = { behind: true };
+      await t.step(
+        "a name",
+        () => see(t, "#onboarding-name").fill("Eva Melo"),
+        behind,
+      );
+      await t.step(
+        "a handle with a space",
+        () => handle.fill("eva melo!"),
+        behind,
+      );
+      await t.step(
+        "a handle that Bruno has",
+        async () => {
+          await handle.fill("bruno-reis");
+          await t.press(button(t, /^(Continuar|Continue)$/));
+        },
+        behind,
+      );
+      await t.step(
+        "a free handle",
+        async () => {
+          await handle.fill("eva-melo");
+          await t.press(button(t, /^(Continuar|Continue)$/));
+          await see(t, "[data-onboarding-step=rooms]").waitFor();
+        },
+        behind,
+      );
       await t.step(
         "join a room of the company",
         async () => {
           await t.press(see(t, "[data-onboarding-rooms] button"));
           await see(t, "[data-onboarding-joined]").waitFor();
-          await settled();
-          // The Inbox behind comes up with the room.
-          await t.page.waitForTimeout(2000);
         },
         {
+          ...behind,
           // The edges of its round shapes change by a few pixels when the room comes up behind.
           mask: [t.page.locator("[data-onboarding] div:has(> img)")],
         },
@@ -201,6 +197,37 @@ export default [
         ),
       );
       await t.step("leave the tour", () => t.page.keyboard.press("Escape"));
+    },
+  }),
+  scenario({
+    name: "home: no agent",
+    who: "eva",
+    covers: ["features/home", "features/state"],
+    async run(t) {
+      await t.as("eva").http("/api/me");
+      await Bun.sleep(2000);
+      // Her first steps are done, so nothing is on top of the home.
+      await t.page.addInitScript(() => localStorage.setItem("vb.obDone", "1"));
+      await t.open("/?preview=welcome-off", "the home");
+      const line = see(t, "[data-home-actions] > p[role=status]");
+      let answer = async () => {};
+      await t.step(
+        "the account is read again, with no answer yet",
+        async () => {
+          answer = await t.hold("**/api/me");
+          // The home comes from the copy on the device.
+          await t.page.reload();
+          await line.waitFor();
+        },
+      );
+      await t.step(
+        "the answer comes",
+        async () => {
+          await answer();
+          await line.waitFor({ state: "hidden" });
+        },
+        { behind: true },
+      );
     },
   }),
   scenario({

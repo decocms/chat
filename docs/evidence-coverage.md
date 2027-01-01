@@ -5,9 +5,10 @@ This list has each feature that a person can see in `web/`. It says what covers 
 - A name in backticks is a scenario of the before-and-after check (`docs/evidence.md`).
 - "(seen)" means that the script shows the feature but does not operate it.
 - A file name is a script that CI runs on each pull request. It checks its own cases, not the whole feature.
+- The last part of this file, "What the check hides or ignores", says what the check does not compare.
 - **none** means that no automatic check covers it. Check it by hand and say so in the pull request.
 
-Of 324 features, 222 have a check on a desktop, 205 on a phone, and 76 have none.
+Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none.
 
 ## `features/account`
 
@@ -286,18 +287,18 @@ Of 324 features, 222 have a check on a desktop, 205 on a phone, and 76 have none
 
 ## `features/home`
 
-| Feature                                        | Desktop              | Phone                                   |
-| ---------------------------------------------- | -------------------- | --------------------------------------- |
-| Phone bar: Inbox, Salas, DMs, Você             | **none**             | `phone tabs`, phone-room-bar-browser.ts |
-| Phone rooms list, tap opens the room's threads | **none**             | `phone tabs`, phone-room-bar-browser.ts |
-| Phone DMs list                                 | **none**             | `phone tabs`                            |
-| Phone Você tab: notices, agents, settings      | **none**             | `phone tabs`                            |
-| Phone home's sticky bar with its list pills    | **none**             | application-profiles.ts                 |
-| Phone home search, in place                    | **none**             | `phone tabs`                            |
-| Floating + on the phone home                   | **none**             | `phone tabs`                            |
-| Home loading skeleton                          | **none**             | **none**                                |
-| Archived rooms and DMs, restore                | `other pages` (seen) | `other pages` (seen)                    |
-| First steps with no room: create or connect    | **none**             | **none**                                |
+| Feature                                        | Desktop                 | Phone                                   |
+| ---------------------------------------------- | ----------------------- | --------------------------------------- |
+| Phone bar: Inbox, Salas, DMs, Você             | **none**                | `phone tabs`, phone-room-bar-browser.ts |
+| Phone rooms list, tap opens the room's threads | **none**                | `phone tabs`, phone-room-bar-browser.ts |
+| Phone DMs list                                 | **none**                | `phone tabs`                            |
+| Phone Você tab: notices, agents, settings      | **none**                | `phone tabs`                            |
+| Phone home's sticky bar with its list pills    | **none**                | application-profiles.ts                 |
+| Phone home search, in place                    | **none**                | `phone tabs`                            |
+| Floating + on the phone home                   | **none**                | `phone tabs`                            |
+| Home loading skeleton                          | **none**                | **none**                                |
+| Archived rooms and DMs, restore                | `other pages` (seen)    | `other pages` (seen)                    |
+| First steps with no room: create or connect    | `home: no agent` (seen) | `home: no agent` (seen)                 |
 
 ## `features/hooks`
 
@@ -602,3 +603,52 @@ Of 324 features, 222 have a check on a desktop, 205 on a phone, and 76 have none
 | Fixtures that CI opens         | `gallery fixtures` (seen), room-layout-browser.ts   | `gallery fixtures` (seen), room-layout-browser.ts   |
 | Fixtures that CI does not open | **none**                                            | **none**                                            |
 | Studio stories                 | **none**                                            | **none**                                            |
+
+## What the check hides or ignores
+
+Each place where the check does not compare something, and what compares it instead. **Nothing** means that a change there is not seen. Add a row here when a scenario masks, holds or replaces something.
+
+In one scenario:
+
+| Scenario                                                                           | What is not compared                                                                                                     | Why                                                                                 | What compares it instead                                                     |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `first steps`, step "join a room of the company"                                   | The picture of the round room icons in the dialog (a mask). Their names are compared                                     | Their edges change by a few pixels when the room comes up behind                    | The step before, "a free handle", has the same list with no mask             |
+| `voice message`, step "record one second, then pause"                              | The picture of the recording bar (a mask) and the length of the recording. Its buttons and names are compared            | The wave follows the fake microphone                                                | **Nothing** compares its look. voice-message-browser.ts checks that it works |
+| `agent cards`, step "turn it off in the card"                                      | The focus after the press on the switch                                                                                  | The browser takes the focus away now and then while the switch waits for the server | **Nothing**                                                                  |
+| All that open a pane of the room on a desktop, except `side panel`                 | The focus and the tip of the "Add tab" button after the press                                                            | The tip is now and then where the button was before                                 | `side panel` compares the focus and the pointer as the person leaves them    |
+| `pin a link`, step "take it out", and `agent work`, step "accept it", on a desktop | What the pointer shows at the place of the last press. The pointer goes to the corner                                    | The message that comes under it has its toolbar sooner or later                     | `message actions` compares the toolbar of a message                          |
+| `sign out`, `sign out everywhere`                                                  | The app's own read of `/api/me` after the sign-out. It gets no answer                                                    | Its 401 can open `/login` before `/login?out=1`                                     | **Nothing** compares which page is first                                     |
+| `sign out`, `sign-in errors`                                                       | Studio. It does not answer                                                                                               | It is an outside service                                                            | **Nothing** compares a sign-in that works                                    |
+| `home: no agent`                                                                   | The time that the read of the account takes. The scenario holds the read                                                 | The line "Atualizando…" shows only during the read                                  | The scenario itself: one step with the line and one step without it          |
+| `first visit: no AI`                                                               | The unread line of the room. The scenario marks the room as read                                                         | It shows or not, because two dialogs cover the room                                 | `room` shows the unread line                                                 |
+| `broadcast: write`                                                                 | The thread in the seconds after the send. The scenario loads the page again                                              | The page reads the list of doc versions one time, sometimes too early               | **Nothing**                                                                  |
+| `broadcast: follow`                                                                | The order of a direct message and its thread in the list. A later message makes one of them newer                        | The server reads the time two times for one message                                 | **Nothing**                                                                  |
+| `doc not saved`                                                                    | The save of the doc while its socket is cut                                                                              | The scenario needs unsaved text                                                     | Its first steps write and save with the socket open                          |
+| `agent cards`, `the team's agents`                                                 | The server's own answer about the computer, the limits and the context of an agent. The scenario puts them in the answer | Only a runner on a real computer reports them                                       | **Nothing** in this check compares the server's part                         |
+| `reminders`                                                                        | The server's reading of when a reminder runs. The scenario gives the answer after the first step                         | No model answers in CI                                                              | **Nothing**                                                                  |
+| `incoming call`, and the calls                                                     | The call service. It is a stand-in                                                                                       | It is an outside service                                                            | **Nothing** compares a real call                                             |
+
+In all scenarios:
+
+| What is not compared                                                                                                                      | Why                                                           | What compares it instead                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Color changes of 6 or less, of 255, in a channel                                                                                          | Nobody sees them                                              | **Nothing**                                                                                                  |
+| The part of a page that is not on the screen, as a picture                                                                                | The picture is the screen                                     | The accessible tree has all that the page has made. Steps that scroll show some of the rest                  |
+| What a step shows before the page rests: a loading state, a movement, a line that comes and goes                                          | It depends on the time                                        | `home: no agent` for the line of the home. For the rest, **nothing**                                         |
+| Animations and the text cursor in the picture. Most scenarios use reduced motion                                                          | A picture in a movement is different each time                | `rows that leave` runs the animations and compares the end                                                   |
+| The pill with the day, 5 seconds after a scroll. Each step waits until it is gone                                                         | It leaves on its own time                                     | `room`, step "scroll up"                                                                                     |
+| Elements with no role and no name, and states that are not in the list `STATES` of `scripts/evidence/driver.ts`                           | A screen reader does not say them                             | The picture, if they have a look                                                                             |
+| The value of ids, times and file names in a request or a tree. They become `{id}`, `{time}` and `{file}`. The ids of the seed keep a name | They are new in each run                                      | **Nothing**                                                                                                  |
+| How many times, when and in which order the page reads. A read that only some repeats do is not reported                                  | It depends on the time                                        | A read that a build always does and the other never does is reported                                         |
+| The order of the writes and of the console messages in a step                                                                             | They are sorted                                               | **Nothing**                                                                                                  |
+| The typing signal and the commands that only read count as reads                                                                          | They change nothing                                           | As the reads above                                                                                           |
+| Requests to `/api/metrics/`, `/api/me/settings-usage` and `/assets/`                                                                      | Their number depends on the time and on the build             | The sizes of JavaScript and CSS are compared. For the two others, **nothing**                                |
+| Console messages that are not an error or a warning, the messages of the graphics driver and "Failed to load resource"                    | The first are for developers, the second depend on the runner | The failed answers of the server are compared, with their status                                             |
+| A layout shift under 0.02, or one that changes between repeats of one build                                                               | It depends on when a frame falls                              | The picture after the step                                                                                   |
+| The service worker (blocked) and all requests to other addresses (blocked)                                                                | Nothing leaves the machine                                    | **Nothing** in this check                                                                                    |
+| The bottom bar of the phone is off (`PHONE_BOTTOM_BAR`)                                                                                   | It is behind a flag                                           | `phone bottom bar`, `phone bottom bar: places`, `phone bottom bar: rooms`, `phone files history: bottom bar` |
+| The work that the server does later with an alarm                                                                                         | The clock of the run is in the future                         | The `broadcast` scenarios, which have `EVIDENCE_ALARMS`                                                      |
+| The models are off                                                                                                                        | They are outside services                                     | **Nothing**                                                                                                  |
+| The gallery stories in desktop dark and in phone light                                                                                    | They would repeat the same drawing                            | The stories in desktop light and in phone dark                                                               |
+
+The report names each step that did not rest in 9 seconds. It is compared as it was then.

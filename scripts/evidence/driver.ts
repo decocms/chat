@@ -98,8 +98,12 @@ export type Driver = {
       mask?: Locator[];
       /** Records the pill with the day, which leaves 5 seconds after a scroll. The other steps wait for that. */
       dayPill?: boolean;
+      /** The page reads its account again behind, as after a saved name: waits until that is over too. */
+      behind?: boolean;
     },
   ): Promise<void>;
+  /** Keeps these requests without an answer, and the steps do not wait for them. What comes back lets them go on. */
+  hold(address: string): Promise<() => Promise<void>>;
   /** Saves which code ran. Each step does it at its start; call it while a request holds a page that is about to leave. */
   keep(): Promise<void>;
   /** A tap on a phone, a click on a computer. */
@@ -109,7 +113,8 @@ export type Driver = {
 /** No change, request or frame for this long: the page rests. A new page and another person's action take longer,
  *  because the page and the server do more after the first answer (a read mark, a list that loads behind). */
 const REST_MS = 400;
-const LONG_REST_MS = 1500;
+/** More than ME_GAP_MS (web/features/state/account.ts), after which the page can read the account again. */
+const LONG_REST_MS = 2000;
 /** The server keeps the "seen" marks for 2 s and then sends them together (Book.pushReceiptsSoon). */
 const OTHERS_REST_MS = 2500;
 const REST_LIMIT_MS = 9000;
@@ -648,6 +653,7 @@ export async function record(options: {
         // Another place of the app loads its lists behind.
         if (server && page.url() !== address)
           quiet = Math.max(quiet, LONG_REST_MS);
+        if (extra?.behind) quiet = Math.max(quiet, OTHERS_REST_MS);
       } catch (error) {
         entry.error = clean(
           (error instanceof Error ? error.message : String(error))
@@ -702,6 +708,23 @@ export async function record(options: {
       },
       step,
       keep: collect,
+      hold: async (address) => {
+        const held: Route[] = [];
+        const keep = (route: Route) => {
+          held.push(route);
+          finished(route.request());
+        };
+        await page.route(address, keep);
+        return async () => {
+          await page.unroute(address, keep);
+          for (const route of held) {
+            // Its page is gone.
+            if (route.request().failure()) continue;
+            waiting.add(route.request());
+            await route.continue();
+          }
+        };
+      },
       open: (path, name = `open ${clean(path)}`) =>
         step(name, async () => {
           if (server) quiet = LONG_REST_MS;
