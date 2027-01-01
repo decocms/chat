@@ -609,6 +609,9 @@ describe("the sheet of the home's bar", () => {
         pushState(state: unknown, _: string, path: string) {
           entries.splice(++at, Infinity, { state, path });
         },
+        replaceState(state: unknown, _: string, path: string) {
+          entries[at] = { state, path };
+        },
         back: () => void queued.push(-1),
       },
     } as unknown as NonNullable<Parameters<typeof createSheetBack>[1]>;
@@ -618,6 +621,8 @@ describe("the sheet of the home's bar", () => {
       at: () => at,
       depth: () => entries.length,
       go: (by: number) => void queued.push(by),
+      /** The browser drops the steps that wait. */
+      lose: () => void (queued = []),
       /** The browser makes the steps that wait. */
       settle() {
         while (queued.length) {
@@ -693,6 +698,36 @@ describe("the sheet of the home's bar", () => {
     go(-2);
     settle();
     expect(pages).toEqual(["/before"]);
+  });
+  test("its Back never comes: a page waits half a second, and the next ones do not", async () => {
+    const { page, at, lose, settle, navigate } = tab();
+    const back = createSheetBack(() => {}, page);
+    back.sync(true);
+    back.sync(false);
+    lose();
+    navigate("/b/one");
+    expect(page.location.pathname).toBe("/");
+    await Bun.sleep(600);
+    expect([at(), page.location.pathname]).toEqual([3, "/b/one"]);
+    navigate("/b/two");
+    expect(page.location.pathname).toBe("/b/two");
+    settle();
+    // The entry that stayed is a plain one of the home.
+    expect(sheetPop()).toBe(false);
+  });
+  test("the home goes while a page waits: the page still comes, once", async () => {
+    const { page, at, depth, settle, navigate } = tab();
+    const back = createSheetBack(() => {}, page);
+    back.sync(true);
+    navigate("/b/dm");
+    back.dispose();
+    settle();
+    expect([at(), depth(), page.location.pathname]).toEqual([2, 3, "/b/dm"]);
+    expect(sheetPop()).toBe(false);
+    navigate("/b/other");
+    expect(page.location.pathname).toBe("/b/other");
+    await Bun.sleep(600);
+    expect(page.location.pathname).toBe("/b/other");
   });
   test("a load on its entry goes to the page under it", () => {
     const { page, at, settle } = tab({ vbPhoneSheet: true });

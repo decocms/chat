@@ -3,13 +3,16 @@ import { inAppEntry } from "../navigation/back";
 /** The entry of an open sheet, in the history. */
 const MARK = "vbPhoneSheet";
 type Page = {
-  history: Pick<History, "state" | "pushState" | "back">;
+  history: Pick<History, "state" | "pushState" | "replaceState" | "back">;
   location: Pick<Location, "pathname" | "search" | "hash">;
 };
 const fields = (state: unknown): Record<string, unknown> =>
   state && typeof state === "object" && !Array.isArray(state)
     ? { ...state }
     : {};
+
+/** How long a page waits for the Back of the sheet's entry before it goes on without it. */
+const POP_MS = 500;
 
 /** The home's sheet. There is one home. */
 let sheet: { pop(): boolean; defer(run: () => void): boolean } | null = null;
@@ -33,6 +36,8 @@ export function createSheetBack(close: () => void, page: Page = window) {
     going = false,
     /** The sheet's address: the home's. */
     at = "",
+    timer: ReturnType<typeof setTimeout> | undefined,
+    gone = false,
     next: (() => void) | undefined;
   const ours = () => fields(page.history.state)[MARK] === true;
   const here = () =>
@@ -41,7 +46,26 @@ export function createSheetBack(close: () => void, page: Page = window) {
     if (going || !ours()) return;
     going = true;
     at = here();
+    timer = setTimeout(lost, POP_MS);
     page.history.back();
+  };
+  /** Our Back came, or it will not: what waits for it, for the one call. */
+  const settle = () => {
+    clearTimeout(timer);
+    going = false;
+    const run = next;
+    next = undefined;
+    if (gone && sheet === mine) sheet = null;
+    return run;
+  };
+  /** No Back came: the entry becomes a plain one of the page, and nothing waits any more. */
+  const lost = () => {
+    if (ours()) {
+      const state = fields(page.history.state);
+      delete state[MARK];
+      page.history.replaceState(state, "", here());
+    }
+    settle()?.();
   };
   const mine = {
     pop() {
@@ -51,10 +75,8 @@ export function createSheetBack(close: () => void, page: Page = window) {
         return true;
       }
       if (!going && !open) return false;
-      const run = next;
-      going = false;
-      next = undefined;
-      if (open) close();
+      const run = settle();
+      if (open && !gone) close();
       run?.();
       // A jump over more than the sheet's entry is a page change too.
       return !!run || here() === at;
@@ -88,7 +110,9 @@ export function createSheetBack(close: () => void, page: Page = window) {
       }
     },
     dispose() {
-      if (sheet === mine) sheet = null;
+      gone = true;
+      // A page that waits still comes: here it would meet our Back, which takes it away.
+      if (!going && sheet === mine) sheet = null;
     },
   };
 }
