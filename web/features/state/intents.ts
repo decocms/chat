@@ -318,8 +318,6 @@ export function star(room: string, at: number | null): Intent {
 }
 export const rename = (room: string, title: string) =>
   roomField("rename", room, { title });
-export const folder = (room: string, value: string | null) =>
-  roomField("folder", room, { folder: value });
 
 /** Your rail in a new shape (a drop, a new folder, a room out of one), as POST /api/rail saves it
  *  (src/railFolders.ts saveRail): each item one position in turn, a folder's rooms right after it; a folder that has no

@@ -14,7 +14,13 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { buttonVariants } from "../../lib/studio/button";
   import { cn } from "../../lib/studio/cn";
-  import { PILL, PILL_FOOT, PILL_GLASS, PILL_WIDTH } from "./look";
+  import {
+    PILL,
+    PILL_FOOT,
+    PILL_GLASS,
+    PILL_RETURNS,
+    PILL_WIDTH,
+  } from "./look";
   import type { BarLine } from "./model";
   /** The phone's bottom bar as it is drawn: Back, where you are, and the pencil. The room fills it (PhoneRoomBar), and so
    *  does the room that still loads (RoomSkeleton), so it does not move when the room comes. A pill over the conversation
@@ -30,6 +36,7 @@
     onwrite,
     loading,
     subtitle = false,
+    returns = false,
     root = $bindable(null),
   }: {
     t: (text: string, vars?: Record<string, string | number>) => string;
@@ -47,6 +54,8 @@
     loading?: Snippet<[width?: string]>;
     /** The second line is not known yet either. */
     subtitle?: boolean;
+    /** It comes back in the place of the composer that closed. */
+    returns?: boolean;
     root?: HTMLElement | null;
   } = $props();
 </script>
@@ -86,6 +95,7 @@
       PILL,
       PILL_GLASS,
       PILL_WIDTH,
+      returns && PILL_RETURNS,
     ]}
   >
     <Button variant="ghost" data-phone-bar-back class={BACK} onclick={onback}
