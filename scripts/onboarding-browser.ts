@@ -177,7 +177,7 @@ try {
   // A colleague's @ is taken: the server says so when Continuar saves it.
   await page.locator("#onboarding-handle").fill(taken);
   await wizard.getByRole("button", { name: "Continuar" }).click();
-  await expect(wizard).toContainText("Alguém já usa esse @.");
+  await expect(wizard).toContainText(`@${taken} já está em uso.`);
   await shot(page, "03-welcome-taken");
   await page.locator("#onboarding-handle").fill(`ana-${run}`);
   await wizard.getByRole("button", { name: "Continuar" }).click();

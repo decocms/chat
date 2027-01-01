@@ -16,11 +16,14 @@
     lang,
     page = false,
     chats = false,
+    pill = false,
   }: {
     label: string;
     lang: HomeLanguage;
     page?: boolean;
     chats?: boolean;
+    /** The + is in the foot bar (HomeBridge `pill`). */
+    pill?: boolean;
   } = $props();
 </script>
 
@@ -66,13 +69,13 @@
             </div>
           </div>{/each}
       </div>
-      <div
-        aria-hidden="true"
-        data-home-fab-skeleton
-        class={[HOME_FAB, HOME_FAB_OVER_TABS]}
-      >
-        <Skeleton class="size-14 rounded-full" />
-      </div>
+      {#if !pill}<div
+          aria-hidden="true"
+          data-home-fab-skeleton
+          class={[HOME_FAB, HOME_FAB_OVER_TABS]}
+        >
+          <Skeleton class="size-14 rounded-full" />
+        </div>{/if}
     </div>
   </main>{/snippet}
 

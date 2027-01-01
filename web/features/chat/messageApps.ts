@@ -5,7 +5,7 @@ import type { DocumentAppMarker } from "../documents/appMarkers";
 export type MessageAppPart = { text: string } | { marker: DocumentAppMarker };
 /** At most this many apps of a chat open by themselves (the newest); the others wait for "Carregar app", so a
  *  thread with many apps does not open many frames and tool calls at once. */
-export const LIVE_MESSAGE_APPS = 3;
+const LIVE_MESSAGE_APPS = 3;
 
 /** A message's text cut around its apps: a doc marker alone on a line, outside a ``` fence. null: no app. */
 export function messageAppParts(text: string): MessageAppPart[] | null {

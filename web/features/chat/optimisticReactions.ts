@@ -1,4 +1,4 @@
-import { computed, createCell } from "../../lib/cell.svelte";
+import { createCell } from "../../lib/cell.svelte";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import type { ChatMessage } from "../../app/chatTypes";
@@ -36,7 +36,7 @@ const has = (
 type Message = Pick<ChatMessage, "id" | "reactions" | "thread">;
 type Request = (command: RoomCommand) => Promise<CommandOutcome>;
 
-export function createOptimisticReactions(
+function createOptimisticReactions(
   clock: ClientClock = clientClock,
   waits: Pick<OptimisticWaits, "hide"> = optimisticWaits,
 ) {

@@ -2,10 +2,8 @@
   import type { Epic, EpicStatus } from "../../../shared/room";
   import { epicStatus, epicStatusChoices } from "./model";
   import type { RoomMutations } from "./session";
-  import Button from "../../lib/studio/Button.svelte";
-  import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/cn";
+  import EpicStatusItem from "./thread/EpicStatusItem.svelte";
+  import EpicStatusRadio from "./thread/EpicStatusRadio.svelte";
   /**
    * The four statuses of an epic (A fazer … Feito), the current one checked. One write path for the desktop pill's
    * menu (EpicActions, `menu`) and the phone thread's ⋮ → Status sheet (RoomHeader, `sheet`; Gimenes df22340d msgs
@@ -40,33 +38,17 @@
     // After the edit has its epic: moving on shows another thread (and another epic here).
     if (status === "done") ondone?.();
   }
+  const pickOf = (status: EpicStatus) => () => choose(status);
 </script>
 
-{#each epicStatusChoices as choice (choice.value)}{#if look === "sheet"}<Button
-      variant="ghost"
-      role="radio"
-      aria-checked={choice.value === current}
-      data-epic-status-choice={choice.value}
-      class={cn(
-        "h-12 w-full justify-start gap-3 rounded-lg px-3 text-base font-normal",
-        choice.value === current && "font-semibold",
-      )}
-      onclick={() => choose(choice.value)}
-      ><Icon icon={choice.icon} size={20} class={choice.text} /><span
-        class="min-w-0 flex-1 truncate text-left">{t(choice.label)}</span
-      >{#if choice.value === current}<Icon
-          icon="check"
-          size={20}
-          class="text-foreground"
-        />{/if}</Button
-    >{:else}<DropdownMenuItem
-      data-epic-status-choice={choice.value}
-      class={cn(choice.value === current && "font-semibold")}
-      onSelect={() => choose(choice.value)}
-      ><Icon icon={choice.icon} class={choice.text} />{t(
-        choice.label,
-      )}{#if choice.value === current}<Icon
-          icon="check"
-          class="ml-auto text-foreground"
-        />{/if}</DropdownMenuItem
-    >{/if}{/each}
+{#each epicStatusChoices as choice (choice.value)}{#if look === "sheet"}<EpicStatusRadio
+      {choice}
+      checked={choice.value === current}
+      {t}
+      pick={pickOf(choice.value)}
+    />{:else}<EpicStatusItem
+      {choice}
+      checked={choice.value === current}
+      {t}
+      pick={pickOf(choice.value)}
+    />{/if}{/each}
