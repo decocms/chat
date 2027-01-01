@@ -10909,6 +10909,20 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-31 · refactor/svelte-doctor-documents · Lot 3: the places where the tool's advice was not enough
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`, in lots by folder. Lot 3 is sign-in, onboarding, welcome, files, the file viewer, rich text, documents, schedule, sandboxes, decisions and download. The request does not choose the new shape of each screen.
+- Decision:
+  - A big screen becomes one component per thing that a person sees, and one controller per subject (the zoom, a removal, the copy of a doc). No controller serves a whole screen.
+  - Onboarding gives the focus to a step only when the step opens, or when the button that had it is gone or disabled. Before, each change of the state gave it again, and the field you typed in lost it.
+  - The tour follows its area without an effect that reads and writes the same state. Before, that effect stopped with an error.
+  - One finding stays: the sound of a file has no captions. The picture beside the chat has no known size before it loads, so its largest place waits for it.
+- Other options: One controller per screen (each part then depends on all of it). A made-up size for a picture (the page then moves when the real one comes). The old focus in onboarding (it is a bug).
+- Risk: medium. The code of many screens moved. A mistake shows as a control that does nothing or a focus in the wrong place.
+- Undo: Revert the pull request of the folder. `documents` needs the change of `rich-text`.
+- Status: open
+
 ### 2027-01-01 · feat/phone-bar-growth · The map and the composer grow from the phone's bottom bar
 
 - Agent: claude-opus-5-6
