@@ -43,7 +43,13 @@
     question = consent.question;
   const ask = consent.ask;
   let framed: HTMLIFrameElement | undefined;
-  const here = () => !!framed && document.activeElement === framed;
+  /** The person is in this app: it has the focus, and they did not scroll away from it since. */
+  function here() {
+    if (!framed || document.activeElement !== framed) return false;
+    const app = framed.getBoundingClientRect(),
+      chat = framed.closest("[data-room-chat]")?.getBoundingClientRect();
+    return !chat || (app.bottom > chat.top && app.top < chat.bottom);
+  }
   function choose(intent: AppQuestion, answer: boolean) {
     // The pressed button goes with the question: a focus that was on it goes back to the app.
     const inQuestion = !!document.activeElement?.closest("[data-app-question]");

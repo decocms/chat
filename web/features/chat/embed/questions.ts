@@ -8,7 +8,7 @@ export type OpenQuestion = {
   name: string;
   question: AppQuestion;
   choose: (question: AppQuestion, answer: boolean) => void;
-  /** The person is in the app that asks (the frame has the focus), and not in another part of the page. */
+  /** The person is in the app that asks (it has the focus and is on the screen), not in another part of the page. */
   here: () => boolean;
 };
 export type SetQuestion = (fileId: string, open: OpenQuestion | null) => void;
