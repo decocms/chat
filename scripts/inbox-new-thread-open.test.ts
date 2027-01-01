@@ -665,7 +665,7 @@ test("a file tapped while Back waits for its slide does not open, and the page c
   });
   await a.go({ roomId: ROOM });
   await a.go({ roomId: ROOM, thread: OLD });
-  const file = () => get(a.view().viewer.controller.state).open;
+  const file = () => a.view().viewer.controller.state.peek().open;
   held = true;
   await a.pop(`/b/${ROOM}?threads=1`);
   a.rich().openFile("0f" as never);
