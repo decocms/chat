@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { spinnerVariants, type SpinnerVariants } from "./spinner";
-  import { cn } from "./cn";
+  import { spinnerClass, type SpinnerVariants } from "./spinner";
 
   /** The one spinner: it takes the colour of the text around it. Pass `label` only where it is the sole thing on screen. */
   let {
@@ -14,7 +13,7 @@
   role={label ? "status" : undefined}
   aria-label={label}
   aria-hidden={label ? undefined : true}
-  class={cn(spinnerVariants({ size }), className)}
+  class={spinnerClass(size, className)}
   viewBox="0 0 100 101"
   fill="none"
   xmlns="http://www.w3.org/2000/svg"
