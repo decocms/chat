@@ -7,7 +7,7 @@ This list has each feature that a person can see in `web/`. It says what covers 
 - A file name is a script that CI runs on each pull request. It checks its own cases, not the whole feature.
 - **none** means that no automatic check covers it. Check it by hand and say so in the pull request.
 
-Of 324 features, 232 have a check on a desktop, 214 on a phone, and 66 have none.
+Of 324 features, 233 have a check on a desktop, 214 on a phone, and 65 have none.
 
 ## `features/account`
 
@@ -255,7 +255,7 @@ Of 324 features, 232 have a check on a desktop, 214 on a phone, and 66 have none
 | Feature                    | Desktop             | Phone    |
 | -------------------------- | ------------------- | -------- |
 | Send feedback with prints  | `feedback and news` | **none** |
-| News of the newest version | **none**            | **none** |
+| News of the newest version | `feedback and news` | **none** |
 
 ## `features/files`
 
