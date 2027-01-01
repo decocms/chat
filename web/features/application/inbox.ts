@@ -1,4 +1,5 @@
-import { get, writable } from "svelte/store";
+import { get } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import type { BrowserApplicationServices } from "./browser";
 import type { ApplicationRoomScope } from "./types";
 import type { ApplicationRoute } from "../app-navigation/router";
@@ -104,7 +105,7 @@ export function createApplicationInbox(
   clock?: AuthClock,
   room?: string,
 ) {
-  const state = writable<InboxSnapshot>({
+  const state = createCell<InboxSnapshot>({
     binding: null,
     threads: [],
     next: null,
@@ -155,12 +156,12 @@ export function createApplicationInbox(
     );
   };
   const owns = (binding: InboxBinding) =>
-    get(state).binding === binding && sameScope(binding);
+    state.peek().binding === binding && sameScope(binding);
   /** The read ended: what waited for it. */
   function end(mine: object, binding: InboxBinding, kind: "refresh" | "page") {
     if (job !== mine) return;
     job = null;
-    if (wanted && get(state).phase === "ready") {
+    if (wanted && state.peek().phase === "ready") {
       wanted = false;
       void loadMore(binding);
     }
@@ -171,7 +172,7 @@ export function createApplicationInbox(
     else refreshSoon(binding);
   }
   function close(expected?: InboxBinding) {
-    if (expected && get(state).binding !== expected) return;
+    if (expected && state.peek().binding !== expected) return;
     generation++;
     job = null;
     due = wanted = false;
@@ -216,7 +217,7 @@ export function createApplicationInbox(
     }, wait);
   }
   const stopPersonal = services.personal.identified.on((now) => {
-    const binding = get(state).binding;
+    const binding = state.peek().binding;
     if (
       binding &&
       (now.revision !== binding.revision || now.account !== binding.account)
@@ -235,17 +236,17 @@ export function createApplicationInbox(
     waitsRef = waits;
     const changed = nextWaits !== lastWaits;
     lastWaits = nextWaits;
-    const binding = get(state).binding;
+    const binding = state.peek().binding;
     if (binding && changed && owns(binding)) void refresh(binding);
   });
   const stopFollowing = services.personal.followed.on((book) => {
-    const binding = get(state).binding;
+    const binding = state.peek().binding;
     if ((!room || book === room) && binding && owns(binding))
       refreshSoon(binding);
   });
   let navigation = get(services.state).navigationGeneration;
   const stopRoute = services.state.subscribe((value) => {
-    const page = get(state).binding?.page;
+    const page = state.peek().binding?.page;
     if (
       (navigation !== value.navigationGeneration && !page?.(value.route)) ||
       value.sessionDenied ||
@@ -255,7 +256,7 @@ export function createApplicationInbox(
     navigation = value.navigationGeneration;
   });
   const stopRoom = services.rootRoom.state.subscribe(() => {
-    const binding = get(state).binding;
+    const binding = state.peek().binding;
     if (binding?.roomScope && !services.ownsRoom(binding.roomScope))
       close(binding);
   });
@@ -287,7 +288,7 @@ export function createApplicationInbox(
       if (!mineStill()) return;
       // One D1 read for each page (src/forYou.ts); the web does not read /api/inbox (its 30-room tasks fan-out).
       await reader.run(async (signal) => {
-        const before = get(state),
+        const before = state.peek(),
           // One more for a list read to its end, so the answer says that it still ends there.
           extra = answered && !before.next ? 1 : 0,
           seen = new Set<string>();
@@ -330,7 +331,9 @@ export function createApplicationInbox(
                 }),
           }));
           cursor = next;
-          left = get(state).threads.filter((row) => rowAfter(row, next)).length;
+          left = state
+            .peek()
+            .threads.filter((row) => rowAfter(row, next)).length;
           if (whole || !next || !left) break;
         }
         // Something changed during the reads and a refresh is on its way: it says what goes.
@@ -353,7 +356,7 @@ export function createApplicationInbox(
       if (!mineStill()) return;
       state.update((value) => ({ ...value, phase: "ready", read: true }));
       if (!room)
-        services.accountCopy?.inbox(binding.account, get(state).threads);
+        services.accountCopy?.inbox(binding.account, state.peek().threads);
     } catch (error) {
       if (!mineStill()) return;
       if (error instanceof HomeFailure && error.status === 401)
@@ -373,7 +376,7 @@ export function createApplicationInbox(
   }
   /** The next page (the list's foot came into view): its rows join the list, once each. */
   async function loadMore(binding: InboxBinding, long = false) {
-    const now = get(state);
+    const now = state.peek();
     if (job && now.phase === "loading") wanted = true;
     if (
       job ||
@@ -416,7 +419,7 @@ export function createApplicationInbox(
         };
       });
       const found = new Set(read.threads.map(threadKey));
-      for (const row of get(state).threads)
+      for (const row of state.peek().threads)
         if (
           !found.has(threadKey(row)) &&
           rowAfter(row, cursor) &&
@@ -424,7 +427,7 @@ export function createApplicationInbox(
         )
           missed.add(threadKey(row));
       if (!room)
-        services.accountCopy?.inbox(binding.account, get(state).threads);
+        services.accountCopy?.inbox(binding.account, state.peek().threads);
     } catch (error) {
       if (!mineStill()) return;
       if (error instanceof HomeFailure && error.status === 401)
@@ -439,7 +442,7 @@ export function createApplicationInbox(
    *  it still waits for its own click. */
   function retry(binding: InboxBinding) {
     if (!owns(binding)) return;
-    if (get(state).phase === "error") return void refresh(binding);
+    if (state.peek().phase === "error") return void refresh(binding);
     state.update((value) => ({ ...value, moreFailed: false }));
     void loadMore(binding);
   }
@@ -477,7 +480,11 @@ export function createApplicationInbox(
       };
       const departure = generation + 1;
       close();
-      if (generation !== departure || get(state).binding || !sameScope(binding))
+      if (
+        generation !== departure ||
+        state.peek().binding ||
+        !sameScope(binding)
+      )
         return;
       generation++;
       // After a reload, the global Inbox draws its saved first page at once (state/accountCache.ts), and keeps its

@@ -1,7 +1,7 @@
 // The Inbox's list that a phone keeps under the page it opened: a read again keeps the pages you
 // scrolled to, and takes out a thread that is gone (web/features/application/inbox.ts).
 import { describe, expect, test } from "bun:test";
-import { get, writable } from "svelte/store";
+import { writable } from "svelte/store";
 import { decodeCursor, encodeCursor } from "../shared/inboxCursor";
 import type { InboxThread } from "../shared/schemas";
 import { fakePersonal } from "./fake-personal";
@@ -67,14 +67,14 @@ function inbox(total: number) {
     timers,
     remove: (thread: string) =>
       void (rows = rows.filter((row) => row.thread !== thread)),
-    shown: () => get(owner.state).threads.map((row) => row.thread),
-    binding: () => get(owner.state).binding!,
+    shown: () => owner.state.peek().threads.map((row) => row.thread),
+    binding: () => owner.state.peek().binding!,
     settle,
     async scroll(pages: number) {
       owner.open();
       await settle();
       for (let page = 0; page < pages; page++) {
-        await owner.loadMore(get(owner.state).binding!);
+        await owner.loadMore(owner.state.peek().binding!);
         await settle();
       }
     },
@@ -97,17 +97,17 @@ describe("the kept Inbox list", () => {
     expect(list.shown()).toContain("t89");
     expect(new Set(list.shown()).size).toBe(list.shown().length);
     // The next page follows the last row.
-    expect(get(list.owner.state).next).toBe(after(120, 91));
+    expect(list.owner.state.peek().next).toBe(after(120, 91));
   });
   test("once read, it stays read while it reads again", async () => {
     const list = inbox(0);
-    const read = () => get(list.owner.state).read;
+    const read = () => list.owner.state.peek().read;
     list.owner.open();
     expect(read()).toBe(false);
     await list.settle();
     expect(read()).toBe(true);
     const again = list.owner.refresh(list.binding());
-    expect(get(list.owner.state).phase).toBe("loading");
+    expect(list.owner.state.peek().phase).toBe("loading");
     expect(read()).toBe(true);
     await again;
   });
