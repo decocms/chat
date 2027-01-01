@@ -18,7 +18,7 @@
     ref?: HTMLElement | null;
   } = $props();
   const personal = $derived(controller.personal.state);
-  const me = $derived($personal.me);
+  const me = $derived(personal.current.me);
   /** The list of every room is open. */
   let switcher = $state(false);
   const openSwitcher = () => {

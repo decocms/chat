@@ -37,10 +37,10 @@
   const t = $derived(createApplicationCopy(lang));
   const anchor = $derived($nav.menu);
   const roomOf = (id: string) =>
-    $personal.me?.books.find((room) => room.id === id);
+    personal.current.me?.books.find((room) => room.id === id);
   const label = (room: RoomSummary) => {
     const name = room.dm
-      ? (dmEntry($personal.me, room.id)?.name ?? "")
+      ? (dmEntry(personal.current.me, room.id)?.name ?? "")
       : (room.title ?? "deco.chat");
     return t("Ações de {name}", { name });
   };

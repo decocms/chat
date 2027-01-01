@@ -34,13 +34,13 @@
     state: nav,
     openFolders,
   } = $derived(controller);
-  const { me, now } = $derived($personal);
+  const { me, now } = $derived(personal.current);
   const drag = createRailDrag(() => me, {
-    isOpen: (folder) => $openFolders.has(folder),
+    isOpen: (folder) => openFolders.peek().has(folder),
     save: (next) => controller.rail(next),
   });
   const drawing = $derived(
-    railDrawing(drag.shape, me, $facts, $nav.roomId, unfolded.has),
+    railDrawing(drag.shape, me, facts.current, $nav.roomId, unfolded.has),
   );
   const isCurrent = (room: RoomSummary) =>
     (inInbox ? null : $nav.roomId) === room.id;
