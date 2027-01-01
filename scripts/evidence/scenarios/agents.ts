@@ -83,22 +83,29 @@ export default [
       await agent("read_room", { room_id: t.world.site });
       const runner = await onThisComputer(t);
       const form = "[data-agent-edit-form]",
-        folder = `${form} [data-folder-field] input`;
+        folder = `${form} [data-folder-field] input`,
+        // The list behind the dialog gets the picture a moment later.
+        rowPicture = "[data-agent-row-wrap] img";
       await t.open(`/b/${t.world.site}`);
+      // On a phone the list is in a sheet of the person's own row.
+      const list = async () => {
+        if (!t.phone || (await see(t, "[data-agent-edit]").isVisible())) return;
+        await t.press(
+          see(t, `[data-pane-people] [data-team-chip="ana@example.test"]`),
+        );
+        await see(t, "[data-agent-edit]").waitFor();
+      };
       const edit = async () => {
-        const pencil = see(t, "[data-agent-edit]");
+        await list();
         if (!t.phone)
           await t.page.locator("[data-agent-row-wrap]:visible").first().hover();
-        await t.press(pencil);
+        await t.press(see(t, "[data-agent-edit]"));
         await see(t, folder).waitFor();
       };
       if (t.phone)
         await t.step("my agents", async () => {
           await openPane(t, "people");
-          await t.press(
-            see(t, `[data-pane-people] [data-team-chip="ana@example.test"]`),
-          );
-          await see(t, "[data-agent-edit]").waitFor();
+          await list();
         });
       await t.step("edit it", edit);
       await t.step("another folder, from the list", () =>
@@ -135,10 +142,12 @@ export default [
       await t.step("a picture", async () => {
         await choose("foto.png", "image/png");
         await see(t, "[data-agent-picture-remove]").waitFor();
+        if (!t.phone) await see(t, rowPicture).waitFor();
       });
       await t.step("no picture", async () => {
         await t.press(see(t, "[data-agent-picture-remove]"));
         await gone(t, "[data-agent-picture-remove]");
+        if (!t.phone) await gone(t, rowPicture);
       });
       await t.step("a name that is not good", async () => {
         await see(t, "[data-agent-edit-name]").fill("a b!");
@@ -280,13 +289,22 @@ export default [
         .getByRole("alertdialog")
         .getByRole("button")
         .last();
-      await t.step("the server does not do it", async () => {
+      // The app does not know if it was done: it asks the person to look at the list first.
+      await t.step("the server does not say if it did it", async () => {
         await t.press(confirm);
-        await see(t, `${box} > [role=alert]`).waitFor();
+        await see(t, `${box} > div[role=status]`).waitFor();
+      });
+      await t.step("Escape closes the question", async () => {
+        await t.page.keyboard.press("Escape");
+        await gone(t, "[role=alertdialog]");
+      });
+      await t.step("I looked", async () => {
+        await t.press(see(t, `${box} > div[role=status] button`));
+        await gone(t, `${box} > div[role=status]`);
       });
       refuse = false;
       await t.step("remove them now", async () => {
-        if (!(await confirm.isVisible())) await t.press(remove);
+        await t.press(remove);
         await t.press(confirm);
         await gone(t, "[role=alertdialog]");
       });
@@ -318,6 +336,25 @@ export default [
           "text/html",
           "<!doctype html><title>Enquete</title><body style='margin:0;background:#fff;color:#111'><h1>Enquete</h1>",
         );
+      // A link's token is new in each run: the page always gets the same one.
+      let token = "";
+      await t.page.route(/\/api\/share(\/|$)/, async (route) => {
+        const method = route.request().method();
+        if (method === "DELETE")
+          return route.fulfill({
+            json: await t
+              .as("ana")
+              .http(`/api/share/${token}`, undefined, "DELETE"),
+          });
+        if (method !== "POST") return route.fallback();
+        const link = (await (await t.forward(route)).json()) as {
+          token: string;
+        };
+        ({ token } = link);
+        await route.fulfill({
+          json: JSON.parse(JSON.stringify(link).replaceAll(token, "known")),
+        });
+      });
       const bar = "[data-app-bar]",
         menu = "[data-app-share-copy]";
       await t.open(`/b/${site}`);
