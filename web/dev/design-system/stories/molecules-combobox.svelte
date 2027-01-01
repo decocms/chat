@@ -22,13 +22,23 @@
   let value = $state("");
   let preselected = $state("production");
   let member = $state("ana");
+
+  const pick = (next: string) => {
+    value = next;
+  };
+  const pickPreselected = (next: string) => {
+    preselected = next;
+  };
+  const pickMember = (next: string) => {
+    member = next;
+  };
 </script>
 
 {#if story === "default"}
   <Combobox
     options={frameworks}
     {value}
-    onChange={(next) => (value = next)}
+    onChange={pick}
     placeholder="Select environment..."
     searchPlaceholder="Search environments..."
     emptyMessage="No environment found."
@@ -37,14 +47,14 @@
   <Combobox
     options={frameworks}
     value={preselected}
-    onChange={(next) => (preselected = next)}
+    onChange={pickPreselected}
     width="w-[240px]"
   />
 {:else if story === "custom-item-rendering"}
   <Combobox
     options={members}
     value={member}
-    onChange={(next) => (member = next)}
+    onChange={pickMember}
     width="w-[260px]"
     placeholder="Assign to..."
     searchPlaceholder="Search members..."

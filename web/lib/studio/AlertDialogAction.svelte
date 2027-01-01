@@ -1,9 +1,8 @@
 <script lang="ts">
   import { AlertDialog as AlertDialogPrimitive } from "bits-ui";
   import { getContext } from "svelte";
-  import { buttonVariants, type ButtonVariants } from "./button";
+  import { buttonClass, type ButtonVariants } from "./button";
   import { ALERT_DIALOG_CLOSE, withoutDataState } from "./overlay";
-  import { cn } from "./cn";
 
   let {
     class: className,
@@ -17,15 +16,16 @@
     Pick<ButtonVariants, "variant"> = $props();
 
   const close = getContext<(() => void) | undefined>(ALERT_DIALOG_CLOSE);
+  const act: AlertDialogPrimitive.ActionProps["onclick"] = (event) => {
+    onclick?.(event);
+    if (!event.defaultPrevented) close?.();
+  };
 </script>
 
 <AlertDialogPrimitive.Action
   bind:ref
-  onclick={(event) => {
-    onclick?.(event);
-    if (!event.defaultPrevented) close?.();
-  }}
-  class={cn(buttonVariants({ variant }), className)}
+  onclick={act}
+  class={buttonClass(variant, undefined, className)}
   {...rest}
 >
   {#snippet child({ props })}

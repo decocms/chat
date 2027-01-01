@@ -11,6 +11,7 @@
 
   const SERIES = [10, 11, 10, 12, 12, 12, 12, 13, 14, 14];
   const STATUSES = ["success", "warning", "error", undefined] as const;
+  const noop = () => {};
 </script>
 
 {#snippet trend()}
@@ -48,7 +49,7 @@
   <MetricCard
     class="w-64"
     interactive
-    onclick={() => {}}
+    onclick={noop}
     label="Tasks done"
     value="42"
     caption="8 more than last week"

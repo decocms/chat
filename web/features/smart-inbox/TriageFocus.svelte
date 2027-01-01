@@ -60,7 +60,14 @@
   import ComposerForm from "../composer/ComposerForm.svelte";
   import type { ComposerEntry } from "../composer/drafts";
   import { rowKey, withOutbox, type OutboxItem } from "../composer/outbox";
-  import { triageDrafts, triageRequest, type TriageRoom } from "./triageReply";
+  import {
+    hasReplyLine,
+    retryReply,
+    sentReplies,
+    triageDrafts,
+    triageRequest,
+    type TriageRoom,
+  } from "./triageReply";
   /**
    * "Triar agora" as a focus mode (mock v8, deco.chat thread 2ab5c1c0; spec chat-ux inbox.triage-focus): one item at a
    * time over the whole frame, the rail still beside it. Top: "Triagem", ‹ "Feito hoje: N · N esperando" › (a
@@ -290,7 +297,8 @@
   const bound = $derived(row ? rooms[row.book] : undefined);
   /** The composer's draft of this thread, and your messages it has not seen the thread's copy of yet. */
   let entry: ComposerEntry | null = null,
-    outbox = $state<readonly OutboxItem[]>([]);
+    outbox = $state<readonly OutboxItem[]>([]),
+    sent = $state<readonly string[]>([]);
   $effect(() => {
     const r = row,
       b = bound;
@@ -305,7 +313,13 @@
       thread: r.thread,
     });
     entry = next;
-    return next.outbox.subscribe((items) => (outbox = items));
+    return next.outbox.subscribe((items) => {
+      outbox = items;
+      sent = sentReplies(
+        untrack(() => sent),
+        items,
+      );
+    });
   });
   // The thread read again after a reply has its copy (same client_id): the sending row goes, the copy takes its place.
   $effect(() => {
@@ -335,6 +349,9 @@
       sent: (ok) => actions.replied(key, ok),
     });
   });
+  function retry(clientId: string) {
+    if (entry && bound && request) retryReply(entry, bound, request, clientId);
+  }
   /** Your newest unsent row, in sight (a phone's sheet starts at the item's top). */
   async function showReply() {
     await tick();
@@ -642,8 +659,9 @@
           vb={bridge}
           {room}
           actions={stillActions}
-          onretry={(id) => entry?.retry(id)}
+          onretry={retry}
           ondiscard={(id) => entry?.discard(id)}
+          line={hasReplyLine(m, sent)}
           quiet={!!m.outgoing && rows[i + 1]?.outgoing?.status === "sending"}
           still
         />{/each}
