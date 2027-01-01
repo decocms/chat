@@ -8,13 +8,19 @@
   import BotTag from "../../hooks/BotTag.svelte";
   import { isBot } from "../model";
   import HitFace from "./HitFace.svelte";
-  import { hitLine, hitName, type Hit, type SearchWords } from "./hits";
+  import {
+    hitLine,
+    hitName,
+    type AgentPictures,
+    type Hit,
+    type SearchWords,
+  } from "./hits";
   import MarkedText from "./MarkedText.svelte";
   /** A message that was found. A press jumps to it. */
   let {
     hit,
     roomId,
-    picture,
+    agentsById,
     query,
     epicTitle,
     vb,
@@ -22,7 +28,7 @@
   }: {
     hit: Hit;
     roomId: string;
-    picture: string | null | undefined;
+    agentsById: AgentPictures | undefined;
     query: string;
     epicTitle: (thread: string) => string | null;
     vb: SearchWords;
@@ -41,7 +47,7 @@
     class="flex w-full cursor-pointer gap-3 rounded-lg border-0 bg-transparent p-2.5 text-left font-sans text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
     onclick={jump}
   >
-    <HitFace {hit} {roomId} {picture} {vb} /><span
+    <HitFace {hit} {roomId} {agentsById} {vb} /><span
       id="{uid}-text"
       class="flex min-w-0 flex-1 flex-col gap-0.5"
       ><span class="flex min-w-0 items-center gap-2 text-xs"

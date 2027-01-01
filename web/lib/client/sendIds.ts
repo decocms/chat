@@ -17,4 +17,3 @@ export function createSendIds(max = 50) {
     },
   };
 }
-export type SendIds = ReturnType<typeof createSendIds>;

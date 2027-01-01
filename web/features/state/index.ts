@@ -305,6 +305,8 @@ export function createState(
     opened(room: string) {
       openedAt = { room, point: pointNow(room), server: server.peek() };
     },
+    /** The server answered /api/me: the account is not only its saved copy. */
+    accountKnown: () => !savedMe && server.peek().me !== null,
     /** The read point that a thread would have if the room opened now. */
     pointNow,
     /** The read point of the room as it opened (`opened`). A room the account did not know then (a reload: /api/me

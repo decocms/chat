@@ -41,10 +41,15 @@ export function createInboxPages(
       if (!signal.aborted) loading = false;
     }
   }
+  // One value each: the room is a new object at each of its events, and that alone must not search again.
+  const text = $derived(filter().text),
+    person = $derived(filter().person),
+    roomId = $derived(props().room.id),
+    canSearch = $derived(!!props().search);
   $effect(() => {
-    const next = filter();
-    void props().room.id;
-    const enabled = !!props().search && searchActive(next);
+    const next = { text, person };
+    void roomId;
+    const enabled = canSearch && searchActive(next);
     hits = [];
     more = false;
     failure = null;

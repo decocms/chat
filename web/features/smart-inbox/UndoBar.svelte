@@ -1,3 +1,15 @@
+<script lang="ts" module>
+  import type { Receipt } from "./brief";
+
+  /** What happened to the thread. */
+  function happened(did: Receipt["did"]) {
+    if (did === "done") return { icon: "check", text: "Concluída" } as const;
+    if (did === "snoozed") return { icon: "clock", text: "Adiada" } as const;
+    if (did === "kept") return { icon: "x", text: "Mantida aberta" } as const;
+    return { icon: "bell-off-01", text: "Dispensada" } as const;
+  }
+</script>
+
 <script lang="ts">
   /**
    * The 5 s "Desfazer" of chat's summary and its triage (deco.chat thread 1bc9d93e, mock v9): after Concluir, Adiar,
@@ -13,7 +25,6 @@
   import { cn } from "../../lib/studio/cn";
   import { KBD_CLASS } from "../app-navigation/shortcut";
   import { railNames } from "../app-navigation/railNames";
-  import type { Receipt } from "./brief";
 
   let {
     did,
@@ -36,16 +47,6 @@
     onundo: () => void;
     onclose: () => void;
   } = $props();
-
-  const what = $derived(
-    did === "done"
-      ? { icon: "check" as const, text: t("Concluída") }
-      : did === "snoozed"
-        ? { icon: "clock" as const, text: t("Adiada") }
-        : did === "kept"
-          ? { icon: "x" as const, text: t("Mantida aberta") }
-          : { icon: "bell-off-01" as const, text: t("Dispensada") },
-  );
 </script>
 
 <Portal>
@@ -76,11 +77,11 @@
         class="text-muted-foreground"
         onclick={onclose}><Icon icon="x" size={16} /></IconButton
       >{:else}<Icon
-        icon={what.icon}
+        icon={happened(did).icon}
         size={16}
         class="shrink-0 text-muted-foreground"
       /><span class="min-w-0 truncate"
-        ><b class="font-medium">{what.text}</b><span
+        ><b class="font-medium">{t(happened(did).text)}</b><span
           class="text-muted-foreground max-md:hidden">{` · ${title}`}</span
         ></span
       ><Button
