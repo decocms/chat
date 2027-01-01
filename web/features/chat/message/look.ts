@@ -72,6 +72,9 @@ export function sentVia(message: ChatMessage, vb: ChatBridge) {
   );
   return app ? vb.t("via {app}", { app }) : null;
 }
+/** The run of notices that this message stands for, the oldest first. */
+export const runOf = (message: ChatMessage): readonly ChatMessage[] =>
+  message.group || [message];
 export const timestamp = (message: ChatMessage, vb: ChatBridge) =>
   vb.dateTime?.(message.ts) ?? new Date(message.ts).toLocaleString();
 export function dayText(ts: number, vb: ChatBridge) {

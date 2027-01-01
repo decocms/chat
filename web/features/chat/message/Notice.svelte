@@ -2,7 +2,7 @@
   import { deployParts } from "../model";
   import DeployLine from "./DeployLine.svelte";
   import IssueLine from "./IssueLine.svelte";
-  import type { MessageKind } from "./look";
+  import { runOf, type MessageKind } from "./look";
   import NoticeLine from "./NoticeLine.svelte";
   import ReminderLine from "./ReminderLine.svelte";
   import type { MessageScene } from "./types";
@@ -15,8 +15,7 @@
     vb,
   }: MessageScene & { kind: MessageKind } = $props();
   const deploy = $derived(kind === "deploy" ? deployParts(message) : null);
-  const single = $derived.by(() => [message]);
-  const group = () => message.group || single;
+  const group = () => runOf(message);
 </script>
 
 {#if kind === "reminder"}<ReminderLine
