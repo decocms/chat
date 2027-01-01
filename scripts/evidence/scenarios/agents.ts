@@ -1,0 +1,360 @@
+// Your own agents (edit one, its queue, the ones that are connected) and the bar over an app of the room.
+import type { Driver } from "../driver";
+import { NOW } from "../seed";
+import { openPane, scenario, see } from "./tools";
+
+type Row = Record<string, unknown>;
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+const gone = (t: Driver, selector: string) =>
+  t.page.locator(`${selector}:visible`).first().waitFor({ state: "hidden" });
+
+/** This computer runs the person's agent: the runner's answers, and the room's agents as the server says them then.
+ *  The test agent is not on a computer. */
+async function onThisComputer(t: Driver) {
+  await t.page.addInitScript(() => {
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = (wanted) =>
+      String(wanted.name) === "local-network-access"
+        ? Promise.resolve({ state: "granted" } as PermissionStatus)
+        : query(wanted);
+  });
+  await t.page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await t.forward(route);
+    const answer = (await response.json()) as Row;
+    await route.fulfill({
+      status: response.status,
+      json: {
+        ...answer,
+        mine: ((answer.mine ?? []) as Row[]).map((row) => ({
+          ...row,
+          machine: "m_evidence",
+          machine_name: "computador-1",
+          managed: true,
+        })),
+      },
+    });
+  });
+  const home = "/home/ana",
+    runner = { folder: `${home}/site`, refuse: "", sent: [] as Row[] };
+  await t.page.route("http://127.0.0.1:47321/**", async (route) => {
+    const request = route.request(),
+      path = new URL(request.url()).pathname;
+    const answer = (json: object, status = 200) =>
+      route.fulfill({
+        status,
+        json,
+        headers: {
+          "access-control-allow-origin": "*",
+          "access-control-allow-headers": "content-type",
+        },
+      });
+    if (request.method() === "OPTIONS") return answer({});
+    if (path === "/ping") return answer({ rooms: [t.world.site] });
+    if (path === "/where")
+      return answer({
+        folder: runner.folder,
+        home,
+        suggestions: [`${home}/site`, `${home}/loja`],
+        machine: "m_evidence",
+        profile: "",
+      });
+    const body = request.postDataJSON() as Row;
+    if (runner.refuse) return answer({ error: runner.refuse }, 400);
+    if (typeof body.path === "string") runner.folder = body.path;
+    return answer({
+      folder: runner.folder,
+      running: !body.restart,
+      restarting: !!body.restart,
+    });
+  });
+  return runner;
+}
+
+export default [
+  scenario({
+    name: "edit my agent",
+    covers: ["features/agents"],
+    async run(t) {
+      const agent = await t.as("ana").agent();
+      await agent("read_room", { room_id: t.world.site });
+      const runner = await onThisComputer(t);
+      const form = "[data-agent-edit-form]",
+        folder = `${form} [data-folder-field] input`;
+      await t.open(`/b/${t.world.site}`);
+      const edit = async () => {
+        const pencil = t.page.locator("[data-agent-edit]").first();
+        if (!t.phone)
+          await t.page.locator("[data-agent-row-wrap]:visible").first().hover();
+        await t.press(pencil);
+        await see(t, folder).waitFor();
+      };
+      if (t.phone)
+        await t.step("my agents", async () => {
+          await openPane(t, "people");
+          await see(t, "[data-agent-foot]").scrollIntoViewIfNeeded();
+        });
+      await t.step("edit it", edit);
+      await t.step("another folder, from the list", () =>
+        t.press(t.page.locator("[data-folder-suggestion]:visible").nth(1)),
+      );
+      runner.refuse = "missing";
+      const save = () => t.press(see(t, "[data-agent-edit-save]"));
+      await t.step("the folder does not exist", async () => {
+        await save();
+        await see(t, "[data-folder-error]").waitFor();
+      });
+      runner.refuse = "";
+      await t.step("write the folder", () =>
+        see(t, folder).fill("/home/ana/outra"),
+      );
+      await t.step("it runs in the old folder", async () => {
+        await save();
+        await see(t, "[data-folder-running]").waitFor();
+      });
+      await t.step("open it again there", async () => {
+        await t.press(see(t, "[data-folder-restart]"));
+        await gone(t, form);
+      });
+      await t.step("edit it again", edit);
+      const choose = async (name: string, mimeType: string) => {
+        const wait = t.page.waitForEvent("filechooser");
+        await t.press(see(t, "[data-agent-picture]"));
+        await (await wait).setFiles({ name, mimeType, buffer: PNG });
+      };
+      await t.step("not a picture", async () => {
+        await choose("nota.txt", "text/plain");
+        await see(t, `${form} [role=alert]`).waitFor();
+      });
+      await t.step("a picture", async () => {
+        await choose("foto.png", "image/png");
+        await see(t, "[data-agent-picture-remove]").waitFor();
+      });
+      await t.step("no picture", async () => {
+        await t.press(see(t, "[data-agent-picture-remove]"));
+        await gone(t, "[data-agent-picture-remove]");
+      });
+      await t.step("a name that is not good", async () => {
+        await see(t, "[data-agent-edit-name]").fill("a b!");
+        await save();
+        await see(t, `${form} [role=alert]`).waitFor();
+      });
+      await t.step("another name", async () => {
+        await see(t, "[data-agent-edit-name]").fill("ajudante");
+        await t.page.keyboard.press("Enter");
+        await gone(t, form);
+      });
+    },
+  }),
+  scenario({
+    name: "the queue of my agents",
+    covers: ["features/agents"],
+    async run(t) {
+      const { site } = t.world,
+        ana = t.as("ana");
+      const agent = await ana.agent();
+      await agent("read_room", { room_id: site });
+      await agent("ack", {
+        room_id: site,
+        message_id: t.world.messages.plan,
+        status: "doing",
+        note: "Revendo os preços",
+      });
+      await ana.commands(site, [
+        { t: "approveRule.add", tool: "WebFetch", host: "example.test" },
+        { t: "approveRule.add", tool: "Bash" },
+      ]);
+      await t.open(`/b/${site}`);
+      const queue = "[data-agent-queue]";
+      const toggle = () => t.press(see(t, "[data-agent-queue-toggle]"));
+      const rows = t.page.locator(`${queue} section:first-child > div:visible`);
+      await t.step("add an agent", async () => {
+        if (t.phone) await openPane(t, "people");
+        await t.press(see(t, "[data-agent-new]"));
+        await see(t, "[data-agent-queue-toggle]").waitFor();
+      });
+      await t.step("the queue", async () => {
+        await toggle();
+        await rows.first().waitFor();
+      });
+      const buttons = t.page.locator(
+        `${queue} section:first-child > button:visible`,
+      );
+      if (await buttons.count()) {
+        await t.step("more of it", () => t.press(buttons.first()));
+        await t.step("less of it", () => t.press(buttons.last()));
+      }
+      await t.step("take one out", async () => {
+        const before = await rows.first().innerText();
+        await t.press(rows.first().getByRole("button").last());
+        await t.page.waitForFunction(
+          ([selector, text]) =>
+            document.querySelector<HTMLElement>(selector!)?.innerText !== text,
+          [`${queue} section:first-child > div`, before],
+        );
+      });
+      const rules = t.page.locator("[data-approve-rule]:visible");
+      await t.step("remove a rule", async () => {
+        await t.press(rules.first().getByRole("button"));
+        await rules.nth(1).waitFor({ state: "hidden" });
+      });
+      await t.step("close the queue", async () => {
+        await toggle();
+        await rows.first().waitFor({ state: "hidden" });
+      });
+      await t.step("open it again", async () => {
+        await toggle();
+        await rows.first().waitFor();
+      });
+      await t.step("go to the message", () =>
+        t.press(rows.first().getByRole("button").first()),
+      );
+    },
+  }),
+  scenario({
+    name: "connected agents",
+    covers: ["features/agents", "features/account"],
+    async run(t) {
+      const day = 86_400_000;
+      const grant = (id: string, client: string, used: number | null) => ({
+        id,
+        client,
+        connected_at: NOW - 40 * day,
+        used_at: used === null ? null : NOW - used * day,
+      });
+      let agents = [
+          grant("g1", "Claude Code", 0),
+          grant("g2", "Claude Code", 3),
+          grant("g3", "Claude Code", 30),
+          grant("g4", "Cursor", null),
+        ],
+        fail = true,
+        refuse = true;
+      await t.page.route(/\/api\/agents(\?|$)/, (route) =>
+        fail
+          ? route.fulfill({ status: 500, json: { error: "no" } })
+          : route.fulfill({ json: { agents, last_used: NOW } }),
+      );
+      await t.page.route("**/api/agents/revoke", (route) => {
+        if (refuse)
+          return route.fulfill({ status: 500, json: { error: "no" } });
+        const { ids } = route.request().postDataJSON() as { ids: string[] };
+        const left = agents.filter(({ id }) => !ids.includes(id));
+        const removed = agents.length - left.length;
+        agents = left;
+        return route.fulfill({ json: { ok: true, removed } });
+      });
+      const box = "[data-agent-settings]";
+      const button = (name: RegExp) =>
+        t.page.locator(`${box}:visible`).getByRole("button", { name });
+      await t.open("/settings");
+      await t.step("the list does not come", async () => {
+        await see(t, `${box} [role=alert]`).waitFor();
+        await see(t, box).evaluate((node) =>
+          node.scrollIntoView({ block: "center" }),
+        );
+      });
+      fail = false;
+      await t.step("try again", async () => {
+        await t.press(see(t, `${box} [role=alert] button`));
+        await see(t, `${box} [role=checkbox]`).waitFor();
+      });
+      await t.step("take the mark off", () =>
+        t.press(see(t, `${box} [role=checkbox][aria-checked=true]`)),
+      );
+      await t.step("mark the old ones", () =>
+        t.press(button(/antig|old/i).first()),
+      );
+      const remove = button(/\(\d+\)$/);
+      await t.step("remove them", async () => {
+        await t.press(remove);
+        await see(t, "[role=alertdialog]").waitFor();
+      });
+      const confirm = t.page
+        .getByRole("alertdialog")
+        .getByRole("button")
+        .last();
+      await t.step("the server does not do it", async () => {
+        await t.press(confirm);
+        await see(t, `${box} > [role=alert]`).waitFor();
+      });
+      refuse = false;
+      await t.step("remove them now", async () => {
+        if (!(await confirm.isVisible())) await t.press(remove);
+        await t.press(confirm);
+        await gone(t, "[role=alertdialog]");
+      });
+      await t.step("read the list again", () =>
+        t.press(button(/atualizar|refresh/i).first()),
+      );
+      agents = [];
+      await t.step("none is left", async () => {
+        await t.press(button(/atualizar|refresh/i).first());
+        await see(t, "[data-setup-instructions]").waitFor();
+      });
+    },
+  }),
+  scenario({
+    name: "an app of the room",
+    covers: ["features/apps"],
+    async run(t) {
+      const { site } = t.world;
+      await t
+        .as("ana")
+        .upload(
+          site,
+          "apps/enquete.html",
+          "text/html",
+          "<!doctype html><title>Enquete</title><body style='margin:0;background:#fff;color:#111'><h1>Enquete</h1>",
+        );
+      const bar = "[data-app-bar]",
+        menu = "[data-app-share-copy]";
+      await t.open(`/b/${site}`);
+      await t.step("the apps", async () => {
+        await openPane(t, "apps");
+        await see(t, '[data-room-app="enquete"]').waitFor();
+      });
+      await t.step("open it", async () => {
+        await t.press(see(t, '[data-room-app="enquete"]'));
+        await see(t, bar).waitFor();
+      });
+      const share = () => t.press(see(t, `${bar} [data-app-share]`));
+      await t.step("share it", async () => {
+        await share();
+        await see(t, menu).waitFor();
+      });
+      for (const to of ["public", "private"])
+        await t.step(`who sees it: ${to}`, async () => {
+          const option = `[data-app-share-option="${to}"]`;
+          await t.press(see(t, option));
+          await see(t, `${option}[aria-checked=true]:enabled`).waitFor();
+        });
+      await t.step("copy the link of the room", async () => {
+        await t.press(see(t, '[data-app-share-copy="room"]'));
+        await gone(t, menu);
+      });
+      const pin = () =>
+        t.page.locator(`${bar} button[aria-pressed]:visible`).first();
+      for (const on of ["true", "false"])
+        await t.step(on === "true" ? "pin it" : "unpin it", async () => {
+          await t.press(pin());
+          await see(t, `${bar} button[aria-pressed=${on}]:enabled`).waitFor();
+        });
+      await t.step("the whole screen", async () => {
+        await t.press(see(t, "[data-app-expand]"));
+        await see(t, "[data-app-stage]").waitFor();
+      });
+      await t.step("Escape leaves it", async () => {
+        await t.page.keyboard.press("Escape");
+        await gone(t, "[data-app-stage]");
+      });
+      await t.step("back to the apps", async () => {
+        await t.press(see(t, `${bar} button`));
+        await see(t, '[data-room-app="enquete"]').waitFor();
+      });
+    },
+  }),
+];

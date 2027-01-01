@@ -7,22 +7,22 @@ This list has each feature that a person can see in `web/`. It says what covers 
 - A file name is a script that CI runs on each pull request. It checks its own cases, not the whole feature.
 - **none** means that no automatic check covers it. Check it by hand and say so in the pull request.
 
-Of 324 features, 225 have a check on a desktop, 208 on a phone, and 73 have none.
+Of 324 features, 232 have a check on a desktop, 214 on a phone, and 66 have none.
 
 ## `features/account`
 
-| Feature                                        | Desktop           | Phone             |
-| ---------------------------------------------- | ----------------- | ----------------- |
-| Settings page opens with its sections          | `settings`        | `settings`        |
-| Change your name and photo                     | `settings`        | `settings`        |
-| How you sign in: other emails and friends list | `settings` (seen) | `settings` (seen) |
-| Connected AI clients list, disconnect one      | `settings` (seen) | `settings` (seen) |
-| Approve everything switch                      | `settings` (seen) | `settings` (seen) |
-| Notification level                             | `settings` (seen) | `settings` (seen) |
-| Theme choice (system, light, dark)             | `settings` (seen) | `settings` (seen) |
-| Language choice                                | `settings` (seen) | `settings` (seen) |
-| Device lock with Face ID / passkey             | **none**          | **none**          |
-| Sign out                                       | `sign out`        | `sign out`        |
+| Feature                                        | Desktop            | Phone              |
+| ---------------------------------------------- | ------------------ | ------------------ |
+| Settings page opens with its sections          | `settings`         | `settings`         |
+| Change your name and photo                     | `settings`         | `settings`         |
+| How you sign in: other emails and friends list | `settings` (seen)  | `settings` (seen)  |
+| Connected AI clients list, disconnect one      | `connected agents` | `connected agents` |
+| Approve everything switch                      | `settings` (seen)  | `settings` (seen)  |
+| Notification level                             | `settings` (seen)  | `settings` (seen)  |
+| Theme choice (system, light, dark)             | `settings` (seen)  | `settings` (seen)  |
+| Language choice                                | `settings` (seen)  | `settings` (seen)  |
+| Device lock with Face ID / passkey             | **none**           | **none**           |
+| Sign out                                       | `sign out`         | `sign out`         |
 
 ## `features/agents`
 
@@ -33,11 +33,11 @@ Of 324 features, 225 have a check on a desktop, 208 on a phone, and 73 have none
 | Agent status word and week-usage gauge in the row | `agents at the foot` (seen), `agent on and off` (seen) | `agents at the foot` (seen), room-layout-browser.ts |
 | Turn an agent on or off in this room              | `agent on and off`                                     | **none**                                            |
 | Remove an agent                                   | `settings` (seen)                                      | `settings` (seen), room-layout-browser.ts           |
-| Edit an agent: name, picture, folder              | **none**                                               | **none**                                            |
+| Edit an agent: name, picture, folder              | `edit my agent`                                        | `edit my agent`                                     |
 | Add an agent from one of your computers           | `agents`                                               | `agents`, room-layout-browser.ts                    |
 | Add an agent by prompt, with the tutorial film    | `agents` (seen)                                        | `agents` (seen), room-layout-browser.ts             |
 | Agent start stages and what to do when it fails   | `resume an agent` (seen)                               | `resume an agent` (seen)                            |
-| Agent queue and 'always approve' rules            | **none**                                               | **none**                                            |
+| Agent queue and 'always approve' rules            | `the queue of my agents`                               | `the queue of my agents`                            |
 | Setup instructions card in a room with no agent   | room-layout-browser.ts                                 | room-layout-browser.ts                              |
 | Agent notices over the chat                       | **none**                                               | **none**                                            |
 
@@ -81,7 +81,7 @@ Of 324 features, 225 have a check on a desktop, 208 on a phone, and 73 have none
 | Accept a room invite or a message request                                    | `requests`                                    | `requests`                                            |
 | Company rooms: find and join                                                 | **none**                                      | **none**                                              |
 | Settings page sidebar and your face on the rail                              | `settings` (seen)                             | **none**                                              |
-| Guide menu: onboarding again, news, feedback                                 | **none**                                      | **none**                                              |
+| Guide menu: onboarding again, news, feedback                                 | `feedback and news`                           | **none**                                              |
 
 ## `features/apps`
 
@@ -92,10 +92,10 @@ Of 324 features, 225 have a check on a desktop, 208 on a phone, and 73 have none
 | 'Allow this app' question before it runs                   | studio-session-browser.ts                      | studio-session-browser.ts |
 | Agent-opened app runs, its tool error does not replay      | direct-mcp-browser.ts                          | **none**                  |
 | App loses its rights after it navigates away               | inline-app-open-browser.ts                     | **none**                  |
-| App bar: reload, pin, put in the doc, new tab, full screen | **none**                                       | **none**                  |
-| Share a room app, private or public link                   | **none**                                       | **none**                  |
+| App bar: reload, pin, put in the doc, new tab, full screen | `an app of the room`                           | `an app of the room`      |
+| Share a room app, private or public link                   | `an app of the room`                           | `an app of the room`      |
 | Connect an app by its address                              | **none**                                       | **none**                  |
-| Room apps uploaded as HTML (apps/name.html)                | app-navigation-probe.ts                        | **none**                  |
+| Room apps uploaded as HTML (apps/name.html)                | `an app of the room`, app-navigation-probe.ts  | `an app of the room`      |
 
 ## `features/auth`
 
@@ -252,10 +252,10 @@ Of 324 features, 225 have a check on a desktop, 208 on a phone, and 73 have none
 
 ## `features/feedback`
 
-| Feature                    | Desktop  | Phone    |
-| -------------------------- | -------- | -------- |
-| Send feedback with prints  | **none** | **none** |
-| News of the newest version | **none** | **none** |
+| Feature                    | Desktop             | Phone    |
+| -------------------------- | ------------------- | -------- |
+| Send feedback with prints  | `feedback and news` | **none** |
+| News of the newest version | **none**            | **none** |
 
 ## `features/files`
 
@@ -303,7 +303,7 @@ Of 324 features, 225 have a check on a desktop, 208 on a phone, and 73 have none
 
 | Feature                                                | Desktop              | Phone                |
 | ------------------------------------------------------ | -------------------- | -------------------- |
-| Webhooks of a thread: make, name, picture, URL, revoke | **none**             | **none**             |
+| Webhooks of a thread: make, name, picture, URL, revoke | `webhooks`           | `webhooks`           |
 | Bots of a room: add, picture, wake agents, remove      | `agent cards` (seen) | `agent cards` (seen) |
 | BOT tag by a webhook's name                            | **none**             | **none**             |
 
