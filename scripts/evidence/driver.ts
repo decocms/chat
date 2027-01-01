@@ -10,6 +10,7 @@ import {
   type Locator,
   type Page,
   type Request,
+  type Route,
 } from "@playwright/test";
 import { person, type Who, PEOPLE } from "./people";
 import type { World } from "./seed";
@@ -82,6 +83,8 @@ export type Driver = {
   world: World;
   /** What another person does at the same time. */
   as: (who: Who) => ReturnType<typeof person>;
+  /** The server's own answer to a request that the scenario holds. `route.fetch` does not know where the server is. */
+  forward(route: Route): Promise<Response>;
   /** Opens an address of the app. It is a step. */
   open(path: string, name?: string): Promise<void>;
   /** Does something, waits until the page rests, and records it. */
@@ -640,6 +643,19 @@ export async function record(options: {
         if (!server) throw new Error("A gallery scenario has no people");
         quiet = OTHERS_REST_MS;
         return person(server.port, who);
+      },
+      forward: async (route) => {
+        if (!server) throw new Error("A gallery scenario has no server");
+        const request = route.request(),
+          body = request.postDataBuffer();
+        return fetch(
+          request.url().replace(ORIGIN, `http://127.0.0.1:${server.port}`),
+          {
+            method: request.method(),
+            headers: await request.allHeaders(),
+            ...(body ? { body: new Uint8Array(body) } : {}),
+          },
+        );
       },
       step,
       open: (path, name = `open ${clean(path)}`) =>

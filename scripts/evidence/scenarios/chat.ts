@@ -538,6 +538,13 @@ export default [
         await t.press(see(t, "[data-ask-always]"));
         const confirm = t.page.locator("[data-ask-confirm]:visible");
         if (await confirm.count()) await t.press(confirm.first());
+        // The answer comes to the list of a computer a moment later.
+        if (!t.phone)
+          await t.page
+            .locator("[data-inbox-row]:visible")
+            .filter({ hasText: "Aprovar" })
+            .first()
+            .waitFor();
       });
       await t.step("the doc of the thread", () => openPane(t, "doc"));
       await t.open(`/b/${site}?t=${threads.prices}`, "a question with many");

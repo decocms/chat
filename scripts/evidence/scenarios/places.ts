@@ -7,10 +7,10 @@ import { arrives, field, message, openPane, scenario, see } from "./tools";
 const reportAgents = (t: Driver, more: object, removing?: object[]) =>
   t.page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
-    const response = await route.fetch();
+    const response = await t.forward(route);
     const answer = (await response.json()) as { mine?: object[] };
     await route.fulfill({
-      response,
+      status: response.status,
       json: {
         ...answer,
         mine: answer.mine?.map((row) => ({ ...row, ...more })),
@@ -454,6 +454,7 @@ export default [
         .as("ana")
         .http<{ id: string; token: string }>(`/api/books/${site}/bots`, {
           name: "avisos",
+          url: "https://bot.example.test/deco",
         });
       await t
         .as("ana")
@@ -500,6 +501,11 @@ export default [
         t.press(see(t, "[data-card-manage]")),
       );
       await t.open(`/b/${site}`, "the room again");
+      await t.step("@chat's card", async () => {
+        await t.press(card('="ai"'));
+        await content.first().waitFor();
+      });
+      await close("Escape closes @chat");
       await t.step("a person's card", async () => {
         await t.press(card('="clara@example.test"'));
         await content.first().waitFor();
@@ -569,7 +575,7 @@ export default [
     async run(t) {
       const { site } = t.world;
       await t.open(`/b/${site}`);
-      await t.step("none yet", async () => {
+      await t.step("the reminders", async () => {
         await openPane(t, "reminders");
         await see(t, "[data-reminders-panel]").waitFor();
       });
@@ -584,9 +590,24 @@ export default [
         );
       });
       const row = () => see(t, "[data-rem-open]");
+      // No model answers here, so the server cannot read when it runs.
+      await t.step("the server does not understand it", async () => {
+        await t.press(see(t, "#remSave"));
+        await see(t, "#remErr").waitFor();
+      });
+      // From here the answer is the one of a reminder that it understood.
+      await t.page.route(/\/api\/books\/[^/]+\/files/, async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        const answer = (await (await t.forward(route)).json()) as {
+          reminder?: object;
+        };
+        await route.fulfill({
+          json: { ...answer, reminder: { ok: true, name: "resumo-do-dia" } },
+        });
+      });
       await t.step("save", async () => {
         await t.press(see(t, "#remSave"));
-        await row().waitFor();
+        await see(t, "#remForm").waitFor({ state: "hidden" });
       });
       await t.step("open it with the keyboard", async () => {
         await row().focus();
@@ -615,7 +636,9 @@ export default [
             name: /^(Apagar lembrete|Delete reminder)$/,
           }),
         );
-        await row().waitFor({ state: "hidden" });
+        await t.page
+          .locator('[role="alertdialog"]:visible')
+          .waitFor({ state: "hidden" });
       });
     },
   }),
