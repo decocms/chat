@@ -1,6 +1,6 @@
 // Throwaway: the pictures of two small fixes, before and after. Not for main.
 import type { Scenario } from "../driver";
-import { gone, message, see } from "./tools";
+import { message, openPane, see } from "./tools";
 
 const WIDTHS = [1024, 1100, 1180, 1280, 1366, 1440];
 const scenarios: Scenario[] = [
@@ -11,6 +11,7 @@ const scenarios: Scenario[] = [
     async run(t) {
       const bar = "[data-forward-bar]";
       await t.open(`/b/${t.world.site}`);
+      await openPane(t, "doc");
       await t.step("pick a message", async () => {
         const last = message(t, "Votei. Quem falta?");
         await last.hover();
@@ -60,9 +61,14 @@ const scenarios: Scenario[] = [
         see(t, "#account-name").scrollIntoViewIfNeeded(),
       );
       await t.step("save a new name", async () => {
+        const saved = t.page.waitForResponse(
+          (answer) =>
+            answer.request().method() === "POST" &&
+            new URL(answer.url()).pathname === "/api/me",
+        );
         await see(t, "#account-name").fill("Ana de Lima");
         await t.page.keyboard.press("Enter");
-        await gone(t, "#profile form button[type=submit]:not([disabled])");
+        await saved;
       });
       await t.step("another section in the address", () =>
         t.page.evaluate(() => {
