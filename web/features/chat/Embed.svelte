@@ -5,31 +5,56 @@
   import type { AppQuestion } from "../apps/consent";
   import { openFileLink } from "./attachments/files";
   import EmbedFrame from "./embed/EmbedFrame.svelte";
-  import EmbedQuestion from "./embed/EmbedQuestion.svelte";
   import { createEmbedFrame } from "./embed/frame.svelte";
+  import type { SetQuestion } from "./embed/questions";
   type EmbedProps = {
     url: string;
     file: Attachment;
     messageThread: string;
     actions: ChatActions;
+    /** What this app asks now: the message draws it. */
+    setQuestion: SetQuestion;
     vb: ChatBridge;
   };
-  let { url, file, messageThread, actions, vb }: EmbedProps = $props();
+  let { url, file, messageThread, actions, setQuestion, vb }: EmbedProps =
+    $props();
   const frame = createEmbedFrame(() => ({ file, messageThread, actions }));
   const question = frame.consent.question;
   /** The file is open beside the chat: the message keeps only its name and links. */
   const compact = $derived(actions.sideFileName === file.name);
-  const stop = () => frame.dispose();
+  const stop = () => {
+    frame.dispose();
+    setQuestion(file.id, null);
+  };
   $effect(() => stop);
-  const choose = (intent: AppQuestion, answer: boolean) =>
-    void frame.consent.choose(intent, answer);
+  let box: HTMLElement;
+  const app = () => box.querySelector("iframe");
+  /** The person is in this app: it has the focus, and they did not scroll away from it since. */
+  function here() {
+    const framed = app();
+    if (!framed || document.activeElement !== framed) return false;
+    const at = framed.getBoundingClientRect(),
+      chat = framed.closest("[data-room-chat]")?.getBoundingClientRect();
+    return !chat || (at.bottom > chat.top && at.top < chat.bottom);
+  }
+  function choose(intent: AppQuestion, answer: boolean) {
+    // The pressed button goes with the question: a focus that was on it goes back to the app.
+    const inQuestion = !!document.activeElement?.closest("[data-app-question]");
+    if (frame.consent.choose(intent, answer) && inQuestion)
+      app()?.focus({ preventScroll: true });
+  }
+  $effect(() => {
+    const { id, name } = file,
+      open = compact ? null : $question;
+    setQuestion(id, open && { fileId: id, name, question: open, choose, here });
+  });
   function openBeside(event: MouseEvent & { currentTarget: HTMLElement }) {
     if (event.currentTarget.isConnected) actions.openSideFile?.(file);
   }
   const open = (event: MouseEvent) => openFileLink(event, file, actions);
 </script>
 
-<div data-chat-embed class="w-full space-y-2">
+<div bind:this={box} data-chat-embed class="w-full space-y-2">
   {#if actions.openSideFile}<header class="flex items-center gap-2 text-sm">
       <b class="min-w-0 flex-1 truncate">{file.name}</b>
       {#if compact}<span class="text-xs text-primary"
@@ -56,10 +81,13 @@
       {file.name}
     </p>{/if}
   <div hidden={compact} class={compact ? "hidden" : undefined}>
-    {#if $question}{#key $question}<EmbedQuestion
-          question={$question}
-          {choose}
-          {vb}
-        />{/key}{/if}
+    <!-- The message draws the question, under its fold. This is the word to a screen reader: the focus stays in the
+         app. -->
+    <p role="status" class="sr-only">
+      {#if $question}{vb.t("Este app quer {what}, como você:", {
+          what: $question.what,
+        })}
+        {$question.detail}{/if}
+    </p>
   </div>
 </div>

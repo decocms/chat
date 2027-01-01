@@ -2,18 +2,22 @@
   import type { Attachment } from "../../../shared/room";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import { soloAudio } from "../voice/solo";
+  import type { SetQuestion } from "./embed/questions";
   import MessageFile from "./attachments/MessageFile.svelte";
   let {
     roomId,
     files = [],
     messageThread,
     actions,
+    setQuestion,
     vb,
   }: {
     roomId: string;
     messageThread: string;
     files?: Attachment[];
     actions: ChatActions;
+    /** What an app of these files asks now: the message draws it. */
+    setQuestion: SetQuestion;
     vb: ChatBridge;
   } = $props();
   soloAudio();
@@ -28,6 +32,7 @@
         {file}
         {messageThread}
         {actions}
+        {setQuestion}
         {vb}
       />{/each}
   </div>{/if}

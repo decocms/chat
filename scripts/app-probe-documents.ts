@@ -36,5 +36,15 @@ setTimeout(()=>{if(output.dataset.outcome==='pending')output.dataset.outcome='ti
 </script>`;
 }
 
+/** Apps of an agent in a message (scripts/app-question-browser.ts). They ask to post: at once, or 2 s after a press.
+ *  The tall one folds its message, the short one does not. */
+const appQuestionDocument = (height: number) =>
+  `<!doctype html><meta charset="utf-8"><title>Colunas</title>
+<body style="margin:0;height:${height}px;background:#fff;color:#111;font:16px sans-serif"><button id="ask" style="height:60px;width:140px" onclick="decoChat.send('Gostei das colunas.')">Gostei</button><button id="later" style="height:60px;width:140px" onclick="setTimeout(()=>decoChat.send('Mudei de ideia.'),2000)">Depois</button>`;
+export const APP_QUESTION_DOCUMENTS = {
+  tall: appQuestionDocument(600),
+  short: appQuestionDocument(280),
+};
+
 export const REVIEW_DENY_DOCUMENT =
   '<!doctype html><meta charset="utf-8"><title>Controlled review denial</title><p>Known synthetic external-provider DENY control.</p>';

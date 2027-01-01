@@ -2,6 +2,7 @@
   import { previewImage } from "../../../../shared/composition";
   import type { Attachment } from "../../../../shared/room";
   import type { ChatActions, ChatBridge } from "../../../app/chatTypes";
+  import type { SetQuestion } from "../embed/questions";
   import AppCard from "../AppCard.svelte";
   import Embed from "../Embed.svelte";
   import FileCard from "./FileCard.svelte";
@@ -21,12 +22,14 @@
     file,
     messageThread,
     actions,
+    setQuestion,
     vb,
   }: {
     roomId: string;
     file: Attachment;
     messageThread: string;
     actions: ChatActions;
+    setQuestion: SetQuestion;
     vb: ChatBridge;
   } = $props();
   const url = $derived(fileUrl(roomId, file));
@@ -44,7 +47,14 @@
     {actions}
     {vb}
   />
-{:else if file.embed}<Embed {url} {file} {messageThread} {actions} {vb} />
+{:else if file.embed}<Embed
+    {url}
+    {file}
+    {messageThread}
+    {actions}
+    {setQuestion}
+    {vb}
+  />
 {:else if readsBeside(file) && actions.openSideFile}<FileCard
     {file}
     {url}
