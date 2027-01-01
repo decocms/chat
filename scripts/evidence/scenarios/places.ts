@@ -401,7 +401,7 @@ export default [
   // Back and Forward with a file open over the Files sheet: the room's own bar, and the one bar of the flag.
   ...[false, true].map((bar) =>
     scenario({
-      name: `phone files history${bar ? ", bottom bar" : ""}`,
+      name: `phone files history${bar ? ": bottom bar" : ""}`,
       only: "phone",
       covers: [
         "features/files",

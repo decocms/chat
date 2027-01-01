@@ -268,14 +268,14 @@ Of 324 features, 222 have a check on a desktop, 205 on a phone, and 76 have none
 
 ## `features/file-viewer`
 
-| Feature                                      | Desktop                         | Phone                                                  |
-| -------------------------------------------- | ------------------------------- | ------------------------------------------------------ |
-| File in full screen, close, Back and Forward | `files`, application-browser.ts | `phone files history`, `files`, application-browser.ts |
-| Image viewer with zoom and next image        | `composer attachments` (seen)   | `composer attachments` (seen)                          |
-| File beside the chat                         | **none**                        | **none**                                               |
-| Rendered or source view of a Markdown file   | `files` (seen)                  | `files` (seen)                                         |
-| Pick an older version of a file              | **none**                        | **none**                                               |
-| Files of a thread in one row                 | `agent work`                    | `agent work`                                           |
+| Feature                                      | Desktop                         | Phone                                                                                     |
+| -------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------- |
+| File in full screen, close, Back and Forward | `files`, application-browser.ts | `phone files history`, `phone files history: bottom bar`, `files`, application-browser.ts |
+| Image viewer with zoom and next image        | `composer attachments` (seen)   | `composer attachments` (seen)                                                             |
+| File beside the chat                         | **none**                        | **none**                                                                                  |
+| Rendered or source view of a Markdown file   | `files` (seen)                  | `files` (seen)                                                                            |
+| Pick an older version of a file              | **none**                        | **none**                                                                                  |
+| Files of a thread in one row                 | `agent work`                    | `agent work`                                                                              |
 
 ## `features/forward`
 
