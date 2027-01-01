@@ -12,7 +12,7 @@
   import { roomHasThread } from "../../../shared/call";
   import {
     COMPOSER_CLOSE,
-    COMPOSER_CLOSE_SPACE,
+    COMPOSER_OPEN,
     COMPOSER_COVERS,
     COMPOSER_FRAME,
     COMPOSER_REST,
@@ -601,9 +601,16 @@
     : [
         // "panel": not positioned, so the suggestions hang from the host's box (Nova thread's dialog), not this one.
         suggestions !== "panel" && "relative",
-        "flex shrink-0 flex-col gap-2 bg-background font-sans text-sm text-foreground",
-        ...(resting ? [COMPOSER_REST] : [COMPOSER_FRAME, COMPOSER_COVERS]),
-        rest && !resting && COMPOSER_CLOSE_SPACE,
+        ...(rest
+          ? [
+              "flex shrink-0 flex-col gap-2 font-sans text-sm text-foreground",
+              ...(resting ? [COMPOSER_REST] : [COMPOSER_OPEN, COMPOSER_COVERS]),
+            ]
+          : [
+              "flex shrink-0 flex-col gap-2 bg-background font-sans text-sm text-foreground",
+              COMPOSER_FRAME,
+              COMPOSER_COVERS,
+            ]),
       ]}
 >
   {#if rest && !resting && !hidden}<IconButton
@@ -725,6 +732,7 @@
     bind:this={field}
     {resting}
     settles={!!rest}
+    closes={!!rest}
     onvoicestate={rest?.onvoice}
     account={room.me}
     bind:textarea
