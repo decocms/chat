@@ -469,8 +469,17 @@ export default [
         });
         await t.step("Forward opens the text", () => forward(markdown));
         await t.step("Back from the text", back);
-        await t.step("Back leaves the files", () => t.page.goBack());
-        await t.step("Forward after the files", () => t.page.goForward());
+        await t.step("Back leaves the files", async () => {
+          await t.page.goBack();
+          await t.page
+            .locator('[data-view="files"] [data-file-id]:visible')
+            .first()
+            .waitFor({ state: "hidden" });
+        });
+        await t.step("Forward after the files", async () => {
+          await t.page.goForward();
+          await sheet();
+        });
       },
     }),
   ),
