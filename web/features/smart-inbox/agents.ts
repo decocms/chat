@@ -10,10 +10,6 @@ import { callableOf } from "../agents/model";
 /** The one line a person pastes into their own agent (Claude Code, Codex) to set deco.chat up (public/llms.txt). */
 export const setupPrompt = (origin: string) =>
   `Read ${origin}/llms.txt and set up deco.chat for this project.`;
-/** A computer of yours runs the app's runner right now (`deco-chat watch`, with herdr): only then can deco.chat open an
- *  agent there, so only then does "Seus agents" come before "Copiar prompt" (Gimenes, thread 346655ee). */
-export const runnerOnline = (data: Pick<AgentsResult, "machines">) =>
-  (data.machines ?? []).some((m) => m.online && m.kind !== "sandbox");
 /** The client's name (Claude Code, Codex) beside its logo. */
 export const clientName = (kind: AgentKind) => KIND_NAME[kind];
 
@@ -63,6 +59,16 @@ export function ligarOptions(
     .sort((a, b) => Number(b.local) - Number(a.local));
   return { options, picked: options.find((o) => !o.here) ?? null };
 }
+
+/** Installed on a computer whose app is open, and never in this room: one click, with the name it already has. */
+export const neverHere = (
+  data: AgentsResult | null | undefined,
+  isLocal: (machine: string) => boolean,
+  lang: "pt" | "en",
+) =>
+  data
+    ? ligarOptions(data, isLocal, lang).options.filter((option) => !option.here)
+    : [];
 
 /** The composer of the Inbox, "chat" (mock chat-inbox-v3, item 2): "off" with no agent of yours switched on here (a
  *  notice and "Ligar" take the input's place), "on" with the @name to talk to, "unknown" while the agents are not read

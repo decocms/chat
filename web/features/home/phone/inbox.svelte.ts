@@ -4,9 +4,8 @@ import type { Translate } from "../../../lib/translate";
 import type { InboxSnapshot } from "../../application/inbox";
 import {
   inboxCounts,
-  inboxThreadRows,
+  inboxRows,
   mentionedRooms,
-  threadKey,
 } from "../../application/threadInbox";
 import { pillMemory } from "../../list-pills/memory";
 import type { InboxPill } from "../../list-pills/model";
@@ -28,8 +27,7 @@ function lastPill(): ThreadsPill {
 }
 function rowsOf({ facts, me, view }: Read) {
   if (!view || !me) return [];
-  const listed = new Set(view.threads.map((thread) => threadKey(thread)));
-  return inboxThreadRows(facts, "threads", listed, me.notification_level);
+  return inboxRows(facts, view.threads, me);
 }
 function pillsOf(counts: ReturnType<typeof inboxCounts>, t: Translate) {
   return [

@@ -13,7 +13,7 @@ export function editable(target: EventTarget | null) {
 }
 
 /** The rows of the sidebar's list in view (SmartSidebar's pane): the DMs' links or Pra você's rows. */
-export const visibleRows = () => [
+const visibleRows = () => [
   ...document.querySelectorAll<HTMLElement>(
     "[data-home-pane][data-active] :is([data-dm] > a, [data-thread-inbox-row])",
   ),

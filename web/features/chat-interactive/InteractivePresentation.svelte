@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { untrack } from "svelte";
   import type { Room, Message } from "../../../shared/room";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import type InteractiveBody from "./InteractiveBody.svelte";
@@ -48,7 +48,8 @@
   $effect(() => {
     if (authorized) void owner.ensure();
   });
-  onDestroy(() => owner.dispose());
+  $effect(() => owner.dispose);
+  const retry = () => void owner.retry();
 </script>
 
 {#if authorized}
@@ -60,9 +61,7 @@
         label={vb.locale?.startsWith("en")
           ? "Interactive message"
           : "Mensagem interativa"}
-        retry={() => {
-          void owner.retry();
-        }}
+        {retry}
         current={owner.current}
       />
     {/if}
