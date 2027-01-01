@@ -3,7 +3,6 @@
     ChatActions,
     ChatBridge,
     ChatMessage,
-    ChatOutbox,
   } from "../../../app/chatTypes";
   import type { Room } from "../../../../shared/room";
   import { askDone } from "../../composer/asks";
@@ -24,7 +23,6 @@
     room,
     vb,
     actions,
-    outbox,
   }: {
     message: ChatMessage;
     rowKey: string | number;
@@ -34,7 +32,6 @@
     room: Room;
     vb: ChatBridge;
     actions: ChatActions;
-    outbox: ChatOutbox | undefined;
   } = $props();
   const answer = () => askDone(room, message, view.rows.replies);
   const done = $derived.by(answer);
@@ -69,7 +66,6 @@
     {room}
     {vb}
     {actions}
-    {outbox}
   />{:else if message.text}<MovedLine
     {message}
     onopen={actions.navigate}
