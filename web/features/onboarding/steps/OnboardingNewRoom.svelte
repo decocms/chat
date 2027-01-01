@@ -34,7 +34,7 @@
   <Textarea
     id="onboarding-room"
     rows={2}
-    value={$draft.create}
+    value={draft.current.create}
     oninput={edit}
     aria-label={t("Sua primeira sala")}
     placeholder={t("Ex.: viagem de avião pra SP com os dogs, eu e a Alexia")}

@@ -85,6 +85,6 @@
       onclick={openField}>{t("Criar uma sala")}</Button
     >{/if}
   <Button disabled={view.busy} onclick={goOn}
-    >{continueLabel($draft.create)}</Button
+    >{continueLabel(draft.current.create)}</Button
   >
 </DialogFooter>
