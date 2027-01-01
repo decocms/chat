@@ -48,6 +48,22 @@ export function draftText(input: {
   return input.voice || input.quotes ? "" : null;
 }
 
+/** The same, of a draft as the composer has it now. */
+export const unsentText = (
+  draft: {
+    text: string;
+    quotes: readonly unknown[];
+    attachments: readonly { name: string }[];
+  },
+  voice: boolean,
+) =>
+  draftText({
+    text: draft.text,
+    quotes: draft.quotes.length,
+    attachments: draft.attachments,
+    voice,
+  });
+
 /** The file of the draft that did not go: why, then its name. */
 export function failedFile(
   attachments: readonly { name: string; phase: string; error?: string }[],

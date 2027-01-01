@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick, untrack, type ComponentProps } from "svelte";
-  import { readable } from "svelte/store";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import { recordSettingsUsage } from "../account/api";
   import { localTimes } from "../chat/time";
@@ -16,7 +15,7 @@
   import { threadTitle } from "../room-sidebar/model";
   import type { ThreadHeaderProps } from "../room-sidebar/types";
   import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
-  import { BAR_GUARD_MS, barLine, draftText, failedFile } from "./model";
+  import { BAR_GUARD_MS, barLine, failedFile, unsentText } from "./model";
   import PhoneBarRow from "./PhoneBarRow.svelte";
   import PhoneRoomMap from "./PhoneRoomMap.svelte";
   /**
@@ -148,23 +147,18 @@
           roomId: composer.room.id,
           thread: composer.thread,
         }).state
-      : readable(null),
+      : null,
   );
   const unsent = $derived(
-    $draft && writes && here !== "threads"
-      ? draftText({
-          text: $draft.text,
-          quotes: $draft.quotes.length,
-          attachments: $draft.attachments,
-          voice: recording,
-        })
+    draft && writes && here !== "threads"
+      ? unsentText(draft.current, recording)
       : null,
   );
   const line = $derived(
     barLine(
       {
         waiting: waits && here !== "threads",
-        failed: $draft ? failedFile($draft.attachments, t) : null,
+        failed: draft ? failedFile(draft.current.attachments, t) : null,
         draft: unsent,
         normal,
       },

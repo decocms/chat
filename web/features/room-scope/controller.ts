@@ -953,7 +953,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   }
   /** A suggested prompt (an app, an empty pane) goes after the typed text, never in place of it (Viktor #7074). */
   function addPrompt(entry: ComposerEntry, prompt: string) {
-    const text = get(entry.state).text;
+    const text = entry.state.peek().text;
     if (!text.includes(prompt)) entry.edit(withDraft(text, prompt));
   }
   /** A forward that waits for this thread (forward/pending.ts): its text after the draft, its files in the composer,
@@ -966,7 +966,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       roomId: scope.roomId,
       thread,
     });
-    entry.edit(withDraft(get(entry.state).text, value.text));
+    entry.edit(withDraft(entry.state.peek().text, value.text));
     if (value.files.length) entry.addFiles(value.files);
     const focus = () => {
       if (forThread(thread)) composeIn(thread, () => {});
@@ -1402,7 +1402,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             composeIn(thread, (entry) => {
               for (const quote of draft.quotes) entry.quote(quote);
               if (!draft.text) return;
-              const before = get(entry.state).text.trimEnd();
+              const before = entry.state.peek().text.trimEnd();
               entry.edit(before ? `${before}\n\n${draft.text}` : draft.text);
             });
           },

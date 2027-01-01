@@ -61,7 +61,7 @@
   });
   const unsent = dm.outbox.items;
   let scroller = $state.raw<HTMLElement | null>(null);
-  keepUnsentInView(() => ({ scroller, unsent: $unsent }));
+  keepUnsentInView(() => ({ scroller, unsent: unsent.current }));
   $effect(() => untrack(dm.open));
 </script>
 

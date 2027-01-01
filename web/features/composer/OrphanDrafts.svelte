@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import type { Room } from "../../../shared/room";
   import type { ChatBridge } from "../../app/chatTypes";
   import type { ComposerDrafts, OrphanDraft } from "./drafts";
@@ -16,9 +15,8 @@
     drafts,
     vb,
   }: { room: Room; drafts: ComposerDrafts; vb: ChatBridge } = $props();
-  const changes = untrack(() => drafts.changes);
   const orphans = $derived.by(() => {
-    $changes;
+    void drafts.changes.current;
     return drafts.orphans(room);
   });
   const review = new OrphanReview(() => orphans, {
