@@ -65,6 +65,11 @@ export function createPlayback(props: () => VoicePlayerProps) {
     if (playing) audio.pause();
     else void play(audio);
   }
+  /** From a word of the text. */
+  function playFrom(to: number) {
+    seek(to);
+    if (audio && !playing) void play(audio);
+  }
   function seek(to: number) {
     pos = Math.max(0, Math.min(props().ms, to));
     place();
@@ -96,6 +101,7 @@ export function createPlayback(props: () => VoicePlayerProps) {
       return playing || !!pos;
     },
     toggle,
+    playFrom,
     nextSpeed() {
       speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!;
       if (audio) audio.defaultPlaybackRate = audio.playbackRate = speed;

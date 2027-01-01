@@ -1,0 +1,93 @@
+import { readStarts, voiceWords } from "../../../shared/voiceWords";
+
+/** A word of a message and when it starts, in ms. */
+type Said = { word: string; start: number };
+/** One caption: what is said from `start` to `end`. */
+export type Phrase = { start: number; end: number; words: Said[] };
+
+/** A caption is at most about two lines, and a new one starts after this silence. */
+const PHRASE_LENGTH = 84;
+const PHRASE_GAP_MS = 2000;
+const ENDS = /[.!?…。！？]["'”’)\]]*$/u;
+
+/** What a voice message says, phrase by phrase. None without the words' times (an old message). */
+export function voicePhrases(
+  text: string,
+  words: readonly number[] | undefined,
+  ms: number,
+): Phrase[] {
+  const spoken = voiceWords(text),
+    starts = readStarts(words, spoken.length) ?? [],
+    said = starts.map((start, index) => ({ word: spoken[index]!, start }));
+  const out: Phrase[] = [];
+  let length = 0;
+  for (const one of said) {
+    const now = out.at(-1),
+      last = now?.words.at(-1);
+    if (
+      !now ||
+      !last ||
+      ENDS.test(last.word) ||
+      length + one.word.length > PHRASE_LENGTH ||
+      one.start - last.start > PHRASE_GAP_MS
+    ) {
+      if (now) now.end = one.start;
+      out.push({ start: one.start, end: ms, words: [one] });
+      length = one.word.length;
+    } else {
+      now.words.push(one);
+      length += one.word.length + 1;
+    }
+  }
+  // Two starts at one time would make a caption that lasts nothing.
+  return out.map((one) => ({ ...one, end: Math.max(one.end, one.start + 10) }));
+}
+
+/** `00:01:05.250`, as WebVTT writes a time. */
+function stamp(ms: number): string {
+  const part = (value: number, size = 2) =>
+    String(Math.floor(value)).padStart(size, "0");
+  return `${part(ms / 3_600_000)}:${part((ms / 60_000) % 60)}:${part((ms / 1000) % 60)}.${part(ms % 1000, 3)}`;
+}
+// In a caption, `&` and `<` start a mark, and an empty line ends it.
+const plain = (text: string) =>
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** What is said at a moment, for a person who moves the position without the sound. */
+export const phraseAt = (phrases: readonly Phrase[], pos: number) =>
+  phrases
+    .findLast((one) => one.start <= pos)
+    ?.words.map((one) => one.word)
+    .join(" ");
+
+/** The captions of a voice message, as the address of a WebVTT file. With the words' times: a caption for each phrase,
+ *  and the time of each word in it. Without them: the whole text, for as long as the sound is. */
+export function voiceCaptions(
+  text: string,
+  phrases: readonly Phrase[],
+  ms: number,
+): string {
+  const cues = phrases.length
+    ? phrases.map(
+        ({ start, end, words }) =>
+          `${stamp(start)} --> ${stamp(end)}\n${words
+            .map((one) =>
+              // A time in a caption is after its start.
+              one.start > start && one.start < end
+                ? `<${stamp(one.start)}>${plain(one.word)}`
+                : plain(one.word),
+            )
+            .join(" ")}`,
+      )
+    : [
+        `${stamp(0)} --> ${stamp(Math.max(ms, 10))}\n${plain(voiceWords(text).join(" "))}`,
+      ];
+  return `data:text/vtt;charset=utf-8,${encodeURIComponent(
+    `WEBVTT\n\n${cues.join("\n\n")}\n`,
+  )}`;
+}

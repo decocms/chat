@@ -10967,3 +10967,18 @@ an image somewhere else.
 - Risk: medium. These components are in every screen. The Svelte stores of `AvatarTile`, `roomStore.ts` and three gallery pages stay for the change of all stores.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-01 · feat/voice-words · The words of a voice message follow the sound
+
+- Agent: claude-opus-5-6
+- Context: Gimenes approved the marked word and the click on a word (mock "captions-mock", part 1, option "Palavra", message 12738). Each new message keeps the times; old messages stay as they are.
+- Decision:
+  - The model gives the time of each word (its documentation, and two real answers with a synthetic voice, in Portuguese and English). There is no second request and no added cost.
+  - The room stores numbers only, one for each word of the text, and moves them on the server when the author edits. The edited-out words stay nowhere.
+  - The mark is drawn behind the text, and the words to come are lighter with the CSS Custom Highlight API. The text has no new element, so links, mentions, the selection and the copy stay as they are. A browser without that API shows the mark only.
+  - The mark follows the position of the sound, not the cues of its track: a browser can tell a cue up to 250 ms late.
+  - The track of each player has true captions: the phrases with the time of each word, or the whole text. No browser shows the captions of a sound today. They are the sound's own text alternative, for a tool that reads it.
+- Other options: An element for each word (hundreds in a long message, and they cut links and names). A list of words with their times (larger, and an edit would leave the old words in the room). The transcript before you send (not in the approval: it stays as it is).
+- Risk: low. Not tested with a real screen reader, nor in Safari or Firefox.
+- Undo: Revert the pull request. The stored lists are ignored.
+- Status: open

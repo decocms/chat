@@ -15,6 +15,8 @@
 //  h  an audio file that someone attaches is still a normal file
 //  i  "Dictate text" in the + menu writes in the box and sends nothing
 //  j  a new thread that starts with a voice message
+//  l  the words: the one of the moment is marked, a click on a word plays from there, at another speed, paused, after an
+//     edit, with two players, and in a message that has no times
 //  k  the bar and the message have no accessibility violations
 // Each look (phone and computer, light and dark) has its screenshots.
 import assert from "node:assert/strict";
@@ -95,8 +97,14 @@ const results: Record<
 > = {};
 const SAID =
   "I looked at the numbers this morning, and the second plan is better for us. Can you check the costs of the first month, and tell me before lunch if we can start on Monday? If not, we move the meeting to Wednesday and I tell the others.";
-/** What the transcription answers: a text, or a refusal. */
-let stt: { text?: string; wait?: number } = { text: SAID, wait: 0 };
+/** Ten words in each second. */
+const TIMES = SAID.split(" ").map((_, index) => (index ? 10 : 0));
+/** What the transcription answers: a text and when each word starts, or a refusal. */
+let stt: { text?: string; words?: number[]; wait?: number } = {
+  text: SAID,
+  words: TIMES,
+  wait: 0,
+};
 
 const DESKTOP: BrowserContextOptions = {
     viewport: { width: 1440, height: 900 },
@@ -144,7 +152,7 @@ async function person(
       .fulfill(
         answer.text === undefined
           ? { status: 503, json: { error: "unavailable" } }
-          : { json: { ok: true, text: answer.text } },
+          : { json: { ok: true, text: answer.text, words: answer.words } },
       )
       .catch(() => {});
   });
@@ -300,7 +308,7 @@ try {
     await ana.locator("[data-voice-resume]").click();
     await phase(ana, "recording");
     await expect(ana.locator("[data-voice-clock]")).toHaveText(/0:0[5-7]/);
-    stt = { text: SAID, wait: 2000 };
+    stt = { text: SAID, words: TIMES, wait: 2000 };
     await ana.locator("[data-voice-send]").click();
     await idle(ana);
     await expect(
@@ -311,7 +319,7 @@ try {
     await expect(messages(ana)).toContainText("second plan is better");
     await expect(textarea(ana)).toHaveValue("a draft that stays");
     assert.equal(await openTracks(ana), 0, "the microphone is still on");
-    stt = { text: SAID };
+    stt = { text: SAID, words: TIMES };
     // The other person.
     const got = messages(bia);
     await expect(got).toContainText("second plan is better");
@@ -361,6 +369,8 @@ try {
     assert(read.includes("second plan is better"), "no transcript");
     assert(read.includes("automatic transcript"), "no voice note");
     assert(/voice-[\d-]+\.(webm|m4a|ogg)/.test(read), "no audio file");
+    // The words' times are for the app: an agent does not pay for them.
+    assert(!/"(words|wave)"/.test(read.replaceAll("\\", "")), "the times");
   });
 
   await run("c-discard-and-short", ana, async () => {
@@ -486,7 +496,7 @@ try {
     await expect(messages(ana)).toHaveCount(before + 2);
     await expect(messages(ana).last()).toContainText("No transcript.");
     await shot(ana, "f-no-transcript");
-    stt = { text: SAID };
+    stt = { text: SAID, words: TIMES };
   });
 
   await run("g-leave-and-hide", ana, async () => {
@@ -528,7 +538,7 @@ try {
     await expect(ana.getByText("sent as I left")).toHaveCount(1);
     await expect(ana.locator("[data-outgoing]")).toHaveCount(0);
     await idle(ana);
-    stt = { text: SAID };
+    stt = { text: SAID, words: TIMES };
   });
 
   await run("h-attached-audio", bia, async () => {
@@ -572,7 +582,7 @@ try {
     await expect(textarea(ana)).toHaveValue("words in the box");
     await expect(ana.locator("[data-chat-message]")).toHaveCount(before);
     await textarea(ana).fill("");
-    stt = { text: SAID };
+    stt = { text: SAID, words: TIMES };
   });
 
   await run("j-new-thread", ana, async () => {
@@ -592,6 +602,196 @@ try {
     await expect(box).toHaveCount(0);
     await expect(messages(ana)).toHaveCount(1);
     await expect(messages(ana)).toContainText("second plan is better");
+  });
+
+  await run("l-words", bia, async () => {
+    const words = await newRoom("Words");
+    await open(ana, words);
+    const say = async (answer: typeof stt) => {
+      stt = answer;
+      const before = await messages(ana).count();
+      await mic(ana).click();
+      await expect(ana.locator("[data-voice-clock]")).toHaveText("0:06");
+      await ana.locator("[data-voice-send]").click();
+      await expect(messages(ana)).toHaveCount(before + 1);
+      await expect(ana.locator("[data-outgoing]")).toHaveCount(0);
+    };
+    await say({ text: SAID, words: TIMES });
+    await say({ text: SAID, words: TIMES });
+    await say({ text: SAID });
+    stt = { text: SAID, words: TIMES };
+    await open(bia, words);
+    await expect(messages(bia)).toHaveCount(3);
+    const [one, two, old] = [0, 1, 2].map((at) => messages(bia).nth(at)) as [
+      ReturnType<typeof messages>,
+      ReturnType<typeof messages>,
+      ReturnType<typeof messages>,
+    ];
+    /** The marked word, its place in the text, and the sound's time, all at the same moment. */
+    const now = (message: typeof one) =>
+      message.evaluate((node) => {
+        const audio = node.querySelector("audio")!,
+          box = node.querySelector("[data-rich-content]")!,
+          mark = node
+            .querySelector("[data-voice-word]")
+            ?.getBoundingClientRect(),
+          walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT),
+          range = document.createRange();
+        const state = {
+          at: audio.currentTime,
+          paused: audio.paused,
+          scroll: box.scrollTop,
+          cues: audio.textTracks[0]?.cues?.length,
+        };
+        let index = 0;
+        while (mark && walk.nextNode()) {
+          const text = walk.currentNode as Text;
+          for (const word of text.data.matchAll(/\S+/g)) {
+            range.setStart(text, word.index);
+            range.setEnd(text, word.index + word[0].length);
+            const rect = range.getBoundingClientRect();
+            if (
+              Math.abs(rect.x - 2 - mark.x) < 1 &&
+              Math.abs(rect.y - 1 - mark.y) < 1
+            )
+              return { ...state, index, word: word[0] };
+            index++;
+          }
+        }
+        return { ...state, index: undefined, word: undefined };
+      });
+    const follows = async (message: typeof one) => {
+      const seen = await now(message);
+      assert(seen.index !== undefined, "no word is marked");
+      assert(
+        Math.abs(seen.index - Math.floor(seen.at * 10)) <= 1,
+        `at ${seen.at} s the word is ${seen.index} (${seen.word})`,
+      );
+      return seen;
+    };
+    const click = async (message: typeof one, word: string) => {
+      const point = await message.evaluate((node, word) => {
+        const box = node.querySelector("[data-rich-content]")!,
+          walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT),
+          range = document.createRange();
+        while (walk.nextNode()) {
+          const text = walk.currentNode as Text,
+            at = text.data.indexOf(word);
+          if (at < 0) continue;
+          range.setStart(text, at);
+          range.setEnd(text, at + word.length);
+          const rect = range.getBoundingClientRect();
+          return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+        }
+      }, word);
+      assert(point, `no ${word}`);
+      await bia.mouse.click(point.x, point.y);
+    };
+    const play = (message: typeof one) =>
+      message.locator("[data-voice-play]").click();
+
+    // No mark before the first play, and no Tab stop for a word: "Show all" is the only one.
+    await expect(one.locator("[data-voice-word]")).toHaveCount(0);
+    await expect(
+      one
+        .locator("[data-voice-transcript]")
+        .locator("a, button, [tabindex], [role]"),
+    ).toHaveCount(1);
+    await play(one);
+    await expect(one.locator("[data-voice-word]")).toHaveCount(1);
+    for (let i = 0; i < 5; i++) {
+      await follows(one);
+      await bia.waitForTimeout(230);
+    }
+    assert.equal((await now(one)).cues, 4, "a caption for each phrase");
+    await play(one);
+    const paused = await follows(one);
+    assert(paused.paused);
+    await bia.waitForTimeout(300);
+    assert.equal((await now(one)).index, paused.index, "it moves paused");
+
+    // A click on a word plays from it, and a faster sound takes its words with it.
+    await one.locator("[data-voice-more]").click();
+    await one.locator("[data-voice-speed]").click();
+    await one.locator("[data-voice-speed]").click();
+    await click(one, "costs");
+    const from = SAID.split(" ").indexOf("costs");
+    const clicked = await follows(one);
+    assert(!clicked.paused && clicked.at >= from / 10 - 0.01);
+    await bia.waitForTimeout(400);
+    const fast = await follows(one);
+    assert(fast.at > clicked.at + 0.5, "not at 2x");
+
+    // Closed, the two lines go with the voice.
+    await one.locator("[data-voice-more]").click();
+    await expect.poll(async () => (await now(one)).scroll).toBeGreaterThan(0);
+    // At the end it is a message as before.
+    await expect(one.locator("[data-voice-word]")).toHaveCount(0);
+    assert.equal((await now(one)).scroll, 0);
+
+    // The keyboard: the waveform moves the word, and says what is there.
+    const scrub = one.locator("[data-voice-scrub]");
+    await scrub.focus();
+    await bia.keyboard.press("ArrowRight");
+    await bia.keyboard.press("ArrowRight");
+    await expect(one.locator("[data-voice-word]")).toHaveCount(1);
+    await expect(scrub).toHaveAttribute(
+      "aria-valuetext",
+      /^0:02 of 0:0\d\. Can you check the costs/,
+    );
+
+    // Two players: one sound, and each keeps its own word.
+    await play(one);
+    await bia.waitForTimeout(300);
+    await play(two);
+    await bia.waitForTimeout(300);
+    assert((await now(one)).paused);
+    await follows(one);
+    assert(!(await follows(two)).paused);
+    await play(two);
+
+    // To select the text does not play it.
+    await one.locator("[data-rich-content]").selectText();
+    await click(two, "numbers");
+    await expect.poll(async () => (await now(two)).paused).toBe(false);
+    await play(two);
+
+    // A message with no times: the sound, and the text as it was.
+    await click(old, "numbers");
+    await bia.waitForTimeout(200);
+    assert((await now(old)).paused, "a text with no times plays");
+    await play(old);
+    await expect(old.locator("[data-voice-time]")).toHaveText("0:01");
+    await expect(old.locator("[data-voice-word]")).toHaveCount(0);
+
+    // An edit that keeps the words keeps their times; another text has none.
+    const edit = async (from: string, to: string) => {
+      await messages(ana).nth(1).hover();
+      await messages(ana)
+        .nth(1)
+        .locator("[data-message-toolbar] [data-edit-message]")
+        .click();
+      const box = messages(ana)
+        .nth(1)
+        .locator("[data-message-editor] textarea");
+      await box.fill((await box.inputValue()).replace(from, to));
+      await box.press("Enter");
+      await expect(
+        messages(ana).nth(1).locator("[data-message-editor] textarea"),
+      ).toHaveCount(0);
+    };
+    await edit("this morning", "this afternoon");
+    await expect(two).toContainText("this afternoon");
+    await play(two);
+    await bia.waitForTimeout(400);
+    await follows(two);
+    await play(two);
+    await edit(
+      (await two.locator("[data-rich-content]").innerText()).trim(),
+      "Never mind, I was wrong about all of it.",
+    );
+    await expect(two).toContainText("Never mind");
+    await expect(two.locator("[data-voice-word]")).toHaveCount(0);
   });
 
   // Every state of the approved mock, in each look.
@@ -639,14 +839,14 @@ try {
         await phase(page, "paused");
         await shot(page, `${at}-4-paused`);
         await check();
-        stt = { text: SAID, wait: 2500 };
+        stt = { text: SAID, words: TIMES, wait: 2500 };
         await press("[data-voice-send]");
         await expect(page.getByText("Transcribing…")).toBeVisible();
         await shot(page, `${at}-5-sending`);
         await expect(messages(page)).toHaveCount(1);
         await page.waitForTimeout(600);
         await shot(page, `${at}-6-sent`);
-        stt = { text: SAID };
+        stt = { text: SAID, words: TIMES };
         const message = await new AxeBuilder({ page })
           .include("[data-voice-message]")
           .include("[data-voice-transcript]")
@@ -664,6 +864,7 @@ try {
         await expect(messages(page).locator("[data-voice-time]")).toHaveText(
           "0:02",
         );
+        await expect(page.locator("[data-voice-word]")).not.toHaveCount(0);
         await shot(page, `${at}-7-playing`);
         await press("[data-composer-more]");
         await expect(

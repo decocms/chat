@@ -1970,12 +1970,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     if (!latest) throw new VoiceFailure(0);
                     const prompt = speechPrompt(latest);
                     try {
-                      return await voiceApi.transcribe(
+                      const said = await voiceApi.transcribe(
                         scope.roomId,
                         audio,
                         { lang: locale.split("-")[0] || "pt", prompt },
                         signal,
                       );
+                      return said.text;
                     } catch (error) {
                       if (owned() && error instanceof VoiceFailure) {
                         if (error.unauthenticated)

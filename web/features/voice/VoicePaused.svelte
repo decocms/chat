@@ -27,6 +27,7 @@
     wave={recorder.levels()}
     look="bar"
     label={t("Ouvir gravação")}
+    text={t("Sem transcrição.")}
     {t}
     {locale}
   />{/key}

@@ -9,6 +9,7 @@ import {
   POLL_MAX_OPTIONS,
 } from "../../../shared/composition";
 import { roomHasThread } from "../../../shared/call";
+import { moveWords } from "../../../shared/voiceWords";
 import { visibleMessage } from "../chat/privacy";
 import { askReplyText } from "./asks";
 import { get, writable, type Readable, type Writable } from "svelte/store";
@@ -206,6 +207,9 @@ function sendAnswer(
   const lost = outcome === "refused" && (reason === "offline" || !!transport);
   return [lost ? "lost" : outcome, reason];
 }
+/** What was said, and when each of its words starts (shared/voiceWords.ts), when the model says it. */
+type Transcript = { text: string; words?: number[] };
+const NOTHING_SAID: Transcript = { text: "" };
 /** What a voice message needs besides the room's own ports. The transcript is Whisper's, the dictation's route. */
 export type VoicePorts = {
   store: VoiceStore;
@@ -214,7 +218,7 @@ export type VoicePorts = {
     sound: Blob,
     lang: string,
     signal: AbortSignal,
-  ): Promise<string>;
+  ): Promise<Transcript>;
   /** The room without its open thread: you left the thread while the sound was going up, and it still goes. */
   away?(roomId: string): {
     request: RequestRoomCommand;
@@ -460,8 +464,8 @@ export function createComposerDrafts(
      *  first, and you can be in another thread by then. */
     let left: VoiceRoom | undefined;
     // The transcripts of the unsent voice messages: a retry does not ask (and pay) for one again.
-    const spoken = new Map<string, string>();
-    const pendingTranscripts = new Map<string, Promise<string>>();
+    const spoken = new Map<string, Transcript>();
+    const pendingTranscripts = new Map<string, Promise<Transcript>>();
     const backs = new Map<string, () => void>();
     keptVoice.subscribe((value) => holdPage(keptVoice, !!value));
     const uploadOwners = new Map<number, AbortController>();
@@ -651,12 +655,12 @@ export function createComposerDrafts(
         controllers.delete(controller);
       }
     }
-    /** The transcript of a voice message, or "" when there is none in time. Asked twice at most. */
+    /** The transcript of a voice message, with no text when there is none in time. Asked twice at most. */
     async function transcript(
       item: OutboxItem & { voice: UnsentVoice },
       sound: Blob,
       snapshot: Room,
-    ): Promise<string> {
+    ): Promise<Transcript> {
       const { clientId } = item;
       const known = spoken.get(clientId);
       if (known !== undefined) return known;
@@ -665,10 +669,14 @@ export function createComposerDrafts(
       const controller = new AbortController();
       controllers.add(controller);
       let deadline: unknown;
-      const late = new Promise<string>((resolve) => {
-        controller.signal.addEventListener("abort", () => resolve(""), {
-          once: true,
-        });
+      const late = new Promise<Transcript>((resolve) => {
+        controller.signal.addEventListener(
+          "abort",
+          () => resolve(NOTHING_SAID),
+          {
+            once: true,
+          },
+        );
         deadline = clock.schedule(
           () => controller.abort(),
           VOICE_TEXT_MS + item.voice.ms / 10,
@@ -677,20 +685,20 @@ export function createComposerDrafts(
       const ask = async () => {
         for (let again = false; ; again = true)
           try {
-            const text = await voices.transcribe(
+            const said = await voices.transcribe(
               snapshot,
               sound,
               item.voice.lang,
               controller.signal,
             );
-            spoken.set(clientId, text.trim());
-            return text.trim();
+            spoken.set(clientId, said);
+            return said;
           } catch (error) {
             if (again || controller.signal.aborted) {
               log.warn("voice message without a transcript", {
                 error: asError(error),
               });
-              return "";
+              return NOTHING_SAID;
             }
             await new Promise<void>((resolve) => clock.schedule(resolve, 2000));
           }
@@ -746,12 +754,12 @@ export function createComposerDrafts(
         files = [{ ...meta, voice: { ms: voice.ms, wave: voice.wave } }];
         patch(clientId, { files });
       }
-      const words = await said;
+      const { text: heard, words } = await said;
       if (!own()) return false;
       const parent = [...snapshot.messages, ...(snapshot.origins || [])].find(
         (message) => message.id === item.replyId,
       );
-      let text = askReplyText(snapshot, parent, words);
+      let text = askReplyText(snapshot, parent, heard.trim());
       // A transcript over the room's limit: its start as the text, and all of it as a file (as a long typed text).
       if (goesAsFile(text)) {
         let all = await uploadText(text, voice.textName, send);
@@ -765,6 +773,14 @@ export function createComposerDrafts(
         if (typeof all !== "string") files = [...files, all];
         text = `${clipText(text, MESSAGE_TEXT_LIMIT - 1).trimEnd()}…`;
       }
+      // The words' times, for the text as it goes: with the answer's start, or cut.
+      const timed = moveWords(words, heard, text);
+      if (timed)
+        files = files.map((file) =>
+          file.voice
+            ? { ...file, voice: { ...file.voice, words: timed } }
+            : file,
+        );
       patch(clientId, { files, text, voice: { ...voice, said: true } });
       return true;
     }

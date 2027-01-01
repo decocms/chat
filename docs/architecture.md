@@ -346,6 +346,16 @@ A send can become "not confirmed" (a timeout, a dropped socket, a server error) 
 | MCP connection and MCP app | `src/mcpconn.ts`, `src/mcpauth.ts`, `web/features/apps/bridge.ts` | The browser calls the MCP server. Each person signs in with their own account. A `ui/message` is a post, and the person confirms it first. If each text block has `_meta["deco-chat/compose"]`, the text goes in the composer of the thread and the person sends it. A block with `_meta["deco-chat/reference"]` (`{ label }`) is a chip above the field; its text goes before the typed text. The old names of the two keys also work (`web/features/apps/legacy.ts`). The app runs in the sandbox proxy `https://<label>.apps.decocms.com/sandbox.html` (repo decocms/sandbox, `web/features/apps/sandboxProxy.ts`), with the CSP of its `_meta.ui.csp`. |
 | Files                      | `src/rooms.ts` (`storeFile`), `src/fileHeaders.ts`                | Members only. Any type up to 10 MB (audio 50 MB). HTML is sandboxed. Other text (`.har`, `.json`, `.log`, `.yaml`) is kept as `text/plain`. Images (PNG, JPEG, WebP, GIF, AVIF), PDF, audio and video (MP4, MOV, WebM) open inline. Work formats (office, OpenDocument, iWork, RTF, ZIP, SVG, HEIC) keep their own type and other types are kept as `application/octet-stream`; both are served only as a download (`attachment`, `nosniff`). Text, and a download that is UTF-8 text, goes through the secret filter.                                                                                                                                     |
 
+## The words of a voice message
+
+The transcription model gives the time of each word with the text, for the same price. `transcribeSpeech` gives them as `words` in the answer of `/api/books/:id/stt`, and the browser sends them with the message (`msg` `voice.words`). The room keeps them in the message's own copy of the file (`files[].voice.words`).
+
+- `words` has numbers only: for each word of the text, its start, as hundredths of a second after the start of the word before (`shared/voiceWords.ts`). A message of 15 seconds has about 120 bytes of them, and one of 5 minutes about 2.3 KB. The words themselves are never stored a second time, so an edit leaves no old word behind.
+- A word is what is between two spaces of the text as people read it (`flatText`). A language with no spaces has one "word" for each phrase.
+- When the text changes (the limit, a mention that becomes a link, an edit), `moveWords` gives each word that stays its time, and a new word the time of what it replaces. When less than half of the words of the text were said, the times go.
+- `msgEdit` brings the new times in `words`; an empty list takes them away. A list with another length than the text says nothing: the reader ignores it.
+- An old client and the native apps do not know the field and ignore it. `read_room`, the MCP and the CLI do not give it to an agent: they have the text and the length of the sound (`seconds`). The raw messages of the content API and of the room's socket have it.
+
 ## Calls (voice, camera and screen)
 
 - A room has one call. The room is the channel: there is no table of channels.

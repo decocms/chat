@@ -5,6 +5,7 @@ import {
   AttachmentSchema,
   MessageSchema,
   MessageRefsSchema,
+  VoiceSchema,
   type Attachment,
   type Message,
 } from "../shared/room";
@@ -12,6 +13,7 @@ import { cardOf, type Card } from "../shared/card";
 import type { MessageRefs } from "../shared/refs";
 import { sentViaOf } from "../shared/sentVia";
 import { record } from "../shared/validation";
+import { moveWords } from "../shared/voiceWords";
 import type { StoredIssue } from "./bookStored";
 const ignore: StoredIssue = () => {};
 function json(raw: unknown, kind: string, issue: StoredIssue): unknown {
@@ -111,6 +113,26 @@ export function storedAttachments(
     issue("message-file");
     return [];
   });
+}
+/** A message's files after its text changed from `from` to `to`: a voice message's word times follow the text, or go. The
+ *  rest of the stored rows stays as it is. None when no word time is stored. */
+export function editedVoice(
+  raw: string | null,
+  from: string,
+  to: string,
+): { files: string; words: number[] } | undefined {
+  const files = json(raw, "message-files-json", ignore);
+  if (!Array.isArray(files)) return;
+  let words: number[] | undefined;
+  const next = (files as unknown[]).map((file) => {
+    const voice = record(file) && VoiceSchema.safeParse(file.voice);
+    if (!voice || !voice.success || !voice.data.words) return file;
+    const { words: old, ...sound } = voice.data,
+      moved = moveWords(old, from, to);
+    words = moved ?? [];
+    return { ...file, voice: moved ? { ...sound, words: moved } : sound };
+  });
+  return words && { files: JSON.stringify(next), words };
 }
 const Ref = z.pick(AttachmentSchema, { id: true, name: true, embed: true });
 export function storedFileRefs(raw: unknown, issue: StoredIssue = ignore) {
