@@ -1,4 +1,3 @@
-import type { SidebarBridge } from "../../../app/sidebar";
 import { studioType } from "../../../lib/components/type";
 import { cn } from "../../../lib/studio/cn";
 import type { Epic, Room } from "../../../../shared/room";
@@ -22,15 +21,6 @@ export function roomAsDrawn(
 /** People who can be named in a dialog of the room. */
 export const peopleOf = (room: Room, name: (email: string) => string) =>
   room.members.map((email) => ({ email, name: name(email) }));
-
-/** What waits on you in the main thread. */
-export const mainWaits = (
-  vb: Pick<SidebarBridge, "waitsIn" | "needsYouIn">,
-) => ({
-  waits: vb.waitsIn("main"),
-  count: vb.needsYouIn("main"),
-});
-export const rowButton = { class: "w-auto" };
 
 export const panelClass = (dm: boolean) =>
   cn(

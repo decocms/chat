@@ -3,14 +3,9 @@
   import PinnedItems from "../../pins/PinnedItems.svelte";
   import InboxList from "../InboxList.svelte";
   import BarActions from "./BarActions.svelte";
-  import ConversationRow from "./ConversationRow.svelte";
   import type { SidebarPanel } from "./panel.svelte";
-  /** The room's threads: the main one, the views, the epics. A DM has them under its own row. */
-  let {
-    at,
-    dm,
-    panel,
-  }: { at: SidebarProps; dm: boolean; panel: SidebarPanel } = $props();
+  /** The room's threads, with its pinned items and its call. */
+  let { at, panel }: { at: SidebarProps; panel: SidebarPanel } = $props();
   /** The room's call, while one is on. */
   const liveCall = $derived(at.call);
   const lang = () => (at.locale?.startsWith("en") ? "en" : "pt");
@@ -18,17 +13,7 @@
     at.room.members.includes(at.room.me) || !!at.onpin || !!at.onclosebar;
 </script>
 
-<div
-  class={dm
-    ? "mt-1 ml-4 flex min-h-0 flex-col gap-3 border-l border-sidebar-border pl-2"
-    : "contents"}
->
-  {#if dm}<ConversationRow
-      current={at.thread === "main"}
-      onopen={panel.open}
-      onrename={at.onrenameroom}
-      vb={at.vb}
-    />{/if}
+<div class="contents">
   <InboxList
     scopedForYou={at.scopedForYou}
     room={panel.room}

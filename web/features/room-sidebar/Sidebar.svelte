@@ -33,7 +33,7 @@
     <div
       class="flex shrink-0 flex-col gap-3 max-md:min-h-0 max-md:shrink md:min-h-0 md:flex-1 md:shrink"
     >
-      <Threads at={props} dm={isDm()} {panel} />
+      <Threads at={props} {panel} />
     </div>{/if}
   <MutationStatus owner={panel.owner} t={props.vb.t} />
   {#key panel.menu}{#if panel.menu && panel.menuEpic}<RowMenu
