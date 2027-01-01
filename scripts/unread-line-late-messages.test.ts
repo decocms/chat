@@ -33,7 +33,7 @@ const lines = (from: number, to: number) =>
   );
 
 /** `read`: the newest message you had read. `row`: the height of a message (5 of 60 fit a phone, 5 of 200 do not). */
-function phone(read: number, row: number, client = 600) {
+function phone(read: number | undefined, row: number, client = 600) {
   let room: Room,
     top = 0,
     faces = 0,
@@ -142,6 +142,12 @@ function phone(read: number, row: number, client = 600) {
   return {
     viewport,
     asked,
+    /** The server's /api/me: the read point is known, and the open room is drawn again (RootRoomSession.represent). */
+    account(point: number) {
+      read = point;
+      sync(false);
+      frame();
+    },
     /** A `state`: the copy on this phone (live false), or the server's answer. */
     state(messages: Message[], isLive: boolean, whole = false) {
       live = isLive;
@@ -464,4 +470,31 @@ test("messages that came in a hidden tab: the next one does not move the line to
   chat.viewport.visibility(true);
   chat.message(lines(114, 114)[0]!);
   expect(chat.unread()).toEqual({ id: 111, count: 4 });
+});
+
+// The app starts from the account's saved copy: a thread can open before /api/me says what you had read.
+test("the unread line comes when the account answers after the thread opened", () => {
+  const p = phone(undefined, 40);
+  p.state(lines(1, 22), false);
+  expect(p.unread()).toBeNull();
+  p.account(10);
+  expect(p.unread()).toEqual({ id: 11, count: 12 });
+  p.state(lines(1, 22), true);
+  expect(p.unread()).toEqual({ id: 11, count: 12 });
+});
+test("the unread line comes when the account answers after the room is live, and no message moves", () => {
+  const p = phone(undefined, 40, 400);
+  p.state(lines(1, 22), false);
+  p.state(lines(1, 22), true);
+  expect(p.unread()).toBeNull();
+  const before = p.place(22);
+  p.account(10);
+  expect(p.unread()).toEqual({ id: 11, count: 12 });
+  expect(p.place(22)).toBe(before);
+});
+test("no unread line when the account says that everything was read", () => {
+  const p = phone(undefined, 40);
+  p.state(lines(1, 22), true);
+  p.account(22);
+  expect(p.unread()).toBeNull();
 });

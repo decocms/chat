@@ -752,10 +752,15 @@ export function createChatViewport(options: {
       if (room?.id !== next.id) {
         if (readRoom !== next.id) {
           readRoom = next.id;
-          readFrom = options.readPoint?.(next.id);
+          readFrom = undefined;
           seen.clear();
         }
       }
+      // The app starts from the account's saved copy, and a room can open before the server's answer: nobody knows the
+      // read point yet. It is taken when it comes, and the unread line with it.
+      const unknown = readFrom === undefined;
+      readFrom ??= options.readPoint?.(next.id);
+      const learned = unknown && readFrom !== undefined;
       if (changed || fresh) {
         scope++;
         detach();
@@ -829,7 +834,7 @@ export function createChatViewport(options: {
       // Where the unread line goes: over the first unread message of the copy, then of the server's answer, and kept
       // while the thread is open. The thread opens there. Only a thread that has drawn nothing goes to it later: the
       // messages that the copy lacked join the ones on screen, and the ↓ button counts the ones under them.
-      if (opening && (changed || fresh)) {
+      if ((opening && (changed || fresh)) || learned) {
         const point = readUpTo(selected),
           now = visibleMessages();
         divider = firstUnread(point);
