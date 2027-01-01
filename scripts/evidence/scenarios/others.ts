@@ -198,6 +198,8 @@ export default [
       await t.step("it is done", async () => {
         await t.press(see(t, "[data-broadcast-done-button]"));
         await see(t, "[data-broadcast-done]").waitFor();
+        // The conversation's row shows the changed message for a moment.
+        await t.page.waitForTimeout(3000);
       });
     },
   }),

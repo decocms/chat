@@ -20,11 +20,18 @@ const NO_STUDIO = { STUDIO_ORIGIN: "http://127.0.0.1:9" };
  *  leave for /login before its own way out (/login?out=1). Which one is first depends on the time: the question waits
  *  here (docs/evidence.md, "Not covered"). */
 async function signedOut(t: Driver, press: () => Promise<unknown>) {
-  const late = "**/api/me";
+  const late = "**/api/me",
+    leaving = /\/auth\/logout/;
+  // The app leaves when this answers.
+  await t.page.route(leaving, async (route) => {
+    await t.keep();
+    await route.continue();
+  });
   await t.page.route(late, () => undefined);
   await press();
   await t.page.waitForURL(/\/login\?out=1/);
   await t.page.unroute(late);
+  await t.page.unroute(leaving);
 }
 
 export default [

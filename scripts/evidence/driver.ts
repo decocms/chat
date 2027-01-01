@@ -100,6 +100,8 @@ export type Driver = {
       dayPill?: boolean;
     },
   ): Promise<void>;
+  /** Saves which code ran. Each step does it at its start; call it while a request holds a page that is about to leave. */
+  keep(): Promise<void>;
   /** A tap on a phone, a click on a computer. */
   press(target: Locator): Promise<void>;
 };
@@ -575,11 +577,20 @@ export async function record(options: {
         detailed: true,
       });
     }
-    // V8 forgets the scripts of a page that is gone, so what ran is read before each new page and at the end. The
-    // page can also leave on its own (a sign-out, a reload): the route below holds it until this is done.
+    // V8 forgets the scripts of a page that is gone. So what ran is read before each step, before the scenario
+    // opens a page and at the end. When the app opens a page on its own, what ran in that step before it is not known: Chromium
+    // answers no question about the old page then. `t.keep` is for that.
     const collect = async () => {
       if (!options.withCoverage) return;
-      const { result } = await cdp.send("Profiler.takePreciseCoverage");
+      const answer = await Promise.race([
+        cdp.send("Profiler.takePreciseCoverage"),
+        Bun.sleep(5000),
+      ]);
+      if (!answer) {
+        console.warn(`${scenario.name}: what ran was not read in time`);
+        return;
+      }
+      const { result } = answer;
       for (const { url, functions } of result)
         if (url.startsWith(`${ORIGIN}/assets/`))
           scripts.push({
@@ -588,20 +599,16 @@ export async function record(options: {
           });
     };
 
-    await context.route(
-      (url) => url.origin === ORIGIN,
-      async (route) => {
-        const request = route.request();
-        if (
-          request.isNavigationRequest() &&
-          request.frame() === page.mainFrame()
-        )
-          await collect().catch((error: unknown) =>
-            messages.push(`coverage: not read before a new page: ${error}`),
-          );
-        await route.fallback();
-      },
-    );
+    // A scenario can open or reload a page inside a step.
+    for (const method of ["goto", "reload"] as const) {
+      const go = page[method].bind(page) as (...args: unknown[]) => unknown;
+      Object.assign(page, {
+        [method]: async (...args: unknown[]) => {
+          await collect();
+          return go(...args);
+        },
+      });
+    }
 
     let quiet = REST_MS;
     const rest = async (dayPill: boolean) => {
@@ -635,6 +642,7 @@ export async function record(options: {
       messages = entry.console;
       quiet = REST_MS;
       const address = page.url();
+      await collect();
       try {
         await action();
         // Another place of the app loads its lists behind.
@@ -693,6 +701,7 @@ export async function record(options: {
         );
       },
       step,
+      keep: collect,
       open: (path, name = `open ${clean(path)}`) =>
         step(name, async () => {
           if (server) quiet = LONG_REST_MS;
