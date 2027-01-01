@@ -1874,6 +1874,8 @@ const EN: Readonly<Record<string, string>> = {
   "Selecionar mensagem": "Select message",
   "1 mensagem selecionada": "1 message selected",
   "{n} mensagens selecionadas": "{n} messages selected",
+  "1 selecionada": "1 selected",
+  "{n} selecionadas": "{n} selected",
   "Shift+clique seleciona um intervalo": "Shift+click selects a range",
   "Encaminhar para…": "Forward to…",
   "Escolha a sala, a conversa ou a thread.":
