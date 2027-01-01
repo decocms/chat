@@ -95,7 +95,7 @@ export type Receipt = {
   rows?: ReceiptRow[];
 };
 /** One row of a batch's receipt. */
-export type ReceiptRow = Pick<Receipt, "refs" | "back"> & { key: string };
+type ReceiptRow = Pick<Receipt, "refs" | "back"> & { key: string };
 
 /** The local state of one summary (its message): kept per message in this tab, so a reply in a thread and back finds
  *  the triage where it was. */
@@ -391,7 +391,7 @@ export function canSettle(
 export type SettleKind = "done" | "kept" | "snoozed" | "dismissed";
 
 /** One request of a triage action, in order. */
-export type SettleStep =
+type SettleStep =
   | { t: "reopen" }
   | { t: "unsnooze" }
   | { t: "done" }
@@ -521,7 +521,7 @@ export function receiptsOf(
 }
 
 /** `receipts` without what you did with `keys`: a batch keeps, and counts, its other rows. */
-export function withoutReceipts(
+function withoutReceipts(
   receipts: readonly Receipt[],
   keys: readonly string[],
 ): Receipt[] {
