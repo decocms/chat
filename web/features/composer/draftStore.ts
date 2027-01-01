@@ -5,7 +5,7 @@ import type { ComposerQuote } from "./types";
  * leaving a room or a thread, reloading, or closing the app brings it back (Gimenes #4172). Only text, quotes and
  * reply: files and polls stay in memory. Keyed by account, room and thread; at most MAX_STORED drafts, the oldest go first.
  */
-export type StoredDraft = {
+type StoredDraft = {
   text: string;
   quotes: ComposerQuote[];
   replyId?: number;
@@ -28,7 +28,7 @@ export type DraftStore = {
   clear(): void;
 };
 const PREFIX = "vb:draft:";
-export const MAX_STORED = 64;
+const MAX_STORED = 64;
 
 /** A draft store over a Storage (localStorage in the app); every access is guarded, so a blocked storage only loses persistence. */
 export function storageDrafts(

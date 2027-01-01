@@ -5,9 +5,9 @@ import { threadKey } from "./threadInbox";
 
 /** Opening a pinned room's list again within this time shows what it has: at most one read per this time for all
  *  the pinned rooms together, failures included. */
-export const PINNED_FRESH_MS = 30_000;
+const PINNED_FRESH_MS = 30_000;
 
-export type PinnedThreadsSnapshot = {
+type PinnedThreadsSnapshot = {
   /** The threads that the last read listed (`${room}/${thread}`). Their heads are in the state module's one thread
    *  map, as every list's (threadInbox.ts `inboxThreadRows`). */
   keys: ReadonlySet<string>;
