@@ -404,13 +404,15 @@
             <RichNodes
               nodes={[block.node]}
               {actions}
-              {taskSlot}
-              {appSlot}
-              {cardSlot}
-              {tableCards}
-              lang={props.lang}
-              cardSource={documentCardSource}
-              appKey={(index) => documentAppKey(appMarkers[index]!)}
+              doc={{
+                taskSlot,
+                appSlot,
+                cardSlot,
+                tableCards,
+                lang: props.lang,
+                cardSource: documentCardSource,
+                appKey: (index) => documentAppKey(appMarkers[index]!),
+              }}
             />
           </div>{/if}{/if}
     {/each}
