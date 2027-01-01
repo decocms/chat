@@ -1,11 +1,10 @@
 // The app's connection, for the composer's slot (web/features/snackbar/link.ts): when it listens, and what it keeps.
 //   bun test scripts/connection-link.test.ts
-import { expect, spyOn, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import {
   noteRealtime,
   setRealtimeReconnect,
 } from "../web/features/home/realtimeState";
-import { connection, retryConnection } from "../web/features/snackbar/link";
 import {
   CONN_BACK_MS,
   CONN_DELAY_MS,
@@ -14,6 +13,13 @@ import {
 import { clientClock } from "../web/lib/client/clock";
 import { watch } from "../web/lib/cell.svelte";
 
+// `bun test` takes the server's build of "svelte/reactivity", where a subscriber never starts.
+const { createSubscriber } =
+  await import("../node_modules/svelte/src/reactivity/create-subscriber.js");
+const server = await import("svelte/reactivity");
+await mock.module("svelte/reactivity", () => ({ ...server, createSubscriber }));
+const { connection, retryConnection } =
+  await import("../web/features/snackbar/link");
 const { flush } = (await import("svelte/internal/client")) as unknown as {
   flush(): void;
 };
