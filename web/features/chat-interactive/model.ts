@@ -33,6 +33,10 @@ export function pollView(poll: Poll, me: string) {
     })),
   };
 }
+export type PollRow = ReturnType<typeof pollView>["rows"][number];
+/** A person with two votes counts twice. */
+export const countVotes = (view: ReturnType<typeof pollView>) =>
+  view.rows.reduce((sum, row) => sum + row.count, 0);
 export const canClosePoll = (room: Room, poll: Poll) =>
   room.members.includes(room.me) &&
   !poll.closed &&
