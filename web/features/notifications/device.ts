@@ -5,10 +5,10 @@ export type DeviceAlerts = { notifications: boolean; sound: boolean };
 export type Permission = NotificationPermission | "unsupported";
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
 
+/** The old single switch for sound and notifications ("1" = muted). Read once by the migration. */
+const LEGACY_MUTE_KEY = "vb.mute";
 export const NOTIFY_KEY = "vb.notify",
   SOUND_KEY = "vb.sound",
-  /** The old single switch for sound and notifications ("1" = muted). Read once by the migration. */
-  LEGACY_MUTE_KEY = "vb.mute",
   /** "1" after this device was offered notifications once (banner or first send). It is not offered again. */
   ASKED_KEY = "vb.notifyAsked";
 
