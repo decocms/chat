@@ -14,6 +14,8 @@ import { createApplicationServices } from "../web/features/application/services"
 import { createRoomResources } from "../web/features/application/roomResources";
 import { createRoomScope } from "../web/features/room-scope/controller";
 import type { RoomScope } from "../web/features/room-scope/types";
+import { createRoomLayout } from "../web/features/room-layout/controller";
+import { paneFocus } from "../web/features/room-layout/focus";
 import type { RoomLayoutController } from "../web/features/room-layout/types";
 import { entryPlace } from "../web/features/navigation/back";
 import { snackbar } from "../web/features/snackbar/store";
@@ -889,4 +891,75 @@ test("a room app's question names the server's host, and says when its text was 
     await done;
     expect(calls.splice(0)).toEqual([[BOARD, "move", args, true]]);
   }
+});
+
+test("the layout of the open room: the room draws it in the same tick, and a pane goes to the services", async () => {
+  const layout = createRoomLayout({
+    scopeKey: ROOM,
+    current: () => true,
+    onDocumentClosed() {},
+    browser: {
+      href: () => `http://x/b/${ROOM}`,
+      state: () => null,
+      history: { pushState() {}, replaceState() {}, back() {} },
+      storage: null,
+      schedule: () => 0,
+      cancel() {},
+      enqueue: (callback) => callback(),
+    },
+  });
+  const a = await app({ scope: true, layout });
+  await a.go({ roomId: ROOM, thread: "main" });
+  const shown = () => [
+    a.view().toolbar.pane,
+    !!a.view().sidebar.onpin,
+    get(a.services.state).pane,
+  ];
+  const drawn: unknown[] = [];
+  const first = a.view();
+  layout.setPane("files", { open: true });
+  drawn.push(shown());
+  layout.toggleDocument();
+  layout.toggleSidebar();
+  drawn.push(shown());
+  // The same pane again draws nothing.
+  const last = a.view();
+  layout.setPane("files", { quiet: true });
+  drawn.push(a.view() === last, last === first);
+  // Expand: what you write goes to the chat or to the doc's thread, so the room draws at once too.
+  layout.setPane("doc", { open: true });
+  const beside = a.view();
+  paneFocus.set(true);
+  drawn.push(a.view() === beside);
+  paneFocus.set(false);
+  // The services choose a pane (a link): the layout follows at once.
+  a.services.actions.selectPane("people");
+  drawn.push(layout.read().pane, shown());
+  a.end();
+  expect(drawn).toMatchInlineSnapshot(`
+    [
+      [
+        "files",
+        false,
+        "files",
+      ],
+      [
+        "files",
+        true,
+        "files",
+      ],
+      true,
+      false,
+      false,
+      "people",
+      [
+        "people",
+        true,
+        "people",
+      ],
+    ]
+  `);
+  const ended = layout.read().pane;
+  layout.setPane("apps", { open: true });
+  expect(ended).toBe("people");
 });
