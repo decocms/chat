@@ -16,6 +16,7 @@ import {
   PROFILES,
   requireBuild,
 } from "./driver";
+import { person } from "./people";
 import { NOW, type World } from "./seed";
 import { ORIGIN, startServer } from "./server";
 
@@ -69,7 +70,50 @@ async function kept(cdp: CDPSession) {
   return { nodes: now.Nodes ?? 0, listeners: now.JSEventListeners ?? 0 };
 }
 
+const ROWS = 60;
+/** A thread of many messages: short ones, and long ones that fold. One of them is the viewer's own. */
+async function fill(port: number, world: World) {
+  const thread = world.threads.old,
+    long = Array.from({ length: 30 }, (_, line) => `Linha ${line + 1}.`).join(
+      "\n\n",
+    );
+  for (let n = 1; n < ROWS; n++)
+    await person(port, n % 2 ? "bruno" : "clara").say(
+      world.site,
+      n % 5 ? `Mensagem **${n}** com \`texto\`.` : `Mensagem ${n}\n\n${long}`,
+      { thread },
+    );
+  await person(port, "ana").say(world.site, "A última é minha.", { thread });
+}
+const go = (page: Page, path: string) =>
+  page.evaluate((href) => {
+    const link = document.createElement("a");
+    link.href = href;
+    link.dataset.nav = "";
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }, path);
+const shows = (page: Page, text: string) =>
+  page
+    .locator("[data-chat-message]")
+    .filter({ hasText: text })
+    .last()
+    .waitFor();
+const long = async (page: Page, world: World) => {
+  await go(page, `/b/${world.site}?t=${world.threads.old}`);
+  await shows(page, "A última é minha.");
+};
+const back = async (page: Page, world: World) => {
+  await go(page, `/b/${world.site}`);
+  await shows(page, "Votei. Quem falta?");
+};
+
 const actions: Record<string, (page: Page, world: World) => Promise<void>> = {
+  "open a thread of 60 messages and come back": async (page, world) => {
+    await long(page, world);
+    await back(page, world);
+  },
   "type 20 letters in the composer": async (page) => {
     const box = page.locator("[data-composer] textarea:visible").first();
     await box.focus();
@@ -98,6 +142,23 @@ const actions: Record<string, (page: Page, world: World) => Promise<void>> = {
       .filter({ hasText: "Votei. Quem falta?" })
       .first()
       .waitFor();
+  },
+  "in 60 messages: type 20 letters, open and fold a long one": async (
+    page,
+    world,
+  ) => {
+    await long(page, world);
+    await actions["type 20 letters in the composer"]!(page, world);
+    const fold = page.locator("[data-message-fold-toggle]:visible").last();
+    await fold.scrollIntoViewIfNeeded();
+    for (const open of [true, false]) {
+      await fold.click();
+      await page
+        .locator(`[data-message-fold-toggle][aria-expanded=${open}]:visible`)
+        .last()
+        .waitFor();
+    }
+    await back(page, world);
   },
   "open and close the search": async (page) => {
     await page.keyboard.press("ControlOrMeta+KeyK");
@@ -132,6 +193,7 @@ async function side(build: string) {
     browser = await launchBrowser(server.port),
     context = await openContext(browser, profile!, "ana");
   await server.clock(NOW);
+  await fill(server.port, world);
   await context.addInitScript(preparePage, {
     offset: NOW - Date.now(),
     seed: 7,

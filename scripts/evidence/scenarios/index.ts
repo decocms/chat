@@ -8,12 +8,14 @@ import { libraryScenarios, type Stories } from "./library";
 import messages from "./messages";
 import notices from "./notices";
 import others from "./others";
+import rows from "./rows";
 import places from "./places";
 import tasks from "./tasks";
 
 export const allScenarios = (stories: Stories) => [
   ...chat,
   ...messages,
+  ...rows,
   ...composer,
   ...places,
   ...account,
