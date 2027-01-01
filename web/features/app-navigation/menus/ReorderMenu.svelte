@@ -17,7 +17,7 @@
     side,
     align,
     onmove,
-    ...trigger
+    "data-room-menu-reorder": mark,
   }: {
     controller: AppNavigationSession;
     id: string;
@@ -28,6 +28,7 @@
     align?: "start" | "end";
     /** Before the move. */
     onmove?: () => void;
+    /** A room's menu marks the item; a folder's does not. */
     "data-room-menu-reorder"?: boolean;
   } = $props();
   const t = $derived(createApplicationCopy(lang));
@@ -40,7 +41,7 @@
 </script>
 
 <DropdownMenuSub>
-  <DropdownMenuSubTrigger class={ITEM} {...trigger}
+  <DropdownMenuSubTrigger class={ITEM} data-room-menu-reorder={mark}
     ><Icon icon="switch-vertical-01" />{t("Reordenar")}</DropdownMenuSubTrigger
   >
   <DropdownMenuSubContent class="w-44" {side} {align}>
