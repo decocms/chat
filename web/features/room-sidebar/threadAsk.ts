@@ -10,7 +10,7 @@ import { reviewAsk } from "../../../shared/reviewAsk";
 
 /** How soon an ask needs you: your agent is stopped (high), a person or a review waits (medium), a thread of yours
  *  is ready to close or stood still (low). */
-export type InboxPriority = "high" | "medium" | "low";
+type InboxPriority = "high" | "medium" | "low";
 /** What waits on you in a thread, from its wait (/api/me): b your agent is blocked in the terminal, a your agent
  *  asks (with choices), m someone asks you (Jev read the message as a reply, decision, approval, review or action
  *  for you), t your task is in review, c a broadcast to mark done or read (shared/broadcast.ts), e your open thread
@@ -33,7 +33,7 @@ export type InboxAsk = {
   broadcast?: { mode: BroadcastMode; due: string | null };
 };
 
-export const PRIORITY_RANK: Record<InboxPriority, number> = {
+const PRIORITY_RANK: Record<InboxPriority, number> = {
   high: 0,
   medium: 1,
   low: 2,

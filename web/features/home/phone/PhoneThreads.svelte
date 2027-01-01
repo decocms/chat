@@ -1,13 +1,7 @@
 <script lang="ts" module>
   import type { ThreadInboxRow } from "../../application/threadInbox";
-  import { inboxTarget } from "../../application/threadInbox";
+  import { EMPTY_INBOX, inboxTarget } from "../../application/threadInbox";
 
-  const EMPTY = {
-    all: "Nada pra você agora.",
-    unread: "Nada novo agora.",
-    waiting: "Nada esperando você agora.",
-    open: "Nenhuma thread aberta.",
-  } as const;
   const nameOf = (email: string) => email.split("@")[0] ?? email;
 </script>
 
@@ -66,7 +60,7 @@
     lang={props.home.lang}
     onopen={open}
     {...inboxFoot(props.home.inbox, props.view)}
-    empty={props.t(EMPTY[props.inbox.pill])}
+    empty={props.t(EMPTY_INBOX[props.inbox.pill])}
     filter={inboxFilter(props.inbox.pill)}
     menuOwner={props.home.inbox}
   />
