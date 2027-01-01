@@ -124,7 +124,7 @@ try {
   ).toBeVisible();
   await shot(page, "02-login-error");
   await issue.getByRole("button", { name: "Ver detalhes" }).click();
-  await expect(issue).toContainText("studio login failed: token");
+  await expect(issue).toContainText("studio: token");
   await shot(page, "02-login-error-details");
   await signedOut.close();
   const dark = await as(`ana-${run}@${domain}`, true);
@@ -169,6 +169,11 @@ try {
   await page.locator("#onboarding-name").focus();
   await page.waitForTimeout(400);
   await shot(page, "03-welcome");
+  // What you type in keeps the focus: each change of the step's state gave it back to the name.
+  await page.locator("#onboarding-handle").focus();
+  await page.keyboard.type("x");
+  await page.waitForTimeout(100);
+  await expect(page.locator("#onboarding-handle")).toBeFocused();
   // A colleague's @ is taken: the server says so when Continuar saves it.
   await page.locator("#onboarding-handle").fill(taken);
   await wizard.getByRole("button", { name: "Continuar" }).click();
@@ -193,6 +198,7 @@ try {
   await shot(page, "04-rooms");
   await wizard.getByPlaceholder("Buscar sala").fill("lancamento");
   await expect(wizard.locator("[data-company-room]")).toHaveCount(1);
+  await expect(wizard.getByPlaceholder("Buscar sala")).toBeFocused();
   assert.equal(
     await outlineClipped(
       page,
