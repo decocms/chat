@@ -139,7 +139,7 @@ const MIC_CLEANUP = {
 export type MicCleanup = typeof MIC_CLEANUP;
 const CLEANUP_KEY = "vb-call-cleanup";
 /** The cleanup stored on this device. Only known keys with a boolean value are kept; the rest is the default. */
-export function cleanupStored(raw: string | null): MicCleanup {
+function cleanupStored(raw: string | null): MicCleanup {
   const out = { ...MIC_CLEANUP };
   try {
     const saved = JSON.parse(raw ?? "{}") as Record<string, unknown>;
@@ -169,7 +169,7 @@ export const micCleanup = writable<MicCleanup>(
 const VOLUMES_KEY = "vb-call-volumes";
 export const MAX_VOLUME = 2;
 /** The volumes stored on this device: only numbers from 0 to MAX_VOLUME are kept. */
-export function volumesStored(raw: string | null): Record<string, number> {
+function volumesStored(raw: string | null): Record<string, number> {
   const out: Record<string, number> = {};
   try {
     const saved = JSON.parse(raw ?? "{}") as Record<string, unknown>;
@@ -223,7 +223,7 @@ const CAM_SEND = {
 };
 /** Opus stops sending in silence (DTX) when the description of the other side asks for it: this adds the ask to
  * each Opus line that does not have it. */
-export const withDtx = (sdp: string) =>
+const withDtx = (sdp: string) =>
   sdp.replace(
     /^a=fmtp:(\d+) (.*useinbandfec=1.*)$/gm,
     (line: string, type: string, params: string) =>
@@ -231,7 +231,7 @@ export const withDtx = (sdp: string) =>
   );
 
 /** Which tracks to start receiving and which to stop, from who is in the call and what this tab receives now. */
-export function planTracks(
+function planTracks(
   peers: readonly CallPeer[],
   mySession: string,
   pulled: Iterable<string>,
