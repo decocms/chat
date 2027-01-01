@@ -2,7 +2,6 @@
 // and what the next line reads. The same steps passed when the selection was a Svelte store.
 //   bun test scripts/forward-order.test.ts
 import { afterEach, expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { ChatMessage } from "../web/app/chatTypes";
 import {
   clickForward,
@@ -13,8 +12,8 @@ import {
   stopForward,
 } from "../web/features/forward/selection";
 
-const picks = () => get(forwardSelection);
-const picking = () => get(forwardPicking);
+const picks = () => forwardSelection.peek();
+const picking = () => forwardPicking.peek();
 
 const list = [1, 2, 3, 4].map(
   (id) => ({ id, thread: "main", text: `m${id}` }) as unknown as ChatMessage,
