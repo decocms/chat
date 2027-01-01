@@ -2,11 +2,12 @@
 // NewThreadLauncher once), a bottom drawer on a phone. The Inbox's + menu and ⌥⌘N open it with a room picker in its
 // header; a room's + opens it in that room, with no picker. Its composer is the room's ChatField. Enter makes the thread
 // with the text as its first message and opens it; ⌘Enter makes it and keeps you where you are.
-import { writable } from "svelte/store";
+import { get, writable } from "svelte/store";
 import type { RunRoomCommand } from "./newThread";
 import { newThreadId, threadTitle } from "../chat/model";
 import { createComposerDrafts } from "../composer/drafts";
 import type { RoomSummary } from "../home/model";
+import { CONFIRM_MS } from "../optimistic";
 import type { Room } from "../../../shared/room";
 
 /** Where the launcher opens. `room`: a room's + (the room is fixed; its own request makes the thread). */
@@ -112,6 +113,51 @@ export const launcherDrafts = createComposerDrafts();
 /** The thread a launcher's composer writes to before the thread exists: the room's main, which every room has (the
  *  composer sends only to a thread the room has). `threadRequest` moves what it sends into the new thread. */
 export const LAUNCHER_THREAD = "main";
+
+/** The draft of the room `roomId` in the launcher, for `account`. */
+const draftOf = (account: string, roomId: string) =>
+  launcherDrafts.entry({ account, roomId, thread: LAUNCHER_THREAD });
+
+/** Esc: the Inbox's launcher comes back on this room while its draft has text. */
+export function keepDraft(account: string, roomId: string | null) {
+  const text = roomId ? get(draftOf(account, roomId).state).text : "";
+  rememberRoom(text.trim() ? roomId : null);
+}
+
+/** The text goes with you to the room you pick (a draft of its own there stays); files stay in their room, as they
+ *  were uploaded to it. */
+export function carryText(account: string, from: string | null, to: string) {
+  if (!from || from === to) return;
+  const before = draftOf(account, from),
+    after = draftOf(account, to);
+  const text = get(before.state).text;
+  if (!text || get(after.state).text) return;
+  after.edit(text);
+  before.edit("");
+}
+
+/** The message is in the new thread; its row in this composer's outbox (the room's main) never gets the room's copy: it
+ *  goes once it has failed as unconfirmed. Nothing shows it meanwhile. */
+export const dropSent = (account: string, roomId: string, clientId: string) =>
+  setTimeout(
+    () => draftOf(account, roomId).discard(clientId),
+    CONFIRM_MS + 1000,
+  );
+
+/** A refused thread or message: the text comes back to the box, as nothing was made (the room keeps no copy). */
+export function textBack(account: string, roomId: string, clientId?: string) {
+  const entry = draftOf(account, roomId);
+  const item = clientId
+    ? get(entry.outbox).find((one) => one.clientId === clientId)
+    : undefined;
+  // A voice message comes back by itself (voiceBack).
+  if (!item || item.voice) return;
+  if (!get(entry.state).text) entry.edit(item.text);
+  entry.discard(item.clientId);
+}
+
+/** Where the launcher is open now. */
+export const openTarget = () => get(newThreadTarget);
 
 /** The composer's commands for a new thread: its message (`msg`, with its files, mentions and invites, as the room
  *  composer sends it) or its poll (`poll.create`) to `LAUNCHER_THREAD` first makes the thread (`epic`, titled by the
