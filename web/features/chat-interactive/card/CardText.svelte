@@ -1,11 +1,3 @@
-<script lang="ts" module>
-  const STYLES: Partial<Record<string, string>> = {
-    bold: "font-semibold",
-    muted: "text-muted-foreground",
-    code: "rounded-control bg-muted p-2 font-mono text-xs",
-  };
-</script>
-
 <script lang="ts">
   import type { CardNodeProps } from "./types";
 
@@ -16,7 +8,10 @@
 <p
   class={[
     "m-0 whitespace-pre-wrap break-words font-sans leading-6",
-    STYLES[element.props.style ?? ""],
+    element.props.style === "bold" && "font-semibold",
+    element.props.style === "muted" && "text-muted-foreground",
+    element.props.style === "code" &&
+      "rounded-control bg-muted p-2 font-mono text-xs",
   ]}
 >
   {element.props.content}
