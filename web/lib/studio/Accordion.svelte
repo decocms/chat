@@ -16,7 +16,7 @@
     ...rest
   }: AccordionPrimitive.RootProps & { collapsible?: boolean } = $props();
 
-  const locked = $derived(rest.type === "single" && !collapsible);
+  const locked = $derived(collapsible ? false : rest.type === "single");
   setContext<AccordionLock>(ACCORDION_LOCK, {
     get locked() {
       return locked;

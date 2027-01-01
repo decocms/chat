@@ -1,9 +1,23 @@
+<script lang="ts" module>
+  import { cardVariants } from "../../lib/studio/card";
+
+  const CARD = cardVariants({ size: "flush", class: "min-w-0" });
+  const WORDS = {
+    pt: {
+      view: "Vista da tabela",
+      cards: "Cartões",
+      table: "Tabela",
+      row: "Linha",
+    },
+    en: { view: "Table view", cards: "Cards", table: "Table", row: "Row" },
+  };
+</script>
+
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { RichNode } from "./types";
   import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
-  import { cardVariants } from "../../lib/studio/card";
   import { tableShape } from "./tableShape";
   /** A GFM table in a narrow doc (Pamela, deco.chat thread f1559c1d): each body row is a card, its first cell the
    *  title and the other cells label and value. "Tabela" shows the grid again, with a sideways scroll and the first
@@ -21,8 +35,12 @@
     /** Draws the table as the grid. */
     grid: Snippet;
   } = $props();
-  const en = $derived(lang === "en");
+  const words = $derived(lang === "en" ? WORDS.en : WORDS.pt);
   const shape = $derived(tableShape(node)!);
+  /** A click on the chosen option sends "": the choice stays. */
+  const choose = (next: string | string[] | undefined) => {
+    if (next === "cards" || next === "table") view = next;
+  };
   let view = $state<"cards" | "table">("cards");
   const empty = (cells: readonly RichNode[] | undefined) =>
     !cells?.some((item) => item.kind !== "text" || item.text.trim());
@@ -34,33 +52,25 @@
       type="single"
       variant="segmented"
       size="sm"
-      aria-label={en ? "Table view" : "Vista da tabela"}
-      bind:value={
-        () => view,
-        (next) => {
-          // A click on the chosen option sends "": the choice stays.
-          if (next === "cards" || next === "table") view = next;
-        }
-      }
+      aria-label={words.view}
+      bind:value={() => view, choose}
       ><ToggleGroupItem value="cards" class="px-2.5 text-xs"
-        >{en ? "Cards" : "Cartões"}</ToggleGroupItem
+        >{words.cards}</ToggleGroupItem
       ><ToggleGroupItem value="table" class="px-2.5 text-xs"
-        >{en ? "Table" : "Tabela"}</ToggleGroupItem
+        >{words.table}</ToggleGroupItem
       ></ToggleGroup
     >
   </div>
   {#if view === "cards"}
     <ul class="m-0 grid list-none gap-2 p-0">
       {#each shape.rows as row, index (index)}
-        <li
-          data-doc-table-card
-          class={cardVariants({ size: "flush", class: "min-w-0" })}
-        >
+        <li data-doc-table-card class={CARD}>
           <div class="grid gap-1.5 px-4 py-3 text-sm leading-5">
             {#if empty(row[0])}<p
                 class="m-0 font-medium text-muted-foreground select-none"
               >
-                {en ? `Row ${index + 1}` : `Linha ${index + 1}`}
+                {words.row}
+                {index + 1}
               </p>
             {:else}<p class="m-0 min-w-0 font-medium break-words">
                 {@render cell(row[0]!)}

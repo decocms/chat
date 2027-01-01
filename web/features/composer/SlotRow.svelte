@@ -6,6 +6,8 @@
   /** One row of the composer's slot. Every state has this shape and this height (60 px on a phone, 52 px on a
    *  computer), so a swap moves nothing. With no `run`, it is the picture of the row (RoomSkeleton). */
   let { row, enter = false }: { row: SlotRowView; enter?: boolean } = $props();
+  const run = (action: SlotRowView["actions"][number]) => () => action.run?.();
+  const close = () => row.close?.run();
 </script>
 
 <div
@@ -59,19 +61,19 @@
             action.icon &&
               "max-md:size-8 max-md:px-0 max-md:after:-inset-x-1.5",
           )}
-          onclick={() => action.run?.()}
+          onclick={run(action)}
           >{#if action.icon}<Icon icon={action.icon} size={16} />{/if}<span
             class={action.icon ? "max-md:sr-only" : ""}>{action.label}</span
           ></Button
         >{/each}
     </div>{/if}
-  {#if row.close}{@const close = row.close}<button
+  {#if row.close}<button
       type="button"
       data-slot-close
-      aria-label={close.label}
-      title={close.label}
-      disabled={close.disabled}
+      aria-label={row.close.label}
+      title={row.close.label}
+      disabled={row.close.disabled}
       class="relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-muted-foreground after:absolute after:-inset-2 after:content-[''] hover:bg-secondary-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-60"
-      onclick={() => close.run()}><Icon icon="x" size={14} /></button
+      onclick={close}><Icon icon="x" size={14} /></button
     >{/if}
 </div>

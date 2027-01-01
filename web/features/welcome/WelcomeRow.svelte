@@ -21,6 +21,7 @@
     current: boolean;
     onopen: () => void;
   } = $props();
+  const uid = $props.id();
   const inbox = $derived(state === "online"),
     dm = $derived(state === "dm");
 </script>
@@ -28,6 +29,7 @@
 <button
   type="button"
   data-welcome-row={state}
+  aria-labelledby={`${uid}-text`}
   aria-current={current ? "page" : undefined}
   onclick={onopen}
   class={cn(
@@ -46,7 +48,7 @@
         inbox ? "bg-brand text-brand-foreground" : "bg-card shadow-edge",
       )}><Icon icon={inbox ? "inbox-01" : "stars-01"} size={16} /></span
     >{/if}
-  <span class="flex min-w-0 flex-1 flex-col">
+  <span id={`${uid}-text`} class="flex min-w-0 flex-1 flex-col">
     <span class="truncate text-sm font-medium"
       >{welcomeText(lang, dm ? "guide" : inbox ? "rowInbox" : "row")}</span
     >

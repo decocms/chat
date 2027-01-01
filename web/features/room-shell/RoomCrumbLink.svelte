@@ -21,12 +21,13 @@
     HTMLAnchorAttributes,
     "href" | "onclick" | "class" | "children"
   > = $props();
+  const roomHref = () => targetHref({ roomId, threads: true });
 </script>
 
 <a
   {...rest}
   data-nav
-  href={targetHref({ roomId, threads: true })}
+  href={roomHref()}
   class={[
     "cursor-pointer no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring",
     className,
