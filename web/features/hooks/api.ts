@@ -7,18 +7,14 @@ import {
   type HandleTaken,
   type PatchHookBody,
 } from "../../../shared/schemas";
-import {
-  HOOK_MENTIONS_MAX,
-  HOOK_NOTIFY,
-  type HookNotify,
-} from "../../../shared/webhookBot";
+import { HOOK_MENTIONS_MAX, type HookNotify } from "../../../shared/webhookBot";
 
 export type { Hook, HookNotify };
-export { HOOK_MENTIONS_MAX, HOOK_NOTIFY };
+export { HOOK_MENTIONS_MAX };
 
 /** The picture a hook may carry (PUT .../avatar): the server's limits, checked here to say it kindly. */
 export const AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
-export const AVATAR_MAX = 256_000;
+const AVATAR_MAX = 256_000;
 /** null when the file is fine, else which limit it breaks. */
 export const avatarProblem = (file: {
   type: string;

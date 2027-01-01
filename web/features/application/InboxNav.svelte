@@ -1,3 +1,13 @@
+<script lang="ts" module>
+  import type { ApplicationRoute } from "../app-navigation/router";
+
+  const NO_DRAFTS: ReadonlyMap<string, string> = new Map();
+  const nameOf = (email: string) => email.split("@")[0] ?? email;
+  /** The conversation open beside the list (a DM is drawn in the home's frame): no number on its row while you read. */
+  const openRoom = (route: ApplicationRoute) =>
+    route.kind === "room" && !route.target.inbox ? route.target.roomId : null;
+</script>
+
 <script lang="ts">
   // Conversas, the smart Inbox's sidebar tab on a computer (SmartSidebar, approved mock v5; Gimenes's Inbox v3 before
   // it): the same threads as a room sidebar's "Pra você" (src/forYou.ts: someone talked to you, your agent talked, or
@@ -6,31 +16,24 @@
   // HomeDesk). No header of its own (SmartSidebar's). A right-click,
   // a long press or Shift+F10 on a row opens the room's thread menu (ThreadMenu, as in a room's sidebar; Gimenes
   // #12622): copy its link, mark it done (POST /api/books/:id/threads/:epic/done, then the row leaves the list).
-  import { onMount, untrack } from "svelte";
+  import { untrack } from "svelte";
+  import { MinuteClock } from "../../lib/client/minuteClock.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
+  import type { ComposerDrafts } from "../composer/drafts";
   import { homeText } from "../home/copy";
   import { personVersion, roomIconById } from "../home/model";
-  import ThreadInbox from "./ThreadInbox.svelte";
-  import { roomRows } from "../../../shared/state/select";
-  import ConversationRow from "../app-navigation/ConversationRow.svelte";
-  import { conversationEntries } from "../home/model";
-  import type { BrowserApplicationServices } from "./browser";
-  import type { ComposerDrafts } from "../composer/drafts";
-  import { inboxFoot, type ApplicationInbox, type InboxBinding } from "./inbox";
-  import {
-    inboxTarget,
-    inboxThreadRows,
-    threadKey,
-    type ThreadInboxRow,
-  } from "./threadInbox";
+  import type { ListFilter } from "../list-pills/model";
   import { rowAgo } from "../room-sidebar/inbox";
-  import { conversationFacts, type ListFilter } from "../list-pills/model";
-  let {
-    owner,
-    services,
-    drafts,
-    filter = "all",
-  }: {
+  import type { RowShortcut } from "../room-sidebar/threadRow";
+  import type { BrowserApplicationServices } from "./browser";
+  import { inboxFoot, type ApplicationInbox } from "./inbox";
+  import { openThread } from "./deskThread";
+  import InboxConversation from "./InboxConversation.svelte";
+  import { navActions } from "./navActions";
+  import { conversationItems, unsentDrafts } from "./navRows";
+  import ThreadInbox from "./ThreadInbox.svelte";
+  import { EMPTY_INBOX, inboxRows } from "./threadInbox";
+  const props: {
     /** The pill's filter (SmartSidebar: Não lidas, Esperando você, Abertas); Pra você: every row. */
     filter?: ListFilter;
     owner: ApplicationInbox;
@@ -38,183 +41,98 @@
     /** The rooms' composer drafts: a row with an unsent draft shows it, as the room's list does (Gimenes #12809). */
     drafts?: ComposerDrafts;
   } = $props();
-  const inbox = untrack(() => owner.state),
-    personal = untrack(() => services.personal.state),
-    facts = untrack(() => services.personal.facts),
-    application = untrack(() => services.state),
-    t = untrack(() => services.t);
-  const lang = $derived(services.language === "en" ? "en" : "pt");
-  const followed = $derived(
-    inboxThreadRows(
-      facts.current,
-      "threads",
-      new Set($inbox.threads.map((thread) => threadKey(thread))),
-      personal.current.me?.notification_level,
-    ),
-  );
-  // The conversation open beside the list (a DM is drawn in the home's frame): no number on its row while you read.
-  const openRoom = $derived(
-    $application.route.kind === "room" && !$application.route.target.inbox
-      ? $application.route.target.roomId
-      : null,
-  );
+  const { owner, services, inbox, personal, facts, application, t, changes } =
+    untrack(() => ({
+      owner: props.owner,
+      services: props.services,
+      inbox: props.owner.state,
+      personal: props.services.personal.state,
+      facts: props.services.personal.facts,
+      application: props.services.state,
+      t: props.services.t,
+      changes: props.drafts?.unsentChanges,
+    }));
+  const view = () => $inbox;
+  const route = () => $application.route;
+  const me = () => personal.current.me ?? null;
+  const lang = () => (services.language === "en" ? "en" : "pt");
+  /** The row open beside the list. */
+  const openKey = () => openThread(route())?.key ?? null;
+  const filter = () => props.filter ?? "all";
   // Todas: the threads you follow, DMs and groups in one list.
-  const rows = $derived(followed);
-  // Your DMs and group conversations, the DM list's rows (the state module's `roomRows`: "Você" too, like any other,
-  // once something was written there), each drawn by ConversationRow.
-  const conversationItems = $derived.by(() => {
-    const entries = conversationEntries(personal.current.me ?? null);
-    return roomRows(facts.current, "dms", openRoom).flatMap((row) => {
-      const conversation = entries.get(row.room.id);
-      return conversation
-        ? [
-            {
-              key: `dm:${row.room.id}`,
-              at: row.at,
-              conversation,
-              open: openRoom === row.room.id,
-              unread: row.unread,
-              red: row.red,
-              facts: conversationFacts(row),
-            },
-          ]
-        : [];
-    });
-  });
-  const conversationByKey = $derived(
-    new Map(conversationItems.map((item) => [item.key, item])),
+  const rows = $derived(inboxRows(facts.current, view().threads, me()));
+  const conversations = $derived(
+    conversationItems(facts.current, me(), openRoom(route())),
   );
-  // No row before the binding's first page: /api/me's waits and DMs alone would draw rows that the page then moves.
-  const loading = $derived(!$inbox.loaded && !$inbox.error);
-  // Relative time, as every list of threads: "agora", "5 min", "3 h", "2 d" (rowAgo).
-  let now = $state(Date.now());
-  onMount(() => {
-    const timer = setInterval(() => (now = Date.now()), 60_000);
-    return () => clearInterval(timer);
-  });
-  const ago = (ts: number) => rowAgo(ts, now, t("agora"));
-  const nameOf = (email: string) => email.split("@")[0] ?? email;
-  const icons = $derived(roomIconById(personal.current.me));
-  // The row open beside the list: the route's (`?inbox=1`).
-  const selected = $derived.by(() => {
-    const route = $application.route;
-    return route.kind === "room" && route.target.inbox === true
-      ? `${route.target.roomId}/${route.target.thread || "main"}`
-      : null;
-  });
-  // The rows' unsent drafts on this device (composer/drafts.ts `unsent`, the room sidebar's source), by row key; read
-  // again only when a draft starts or ends. The thread open beside the list has its composer in view: no mark.
-  const unsentChanges = untrack(() => drafts?.unsentChanges);
+  // Read again only when a draft starts or ends.
   const unsent = $derived.by(() => {
-    void $unsentChanges;
-    const me = personal.current.me?.email;
-    if (!drafts || !me) return new Map<string, string>();
-    const out: [string, string][] = [];
-    const byRoom = new Map<string, Map<string, string>>();
-    for (const row of rows) {
-      if (row.key === selected) continue;
-      const room = row.item.book_id;
-      let found = byRoom.get(room);
-      if (!found) byRoom.set(room, (found = drafts.unsent(me, room)));
-      const text = found.get(row.item.thread);
-      if (text) out.push([row.key, text]);
-    }
-    return new Map(out);
+    void $changes;
+    const email = me()?.email;
+    return props.drafts && email
+      ? unsentDrafts(props.drafts, email, rows, openKey())
+      : NO_DRAFTS;
   });
-  const owns = () => {
-    const binding = $inbox.binding;
-    return binding && owner.owns(binding) ? binding : null;
-  };
-  /** "Marcar como feita": done in its room, then out of the list; the thread open beside the list closes with it. */
-  async function markDone(
-    binding: InboxBinding,
-    row: ThreadInboxRow,
-    say: (text: string) => void,
-  ) {
-    if (!owner.owns(binding)) return;
-    try {
-      await services.personal.api.threadDone(row.item.book_id, row.item.thread);
-    } catch {
-      if (owner.owns(binding)) say(t("Não deu para marcar como feita."));
-      return;
-    }
-    if (!owner.owns(binding)) return;
-    if (selected === row.key) services.actions.navigate("/?inbox", true);
-    owner.markDone(binding, row.key);
-    say(t("Thread marcada como feita"));
-  }
+  // Relative time, as every list of threads: "agora", "5 min", "3 h", "2 d" (rowAgo).
+  const clock = new MinuteClock();
+  const ago = (ts: number) => rowAgo(ts, clock.now, t("agora"));
+  const versionOf = (email: string) => personVersion(me(), email);
+  const conversationOf = (key: string) =>
+    conversations.find((item) => item.key === key);
+  const actions = navActions(owner, services, t, () => ({
+    binding: view().binding,
+    open: openKey(),
+  }));
 </script>
 
+{#snippet conversation(key: string, shortcut: RowShortcut | null)}{@const item =
+    conversationOf(key)}{#if item}<InboxConversation
+      {item}
+      {services}
+      {shortcut}
+      onopen={actions.openConversation}
+    />{/if}{/snippet}
+
 <nav
-  aria-label={homeText(lang, "inbox")}
+  aria-label={homeText(lang(), "inbox")}
   data-inbox-nav
   class="flex min-h-0 flex-1 flex-col gap-3 font-sans text-sm leading-5"
 >
   <!-- One list per binding: a new account's Inbox draws new rows, and an old row's click does nothing. -->
-  {#key $inbox.binding}<div
+  {#key view().binding}<div
       data-inbox-scroll
       class="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain"
     >
-      {#if $inbox.error}<ErrorState
+      {#if view().error}<ErrorState
           title={t("Não deu para carregar a caixa de entrada.")}
           compact
-          onretry={() => {
-            const binding = owns();
-            if (binding) owner.retry(binding);
-          }}
+          onretry={actions.retry}
           retryLabel={t("Tentar de novo")}
         />{/if}
-      {#if !$inbox.error || rows.length}<ThreadInbox
+      <!-- No row before the binding's first page: /api/me's waits and DMs alone would draw rows that the page then
+           moves. -->
+      {#if !view().error || rows.length}<ThreadInbox
           {rows}
-          conversations={conversationItems}
-          me={personal.current.me?.email ?? ""}
-          {loading}
-          holding={$inbox.phase === "loading"}
-          {selected}
+          {conversations}
+          me={me()?.email ?? ""}
+          loading={!view().loaded && !view().error}
+          holding={view().phase === "loading"}
+          selected={openKey()}
           {t}
           {ago}
-          {lang}
+          lang={lang()}
           name={nameOf}
-          avatarVersion={(email) =>
-            personVersion(personal.current.me ?? null, email)}
-          roomIcon={icons}
-          onopen={(row) => {
-            if (owns())
-              services.actions.navigate({ ...inboxTarget(row), inbox: true });
-          }}
-          {...inboxFoot(owner, $inbox)}
-          failed={!$inbox.error && !!$inbox.moreFailed}
-          empty={filter === "unread"
-            ? t("Nada novo agora.")
-            : filter === "waiting"
-              ? t("Nada esperando você agora.")
-              : filter === "open"
-                ? t("Nenhuma thread aberta.")
-                : t("Nada pra você agora.")}
-          {filter}
+          avatarVersion={versionOf}
+          roomIcon={roomIconById(me())}
+          onopen={actions.open}
+          {...inboxFoot(owner, view())}
+          failed={!view().error && !!view().moreFailed}
+          empty={t(EMPTY_INBOX[filter()])}
+          filter={filter()}
           keys
           drafts={unsent}
           menuOwner={owner}
-          onstatus={markDone}
-          >{#snippet conversation(key, shortcut)}{@const item =
-              conversationByKey.get(key)}{#if item}<div
-                data-inbox-conversation={key.slice(3)}
-              >
-                <ConversationRow
-                  conversation={item.conversation}
-                  me={personal.current.me}
-                  facts={facts.current}
-                  online={personal.current.online}
-                  now={personal.current.now}
-                  selected={item.open}
-                  {shortcut}
-                  {lang}
-                  onopen={() => {
-                    if (owns())
-                      services.actions.navigate({ roomId: key.slice(3) });
-                  }}
-                />
-              </div>{/if}{/snippet}</ThreadInbox
-        >{/if}
+          onstatus={actions.markDone}
+          {conversation}
+        />{/if}
     </div>{/key}
 </nav>
