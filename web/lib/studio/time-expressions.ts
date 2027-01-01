@@ -225,3 +225,14 @@ export function getTimeRangeDisplayText(
   // Otherwise format both expressions nicely
   return `${getExpressionLabel(from)} to ${getExpressionLabel(to)}`;
 }
+
+/**
+ * Why two typed expressions make no range, or null when they do
+ */
+export function timeRangeError(from: string, to: string): string | null {
+  const start = expressionToDate(from).date;
+  if (!start) return "Invalid 'From' date";
+  const end = expressionToDate(to).date;
+  if (!end) return "Invalid 'To' date";
+  return start >= end ? "'From' must be before 'To'" : null;
+}

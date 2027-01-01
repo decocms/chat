@@ -1,72 +1,17 @@
 // The archived rooms page (web/features/home/ArchivedPanel.svelte) while your account changes under it: it reads its
 // list again at each change that the app draws, also one that only this device made, and says so. Offline, that read
-// fails and the page says that too. This file passed as it is on the page with Svelte stores (09952df7b6): it runs the
-// real component's script and mount, without a page.
-import { plugin } from "bun";
+// fails and the page says that too. The page's session does it (`follow`, home/session.ts), and the page only calls it
+// when it opens. Before, the component did it: the same steps passed there, and with Svelte stores (09952df7b6).
 import { afterEach, expect, test } from "bun:test";
-import { dirname, resolve } from "node:path";
 import { get } from "svelte/store";
 import type { ArchivedResult, MeResult } from "../shared/schemas";
 import type { HomeApi } from "../web/features/home/api";
 import { HomeFailure } from "../web/features/home/api";
-import type { createArchivedSession } from "../web/features/home/session";
+import { createArchivedSession } from "../web/features/home/session";
 import { createState } from "../web/features/state";
 import { createPersonalSession } from "../web/features/state/account";
 import * as intents from "../web/features/state/intents";
 import { createOptimisticWaits } from "../web/features/waits/optimistic";
-
-type Page = {
-  session?: ReturnType<typeof createArchivedSession>;
-  mounts: (() => () => void)[];
-};
-const held = globalThis as unknown as { archivedPage: Page };
-
-const PAGE = resolve(
-  import.meta.dir,
-  "../web/features/home/ArchivedPanel.svelte",
-);
-const COMPILED: string = "archived-page";
-// Names of its own (`archived-…`): the plugins of all the test files are in one process.
-plugin({
-  name: "archived page",
-  setup(build) {
-    build.module("archived-page", async () => {
-      const { compile } = await import("svelte/compiler");
-      const { code } = compile(await Bun.file(PAGE).text(), {
-        filename: PAGE,
-        generate: "server",
-      }).js;
-      return {
-        // The mount and the session are for the test: a server render has no mount, and ends at once. What the page
-        // draws with is not read here.
-        contents: code
-          .replace(/from (["'])svelte\1/, 'from "archived-svelte"')
-          .replace(/from (["'])\.\/session\1/, 'from "archived-session"')
-          .replace(/from (["'])\.[^"']*\.svelte\1/g, (all) =>
-            all.includes("cell.svelte") ? all : 'from "archived-part"',
-          )
-          .replace(/from (["'])\.\//g, `from $1${dirname(PAGE)}/`)
-          .replace(/from (["'])\.\.\//g, `from $1${dirname(PAGE)}/../`),
-        loader: "ts",
-      };
-    });
-    build.module("archived-svelte", () => ({
-      contents: `export const onMount = (run) => void globalThis.archivedPage.mounts.push(run);
-export const onDestroy = () => {};
-export const untrack = (run) => run();`,
-      loader: "js",
-    }));
-    build.module("archived-session", () => ({
-      contents: `import { createArchivedSession as make } from "${dirname(PAGE)}/session.ts";
-export const createArchivedSession = (...all) => (globalThis.archivedPage.session = make(...all));`,
-      loader: "js",
-    }));
-    build.module("archived-part", () => ({
-      contents: "export default () => {};",
-      loader: "js",
-    }));
-  },
-});
 
 const ROOM = "aaaaaaaaaaaa",
   OTHER = "bbbbbbbbbbbb";
@@ -147,19 +92,7 @@ async function page() {
   const link = server.subscribe?.((value) => state.setMe(value));
   await personal.refresh();
   await settle();
-  held.archivedPage = { mounts: [] };
-  const { render } = await import("svelte/server");
-  const { default: Panel } = await import(COMPILED);
-  void render(Panel as never, {
-    props: {
-      personal,
-      lang: "en",
-      ago: () => "now",
-      onnavigate() {},
-      onhome() {},
-    } as never,
-  }).body;
-  const session = held.archivedPage.session!;
+  const session = createArchivedSession(personal);
   const stopView = session.state.subscribe((view) => {
     const now = view.loading
       ? "refreshing"
@@ -168,7 +101,7 @@ async function page() {
         : `list ${view.books.map((room) => room.id).join()}`;
     if (now !== seen.at(-1)) seen.push(now);
   });
-  const unmount = held.archivedPage.mounts[0]!();
+  const unmount = session.follow();
   await settle();
   end = () => {
     unmount();

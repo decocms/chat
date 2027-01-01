@@ -1,8 +1,5 @@
 {
   "atomic": {
-    "web/lib/studio/Combobox.svelte": 6,
-    "web/lib/studio/FilterBar.svelte": 6,
-    "web/lib/studio/MultiSelect.svelte": 6,
     "web/lib/studio/Tooltip.svelte": 1
   },
   "color": {

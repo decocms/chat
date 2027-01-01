@@ -16,7 +16,7 @@
   } = $props();
 
   const uid = $props.id();
-  let headingRef = $state<HTMLElement | null>(null);
+  let headingRef = $state.raw<HTMLElement | null>(null);
 </script>
 
 <!-- A private value keeps Bits UI from moving whole groups while searching: cmdk sorts rows inside their group and leaves the groups in place. -->

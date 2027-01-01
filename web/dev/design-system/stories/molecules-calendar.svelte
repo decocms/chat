@@ -10,12 +10,12 @@
   let { story }: { story: string } = $props();
 
   const now = today(getLocalTimeZone());
-  let date = $state<DateValue | undefined>(now);
-  let range = $state<CalendarRange | undefined>({
+  let date = $state.raw<DateValue | undefined>(now);
+  let range = $state.raw<CalendarRange | undefined>({
     from: now.set({ day: 4 }),
     to: now.set({ day: 12 }),
   });
-  let free = $state<DateValue | undefined>();
+  let free = $state.raw<DateValue | undefined>();
 </script>
 
 <!-- Studio's root line height, which this page does not inherit. -->

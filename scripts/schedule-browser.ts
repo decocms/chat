@@ -65,6 +65,12 @@ async function person(email: string, look: BrowserContextOptions = DESKTOP) {
   await context.addCookies([{ name: "vb_lang", value: "pt", url: base }]);
   const page = await context.newPage();
   watch(page, email);
+  // The first room that a person opens has the welcome dialog over it. It can come after the room is drawn: it closes
+  // before the next press.
+  await page.addLocatorHandler(
+    page.getByRole("dialog", { name: "Bem-vindo ao deco.chat" }),
+    () => page.keyboard.press("Escape"),
+  );
   await page.goto(`${base}/api/dev/as?email=${encodeURIComponent(email)}`);
   return page;
 }
