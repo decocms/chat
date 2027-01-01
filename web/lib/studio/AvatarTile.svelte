@@ -12,16 +12,12 @@
   import type { HTMLAttributes } from "svelte/elements";
   import {
     avatarBox,
-    avatarColor,
-    avatarFirstStatus,
-    avatarImageClass,
-    avatarShown,
+    avatarTileClass,
     ICON_SIZES,
-    markAvatarShown,
     type AvatarSize,
     type AvatarTone,
   } from "./avatar";
-  import { createPictureRetry } from "./avatarRetry.svelte";
+  import { createTilePicture } from "./avatarPicture.svelte";
   import AvatarImage from "./AvatarImage.svelte";
   import AvatarRoot from "./AvatarRoot.svelte";
   import AvatarTileFallback from "./AvatarTileFallback.svelte";
@@ -35,19 +31,16 @@
     size = "base",
     url,
     fallback,
-    objectFit = "cover",
     class: className,
     muted = false,
     tone,
     selected = false,
-    ref = $bindable(null),
     ...rest
   }: Omit<HTMLAttributes<HTMLElement>, "style" | "class" | "children"> & {
     /** Image URL, or `icon://…` for the generic person icon. */
     url?: string;
     /** A name, shown as its initials, or any snippet. Shown until the image loads. */
     fallback: string | Snippet;
-    objectFit?: "contain" | "cover";
     /** Grey instead of the name's colour: a deleted user, an org in the rail. */
     muted?: boolean;
     /** `solid` fills the tile with the brand colour instead of its tint; circles default to it. */
@@ -57,42 +50,18 @@
     shape?: "circle" | "square";
     size?: AvatarSize;
     class?: string;
-    ref?: HTMLElement | null;
   } = $props();
 
-  const tile = () =>
-    cn(
-      "flex size-full items-center justify-center",
-      avatarColor(
-        fallback,
-        muted,
-        tone ?? (shape === "circle" ? "solid" : "tint"),
-      ),
-    );
-  // Shown before on this page: the image is in the cache, so the tile starts as loaded (no empty frame, no fallback).
-  const known = $derived(url ? avatarShown(url) : false);
-  const firstStatus = $derived(avatarFirstStatus(url, known));
+  const tile = () => avatarTileClass(fallback, muted, tone, shape);
   // Typed loosely on the way through: the primitive's prop union is too large for TypeScript to re-check after a spread.
   const passthrough = $derived<Record<string, unknown>>(rest);
-  const picture = createPictureRetry();
-  $effect(() => {
-    void url;
-    picture.reset();
-  });
-  $effect(() => {
-    return retry.subscribe(picture.again);
-  });
-  function noteStatus(status: "loading" | "loaded" | "error") {
-    if (status === "loaded" && url) markAvatarShown(url);
-    if (status === "error") picture.fail();
-  }
+  const picture = createTilePicture(() => url, retry.subscribe);
 </script>
 
 <AvatarRoot
-  bind:ref
   {...passthrough}
-  loadingStatus={firstStatus}
-  onLoadingStatusChange={noteStatus}
+  loadingStatus={picture.firstStatus}
+  onLoadingStatusChange={picture.note}
   class={cn(
     avatarBox(shape, size),
     // A picture, not text: its initials or agent glyph (✻, ✦) never join a copied selection.
@@ -107,17 +76,12 @@
     <div class={tile()}>
       <Icon icon="user-01" size={ICON_SIZES[size]} />
     </div>
+  {:else if url}
+    {#key picture.attempt}
+      <AvatarImage src={url} loading="lazy" alt="Avatar" class="object-cover" />
+    {/key}
+    <AvatarTileFallback {url} known={picture.known} {fallback} tile={tile()} />
   {:else}
-    {#if url}
-      {#key picture.attempt}
-        <AvatarImage
-          src={url}
-          loading="lazy"
-          alt="Avatar"
-          class={avatarImageClass(objectFit)}
-        />
-      {/key}
-    {/if}
-    <AvatarTileFallback {url} {known} {fallback} tile={tile()} />
+    <AvatarTileFallback {url} known={false} {fallback} tile={tile()} />
   {/if}
 </AvatarRoot>
