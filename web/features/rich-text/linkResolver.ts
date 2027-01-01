@@ -16,7 +16,7 @@ const fallbackName = (email: string) =>
 
 /** The answer from the open room's state, without a request; null = the room's state doesn't have it (another room,
  *  a message not loaded, the room itself, whose icon only the server has). */
-export function localLink(room: Room, link: AppLink): LinkResolution | null {
+function localLink(room: Room, link: AppLink): LinkResolution | null {
   if (link.room !== room.id) return null;
   const name = (email: string) => room.names?.[email] || fallbackName(email);
   const threadTitle = (thread: string) =>
@@ -70,10 +70,10 @@ export function localLink(room: Room, link: AppLink): LinkResolution | null {
   return null;
 }
 
-export type LinkState =
+type LinkState =
   { status: "loading" } | { status: "ready"; value: LinkResolution };
 
-export function createLinkResolver(fetcher?: FetchLike) {
+function createLinkResolver(fetcher?: FetchLike) {
   const api = client("/", fetcher).api.books[":id"];
   const answers = new SvelteMap<string, LinkResolution>();
   const asking = new Set<string>();
@@ -116,6 +116,5 @@ export function createLinkResolver(fetcher?: FetchLike) {
     },
   };
 }
-export type LinkResolver = ReturnType<typeof createLinkResolver>;
 /** One cache for the page: the same link in many messages asks once. */
 export const linkResolver = createLinkResolver();

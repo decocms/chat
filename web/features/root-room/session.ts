@@ -70,7 +70,7 @@ const TRANSIENT = new Set<RoomEvent["t"]>([
   "threadActivity",
 ]);
 /** How long a thread that the kept room does not have shows as opening before the page says that it could not open. */
-export const STALLED_MS = 10_000;
+const STALLED_MS = 10_000;
 /** The room here does not have this thread. Only a state read after you asked for it says that the thread is gone: a
  *  saved room takes new messages while it is closed, not new threads (ws-me-dataflow `prefetch`). */
 export const lacksThread = (room: Room, thread: string) =>
@@ -821,4 +821,3 @@ export function createRootRoomSession(options: {
     },
   };
 }
-export type RootRoomSession = ReturnType<typeof createRootRoomSession>;

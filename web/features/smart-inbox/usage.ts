@@ -19,12 +19,14 @@ export type UsageLine = {
 };
 
 export function usageLines(
-  mine: readonly Pick<RoomAgentRow, "name" | "kind" | "machine" | "usage">[],
+  mine:
+    | readonly Pick<RoomAgentRow, "name" | "kind" | "machine" | "usage">[]
+    | undefined,
   now = Date.now(),
 ): UsageLine[] {
   const seen = new Set<string>();
   const out: UsageLine[] = [];
-  for (const agent of mine) {
+  for (const agent of mine ?? []) {
     const key = `${agent.machine ?? ""}:${agent.kind}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -43,3 +45,12 @@ export type PaceTone = "ok" | "tight" | "none";
 /** "no ritmo, sobra X%" (ok), "acaba antes" (tight), or nothing to say yet (none). */
 export const paceTone = (pace: UsagePace | null): PaceTone =>
   !pace || pace.left === null ? "none" : pace.outAt ? "tight" : "ok";
+
+/** The lines whose plan also has a 5-hour window, with that window. */
+export const fiveHourLines = (lines: readonly UsageLine[]) =>
+  lines.flatMap((line) =>
+    line.pace?.fiveHour ? [{ line, used: line.pace.fiveHour }] : [],
+  );
+/** When the week of the first line with a reading starts again (the card's "Renova sábado"); 0: no reading. */
+export const weekReset = (lines: readonly UsageLine[]) =>
+  lines.find((line) => line.pace?.resetsAt)?.pace?.resetsAt ?? 0;

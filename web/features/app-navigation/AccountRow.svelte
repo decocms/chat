@@ -32,9 +32,8 @@
   } = $props();
   const label = $derived(me.name || me.email);
   const name = $derived(
-    badge?.count && !row ? `${label} · ${badge.label}` : label,
+    row || !badge?.count ? label : `${label} · ${badge.label}`,
   );
-  const tip = $derived(rail ? `${label} · Online` : label);
 </script>
 
 {#snippet link(props: Record<string, unknown>)}
@@ -86,6 +85,6 @@
       {#snippet child({ props })}{@render link(props)}{/snippet}
     </TooltipTrigger>
     <TooltipContent side={rail ? "right" : "bottom"} sideOffset={8}
-      >{tip}</TooltipContent
+      >{rail ? `${label} · Online` : label}</TooltipContent
     >
   </Tooltip>{/if}

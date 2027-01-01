@@ -15,17 +15,7 @@
    * read: the composer. The bar has the composer's slot as its first row, as the composer has: a card at the foot of the
    * app would cover "Ligar".
    */
-  let {
-    owner,
-    origin,
-    lang,
-    phone,
-    ago,
-    t,
-    covered = false,
-    onwrites,
-    composer,
-  }: {
+  const props: {
     owner: RoomAgentSession;
     origin: string;
     lang: "pt" | "en";
@@ -39,54 +29,55 @@
     /** The composer, with its placeholder (undefined: its own). */
     composer: Snippet<[string | undefined]>;
   } = $props();
-  const view = untrack(() => owner.state);
-  const mode = $derived(smartComposer($view.data, owner.account));
+  const view = untrack(() => props.owner.state);
+  const mode = $derived(smartComposer($view.data, props.owner.account));
   $effect(() =>
-    onwrites?.(
+    props.onwrites?.(
       mode.kind !== "off" && (mode.kind !== "unknown" || !!$view.readError),
     ),
   );
   let adding = $state(false);
+  const add = () => (adding = true);
+  const placeholder = () =>
+    mode.kind === "on"
+      ? props.t("Fale com @{name}…", { name: mode.name })
+      : undefined;
 </script>
 
 {#if mode.kind === "off"}<div
     data-smart-agent-off
     class="mx-3 mb-3 flex min-w-0 flex-col overflow-hidden rounded-surface border border-border bg-muted/40 md:mx-4"
   >
-    <ComposerSlot {t} {covered} />
+    <ComposerSlot t={props.t} covered={props.covered ?? false} />
     <div role="status" class="flex min-w-0 items-center gap-3 px-3 py-2.5">
       <span
         class="hidden size-8 shrink-0 items-center justify-center rounded-control bg-background text-muted-foreground md:flex"
         ><Icon icon="zap" size={16} /></span
       ><span class="flex min-w-0 flex-1 flex-col text-sm leading-5"
         ><span class="font-medium text-foreground"
-          >{t("Ligue seu agent para conversar aqui")}</span
+          >{props.t("Ligue seu agent para conversar aqui")}</span
         ><span class="text-xs text-muted-foreground"
-          >{t("Os avisos e o seu resumo chegam mesmo sem agent")}</span
+          >{props.t("Os avisos e o seu resumo chegam mesmo sem agent")}</span
         ></span
       ><Button
         variant="outline"
         size="sm"
         data-smart-agent-on
         class="shrink-0"
-        onclick={() => (adding = true)}>{t("Ligar")}</Button
+        onclick={add}>{props.t("Ligar")}</Button
       >
     </div>
   </div>
   {#if $view.data}<AgentAddWizard
       bind:open={adding}
-      {owner}
+      owner={props.owner}
       data={$view.data}
-      {lang}
-      {phone}
-      {origin}
-      {ago}
+      lang={props.lang}
+      phone={props.phone}
+      origin={props.origin}
+      ago={props.ago}
     />{/if}{:else if mode.kind === "unknown" && !$view.readError}<div
     data-smart-composer-wait
     aria-hidden="true"
     class="mx-3 mb-3 h-[60px] md:mx-4"
-  ></div>{:else}{@render composer(
-    mode.kind === "on"
-      ? t("Fale com @{name}…", { name: mode.name })
-      : undefined,
-  )}{/if}
+  ></div>{:else}{@render props.composer(placeholder())}{/if}
