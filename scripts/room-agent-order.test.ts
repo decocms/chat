@@ -3,7 +3,6 @@
 // in the same order, passed when its state was a Svelte store.
 //   bun test scripts/room-agent-order.test.ts
 import { expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { Room } from "../shared/room";
 import type { AgentsResult } from "../shared/schemas";
 import { createAgentAccountSession } from "../web/features/agents/account";
@@ -14,19 +13,12 @@ import {
   type RoomAgentState,
 } from "../web/features/agents/room";
 
-const now = (session: RoomAgentSession) => get(session.state);
+const now = (session: RoomAgentSession) => session.state.peek();
 /** Hears each change in its tick, and not the state of now. */
-function hear(
+const hear = (
   session: RoomAgentSession,
   listener: (value: RoomAgentState) => void,
-) {
-  let first = true;
-  const stop = session.state.subscribe((value) => {
-    if (!first) listener(value);
-  });
-  first = false;
-  return stop;
-}
+) => session.changed.on(listener);
 
 const settle = async () => {
   for (let i = 0; i < 60; i++) await Promise.resolve();
