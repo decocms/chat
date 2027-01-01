@@ -8,7 +8,7 @@ import type { SlotNeed } from "./slotMachine";
 
 /** What one row of the slot shows (SlotRow.svelte): an icon, a title, a detail, at most two buttons. The same for the
  *  loaded composer and for the picture of a thread that opens (RoomSkeleton). */
-export type SlotAction = {
+type SlotAction = {
   key: string;
   label: string;
   /** On a phone the icon is the whole button. */

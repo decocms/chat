@@ -27,7 +27,7 @@ type Entry = {
   ready: boolean;
   done: boolean;
 };
-export type SendEnvironment = {
+type SendEnvironment = {
   now(): number;
   clock: ClientClock;
   storage: Store | null;
@@ -65,14 +65,14 @@ export const noSendRecorder: SendRecorder = {
 };
 const KEY = "vb:sends";
 /** The most records kept on the device: the oldest go first. */
-export const MAX_SEND_RECORDS = 200;
+const MAX_SEND_RECORDS = 200;
 /** A finished send's record goes this long after the end (a few more may end meanwhile). */
 const SOON_MS = 3000;
 const AGAIN_MS = 30_000;
 const KEEP_MS = 86_400_000;
 const clampMs = (n: number) => Math.min(86_400_000, Math.max(0, Math.round(n)));
 
-export function createSendRecorder(env: SendEnvironment): SendRecorder {
+function createSendRecorder(env: SendEnvironment): SendRecorder {
   const entries = new Map<string, Entry>();
   let timer: unknown,
     timerAt = Infinity,
@@ -285,7 +285,7 @@ export function createSendRecorder(env: SendEnvironment): SendRecorder {
 }
 
 /** The app's recorder: localStorage, the typed client, the beacon on pagehide and when the page is hidden. */
-export function browserSendRecorder(win: Window = window): SendRecorder {
+function browserSendRecorder(win: Window = window): SendRecorder {
   let storage: Store | null = null;
   try {
     storage = win.localStorage;

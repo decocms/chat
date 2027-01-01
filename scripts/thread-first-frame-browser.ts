@@ -233,6 +233,15 @@ try {
       if (late) await Bun.sleep(LATE);
       await route.continue().catch(() => {});
     });
+    // The account (/api/me): the server answers at once, and the answer comes to the page when this lets it.
+    let accountComes: Promise<void> | null = null;
+    await context.route(/\/api\/me$/, async (route) => {
+      if (!accountComes || route.request().method() !== "GET")
+        return route.continue().catch(() => {});
+      const response = await route.fetch().catch(() => null);
+      await accountComes;
+      if (response) await route.fulfill({ response }).catch(() => {});
+    });
     // The app's socket, to cut it.
     const sockets = new Set<WebSocketRoute>();
     let cut = false,
@@ -297,6 +306,8 @@ try {
       newborn?: boolean;
       /** Ana goes in before this device could read the messages. */
       soon?: boolean;
+      /** The account's answer comes when the thread is on screen: the line comes then, and no message moves. */
+      lateAccount?: boolean;
     }[] = [];
     const row = (id: string) =>
       page.locator(`[data-thread-inbox-row="${room}/${id}"]:visible`).first();
@@ -321,19 +332,54 @@ try {
       away: inbox,
       enter: (id) => press(row(id)),
     });
-    // The app starts after the messages came, and Ana goes in as soon as the row is there.
+    // The app starts after the messages came, and Ana goes in as soon as the row is there. It starts from the account's
+    // saved copy, and only the server's answer says what she had read. She changed her name on another device: the page
+    // that shows the new name has that answer.
+    let names = 0;
+    const renamed = () => `Ana Souza ${width}-${names}`;
+    const closed = async () => {
+      await page.goto("about:blank");
+      names++;
+      await post("/api/me", { name: renamed() }, ANA);
+    };
+    const accountSeen = () =>
+      expect(
+        page.locator(`[data-account-row][aria-label^="${renamed()}"]:visible`),
+      ).toBeVisible();
     cases.push({
       entry: "inbox, app just started",
       unread: 12,
-      away: () => page.goto("about:blank"),
+      away: closed,
       ready: async (id) => {
         await page.goto(base);
         await inbox();
         await expect(row(id)).toBeVisible();
+        await accountSeen();
       },
       enter: (id) => press(row(id)),
     });
-    // The log that the server keeps ended before this device came back: the rooms with unread messages are read again.
+    let letAccount = () => {};
+    // A phone gets no line here: it draws nothing before the room's answer, and the press marks the thread as read
+    // before the account answers. Only a read point in the room's first state can solve that.
+    const answersLate: (typeof cases)[number] = {
+      entry: "inbox, app just started, the account answers late",
+      unread: 12,
+      lateAccount: true,
+      away: closed,
+      ready: async (id) => {
+        accountComes = new Promise((resolve) => (letAccount = resolve));
+        await page.goto(base);
+        await inbox();
+        await expect(row(id)).toBeVisible();
+      },
+      enter: async (id) => {
+        await press(row(id));
+        await chatted();
+        letAccount();
+        accountComes = null;
+      },
+    };
+    if (!phone) cases.push(answersLate);
     cases.push({
       entry: "inbox, app started after a long time",
       unread: 12,
@@ -565,7 +611,11 @@ try {
           wrong.push(
             `the page's first drawing ends ${newest - (shown?.last ?? 0)} messages before the newest`,
           );
-        if (!one.lacks && (start.unread ?? 0) !== one.unread)
+        // Without the account's answer nobody knows where the line goes.
+        const lineLater = !!one.lateAccount;
+        if (lineLater && start.unread !== null)
+          wrong.push(`a line with ${start.unread} unread before the account`);
+        if (!one.lacks && !lineLater && (start.unread ?? 0) !== one.unread)
           wrong.push(
             `the first drawing says ${start.unread ?? 0} unread, not ${one.unread}`,
           );
@@ -606,12 +656,14 @@ try {
               down: !!chat.querySelector("[data-chat-latest]"),
             };
           }, oldest);
-        if (one.unread && !one.lacks && !seen.oldest)
+        // A line that comes late does not take the chat to it: the chat stays at its end.
+        if (one.unread && !one.lacks && !lineLater && !seen.oldest)
           wrong.push("the oldest unread message is not in view");
         if (!one.unread && seen.below > 1)
           wrong.push(`a read thread is ${seen.below} px from its end`);
         if (
           !one.lacks &&
+          !lineLater &&
           seen.below >= LINE &&
           end.line !== null &&
           end.line !== LINE

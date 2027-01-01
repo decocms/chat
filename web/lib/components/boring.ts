@@ -2,7 +2,7 @@
 // React components to plain geometry. The same name always gives the same picture.
 
 /** deco's brand colours, as the palette every generated picture draws from. */
-export const BRAND_PALETTE = [
+const BRAND_PALETTE = [
   "#d0ec1a",
   "#07401a",
   "#a595ff",

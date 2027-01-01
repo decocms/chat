@@ -2,15 +2,15 @@
  * ⌘⇧X strikethrough, ⌘⇧E code block, ⌘⇧9 quote and ⌘⇧K link. A second press removes the marks. A URL pasted over selected
  * text makes a link. A person's message renders all of them (shared/inlineMarks.ts). */
 
-export type MarkdownMark = "**" | "_" | "__" | "`" | "~~";
-export type MarkdownShortcut =
+type MarkdownMark = "**" | "_" | "__" | "`" | "~~";
+type MarkdownShortcut =
   | { kind: "mark"; mark: MarkdownMark }
   | { kind: "codeBlock" }
   | { kind: "quote" }
   | { kind: "link" };
 
 /** One replacement in the text, and the selection after it. */
-export type MarkEdit = {
+type MarkEdit = {
   from: number;
   to: number;
   insert: string;
@@ -20,7 +20,7 @@ export type MarkEdit = {
 
 /** Puts `mark` around `text[start, end)`, or removes it when it is already there (inside or just outside the
  * selection). Spaces at the ends of the selection stay outside, because Markdown does not see `** word**` as bold. */
-export function toggleMark(
+function toggleMark(
   text: string,
   start: number,
   end: number,
@@ -85,11 +85,7 @@ function lineRange(text: string, start: number, end: number) {
 const fence = /^```\s*$/;
 
 /** Puts a ``` line before and after the selected lines, or removes them when they are there. */
-export function toggleCodeBlock(
-  text: string,
-  start: number,
-  end: number,
-): MarkEdit {
+function toggleCodeBlock(text: string, start: number, end: number): MarkEdit {
   const { from, to } = lineRange(text, start, end);
   const lines = text.slice(from, to).split("\n");
   if (
@@ -142,11 +138,7 @@ export function toggleCodeBlock(
 const quoted = /^>(?: |$)/;
 
 /** Puts `> ` at the start of each selected line, or removes it when every line that has text has it. */
-export function toggleQuote(
-  text: string,
-  start: number,
-  end: number,
-): MarkEdit {
+function toggleQuote(text: string, start: number, end: number): MarkEdit {
   const { from, to } = lineRange(text, start, end);
   const lines = text.slice(from, to).split("\n");
   const remove = lines.every((line) => !line.trim() || quoted.test(line));
@@ -170,7 +162,7 @@ const bareUrl = /^(?:[\p{L}\p{N}-]+\.)+[a-z]{2,}(?:[/?#][^\s()]*)?$/iu;
 /** `value` as a URL that a message renders (`https://…`), or null. A bare address (`www.decocms.com`,
  * `decocms.com/x`) gets `https://`. With `loose` false, only `https://…` and `www.…` count: a pasted `file.ts` stays
  * text. */
-export function asUrl(value: string, loose = true): string | null {
+function asUrl(value: string, loose = true): string | null {
   const url = value.trim();
   if (fullUrl.test(url)) return url;
   if (!bareUrl.test(url) || (!loose && !/^www\./i.test(url))) return null;
@@ -178,7 +170,7 @@ export function asUrl(value: string, loose = true): string | null {
 }
 
 /** `[selected](url)` when `pasted` is one URL and the selection is text on one line. Else null: a normal paste. */
-export function linkEdit(
+function linkEdit(
   text: string,
   start: number,
   end: number,
@@ -201,7 +193,7 @@ export function linkEdit(
 
 /** A short name for a link, from the URL only (the app does not open the page): a GitHub pull request is
  * "org/repo #42", a page is its last word-like path part ("Stone migration (figma.com)"), else the host. */
-export function urlLabel(href: string): string {
+function urlLabel(href: string): string {
   let url: URL;
   try {
     url = new URL(href);
@@ -244,11 +236,7 @@ const markdownLink = /^\[[^\]\n]+\]\((https?:\/\/[^\s()]+)\)$/;
 
 /** ⌘⇧K: a selected URL becomes `[name](url)` with the name selected (type to change it); a selected text becomes
  * `[text]()` with the caret in the parentheses; a selected link goes back to its URL. Null on several lines. */
-export function toggleLink(
-  text: string,
-  start: number,
-  end: number,
-): MarkEdit | null {
+function toggleLink(text: string, start: number, end: number): MarkEdit | null {
   if (start > end) [start, end] = [end, start];
   if (text.slice(start, end).trim()) {
     while (/\s/.test(text[start])) start++;
@@ -309,7 +297,7 @@ export function shortcutHints(
 }
 
 /** The shortcut that a key press asks for, or null. On a Mac only ⌘ counts: Ctrl+B and Ctrl+E move the caret there. */
-export function shortcutFor(
+function shortcutFor(
   event: Pick<
     KeyboardEvent,
     "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"

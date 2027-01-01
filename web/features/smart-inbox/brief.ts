@@ -1,6 +1,6 @@
 // chat's summary of the day in the smart Inbox (shared/inboxBrief.ts), as the web draws it (SmartBrief): the groups
 // minus what you cleared here, the triage queue ("Triar agora", one at a time), its receipts and its end. Pure, so
-// scripts/smart-brief-dom.test.ts and the component read the same rules.
+// scripts/triage-continuous.test.ts and the component read the same rules.
 import type {
   BriefBack,
   BriefDismissed,
@@ -95,7 +95,7 @@ export type Receipt = {
   rows?: ReceiptRow[];
 };
 /** One row of a batch's receipt. */
-export type ReceiptRow = Pick<Receipt, "refs" | "back"> & { key: string };
+type ReceiptRow = Pick<Receipt, "refs" | "back"> & { key: string };
 
 /** The local state of one summary (its message): kept per message in this tab, so a reply in a thread and back finds
  *  the triage where it was. */
@@ -391,7 +391,7 @@ export function canSettle(
 export type SettleKind = "done" | "kept" | "snoozed" | "dismissed";
 
 /** One request of a triage action, in order. */
-export type SettleStep =
+type SettleStep =
   | { t: "reopen" }
   | { t: "unsnooze" }
   | { t: "done" }
@@ -521,7 +521,7 @@ export function receiptsOf(
 }
 
 /** `receipts` without what you did with `keys`: a batch keeps, and counts, its other rows. */
-export function withoutReceipts(
+function withoutReceipts(
   receipts: readonly Receipt[],
   keys: readonly string[],
 ): Receipt[] {

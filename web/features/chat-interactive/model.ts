@@ -1,6 +1,10 @@
+import { appOpenCardOf } from "../../../shared/appCard";
+import { trackOf } from "../../../shared/broadcast";
 import { cardOf, type Card } from "../../../shared/card";
 import { documentCardSpec } from "../../../shared/cardFence";
-import type { Message, Poll, Room } from "../../../shared/room";
+import { briefOf } from "../../../shared/inboxBrief";
+import type { Attachment, Message, Poll, Room } from "../../../shared/room";
+import { appRouteTarget } from "../apps/model";
 export { choicesOf, answerOf, canAnswer, type Choices } from "./eligibility";
 export function cardView(raw: Message["card"], roomId: string): Card | null {
   if (!raw || raw.length > 1_000_000) return null;
@@ -14,6 +18,14 @@ export function cardView(raw: Message["card"], roomId: string): Card | null {
 export function documentCardView(source: string, roomId: string): Card | null {
   const spec = documentCardSpec(source);
   return spec ? cardView(JSON.stringify(spec), roomId) : null;
+}
+/** A card's children: its content, and the button rows that go in a footer of their own. */
+export function cardParts(card: Card, children: readonly string[]) {
+  const isActions = (id: string) => card.elements[id]?.type === "Actions";
+  return {
+    content: children.filter((id) => !isActions(id)),
+    actions: children.filter(isActions),
+  };
 }
 export { permissionAsk } from "../chat/privacy";
 export function pollView(poll: Poll, me: string) {
@@ -41,26 +53,6 @@ export const canClosePoll = (room: Room, poll: Poll) =>
   room.members.includes(room.me) &&
   !poll.closed &&
   (poll.author === room.me || poll.author === "ai");
-export function chartView(data: readonly { label: string; value: number }[]) {
-  // Normalize before subtraction so opposing finite extremes cannot overflow SVG coordinates.
-  const scale = Math.max(...data.map((point) => Math.abs(point.value)), 1),
-    values = data.map((point) => point.value / scale),
-    min = Math.min(...values, 0),
-    max = 1,
-    span = max - min || 1;
-  return {
-    bars: data.map((point) =>
-      Math.round((Math.abs(point.value) / scale) * 100),
-    ),
-    points: values
-      .map(
-        (value, index) =>
-          `${(data.length > 1 ? (index * 300) / (data.length - 1) : 0).toFixed(1)},${(90 - ((value - min) / span) * 90).toFixed(1)}`,
-      )
-      .join(" "),
-  };
-}
-
 export const pollIdentity = (poll: Poll) =>
   JSON.stringify([
     poll.id,
@@ -69,7 +61,7 @@ export const pollIdentity = (poll: Poll) =>
     poll.options,
     poll.multi,
   ]);
-export const CARD_INLINE_BUDGET = 2000;
+const CARD_INLINE_BUDGET = 2000;
 /** All supported tables/charts remain available in the native dialog; only bounded data surfaces render inline. */
 export function inlineCardNodes(card: Card): ReadonlySet<string> {
   let remaining = CARD_INLINE_BUDGET;
@@ -92,4 +84,43 @@ export function inlineCardNodes(card: Card): ReadonlySet<string> {
     }
   }
   return inline;
+}
+
+/** The two cards of your smart Inbox that have a view of their own; the card is for the other clients. `brief`: chat's
+ *  summary of the day (SmartBrief). `track`: a broadcast's tracking (BroadcastTracker). */
+export function inboxCard(raw: Message["card"], fromInbox: boolean) {
+  const brief = fromInbox ? briefOf(raw) : null;
+  return { brief, track: fromInbox && !brief ? trackOf(raw) : null };
+}
+
+/** The newest room file with this app. */
+const appFile = (room: Room, tool: string) =>
+  (room.files || [])
+    .filter((file) => file.name === `apps/${tool}.html`)
+    .reduce<Attachment | undefined>(
+      (newest, file) => (!newest || file.ts > newest.ts ? file : newest),
+      undefined,
+    );
+
+/** app_open's card, drawn as the app's card, the same as an uploaded room app (shared/appCard.ts). */
+export function openedApp(
+  room: Room,
+  message: Message,
+  name: (email: string) => string,
+) {
+  const spec = appOpenCardOf(message.card);
+  const target = spec ? appRouteTarget(spec.url) : null;
+  if (!spec || target?.tool === undefined) return null;
+  const { connection, tool, args } = target;
+  const file = connection === "room" ? appFile(room, tool) : undefined;
+  return {
+    target: { connection, tool, ...(args ? { args } : {}) },
+    name: spec.title,
+    // Who uploaded it (a room app, as on the upload's card), or the connection it comes from.
+    who:
+      connection === "room"
+        ? name(file?.author ?? message.author)
+        : spec.meta.split(" · ")[0]!,
+    fileId: file?.id,
+  };
 }
