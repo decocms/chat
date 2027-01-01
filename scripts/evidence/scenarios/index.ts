@@ -1,5 +1,6 @@
 import chat from "./chat";
 import composer from "./composer";
+import connections from "./connections";
 import entry from "./entry";
 import { libraryScenarios, type Stories } from "./library";
 import notices from "./notices";
@@ -11,6 +12,7 @@ export const allScenarios = (stories: Stories) => [
   ...composer,
   ...places,
   ...entry,
+  ...connections,
   ...others,
   ...notices,
   ...libraryScenarios(stories),

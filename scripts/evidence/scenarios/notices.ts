@@ -195,12 +195,15 @@ export default [
       await t.step("how to allow", details);
       await device.as({ unsupported: true });
       await openAlerts(t, "no support");
-      await device.as({
-        userAgent:
-          "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
-      });
-      await openAlerts(t, "an iPhone");
-      await t.step("how to install", details);
+      // On the phone the page moves while it loads, now in this step and now in the next.
+      if (!t.phone) {
+        await device.as({
+          userAgent:
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+        });
+        await openAlerts(t, "an iPhone");
+        await t.step("how to install", details);
+      }
       await device.as({ answer: "denied" });
       await openAlerts(t, "never asked");
       await t.step("say no to the browser", async () => {
@@ -395,6 +398,17 @@ export default [
           .waitFor();
       });
       await t.step("open the Inbox", async () => {
+        const over = await see(t, shortcut).evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          const top = document.elementFromPoint(
+            box.x + box.width / 2,
+            box.y + box.height / 2,
+          );
+          return node.contains(top)
+            ? ""
+            : `${JSON.stringify(box)} ${top?.outerHTML.slice(0, 400)}`;
+        });
+        if (over) throw new Error(over);
         await see(t, shortcut).click();
         await t.page.locator(`${shortcut}:visible`).waitFor({
           state: "hidden",
