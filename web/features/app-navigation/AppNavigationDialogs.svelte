@@ -32,7 +32,8 @@
   } = $derived(controller);
   const bindings = $derived(presentation.bindings);
   const openings = $derived(openDialogs($bindings));
-  const iconRoom = () => me?.books.find((room) => room.id === $nav.iconId);
+  const iconRoom = () =>
+    $personal.me?.books.find((room) => room.id === $nav.iconId);
   const opening = (intent: NavigationDialogIntent) => ({
     controller,
     lang,
