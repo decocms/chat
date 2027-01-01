@@ -38,12 +38,17 @@ setTimeout(()=>{if(output.dataset.outcome==='pending')output.dataset.outcome='ti
 
 /** Apps of an agent in a message (scripts/app-question-browser.ts). They ask to post: at once, or 2 s after a press.
  *  The short one is whole over the fold of its message; the fold cuts the tall one. */
-const appQuestionDocument = (height: number) =>
+const appQuestionDocument = (height: number, more = "") =>
   `<!doctype html><meta charset="utf-8"><title>Colunas</title>
-<body style="margin:0;height:${height}px;background:#fff;color:#111;font:16px sans-serif"><button id="ask" style="height:60px;width:140px" onclick="decoChat.send('Gostei das colunas.')">Gostei</button><button id="later" style="height:60px;width:140px" onclick="setTimeout(()=>decoChat.send('Mudei de ideia.'),2000)">Depois</button>`;
+<body style="margin:0;height:${height}px;background:#fff;color:#111;font:16px sans-serif"><button id="ask" style="height:60px;width:140px" onclick="decoChat.send('Gostei das colunas.')">Gostei</button><button id="later" style="height:60px;width:140px" onclick="setTimeout(()=>decoChat.send('Mudei de ideia.'),2000)">Depois</button>${more}`;
 export const APP_QUESTION_DOCUMENTS = {
   tall: appQuestionDocument(600),
   short: appQuestionDocument(280),
+  // Two questions at once: the second one waits for the answer to the first.
+  twice: appQuestionDocument(
+    280,
+    `<button id="twice" style="height:60px;width:140px" onclick="window.n=(window.n||0)+1;decoChat.send('Primeira pergunta '+n+'.');decoChat.send('Segunda pergunta '+n+'.')">Duas</button>`,
+  ),
 };
 
 export const REVIEW_DENY_DOCUMENT =

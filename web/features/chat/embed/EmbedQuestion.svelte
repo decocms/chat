@@ -15,10 +15,18 @@
     vb: ChatBridge;
   } = $props();
   const shown = untrack(() => question);
+  /** The next question of an app comes where the one before was. The second tap of a double tap, or an Enter that is
+   *  held, must not allow what nobody read: "Permitir" waits a moment, and looks the same. "Cancelar" does not wait. */
+  const READ_MS = 500;
+  const came = performance.now();
+  const unread = (event: MouseEvent) => event.timeStamp - came < READ_MS;
+  function unheld(event: KeyboardEvent) {
+    if (event.repeat && event.key === "Enter") event.preventDefault();
+  }
   const title = () =>
     vb.t("Este app quer {what}, como você:", { what: shown.what });
   function allow(event: MouseEvent & { currentTarget: HTMLElement }) {
-    if (event.currentTarget.isConnected) choose(shown, true);
+    if (event.currentTarget.isConnected && !unread(event)) choose(shown, true);
   }
   function refuse(event: MouseEvent & { currentTarget: HTMLElement }) {
     if (event.currentTarget.isConnected) choose(shown, false);
@@ -36,10 +44,10 @@
       {vb.t("O texto foi cortado. Só o começo aparece aqui.")}
     </p>{/if}
   <div class="flex flex-wrap gap-2">
-    <Button size="sm" onclick={allow}>{vb.t("Permitir")}</Button><Button
-      size="sm"
-      variant="outline"
-      onclick={refuse}>{vb.t("Cancelar")}</Button
+    <Button size="sm" onkeydown={unheld} onclick={allow}
+      >{vb.t("Permitir")}</Button
+    ><Button size="sm" variant="outline" onclick={refuse}
+      >{vb.t("Cancelar")}</Button
     >
   </div>
 </div>

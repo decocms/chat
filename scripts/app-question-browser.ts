@@ -38,7 +38,8 @@ const post = async (path: string, body: unknown) => {
   return (await response.json()) as { id?: string };
 };
 const FIRST = "Veja as colunas.",
-  SECOND = "E a outra página.";
+  SECOND = "E a outra página.",
+  THIRD = "Duas perguntas.";
 
 /** No server posts a message with two apps today, but the data allows it: in this page, the first message also has the
  *  second one's app. */
@@ -115,7 +116,12 @@ async function run(
   const press = (target: Locator) => (phone ? target.tap() : target.click());
   const question = (page: Page) =>
     page.locator("[data-chat-message] [role=group][aria-label=Confirmar]");
-  const inApp = (page: Page, id: "ask" | "later", nth = 0, text = FIRST) =>
+  const inApp = (
+    page: Page,
+    id: "ask" | "later" | "twice",
+    nth = 0,
+    text = FIRST,
+  ) =>
     row(page, text)
       .locator("[data-chat-embed] iframe")
       .nth(nth)
@@ -296,6 +302,67 @@ async function run(
     await settle(page);
     assert(!(await state(page, SECOND)).folded, "the question folded it");
     await picture(page, "6-long-message");
+  });
+
+  // An app asks two things. The second question comes where the first one was: what answers the first twice does not
+  // allow the second, which nobody read.
+  await show(THIRD, APP_QUESTION_DOCUMENTS.twice);
+  await part("a double tap", async (page) => {
+    const posted = (text: string) =>
+      page
+        .locator("[data-chat-message]")
+        .filter({ hasText: text })
+        .filter({ hasNot: page.locator("iframe") });
+    const allow = question(page).getByRole("button", { name: "Permitir" });
+    const ways: Record<string, () => Promise<unknown>> = {
+      "two taps": async () => {
+        const box = (await allow.boundingBox())!;
+        const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+        if (!phone) return page.mouse.dblclick(...at);
+        await page.touchscreen.tap(...at);
+        await page.touchscreen.tap(...at);
+      },
+      "Enter twice": async () => {
+        await allow.focus();
+        await page.keyboard.press("Enter");
+        await allow.focus();
+        await page.keyboard.press("Enter");
+      },
+      "Enter held": async () => {
+        await allow.focus();
+        await page.keyboard.down("Enter");
+        await allow.focus();
+        await page.waitForTimeout(700);
+        // Down again with no up: the browser says that it repeats.
+        await page.keyboard.down("Enter");
+        await page.keyboard.up("Enter");
+      },
+    };
+    let times = 0;
+    for (const [way, twice] of Object.entries(ways)) {
+      await press(inApp(page, "twice", 0, THIRD));
+      times++;
+      await expect(question(page)).toContainText(`Primeira pergunta ${times}.`);
+      await page.waitForTimeout(700);
+      await twice();
+      await settle(page);
+      await expect(posted(`Primeira pergunta ${times}.`), way).toHaveCount(1);
+      await expect(posted("Segunda pergunta"), way).toHaveCount(0);
+      await expect(question(page), way).toContainText("Segunda pergunta");
+      await expect(allow, way).toBeEnabled();
+      // "Cancelar" does not wait.
+      await press(question(page).getByRole("button", { name: "Cancelar" }));
+      await expect(question(page), way).toHaveCount(0);
+      await inApp(page, "twice", 0, THIRD).scrollIntoViewIfNeeded();
+    }
+    // A question that was read is allowed.
+    await press(inApp(page, "twice", 0, THIRD));
+    await expect(question(page)).toContainText("Primeira pergunta 4.");
+    await press(question(page).getByRole("button", { name: "Cancelar" }));
+    await expect(question(page)).toContainText("Segunda pergunta 4.");
+    await page.waitForTimeout(700);
+    await press(allow);
+    await expect(posted("Segunda pergunta 4.")).toHaveCount(1);
   });
 
   // Two apps in one message ask: each question is there and says whose it is, and each answer is for its own.
