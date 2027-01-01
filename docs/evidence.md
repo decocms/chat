@@ -50,7 +50,7 @@ Each scenario gets a new local Worker and a new browser. The data, the clock, th
 | unstable  | The same build does not agree with itself. This proves nothing                 |
 | broken    | The script stops at the same step on both sides. The later steps prove nothing |
 
-The report also lists the changed lines that ran, for the phone and for the desktop. A changed line that did not run has no evidence. Add a scenario for it, or say it in the pull request. The report has the list of these lines, for each file.
+The report also lists the changed lines that ran, for the phone and for the desktop. A changed line that did not run has no evidence. Add a scenario for it, or say it in the pull request. The report has the list of these lines, for each file. When the app opens a new page in the middle of a step, the lines that ran in that step before it are not in the count. `t.keep()` saves them.
 
 A difference can be correct. If you want the change, say so in the pull request, next to the picture.
 
