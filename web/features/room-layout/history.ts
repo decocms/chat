@@ -1,6 +1,8 @@
 import type { RoomLayoutBrowser, RoomSheet } from "./types";
-type Entry = { token: string; sheet: RoomSheet; returnURL: string };
-const marker = (value: unknown): { token: string; sheet: RoomSheet } | null => {
+/** `over`: the pane that is open over the threads list, which comes back when it closes, after a reload too. */
+type Mark = { token: string; sheet: RoomSheet; over?: string };
+type Entry = Mark & { returnURL: string };
+const marker = (value: unknown): Mark | null => {
   if (!value || typeof value !== "object" || !("vbRoomSheet" in value))
     return null;
   const entry = value.vbRoomSheet;
@@ -13,13 +15,22 @@ const marker = (value: unknown): { token: string; sheet: RoomSheet } | null => {
     (entry.sheet !== "doc" && entry.sheet !== "side")
   )
     return null;
-  return { token: entry.token, sheet: entry.sheet };
+  return {
+    token: entry.token,
+    sheet: entry.sheet,
+    ...("over" in entry && typeof entry.over === "string"
+      ? { over: entry.over }
+      : {}),
+  };
 };
 /** One room sheet entry. Back completion fences every deferred route intent. */
 export function createRoomSheetHistory(options: {
   browser: RoomLayoutBrowser;
   current(): boolean;
-  changed(sheet: RoomSheet | null): void;
+  /** `over`: a reload opened this sheet again, and this pane was over the threads list. */
+  changed(sheet: RoomSheet | null, over?: string): void;
+  /** The pane that opens now over the threads list. */
+  over?(): string | undefined;
   unconfirmed(value: boolean): void;
 }) {
   const browser = options.browser;
@@ -46,7 +57,11 @@ export function createRoomSheetHistory(options: {
     browser.history[replace ? "replaceState" : "pushState"](
       {
         ...fields(browser.state()),
-        vbRoomSheet: { token: entry.token, sheet: entry.sheet },
+        vbRoomSheet: {
+          token: entry.token,
+          sheet: entry.sheet,
+          ...(entry.over ? { over: entry.over } : {}),
+        },
       },
       "",
       entry.returnURL,
@@ -80,7 +95,7 @@ export function createRoomSheetHistory(options: {
     known = { ...captured, token: newToken() };
     write(known, true);
     if (restore && active && options.current() && same(known))
-      options.changed(known.sheet);
+      options.changed(known.sheet, known.over);
   };
   const clearTimer = () => {
     if (timer !== null) browser.cancel(timer);
@@ -116,10 +131,15 @@ export function createRoomSheetHistory(options: {
       intent++;
       adopt(false);
       if (known && same(known)) {
-        known = { ...known, sheet };
+        known = { ...known, sheet, over: options.over?.() };
         write(known, true);
       } else {
-        known = { token: newToken(), sheet, returnURL: here() };
+        known = {
+          token: newToken(),
+          sheet,
+          over: options.over?.(),
+          returnURL: here(),
+        };
         write(known, false);
       }
       options.changed(sheet);
