@@ -41,6 +41,15 @@ export function coveredTop(scroller: Element) {
     ) || 0
   );
 }
+/** How much of the chat's foot the phone's bottom bar covers (px), from `scroll-padding-bottom` (phone-bar/look.ts). */
+function coveredBottom(scroller: Element) {
+  return (
+    parseFloat(
+      scroller.ownerDocument?.defaultView?.getComputedStyle?.(scroller)
+        .scrollPaddingBottom ?? "",
+    ) || 0
+  );
+}
 /** Scroll/measurement interop only: no first-party style or DOM presentation builder. */
 export function createChatSurface(element: HTMLElement): ChatSurface {
   const reducedMotion = () =>
@@ -65,6 +74,9 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
   /** The top of the part of the chat that you see. */
   const seenTop = () =>
     element.getBoundingClientRect().top + coveredTop(element);
+  /** The foot of the part of the chat that you see. */
+  const seenBottom = () =>
+    element.getBoundingClientRect().bottom - coveredBottom(element);
   return {
     connected: visible,
     metrics: () => ({
@@ -72,13 +84,14 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
       height: element.scrollHeight,
       client: element.clientHeight,
     }),
+    covered: () => coveredBottom(element),
     top(value) {
       if (visible()) element.scrollTop = value;
     },
     anchor(edge = "first") {
       if (!visible()) return undefined;
       const top = seenTop(),
-        bottom = element.getBoundingClientRect().bottom;
+        bottom = seenBottom();
       const rows = element.querySelectorAll<HTMLElement>("[data-chat-message]");
       for (let i = 0; i < rows.length; i++) {
         const row = rows[edge === "last" ? rows.length - 1 - i : i];
@@ -143,7 +156,7 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
               if (!visible() || !target.isConnected) return true;
               const box = target.getBoundingClientRect(),
                 top = seenTop(),
-                bottom = element.getBoundingClientRect().bottom,
+                bottom = seenBottom(),
                 offset = box.top + box.height / 2 - (top + bottom) / 2,
                 room = element.scrollHeight - element.clientHeight;
               // As close as the scroll goes: a message near either end of the history cannot reach the middle.
