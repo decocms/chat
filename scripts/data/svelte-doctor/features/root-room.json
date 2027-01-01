@@ -1,7 +1,5 @@
 {
   "web/features/root-room/session.ts": {
-    "exports": 1,
-    "prefer-runes": 1,
-    "types": 1
+    "prefer-runes": 1
   }
 }

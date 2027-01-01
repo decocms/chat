@@ -6,7 +6,6 @@
     "prefer-runes": 1
   },
   "web/features/snackbar/store.ts": {
-    "prefer-runes": 1,
-    "types": 1
+    "prefer-runes": 1
   }
 }

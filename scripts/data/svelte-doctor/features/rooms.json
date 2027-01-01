@@ -1,35 +1,8 @@
 {
-  "web/features/rooms/IconIdeaTile.svelte": {
-    "no-inline-object": 1
-  },
-  "web/features/rooms/RoomAvatar.svelte": {
-    "component-complexity-score": 1,
-    "no-unnecessary-derived-dependency": 1
-  },
-  "web/features/rooms/RoomIconDialog.svelte": {
-    "button-has-name": 1,
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "input-without-label": 1,
-    "no-inline-event-handler": 11,
-    "no-legacy-lifecycle": 1,
-    "no-unnecessary-derived-dependency": 2,
-    "prop-mutation": 1
-  },
-  "web/features/rooms/RoomIconHint.svelte": {
-    "component-render-cost": 1,
-    "no-inline-event-handler": 2,
-    "prop-mutation": 2
-  },
-  "web/features/rooms/iconIdeas.ts": {
-    "types": 1
-  },
   "web/features/rooms/iconTint.ts": {
-    "prefer-runes": 1,
-    "unused-function-export": 3
+    "prefer-runes": 1
   },
   "web/features/rooms/session.ts": {
-    "no-tree-shaking-incompatible-export": 1,
     "prefer-runes": 1
   }
 }

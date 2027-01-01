@@ -1,7 +1,4 @@
 {
-  "web/features/chat-interactive/AnswerStatus.svelte": {
-    "no-inline-event-handler": 1
-  },
   "web/features/chat-interactive/CardChart.svelte": {
     "no-inline-object": 1,
     "no-repeated-derived-allocation": 1,
@@ -30,55 +27,19 @@
     "performance-budget": 1,
     "prop-mutation": 5
   },
-  "web/features/chat-interactive/ChoicesView.svelte": {
-    "component-complexity-score": 1,
-    "no-deep-nesting": 1,
-    "no-inline-object": 1,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 1,
-    "no-untrack-misuse": 1
-  },
   "web/features/chat-interactive/InteractiveBody.svelte": {
-    "component-complexity-score": 1,
     "component-render-cost": 1,
     "no-deep-derived-chain": 2,
     "no-inline-object": 1,
     "no-repeated-derived-allocation": 1
-  },
-  "web/features/chat-interactive/InteractivePresentation.svelte": {
-    "no-legacy-lifecycle": 1
-  },
-  "web/features/chat-interactive/PermissionAsk.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "no-inline-event-handler": 4,
-    "no-inline-object": 3,
-    "no-legacy-lifecycle": 1,
-    "no-untrack-misuse": 1
-  },
-  "web/features/chat-interactive/PollView.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "no-inline-event-handler": 3,
-    "no-inline-object": 2,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 2,
-    "no-untrack-misuse": 1
   },
   "web/features/chat-interactive/chartProjection.ts": {
     "exports": 1,
     "types": 1,
     "unused-function-export": 2
   },
-  "web/features/chat-interactive/deferred.ts": {
-    "unused-function-export": 1
-  },
   "web/features/chat-interactive/model.ts": {
     "exports": 1,
     "unused-function-export": 1
-  },
-  "web/features/chat-interactive/permissionInput.ts": {
-    "types": 1,
-    "unused-function-export": 3
   }
 }
