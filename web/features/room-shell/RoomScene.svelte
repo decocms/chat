@@ -763,7 +763,7 @@
         void decisionsModule.ensure();
       if ($geometry.pane === "reminders") void remindersModule.ensure();
     }
-    if ($viewerState.open) void viewerModule.ensure();
+    if (viewerState.current.open) void viewerModule.ensure();
   });
   /** A press on an image or a file of the chat loads the viewer before the click opens it. Else the first open shows
    *  the loading dialog, then the viewer: a flash on a phone (Gimenes #6014). */
@@ -780,7 +780,7 @@
   });
   /** The loading dialog shows only when the viewer is slow (400 ms) or failed: a fast load opens the viewer at once. */
   let viewerSlow = $state(false);
-  const viewerWaiting = $derived($viewerState.open && !FileViewer);
+  const viewerWaiting = $derived(viewerState.current.open && !FileViewer);
   // A phone's sheet covers the composer; the doc's leaves it on screen when there is no foot bar (RoomLayoutFrame).
   const composerCovered = $derived(
     barOn
@@ -789,7 +789,7 @@
   );
   // FileViewer not loaded yet: the room says "O arquivo não fechou." (catalogue C22) until it is solved.
   $effect(() => {
-    if (FileViewer || !$viewerState.closingUnconfirmed) return;
+    if (FileViewer || !viewerState.current.closingUnconfirmed) return;
     return untrack(() =>
       holdNotice(viewerText(services.language, "closing"), {
         label: viewerText(services.language, "reload"),
@@ -1652,8 +1652,8 @@
 </RoomLayout>
 {#if $view}{#if FileViewer}<FileViewer
       {...$view.viewer}
-    />{:else if $viewerState.open && $viewerState.target && (viewerSlow || viewerView.current.phase === "error")}{#key $viewerState.target}<Snapshot
-        value={$viewerState.target}
+    />{:else if viewerState.current.open && viewerState.current.target && (viewerSlow || viewerView.current.phase === "error")}{#key viewerState.current.target}<Snapshot
+        value={viewerState.current.target}
         >{#snippet children(target)}<Dialog
             open
             onOpenChange={(open) => {
@@ -1684,7 +1684,7 @@
             >
               <DialogHeader>
                 <DialogTitle class="pr-8 font-sans"
-                  >{$viewerState.name ||
+                  >{viewerState.current.name ||
                     (services.language === "en"
                       ? "File"
                       : "Arquivo")}</DialogTitle
