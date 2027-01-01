@@ -29,14 +29,8 @@ const state = (ids: number[]) => ({
 
 type Root = ReturnType<typeof createRootRoomSession>;
 /** Each snapshot, at once, as a listener gets it. */
-const hear = (root: Root, listener: (snapshot: RootRoomSnapshot) => void) => {
-  let first = true;
-  const stop = root.state.subscribe((snapshot) => {
-    if (!first) listener(snapshot);
-    first = false;
-  });
-  return stop;
-};
+const hear = (root: Root, listener: (snapshot: RootRoomSnapshot) => void) =>
+  root.published.on(listener);
 
 function device(
   more: Partial<Parameters<typeof createRootRoomSession>[0]> = {},

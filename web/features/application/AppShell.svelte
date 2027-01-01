@@ -502,8 +502,8 @@
     !phone.current &&
       dmRoute &&
       $application.route.kind === "room" &&
-      $room.room?.id === $application.route.target.roomId
-      ? $room.room
+      room.current.room?.id === $application.route.target.roomId
+      ? room.current.room
       : undefined,
   );
   // The smart Inbox's id (it is not among /api/me's books): kept in this browser per account, and one shared request
@@ -1460,7 +1460,7 @@
       action={$phoneBar ? newInBar : undefined}
     />{/if}
   <IncomingCall
-    current={$room.roomId ?? null}
+    current={room.current.roomId ?? null}
     navigate={(path) => services.actions.navigate(path)}
     chime={() => services.pwa.alert()}
     t={services.t}

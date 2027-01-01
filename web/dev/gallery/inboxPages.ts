@@ -113,7 +113,7 @@ export function inboxPages(params: URLSearchParams) {
       api: { inboxThreads: read },
     },
     actions: { sessionLost() {} },
-    rootRoom: { state: writable(null) },
+    rootRoom: { published: createEvent() },
     roomScope: () => null,
     ownsRoom: () => true,
   } as unknown as Parameters<typeof createApplicationInbox>[0]);

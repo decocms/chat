@@ -296,7 +296,8 @@ async function app(
         onTerminal() {},
       });
   };
-  const unlook = services.rootRoom.state.subscribe(() => queueMicrotask(look));
+  const unlook = services.rootRoom.published.on(() => queueMicrotask(look));
+  queueMicrotask(look);
   services.start();
   await settle();
   /** Runs the page's timers that are due within `ms`. */
@@ -932,7 +933,8 @@ test("news of the room that opens its Doc: first the news is drawn, then the lay
   ];
   log.length = 0;
   a.services.actions.selectThread("empty");
-  expect(log.slice(0, 2)).toEqual(["drawn empty", "pane doc"]);
+  expect(log[0]).toBe("drawn empty");
+  expect(log.filter((line) => line !== "drawn empty")).toEqual(["pane doc"]);
   expect(log).toHaveLength(7);
   for (const end of ends) end();
   a.end();

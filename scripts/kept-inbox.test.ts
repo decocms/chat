@@ -2,6 +2,7 @@
 // scrolled to, and takes out a thread that is gone (web/features/application/inbox.ts).
 import { describe, expect, test } from "bun:test";
 import { get, writable } from "svelte/store";
+import { createEvent } from "../web/lib/event";
 import { decodeCursor, encodeCursor } from "../shared/inboxCursor";
 import type { InboxThread } from "../shared/schemas";
 import { fakePersonal } from "./fake-personal";
@@ -51,7 +52,7 @@ function inbox(total: number) {
       stateModule: { setThreads() {} },
       personal: account.personal,
       actions: { sessionLost() {} },
-      rootRoom: { state: writable(null) },
+      rootRoom: { published: createEvent() },
       roomScope: () => null,
       ownsRoom: () => true,
     } as unknown as Parameters<typeof createApplicationInbox>[0],
