@@ -1,0 +1,68 @@
+{
+  "web/lib/studio/AlertDialogPortal.svelte": {
+    "files": 1
+  },
+  "web/lib/studio/AvatarTile.svelte": {
+    "component-complexity-score": 1,
+    "no-mixed-runes-and-stores": 1,
+    "prefer-runes": 1
+  },
+  "web/lib/studio/ContextMenuGroup.svelte": {
+    "files": 1
+  },
+  "web/lib/studio/ContextMenuPortal.svelte": {
+    "files": 1
+  },
+  "web/lib/studio/DialogPortal.svelte": {
+    "files": 1
+  },
+  "web/lib/studio/DropdownMenuPortal.svelte": {
+    "files": 1
+  },
+  "web/lib/studio/SidebarGroupAction.svelte": {
+    "files": 1
+  },
+  "web/lib/studio/SidebarGroupLabel.svelte": {
+    "files": 1
+  },
+  "web/lib/studio/SidebarInput.svelte": {
+    "files": 1
+  },
+  "web/lib/studio/SidebarMenuAction.svelte": {
+    "files": 1
+  },
+  "web/lib/studio/SidebarMenuBadge.svelte": {
+    "files": 1
+  },
+  "web/lib/studio/SidebarMenuSub.svelte": {
+    "files": 1
+  },
+  "web/lib/studio/SidebarMenuSubButton.svelte": {
+    "files": 1
+  },
+  "web/lib/studio/SidebarMenuSubItem.svelte": {
+    "files": 1
+  },
+  "web/lib/studio/SidebarSeparator.svelte": {
+    "files": 1
+  },
+  "web/lib/studio/button-group.ts": {
+    "exports": 1
+  },
+  "web/lib/studio/composer.ts": {
+    "exports": 2
+  },
+  "web/lib/studio/project-icon.ts": {
+    "exports": 1
+  },
+  "web/lib/studio/sidebar.ts": {
+    "exports": 1
+  },
+  "web/lib/studio/stage-tracker.ts": {
+    "exports": 2
+  },
+  "web/lib/studio/time-expressions.ts": {
+    "types": 2,
+    "unused-function-export": 7
+  }
+}
