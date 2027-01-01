@@ -352,3 +352,91 @@ test("a component can ask for a draft while it draws, also the 65th, and hears i
   expect(draft.peek()).toBe(owner.entry(scope("new")));
   stop();
 });
+
+test("files, quotes, a missing reply, a long text and a poll: what the draft says and keeps after each step", async () => {
+  const a = app();
+  const { entry } = a.open();
+  let sending: (
+      command: RoomCommand,
+    ) => Promise<CommandOutcome> = async () => ({
+      ok: true,
+    }),
+    stored = true;
+  const live = (value: Room) =>
+    entry.sync(
+      value,
+      (command) => sending(command),
+      async (file) => {
+        if (!stored) throw new Error("storage");
+        return { id: "f1", author: ME, name: file.name } as never;
+      },
+      true,
+    );
+  const said = {
+    id: 7,
+    thread: "main",
+    author: "bia@x.test",
+    ts: 7,
+    text: "oi",
+  };
+  live(room({ messages: [said] }));
+  /** What the box shows, and what the browser was given, after one step. */
+  const step = async (act: () => unknown) => {
+    a.log.length = 0;
+    const was = now(entry.state);
+    void act();
+    await settle();
+    await settle();
+    const s = now(entry.state);
+    return [
+      s === was ? "same" : `revision ${s.revision}`,
+      s.attachments
+        .map((one) => `${one.name} ${one.phase} ${one.error ?? ""}`.trim())
+        .join(", "),
+      `quotes ${s.quotes.length} reply ${s.replyId ?? "-"}`,
+      `${s.error}|${s.pollPhase}|${s.pollError}|${s.notice}`,
+      ...a.log.map((line) => line.slice(0, 60)),
+    ].join("; ");
+  };
+  const file = (name: string) => new File(["x"], name, { type: "text/plain" });
+  const first = () => now(entry.state).attachments[0]!.id;
+  const steps: string[] = [];
+  const go = async (act: () => unknown) => void steps.push(await step(act));
+  await go(() => entry.quote({ text: "um" } as never));
+  await go(() => entry.quote({ text: "um" } as never));
+  await go(() => entry.removeQuote(3));
+  await go(() => entry.removeQuote(0));
+  await go(() => entry.addFiles([file("a.txt")]));
+  stored = false;
+  await go(() => entry.addFiles([file("b.txt")]));
+  await go(() => entry.removeFile(first()));
+  stored = true;
+  await go(() => entry.retryUpload(first()));
+  await go(() => entry.retryUpload(first()));
+  await go(() => {
+    entry.addFiles([file("c.txt")]);
+    return entry.submit();
+  });
+  await go(() =>
+    entry.addFiles(Array.from({ length: 30 }, (_, at) => file(`${at}.txt`))),
+  );
+  for (const one of [...now(entry.state).attachments]) entry.removeFile(one.id);
+  await go(() => entry.reply(said as never));
+  live(room());
+  entry.edit("resposta");
+  await go(() => entry.submit());
+  await go(() => entry.clearReply());
+  entry.edit("x".repeat(20_000));
+  stored = false;
+  await go(() => entry.submit());
+  stored = true;
+  await go(() => entry.submit());
+  await go(() => entry.createPoll());
+  entry.editPoll({ question: "Qual?", options: ["a", "b"] } as never);
+  sending = async () => ({ ok: false, error: "timeout" });
+  await go(() => entry.createPoll());
+  await go(() => entry.reviewPoll());
+  await go(() => entry.reviewPoll());
+  expect(steps).toEqual([]);
+  a.owner.dispose();
+});
