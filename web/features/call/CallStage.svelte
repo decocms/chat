@@ -28,6 +28,7 @@
   import { meetLink, meetMessage } from "./meet";
   import CameraDialog, { mirrored } from "./CameraDialog.svelte";
   import { isRecorder } from "../../../shared/call";
+  import { createRecorderWait } from "./recorderWait.svelte";
   import Slider from "../../lib/studio/Slider.svelte";
   import Progress from "../../lib/studio/Progress.svelte";
   import {
@@ -42,8 +43,6 @@
   import HoldMusicCard from "./HoldMusicCard.svelte";
   import { holdMusic, type HoldMusic } from "./holdMusic";
   import { cn } from "../../lib/studio/cn";
-  /** How long a recorded room's call can be without its recorder before the warning shows. */
-  const RECORDER_GRACE_MS = 45_000;
   /** The room's call. In the call: the stage (a top bar, the people or the shared screen, a bar of round
    * controls at its foot). Out of it while a call is on: one line with who is there and the way in (phones; the
    * desktop has the top bar's call button). */
@@ -166,18 +165,6 @@
       ($view.own ? room.me : ""),
   );
   const shown = $derived(shownBy ? screenOf(shownBy) : null);
-  // In a room whose calls are recorded, a call without the recorder is a problem to see. The recorder takes
-  // some seconds to join, so the warning waits.
-  let waited = $state(false);
-  $effect(() => {
-    if ($view.phase !== "in" || recording) {
-      waited = false;
-      return;
-    }
-    const timer = setTimeout(() => (waited = true), RECORDER_GRACE_MS);
-    return () => clearTimeout(timer);
-  });
-  // A person alone in a call is not recorded, and gets no warning.
   // A DM's call is recorded only when both say yes (Book.callConsent): the stage asks, and says who is waited for.
   const consent = $derived(
     room.book.dm && room.callRecorded && !room.noRecord
@@ -195,11 +182,14 @@
       (!consent.no.length &&
         peers.every((peer) => consent.yes.includes(peer.email))),
   );
-  const unrecorded = $derived(
-    !!room.callRecorded &&
+  // A person alone in a call is not recorded, and gets no warning: the server asks for the recorder when the second
+  // one comes, or when both said yes. The wait starts there.
+  const recorderWait = createRecorderWait(
+    () =>
+      $view.phase === "in" &&
+      !!room.callRecorded &&
       !room.noRecord &&
       !recording &&
-      waited &&
       peers.length > 1 &&
       consented,
   );
@@ -467,7 +457,7 @@
             data-call-norecord
             class="shrink-0 rounded-full bg-call-chip px-2 py-1 font-medium text-call-foreground"
             >{t("Esta call não vai ser gravada")}</span
-          >{:else if unrecorded}<span
+          >{:else if recorderWait.over}<span
             data-call-unrecorded
             role="alert"
             class="flex shrink-0 items-center gap-1.5 rounded-full bg-warning px-2 py-1 font-medium text-warning-foreground"
