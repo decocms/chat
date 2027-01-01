@@ -1,3 +1,9 @@
+<script lang="ts" module>
+  // The notices of a call that were said. Each is said once: the view changes each time that someone speaks, and the
+  // stage is drawn again when it opens and closes.
+  const told = new WeakSet<object>();
+</script>
+
 <script lang="ts">
   import { untrack } from "svelte";
   import Avatar from "../../lib/components/Avatar.svelte";
@@ -127,9 +133,9 @@
     dropped: t("Você saiu da call."),
   });
   const notices = $derived({
-    "": "",
     alone: t("Ninguém mais na call para ver sua tela."),
     idle: t("Compartilhamento parado por inatividade."),
+    failed: t("Não deu para compartilhar a tela."),
   });
   // Every problem or notice of the call is a result in the composer's slot for a few seconds, not a line in the room.
   function showToast(text: string, error = true, retry = false) {
@@ -155,7 +161,9 @@
   });
   $effect(() => {
     const notice = $view.notice;
-    if (notice) showToast(notices[notice], false);
+    if (!notice || told.has(notice)) return;
+    told.add(notice);
+    untrack(() => showToast(notices[notice.why], notice.why === "failed"));
   });
   // The screen I chose; else the first that someone shares; else my own, so I see what I share.
   const screenOf = (email: string) =>
