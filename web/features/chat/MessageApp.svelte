@@ -20,6 +20,9 @@
   $effect(() => {
     if (live) loaded = true;
   });
+  const load = () => {
+    loaded = true;
+  };
 </script>
 
 <!-- The doc's app (DocumentApp: the same frame and P/M/G heights), in a message (Gui, thread c8755d21, option A). -->
@@ -34,7 +37,7 @@
     class="my-2 flex w-full min-w-0 items-center gap-2 rounded-control border border-border bg-muted px-4 py-1.5"
   >
     <b class="min-w-0 flex-1 truncate">{marker.tool}</b>
-    <Button size="xs" variant="outline" onclick={() => (loaded = true)}
+    <Button size="xs" variant="outline" onclick={load}
       >{apps.t("Carregar app")}</Button
     >
   </section>{/if}

@@ -5,7 +5,7 @@ import wasmLoaderPath from "@mediapipe/tasks-vision/vision_wasm_internal.js?url"
 import wasmBinaryPath from "@mediapipe/tasks-vision/vision_wasm_internal.wasm?url";
 
 /** How much the background is out of focus, in pixels of blur on a 720p frame. */
-export const BLUR_LEVELS = { none: 0, light: 10, strong: 32 } as const;
+const BLUR_LEVELS = { none: 0, light: 10, strong: 32 } as const;
 export type Blur = keyof typeof BLUR_LEVELS;
 const MODEL = "/vendor/mediapipe/selfie_multiclass_256x256.tflite";
 const FRAME_MS = 1000 / 24;
