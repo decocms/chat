@@ -342,6 +342,7 @@ async function app(
     panes,
     /** The links of the room's messages. */
     rich: () => get(scene!.state)!.viewer.actions!,
+    scene: () => scene!,
     /** What the room gives to its view. */
     view: () => get(scene!.state)!,
     /** A live event of the open room (/realtime). */
@@ -889,4 +890,50 @@ test("a room app's question names the server's host, and says when its text was 
     await done;
     expect(calls.splice(0)).toEqual([[BOARD, "move", args, true]]);
   }
+});
+
+test("news of the room that opens its Doc: first the news is drawn, then the layout and its pane", async () => {
+  // A thread with no messages opens with its Doc beside it (room-scope `sync`), while the room takes the news in.
+  const geometry = {
+    pane: "people",
+    sheet: null,
+    documentVisible: false,
+    mobile: false,
+    sidebarCollapsed: false,
+    active: true,
+  };
+  let view = geometry;
+  const state = writable(view);
+  const a = await app({
+    scope: true,
+    layout: {
+      state: state as never,
+      read: () => view as never,
+      revealDocument() {
+        view = { ...view, pane: "doc", documentVisible: true };
+        state.set(view);
+      },
+    },
+  });
+  a.server.epics = [epic(OLD), epic("empty")];
+  await a.go({ roomId: ROOM });
+  a.services.actions.selectPane("people");
+  await settle();
+  const log: string[] = [];
+  let pane = get(a.services.state).pane;
+  const ends = [
+    a
+      .scene()
+      .state.subscribe((drawn) => log.push(`drawn ${drawn?.header.thread}`)),
+    a.services.state.subscribe((next) => {
+      if (next.pane !== pane) log.push(`pane ${next.pane}`);
+      pane = next.pane;
+    }),
+  ];
+  log.length = 0;
+  a.services.actions.selectThread("empty");
+  expect(log.slice(0, 2)).toEqual(["drawn empty", "pane doc"]);
+  expect(log).toHaveLength(7);
+  for (const end of ends) end();
+  a.end();
 });
