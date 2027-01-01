@@ -149,3 +149,10 @@ export function profileText(
     (_, name: string) => vars[name] ?? "",
   );
 }
+
+/** The page's language, for a card whose caller names none. */
+export const pageLang = (): ProfileLang =>
+  typeof document !== "undefined" &&
+  document.documentElement.lang.startsWith("en")
+    ? "en"
+    : "pt";
