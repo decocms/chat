@@ -191,3 +191,44 @@ test("the names, the pictures and the times that a row says stay true", () => {
   facts.minute++;
   expect(event()).toEqual(everyRow);
 });
+
+test("the foot of Pra você asks for more threads of the room's copy first, then for the server's next page", () => {
+  let asked = 0;
+  const scope = (paging = false) => ({
+    ids: new Set<string>(),
+    complete: false,
+    previewLimit: 2,
+    loading: false,
+    paging,
+    more: () => void asked++,
+  });
+  const { event, facts, list } = listOf({ scopedForYou: scope() });
+  // Five threads are yours: you wrote in them.
+  facts.messages = facts.messages.map((one, at) =>
+    at < 5 ? { ...one, author: ME } : one,
+  );
+  event();
+  list.pill.pick("you");
+  svelte.flush();
+  const shown = () => list.drawn.map((row) => row.id);
+  const { key } = list.footAsk();
+  expect(list.foot).toBe("more");
+  expect(shown()).toEqual(["t0", "t1"]);
+  // A page is on its way: nothing more is asked.
+  event({ scopedForYou: scope(true) });
+  list.footAsk().ask();
+  svelte.flush();
+  expect(shown()).toEqual(["t0", "t1"]);
+  event({ scopedForYou: scope() });
+  list.footAsk().ask();
+  svelte.flush();
+  expect(shown()).toEqual(["t0", "t1", "t2", "t3"]);
+  // The foot looks again when a page landed (nearEnd.ts).
+  expect(list.footAsk().key).not.toBe(key);
+  list.footAsk().ask();
+  svelte.flush();
+  expect(shown()).toEqual(["t0", "t1", "t2", "t3", "t4"]);
+  expect(asked).toBe(0);
+  list.footAsk().ask();
+  expect(asked).toBe(1);
+});
