@@ -166,6 +166,7 @@ export default [
         await t.press(see(t, "[data-agent-picture-remove]"));
         await gone(t, "[data-agent-picture-remove]");
         await gone(t, rowPicture);
+        if (t.phone) await see(t, '[data-agent-foot="faces"] span').waitFor();
       });
       await t.step("a name that is not good", async () => {
         await see(t, "[data-agent-edit-name]").fill("a b!");
@@ -200,7 +201,8 @@ export default [
         if (route.request().method() !== "GET") return route.fallback();
         const response = await t.forward(route);
         const answer = (await response.json()) as Row,
-          mine = (answer.mine ?? []) as Row[];
+          mine = (answer.mine ?? []) as Row[],
+          rows = (answer.callable ?? []) as Row[];
         await route.fulfill({
           status: response.status,
           json: {
@@ -213,6 +215,21 @@ export default [
                 switched_at: mine[0]?.server_now ?? NOW,
                 started_at: mine[0]?.server_now ?? NOW,
                 ...row,
+              })),
+            ],
+            callable: [
+              ...rows,
+              ...more.map(({ id, name, kind, machine: on }) => ({
+                id,
+                name,
+                email: "ana@example.test",
+                source: "agent",
+                kind,
+                machine: on,
+                process: null,
+                on: true,
+                listening: false,
+                context: null,
               })),
             ],
             machines: [
@@ -300,9 +317,12 @@ export default [
         await see(t, "[data-prompt-copy]").waitFor();
       });
       await t.step("an agent arrives and closes it", async () => {
-        more.push({ id: "a_arrived", name: "claude-2" });
-        const agent = await t.as("ana").agent();
-        await agent("read_room", { room_id: t.world.site });
+        more.push({
+          id: "a_arrived",
+          name: "claude-2",
+          kind: "claude",
+          machine: "m_one",
+        });
         // It comes with the next read of the list.
         await t.page
           .locator(`${wizard}:visible`)
