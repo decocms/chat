@@ -27,7 +27,7 @@
   const pickTab = (pane: DocumentPane) => () => pick(pane);
   const closeTab = (pane: DocumentPane) => (from: HTMLElement, by: PressWay) =>
     close(pane, from, by);
-  const expand = onPress(() => paneFocus.update((on) => !on));
+  const expand = onPress(() => paneFocus.toggle());
   const closePanel = onPress((from, by) => panel.onclosepanel(from, by));
 </script>
 
@@ -35,7 +35,7 @@
   data-side-panel-header
   class="flex h-room-header shrink-0 items-center gap-1 border-b border-border pr-3 pl-2"
 >
-  {#if $paneFocus && panel.back}<PanelBack
+  {#if paneFocus.current && panel.back}<PanelBack
       label={panel.back.label}
       {t}
       onback={back}
@@ -67,15 +67,15 @@
     <PanelAdd items={panel.extra} {t} onpick={pick} />
   </div>
   {#if panel.current === "doc" || panel.current === "view"}<IconButton
-      label={$paneFocus ? t("Sair da tela cheia") : t("Expandir")}
+      label={paneFocus.current ? t("Sair da tela cheia") : t("Expandir")}
       tooltipSide="bottom"
       size={HEADER_ICON_BUTTON}
       data-document-expand
-      aria-pressed={$paneFocus}
+      aria-pressed={paneFocus.current}
       class="shrink-0 text-muted-foreground hover:text-foreground"
       onclick={expand}
       ><Icon
-        icon={$paneFocus ? "minimize-01" : "expand-01"}
+        icon={paneFocus.current ? "minimize-01" : "expand-01"}
         size={18}
       /></IconButton
     >{/if}<IconButton

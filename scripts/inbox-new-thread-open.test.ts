@@ -9,7 +9,8 @@ import type { Room } from "../shared/room";
 import type { ContentRpcClient } from "../shared/contentRpc";
 import { STUDIO_SESSION_HEADER, type Connection } from "../shared/schemas";
 import type { RoomCache } from "../web/features/room-cache/store";
-import { get, writable } from "svelte/store";
+import { get } from "svelte/store";
+import { createEvent } from "../web/lib/event";
 import { createApplicationServices } from "../web/features/application/services";
 import { createRoomResources } from "../web/features/application/roomResources";
 import { createRoomScope } from "../web/features/room-scope/controller";
@@ -61,8 +62,9 @@ function layoutOf(panes: string[], more: Partial<RoomLayoutController> = {}) {
     sidebarCollapsed: false,
   };
   const known: Record<string, unknown> = {
-    state: writable(view),
-    layer: writable(null),
+    state: { current: view, peek: () => view },
+    layer: { current: null, peek: () => null },
+    changed: createEvent(),
     read: () => view,
     setPane: (pane: string, how?: { open?: boolean }) =>
       void (how?.open && panes.push(pane)),

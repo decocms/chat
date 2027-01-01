@@ -45,7 +45,7 @@
       return $phoneBar;
     },
     get listClosed() {
-      return $threadsBox;
+      return threadsBox.current;
     },
   });
   let cardHeight = $state.raw(0),

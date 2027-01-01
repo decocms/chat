@@ -1,5 +1,6 @@
 import { rememberPane, restingPane } from "./restingPane";
-import { writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
+import { createEvent } from "../../lib/event";
 import { paneIcons } from "../documents/paneIcons";
 import type { DocumentPane } from "../documents/types";
 import { docDecisionsOpen } from "../documents/decisionsInDoc";
@@ -102,7 +103,7 @@ export function createRoomLayout(
     mountRevision = 0;
   // A new room opens on its doc, not on the last room's decision log.
   docDecisionsOpen.set(false);
-  let value: RoomLayoutState = {
+  const state = createCell<RoomLayoutState>({
     // A DM has no People pane: it always starts on the doc.
     pane: options.documentHidden ? "doc" : restingPane(browser.storage),
     sheet: null,
@@ -122,23 +123,34 @@ export function createRoomLayout(
     resizing: false,
     active: true,
     animationUnavailable: false,
-  };
-  const state = writable(value),
+  });
+  const view = state.peek,
+    changes = createEvent<RoomLayoutState>(),
     inputs = new Map<HTMLInputElement, { stop: (() => void) | null }>(),
     widths = new Map<HTMLElement, { stop: (() => void) | null }>();
   const current = () =>
     active && options.scopeKey === scopeKey && options.current();
   const leaving = () => !!options.leaving?.();
+  /** Changes the layout and tells it at once. The geometry measures after each change of a size: what it read again with
+   *  no change draws nothing. */
   const publish = (patch: Partial<RoomLayoutState>) => {
-    value = { ...value, ...patch };
-    state.set(value);
+    const before = view();
+    if (
+      (Object.keys(patch) as (keyof RoomLayoutState)[]).every(
+        (key) => patch[key] === before[key],
+      )
+    )
+      return;
+    const next = { ...before, ...patch };
+    state.set(next);
+    changes.tell(next);
   };
   /** A reload opened a pane over the threads list: the address's own list goes under it, not over it. */
   let restored = false;
   const history = createRoomSheetHistory({
     browser,
     current,
-    over: () => (value.overThreads ? value.pane : undefined),
+    over: () => (view().overThreads ? view().pane : undefined),
     changed(sheet, over) {
       if (!active) return;
       if (over) {
@@ -152,18 +164,18 @@ export function createRoomLayout(
         });
       }
       // A pane closed over the threads list: the list again, as you left it (it stayed built under the search).
-      const next = sheet ?? (value.overThreads ? "side" : null);
+      const next = sheet ?? (view().overThreads ? "side" : null);
       const closed =
-        value.sheet !== null && sheet === null && value.sheet !== next;
+        view().sheet !== null && sheet === null && view().sheet !== next;
       publish({ sheet: next });
       if (closed && current()) options.onDocumentClosed();
-      geometry?.sync(value);
+      geometry?.sync(view());
     },
     unconfirmed: (closingUnconfirmed) => {
       if (active) publish({ closingUnconfirmed });
     },
   });
-  const layer = writable<PhoneLayer | null>(null);
+  const layer = createCell<PhoneLayer | null>(null);
   const layers = createPhoneLayers({
     browser,
     current,
@@ -185,15 +197,15 @@ export function createRoomLayout(
   const intent = intents.run;
   /** The page changes, or the list itself closes: what closes now does not come back to the threads list. */
   const leaveThreads = () => {
-    if (value.overThreads) publish({ overThreads: false });
+    if (view().overThreads) publish({ overThreads: false });
   };
   const pane = (next: RoomLayoutState["pane"]) => {
-    const changed = value.pane !== next;
-    if (!value.documentVisible && !value.mobile)
+    const changed = view().pane !== next;
+    if (!view().documentVisible && !view().mobile)
       rememberDocument(browser, true);
     publish({ pane: next, documentVisible: true });
     if (!options.documentHidden) rememberPane(browser.storage, next);
-    geometry?.sync(value);
+    geometry?.sync(view());
     if (changed && current()) options.onPane?.(next);
   };
   // The peek's one timer: the wait before it opens, or the grace before it closes.
@@ -203,7 +215,7 @@ export function createRoomLayout(
     peekTimer = null;
   };
   const peekable = () =>
-    current() && value.sidebarCollapsed && !value.mobile && value.active;
+    current() && view().sidebarCollapsed && !view().mobile && view().active;
   const stopMount = () => {
     for (const entry of widths.values()) {
       entry.stop?.();
@@ -219,15 +231,16 @@ export function createRoomLayout(
   };
   const controller: RoomLayoutController = {
     state,
+    changed: changes,
     layer,
     openLayer(next) {
-      if (current() && value.mobile && !leaving()) layers.open(next);
+      if (current() && view().mobile && !leaving()) layers.open(next);
     },
     closeLayer: layers.close,
     layerBack: layers.back,
-    read: () => value,
+    read: view,
     startAsPhone() {
-      if (active && !geometry && !value.mobile) publish({ mobile: true });
+      if (active && !geometry && !view().mobile) publish({ mobile: true });
     },
     setPane(requested, flags = {}) {
       // Decisões lives inside the Doc pane (chat-desktop #156): asking for it opens the Doc with the log shown.
@@ -237,30 +250,30 @@ export function createRoomLayout(
       if (options.documentHidden && next === "people") return;
       if (flags.quiet) {
         // Switch which pane it is, leaving it open or closed as you left it.
-        if (value.pane !== next) {
+        if (view().pane !== next) {
           publish({ pane: next });
-          geometry?.sync(value);
+          geometry?.sync(view());
           if (current()) options.onPane?.(next);
         }
         return;
       }
-      if (flags.open && value.mobile && leaving()) return;
+      if (flags.open && view().mobile && leaving()) return;
       const set = () => {
         const toggle =
           flags.toggle &&
-          value.mobile &&
-          value.sheet === "doc" &&
-          value.pane === next;
-        if (value.mobile && flags.open && !toggle)
+          view().mobile &&
+          view().sheet === "doc" &&
+          view().pane === next;
+        if (view().mobile && flags.open && !toggle)
           publish({
             overThreads:
               // With the phone's bottom bar, each pane closes to what is under it.
               (next === "search" || !!options.phoneBar?.()) &&
-              (value.sheet === "side" ||
-                (value.sheet === "doc" && value.overThreads)),
+              (view().sheet === "side" ||
+                (view().sheet === "doc" && view().overThreads)),
           });
         pane(next);
-        if (value.mobile && flags.open) {
+        if (view().mobile && flags.open) {
           if (toggle) history.close();
           else history.open("doc");
         }
@@ -270,59 +283,59 @@ export function createRoomLayout(
       keepLayer = false;
     },
     toggleDocument() {
-      if (value.mobile && leaving()) return;
+      if (view().mobile && leaving()) return;
       intent(() => {
-        if (value.mobile) {
-          if (value.sheet === "doc") history.close();
+        if (view().mobile) {
+          if (view().sheet === "doc") history.close();
           else {
             publish({ documentVisible: true });
             history.open("doc");
           }
         } else {
-          rememberDocument(browser, !value.documentVisible);
-          publish({ documentVisible: !value.documentVisible });
-          geometry?.sync(value);
+          rememberDocument(browser, !view().documentVisible);
+          publish({ documentVisible: !view().documentVisible });
+          geometry?.sync(view());
         }
       });
     },
     concealDocument() {
       // Not remembered: your choice for rooms stays as it was.
       intent(() => {
-        if (value.mobile) {
-          if (value.sheet === "doc") history.close();
+        if (view().mobile) {
+          if (view().sheet === "doc") history.close();
           return;
         }
-        if (!value.documentVisible) return;
+        if (!view().documentVisible) return;
         publish({ documentVisible: false });
-        geometry?.sync(value);
+        geometry?.sync(view());
       });
     },
     revealDocument() {
       intent(() => {
         if (
           options.documentHidden ||
-          value.mobile ||
-          value.documentVisible ||
+          view().mobile ||
+          view().documentVisible ||
           documentClosedBefore(browser.storage)
         )
           return;
         publish({ documentVisible: true });
-        geometry?.sync(value);
+        geometry?.sync(view());
       });
     },
     toggleSidebar() {
       intent(() => {
         stopPeekTimer();
-        const collapsed = !value.sidebarCollapsed;
+        const collapsed = !view().sidebarCollapsed;
         rememberThreads(browser, collapsed);
         publish({ sidebarCollapsed: collapsed, sidebarPeek: false });
-        geometry?.sync(value);
+        geometry?.sync(view());
       });
     },
     peekSidebar(when = "hover") {
       if (!peekable()) return;
       stopPeekTimer();
-      if (value.sidebarPeek) return;
+      if (view().sidebarPeek) return;
       if (when === "now") {
         publish({ sidebarPeek: true });
         return;
@@ -334,7 +347,7 @@ export function createRoomLayout(
     },
     unpeekSidebar(when = "leave") {
       stopPeekTimer();
-      if (!value.sidebarPeek) return;
+      if (!view().sidebarPeek) return;
       if (when === "now") {
         publish({ sidebarPeek: false });
         return;
@@ -345,9 +358,9 @@ export function createRoomLayout(
       }, PEEK_GRACE_MS);
     },
     openSheet(which) {
-      if (value.mobile && leaving()) return;
+      if (view().mobile && leaving()) return;
       intent(() => {
-        if (value.mobile && value.sheet !== which) {
+        if (view().mobile && view().sheet !== which) {
           if (which === "doc") publish({ documentVisible: true });
           history.open(which);
         }
@@ -357,13 +370,13 @@ export function createRoomLayout(
       if (!current()) return;
       const under = restored;
       restored = false;
-      if (under && value.sheet === "doc" && value.overThreads) return;
+      if (under && view().sheet === "doc" && view().overThreads) return;
       publish({ sheet: "side" });
-      geometry?.sync(value);
+      geometry?.sync(view());
     },
     closeSheet(pick = false) {
       intent(() => {
-        if (pick || value.sheet === "side") leaveThreads();
+        if (pick || view().sheet === "side") leaveThreads();
         if (pick) history.take();
         else history.close();
       });
@@ -427,7 +440,7 @@ export function createRoomLayout(
         cells,
         current,
         browser,
-        read: () => value,
+        read: view,
         changed: (patch) => {
           if (active && mountRevision === ticket) publish(patch);
         },
@@ -436,13 +449,13 @@ export function createRoomLayout(
           if (layers.layer()) layers.back();
           else
             intent(() => {
-              if (value.sheet === "side") leaveThreads();
+              if (view().sheet === "side") leaveThreads();
               history.close();
             });
         },
         mobile(mobile) {
-          if (!current() || value.mobile === mobile) return;
-          const wasMobile = value.mobile;
+          if (!current() || view().mobile === mobile) return;
+          const wasMobile = view().mobile;
           stopPeekTimer();
           publish({ mobile, sidebarPeek: false });
           if (!mobile && wasMobile) {
@@ -456,7 +469,7 @@ export function createRoomLayout(
         entry.stop = geometry.bindWidthInput(node);
       for (const [node, entry] of widths)
         entry.stop = geometry.bindDocumentWidth(node);
-      geometry.sync(value);
+      geometry.sync(view());
       return () => {
         if (mountRevision === ticket) stopMount();
       };

@@ -767,7 +767,7 @@
   // (the Inbox did not open) keeps the list.
   const listClosed = $derived(
     listBeside &&
-      $threadsBox &&
+      threadsBox.current &&
       smartLanding !== "failed" &&
       $homeInboxModuleView.phase !== "error",
   );

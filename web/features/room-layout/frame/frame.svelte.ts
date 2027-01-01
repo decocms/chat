@@ -11,7 +11,7 @@ import { arrange } from "./arrange";
 import { FrameCells } from "./cells.svelte";
 import { ThreadsPeek } from "./peek.svelte";
 
-/** What the frame reads from the stores. */
+/** What the frame reads. */
 type Read = {
   readonly view: RoomLayoutState;
   readonly expanded: boolean;

@@ -3,28 +3,17 @@
 // already changed. The same steps passed when the layout was a Svelte store.
 //   bun test scripts/room-layout-order.test.ts
 import { afterEach, expect, test } from "bun:test";
-import { get } from "svelte/store";
+import type { Reading } from "../web/lib/cell.svelte";
 import { createRoomLayout } from "../web/features/room-layout/controller";
 import { paneFocus } from "../web/features/room-layout/focus";
 import type { RoomLayoutState } from "../web/features/room-layout/types";
 
-const now = get;
+const now = <T>(state: Reading<T>) => state.peek();
 type Layout = ReturnType<typeof createRoomLayout>;
 /** Calls `hear` at each change, in the tick of the change. */
-const follow = (layout: Layout, hear: (view: RoomLayoutState) => void) => {
-  let first = true;
-  const stop = layout.state.subscribe((view) =>
-    first ? undefined : hear(view),
-  );
-  first = false;
-  return stop;
-};
-const followFocus = (hear: (on: boolean) => void) => {
-  let first = true;
-  const stop = paneFocus.subscribe((on) => (first ? undefined : hear(on)));
-  first = false;
-  return stop;
-};
+const follow = (layout: Layout, hear: (view: RoomLayoutState) => void) =>
+  layout.changed.on(hear);
+const followFocus = (hear: (on: boolean) => void) => paneFocus.changed.on(hear);
 afterEach(() => paneFocus.set(false));
 
 function room(phone = false) {
@@ -228,9 +217,20 @@ test("Expand: who follows it hears it at once, and only when it changes", () => 
   paneFocus.set(true);
   log.push("next line");
   paneFocus.set(true);
-  paneFocus.update((on) => !on);
+  paneFocus.toggle();
   paneFocus.set(false);
   stop();
   paneFocus.set(true);
   expect(log).toEqual([[true, true], "next line", [false, false]]);
+});
+
+test("what the geometry reads again with no change tells nobody, and keeps the same state", () => {
+  const { layout, log } = room(true);
+  const before = now(layout.state);
+  follow(layout, () => log.push("heard"));
+  layout.startAsPhone();
+  layout.setPane("doc");
+  layout.setPane("doc", { quiet: true });
+  expect(log.filter((entry) => entry === "heard")).toEqual([]);
+  expect(now(layout.state)).toBe(before);
 });

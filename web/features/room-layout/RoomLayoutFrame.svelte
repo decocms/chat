@@ -23,18 +23,17 @@
 
   /** The room's cells: what each one holds comes from RoomScene, and how they stand from frame/arrange.ts. */
   const props: RoomLayoutProps = $props();
-  const owner = untrack(() => props.controller),
-    layout = owner.state;
-  const view = $derived($layout);
+  const owner = untrack(() => props.controller);
+  const view = $derived(owner.state.current);
   const frame = new RoomFrame(props, {
     get view() {
       return view;
     },
     get expanded() {
-      return $paneFocus;
+      return paneFocus.current;
     },
     get listClosed() {
-      return $threadsBox;
+      return threadsBox.current;
     },
   });
   const { cells, peek } = frame;

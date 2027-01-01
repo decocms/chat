@@ -35,7 +35,11 @@
   // Expand ends with the doc: Esc, or leaving the pane.
   $effect(() => collapse);
   const escape = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && $paneFocus && !event.defaultPrevented) {
+    if (
+      event.key === "Escape" &&
+      paneFocus.current &&
+      !event.defaultPrevented
+    ) {
       // Handled: the same Esc must not also close what is under it (the Home's list closes its room on Esc).
       event.preventDefault();
       collapse();

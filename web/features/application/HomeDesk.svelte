@@ -58,7 +58,7 @@
       return;
     // Esc: out of the full-screen thing first, then the open thread closes.
     if (event.key === "Escape") {
-      if (get(paneFocus)) {
+      if (paneFocus.peek()) {
         event.preventDefault();
         paneFocus.set(false);
       } else if (open) {

@@ -83,12 +83,12 @@
   const peer = $derived(dmPeer(room));
   /** What is on screen: the threads list, a pane, or the conversation. */
   const here = $derived(
-    $geometry.sheet === "side"
+    geometry.current.sheet === "side"
       ? ("threads" as const)
-      : $geometry.sheet === "doc"
-        ? $geometry.pane === "doc" && $docDecisionsOpen
+      : geometry.current.sheet === "doc"
+        ? geometry.current.pane === "doc" && $docDecisionsOpen
           ? ("decisions" as const)
-          : $geometry.pane
+          : geometry.current.pane
         : ("chat" as const),
   );
   const epic = $derived(room.epics.find((item) => item.id === header.thread));
@@ -248,7 +248,7 @@
       event.defaultPrevented ||
       !composing ||
       // A dialog over the composer has its own Escape.
-      $layer === "dialog" ||
+      layer.current === "dialog" ||
       !current()
     )
       return;

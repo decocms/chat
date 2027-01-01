@@ -15,7 +15,7 @@ import type { TriageRoomPort } from "../smart-inbox/triageReply";
 import { loadLauncherRoom } from "../app-navigation/newThreadRoom";
 import { classify } from "../optimistic";
 import { untrack } from "svelte";
-import { derived, get, readonly, writable } from "svelte/store";
+import { get, readonly, writable } from "svelte/store";
 import { computed, watch } from "../../lib/cell.svelte";
 import type {
   Ack,
@@ -174,6 +174,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   const state = writable<RoomScopePresentation | null>(null);
   let active = true,
     synchronizing = false,
+    /** The layout changed while the room took its news in. */
+    layoutWaits = false,
     projecting = false,
     projectAgain = false;
   const voiceApi = createVoiceApi(browser.fetcher);
@@ -204,7 +206,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       view.pane === "doc" &&
       (view.mobile
         ? view.sheet === "doc"
-        : view.documentVisible && get(paneFocus))
+        : view.documentVisible && paneFocus.peek())
     );
   };
   /** The thread that the composer writes to: the chat on screen, or the doc's own thread while the doc hides the chat.
@@ -492,13 +494,20 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     clock,
   );
   // The app showing in the right pane, for the sidebar's pinned-app highlight.
-  const activePinApp = derived([apps.state, layout.state], ([value, view]) =>
-    value.target &&
-    view.pane === "apps" &&
-    (view.mobile || view.documentVisible)
-      ? value.target
-      : null,
-  );
+  const activePinApp = writable<
+    ReturnType<typeof get<typeof apps.state>>["target"] | null
+  >(null);
+  function markPinApp() {
+    const view = layout.read(),
+      { target } = get(apps.state);
+    const next =
+      target && view.pane === "apps" && (view.mobile || view.documentVisible)
+        ? target
+        : null;
+    if (next !== get(activePinApp)) activePinApp.set(next);
+  }
+  track(apps.state.subscribe(markPinApp));
+  track(layout.changed.on(markPinApp));
   track(
     authority.listen(() => {
       direct.dispose();
@@ -1343,6 +1352,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           ? "anchor"
           : "stay",
     );
+    if (!layoutWaits) return;
+    layoutWaits = false;
+    followLayout();
   }
   function project(nextKeep?: KeepChat) {
     if (synchronizing) return;
@@ -1372,7 +1384,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           owned = () => forThread(thread),
           writesTo = composerThread(),
           waits = me()?.waits ?? [],
-          display = get(layout.state);
+          display = layout.read();
         if (nextKeep !== "stay" && nextKeep !== "anchor" && nextKeep !== true)
           viewport.followLatest();
         chatPresentation.capture(nextKeep, true);
@@ -2361,42 +2373,50 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   );
   let lastPane = layout.read().pane;
   let layoutProjection = "";
-  track(
-    layout.state.subscribe((value) => {
-      if (!current()) return;
-      const projected = [
-        value.pane,
-        value.sheet,
-        value.documentVisible,
-        value.sidebarCollapsed,
-        value.mobile,
-        value.active,
-      ].join("|");
-      if (projected === layoutProjection) return;
-      layoutProjection = projected;
-      if (value.pane !== lastPane) {
-        lastPane = value.pane;
-        if (get(services.state).pane !== value.pane)
-          services.actions.selectPane(value.pane);
-        if (value.pane === "files") void files.load(request);
-        if (value.pane === "apps") activateApps();
-        syncAgent();
-      }
-      project("stay");
-    }),
-  );
+  function followLayout() {
+    if (!current()) return;
+    // The room's news changed its layout (a thread's Doc opens): first the news is drawn, then the layout.
+    if (synchronizing) {
+      layoutWaits = true;
+      return;
+    }
+    const value = layout.read();
+    const projected = [
+      value.pane,
+      value.sheet,
+      value.documentVisible,
+      value.sidebarCollapsed,
+      value.mobile,
+      value.active,
+    ].join("|");
+    if (projected === layoutProjection) return;
+    layoutProjection = projected;
+    if (value.pane !== lastPane) {
+      lastPane = value.pane;
+      if (get(services.state).pane !== value.pane)
+        services.actions.selectPane(value.pane);
+      if (value.pane === "files") void files.load(request);
+      if (value.pane === "apps") activateApps();
+      syncAgent();
+    }
+    project("stay");
+  }
+  followLayout();
+  track(layout.changed.on(followLayout));
   // What the composer reads of the doc: the room's or the thread's, its mode, and Expand.
-  let composerProjection = "";
-  track(
-    derived([document.state, paneFocus], ([view, expanded]) =>
-      [view.target?.epicId === null, view.mode, expanded].join("|"),
-    ).subscribe((next) => {
-      const first = !composerProjection;
-      if (next === composerProjection) return;
-      composerProjection = next;
-      if (!first && current()) project("stay");
-    }),
-  );
+  const composerReads = () => {
+    const { target, mode } = get(document.state);
+    return [target?.epicId === null, mode, paneFocus.peek()].join("|");
+  };
+  let composerProjection = composerReads();
+  function followComposer() {
+    const next = composerReads();
+    if (next === composerProjection) return;
+    composerProjection = next;
+    if (current()) project("stay");
+  }
+  track(document.state.subscribe(followComposer));
+  track(paneFocus.changed.on(followComposer));
   track(
     services.state.subscribe((value) => {
       if (current() && value.pane !== layout.read().pane)
