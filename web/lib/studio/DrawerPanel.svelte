@@ -3,9 +3,7 @@
   import { getContext } from "svelte";
   import {
     DRAWER_CONTEXT,
-    drawerPlaceClass,
     type DrawerContext,
-    type DrawerGrow,
     type DrawerSide,
   } from "./drawer";
   import { followDrawer } from "./drawerMotion.svelte";
@@ -14,23 +12,19 @@
   /** The scrim and the panel of a drawer that is on the page, and the one engine that slides and drags them. */
   let {
     side,
-    fill = false,
     surface,
     lift,
-    grow,
     overlayProps = {},
     onpresented,
     onOpenAutoFocus,
     ref = $bindable(null),
     ...rest
-  }: Omit<DrawerPrimitive.ContentProps, "child" | "forceMount" | "class"> & {
+  }: Omit<DrawerPrimitive.ContentProps, "child" | "forceMount"> & {
     side: DrawerSide;
-    fill?: boolean;
     /** What a finger drags (DrawerSurface). */
     surface: HTMLElement | null;
     /** The shadow of a drawer that grows (DrawerContent). */
     lift: HTMLElement | null;
-    grow?: DrawerGrow;
     /** Test hooks and a name for the scrim (`data-room-scrim`, `aria-label`). */
     overlayProps?: Partial<Record<`data-${string}` | "aria-label", string>>;
     /** False once it is fully closed. */
@@ -69,6 +63,5 @@
   data-side={side}
   interactOutsideBehavior="ignore"
   onOpenAutoFocus={focusOnOpen}
-  class={drawerPlaceClass(side, fill, grow)}
   {...rest}
 />

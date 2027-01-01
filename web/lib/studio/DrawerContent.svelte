@@ -1,11 +1,29 @@
+<script lang="ts" module>
+  import type { Snippet } from "svelte";
+  import type { DrawerGrow, DrawerSide } from "./drawer";
+
+  type DrawerContentProps = Omit<
+    DrawerPrimitive.ContentProps,
+    "child" | "children" | "forceMount"
+  > & {
+    side?: DrawerSide;
+    fill?: boolean;
+    closeLabel: string;
+    surfaceClass?: string;
+    grow?: DrawerGrow;
+    /** Test hooks and a name for the scrim (`data-room-scrim`, `aria-label`). */
+    overlayProps?: Partial<Record<`data-${string}` | "aria-label", string>>;
+    children?: Snippet;
+  };
+</script>
+
 <script lang="ts">
   import { Dialog as DrawerPrimitive } from "bits-ui";
-  import { getContext, type Snippet } from "svelte";
+  import { getContext } from "svelte";
   import {
     DRAWER_CONTEXT,
+    drawerPlaceClass,
     type DrawerContext,
-    type DrawerGrow,
-    type DrawerSide,
   } from "./drawer";
   import DrawerPanel from "./DrawerPanel.svelte";
   import DrawerSurface from "./DrawerSurface.svelte";
@@ -21,6 +39,7 @@
    */
   let {
     side = "bottom",
+    fill = false,
     closeLabel,
     surfaceClass,
     grow,
@@ -28,16 +47,7 @@
     children,
     ref = $bindable(null),
     ...panel
-  }: Omit<DrawerPrimitive.ContentProps, "child" | "children" | "forceMount"> & {
-    side?: DrawerSide;
-    fill?: boolean;
-    closeLabel: string;
-    surfaceClass?: string;
-    grow?: DrawerGrow;
-    /** Test hooks and a name for the scrim (`data-room-scrim`, `aria-label`). */
-    overlayProps?: Partial<Record<`data-${string}` | "aria-label", string>>;
-    children?: Snippet;
-  } = $props();
+  }: DrawerContentProps = $props();
 
   const drawer = getContext<DrawerContext>(DRAWER_CONTEXT);
   let surface = $state.raw<HTMLElement | null>(null),
@@ -58,7 +68,7 @@
       {side}
       {surface}
       {lift}
-      {grow}
+      class={drawerPlaceClass(side, fill, grow)}
       onpresented={present}
     >
       {#if grow}<div
