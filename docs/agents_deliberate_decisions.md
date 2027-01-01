@@ -10825,6 +10825,7 @@ an image somewhere else.
   - A new reusable workflow, `evidence.yml`, that `ci.yml` calls. GitHub starts only a workflow that is on `main`, and `ci.yml` already is. With the input `evidence_head`, all the other jobs of `ci.yml` skip and no `ci-ok` is posted.
   - Each scenario has its own Worker and browser on each side. The clock of the Worker and of the browser is in 2030, so no alarm fires in a run.
   - A difference counts only if no repeat agrees. A step that does not agree with itself is "unstable", and the run is then red, not green.
+  - One full run goes at a time: a concurrency group with `queue: max`, so the next ones wait and none is cancelled. `evidence.yml` has no trigger of its own, so this has no way around it.
   - The report says which changed lines ran on each device. A line that did not run has no evidence.
 - Other options: Screens saved in the repository (each visual change must update them). Only the existing browser suites (they check their own cases and cannot see an unexpected change). A paid service for visual tests.
 - Risk: low. No product code changes. A full run uses about 13 jobs of the shared runners.

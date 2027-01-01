@@ -9,15 +9,18 @@ This check compares two builds of the web app: the base and the head. It runs th
 3. Open the run. The summary page has the result. The artifact `evidence-report` has `evidence.html`, one page with the pictures.
 4. Put the link of the run and the summary in the pull request.
 
-The run is green only when all the scripts are complete, stable and equal. The base is the commit where the branch left `main`.
+The run is green only when all the scripts are complete, stable and equal. The base is the commit where the branch left `main`. Merge `main` into the branch first, if the merge result is what you must prove.
 
-| Input                   | Use                                                                                                  |
-| ----------------------- | ---------------------------------------------------------------------------------------------------- |
-| `evidence_base`         | Compare with another branch or commit                                                                |
-| `evidence_only`         | Run only the scenarios that have this text in the name. The report then says that it is not complete |
-| `evidence_only=timing`  | Run only the timing part                                                                             |
-| `evidence_pictures=all` | Keep the picture of each step, not only of the differences                                           |
-| `evidence_seed`         | Put a known fault in the head, to prove that the check can fail                                      |
+Only one full run goes at a time in the repository. The next ones wait in line, and GitHub cancels none of them. A run of a part does not wait.
+
+| Input                    | Use                                                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `evidence_base`          | Compare with the commit where the branch left this other branch or commit                                                                               |
+| `evidence_scope=changed` | Run only the scenarios that cover the folders that the branch changes, and a small common set. Use it while you work. The report says that it is a part |
+| `evidence_only`          | Run only the scenarios that have one of these texts in the name, with commas between them. The report says that it is a part                            |
+| `evidence_only=timing`   | Run only the timing part                                                                                                                                |
+| `evidence_pictures=all`  | Keep the picture of each step, not only of the differences                                                                                              |
+| `evidence_seed`          | Put a known fault in the head, to prove that the check can fail                                                                                         |
 
 ## What it compares
 
@@ -69,7 +72,7 @@ If you change the comparison, run `main` against `main` two times and run each f
 ## Not covered
 
 - Safari, Firefox and real phones. The browser is Chromium. There is no phone keyboard, notch or haptic feedback.
-- The movement of animations. Only the state after the movement is compared.
+- The movement of animations. Only the state after the movement is compared. Most scenarios use reduced motion.
 - Real calls, microphones, cameras, push notifications, the service worker and the desktop app.
 - Real agents, Google sign-in, email and other outside services.
 - Work that a Durable Object alarm does later, such as a scheduled message. The Worker clock is in the future.
@@ -82,4 +85,7 @@ If you change the comparison, run `main` against `main` two times and run each f
 1. Add it to a file in `scripts/evidence/scenarios/`. Use `t.step(name, action)` for each step that the check must record.
 2. Give a step an end that you can see, such as `arrives(t, text)`. Do not use a fixed wait.
 3. Run it alone against `main`: `-f evidence_head=main -f evidence_only=<name>`. It must be equal.
-4. Update `docs/evidence-coverage.md`.
+4. Give it in `covers` the folders of `web/` that it proves. `evidence_scope=changed` uses them. `common: true` puts it in each run.
+5. For a part behind a flag, give the Worker variable in `variables`. For code that runs only with animations, use `motion: true`.
+6. Keep it under a minute. A longer one can see a "5 min ago" change to "6 min ago".
+7. Update `docs/evidence-coverage.md`.

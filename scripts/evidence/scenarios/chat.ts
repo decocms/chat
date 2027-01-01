@@ -528,27 +528,25 @@ export default [
         });
       }
       await t.open(`/b/${site}?t=${threads.footer}`, "what the agents ask");
-      await t.step("the doc of the thread", () => openPane(t, "doc"));
-      await t.open(`/b/${site}?t=${threads.footer}`, "the thread again");
-      const allow = t.page.locator("[data-permission-always]:visible");
-      await t.step("always approve this site", async () => {
-        if (!(await allow.count()))
-          await t.press(
-            see(t, ":is([data-slot-action], [data-slot-row] button)"),
-          );
+      await t.step("open the permission", async () => {
         await t.press(
-          t.page
-            .locator(
-              ":is([data-permission-always], [data-ask-always], [data-ask-option]):visible",
-            )
-            .first(),
+          see(t, ":is([data-slot-action], [data-slot-row] button)"),
         );
+        await see(t, "[data-ask-always]").waitFor();
       });
+      await t.step("always approve this site", async () => {
+        await t.press(see(t, "[data-ask-always]"));
+        const confirm = t.page.locator("[data-ask-confirm]:visible");
+        if (await confirm.count()) await t.press(confirm.first());
+      });
+      await t.step("the doc of the thread", () => openPane(t, "doc"));
       await t.open(`/b/${site}?t=${threads.prices}`, "a question with many");
       await t.open(`/b/${site}?t=pre:0`, "a thread that @chat suggests");
-      await t.step("accept it", () =>
-        t.press(see(t, "[data-suggestion-preview] button")),
-      );
+      await t.step("accept it", async () => {
+        await t.press(see(t, "[data-suggestion-preview] button"));
+        // Else the message that comes under the pointer has its toolbar, sooner or later.
+        if (!t.phone) await t.page.mouse.move(2, 2);
+      });
     },
   }),
   scenario({
