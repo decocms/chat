@@ -4,7 +4,7 @@
 // looks as it did before organizations. Read once, when the page loads: navigating inside the app keeps it.
 
 /** True when the query asks for the orgs preview. */
-export const orgsPreviewIn = (search: string) =>
+const orgsPreviewIn = (search: string) =>
   new URLSearchParams(search).get("preview") === "orgs";
 
 /** This page was loaded with `?preview=orgs`. */

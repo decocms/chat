@@ -1,3 +1,4 @@
+import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
 /** Ported 1:1 from @decocms/ui `composer.tsx`. `compact` is one line, for side panels and threads. */
@@ -133,3 +134,13 @@ export function composerLevelHeight(level: number): string {
   const percent = Math.round(Math.min(100, Math.max(12, level * 100)));
   return LEVEL_HEIGHTS[percent] ?? "h-[12%]";
 }
+
+export const composerClass = (
+  size: ComposerVariants["size"],
+  className?: string,
+) => cn(composerVariants({ size }), className);
+
+export const composerModeClass = (
+  tone: ComposerModeVariants["tone"],
+  className?: string,
+) => cn(composerModeVariants({ tone }), className);

@@ -15,7 +15,7 @@ import {
 export const workerRoutes =
   "^/(?:$|\\?|api(?:/|$)|ws(?:/|-)|realtime(?:[/?]|$)|yjs/|auth(?:/|$)|oauth/|authorize(?:[/?]|$)|token(?:[/?]|$)|register(?:[/?]|$)|logout(?:[/?]|$)|login(?:[/?]|$)|archived(?:[/?]|$)|b/|mail/|\\.well-known/)";
 
-export function isSourceApp(url: string): boolean {
+function isSourceApp(url: string): boolean {
   let parsed: URL;
   try {
     parsed = localRequestUrl(url);
@@ -31,9 +31,9 @@ export function isSourceApp(url: string): boolean {
 /** The built entry script of web/index.html (Vite's hashed /assets/ file). */
 const builtEntry =
   /<script\b[^>]*\bsrc=["']\/assets\/[^"']+\.js["'][^>]*><\/script>/gi;
-export const isBuiltShell = (html: string) => new RegExp(builtEntry).test(html);
+const isBuiltShell = (html: string) => new RegExp(builtEntry).test(html);
 
-export function sourceShell(html: string): string {
+function sourceShell(html: string): string {
   if (!isBuiltShell(html))
     throw new Error("Worker did not return the application shell");
   return (
@@ -223,7 +223,7 @@ function postBody(request: IncomingMessage): ReadableStream<Uint8Array> {
 }
 
 /** Runtime/contract edits need fresh connections; component/CSS edits use HMR. */
-export function requiresAppReload(root: string, file: string): boolean {
+function requiresAppReload(root: string, file: string): boolean {
   return /^(?:src|shared)\//.test(
     relative(
       canonicalFilesystemPath(root),

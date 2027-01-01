@@ -21,7 +21,7 @@ export function safeUrl(value: string, pageUrl: string): string | null {
     return null;
   }
 }
-export function knownFiles(context: RichContext): readonly Attachment[] {
+function knownFiles(context: RichContext): readonly Attachment[] {
   return (
     context.fileIndex?.read(context.room)?.files ??
     collectRoomFiles(context.room)

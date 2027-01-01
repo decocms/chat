@@ -38,6 +38,7 @@
     ["default", "Default"],
     ["lg", "Large"],
   ];
+  const say = (text: string) => () => alert(text);
 </script>
 
 {#if story === "default"}
@@ -82,7 +83,7 @@
       <SplitButton
         {...args}
         label="Click or open menu"
-        onclick={() => alert("Primary button clicked")}
+        onclick={say("Primary button clicked")}
       />
     </div>
     <div>
@@ -95,7 +96,7 @@
         label="Out of date"
         disabled
         tooltip="Update required before action"
-        onclick={() => alert("Not clickable")}
+        onclick={say("Not clickable")}
       />
     </div>
   </div>
