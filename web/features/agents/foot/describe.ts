@@ -54,10 +54,6 @@ type CallableKind = Rows[number]["kind"];
 const sandboxesOf = (data: AgentsResult) =>
   (data.machines ?? []).filter((machine) => machine.kind === "sandbox");
 
-/** How many rows "Seus agents" has, for the skeleton of the next visit. */
-export const footRows = (data: AgentsResult) =>
-  (data.mine?.length ?? 0) + sandboxesOf(data).length;
-
 /** An agent of yours whose name a sandbox here has is no row, but it is still yours to list and rename. A removed one
  *  that is still closing (or did not stop) keeps the list open, so its row shows. */
 const hasNone = (data: AgentsResult, rows: Rows) =>

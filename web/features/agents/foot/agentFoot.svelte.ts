@@ -1,6 +1,5 @@
 import type { RoomAgentState } from "../room";
-import { sawRows } from "../footShape";
-import { describeFoot, footRows, type FootQueue } from "./describe";
+import { describeFoot, type FootQueue } from "./describe";
 import { createAgentDialog } from "./dialog.svelte";
 import type { AgentFootProps } from "./types";
 
@@ -24,10 +23,6 @@ export function createAgentFoot(
       lang: props().lang ?? "pt",
     });
   const is = $derived(describe());
-  const rows = $derived(data && footRows(data));
-  $effect(() => {
-    if (rows !== null) sawRows(props().owner.roomId, rows);
-  });
   const dialog = createAgentDialog(
     showMine,
     () => !!props().faces || (!!props().connect && !!props().phone),

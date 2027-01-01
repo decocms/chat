@@ -18,8 +18,8 @@
   /**
    * "Seus agents" at the foot of the room's sidebar (Gimenes, thread 0d4fa0f9 msgs 10918, 11141): your agents in this
    * room, always in view, each with its switch, and "Adicionar agent" always the last row, which opens the dialog
-   * (AgentAddWizard). With many agents the rows scroll and that row stays. The same boxes while they load
-   * (AgentFootSkeleton), so a change of room moves nothing. The pencil of each agent opens the same dialog to edit it.
+   * (AgentAddWizard). With many agents the rows scroll and that row stays. While they load, only the disabled add
+   * row shows in that place. The pencil of each agent opens the same dialog to edit it.
    * A phone has no sidebar: `faces` is the room's top bar button, your agents' marks, which opens the same list in a
    * sheet. The smart Inbox keeps one row that opens its own dialog (`onsummary`).
    */
@@ -71,9 +71,7 @@
       onclick={dialog.add}
     />{@render overlay(!!props.phone)}{/if}{:else if !foot.is}<AgentFootSkeleton
     {lang}
-    room={props.owner.roomId}
     summary={!!props.onsummary}
-    head={!props.inline}
   />{:else if props.onsummary && !foot.is.empty}<FootSummary
     is={foot.is}
     onclick={props.onsummary}
