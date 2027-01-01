@@ -32,6 +32,7 @@
   import SelectItem from "../../lib/studio/SelectItem.svelte";
   import SelectTrigger from "../../lib/studio/SelectTrigger.svelte";
   import SelectValue from "../../lib/studio/SelectValue.svelte";
+  import CameraView from "./camera/CameraView.svelte";
   import { createCameraPreview } from "./camera/cameraPreview.svelte";
   /** Before the camera goes to the call: the person sees the picture that the others will get, chooses how much
    * of the background is out of focus, and confirms. */
@@ -66,14 +67,6 @@
     ["light", t("Leve")],
     ["strong", t("Forte")],
   ]);
-  function stream(node: HTMLVideoElement, value: MediaStream | null) {
-    node.srcObject = value;
-    return {
-      update(next: MediaStream | null) {
-        node.srcObject = next;
-      },
-    };
-  }
 </script>
 
 <TitledDialog
@@ -83,15 +76,7 @@
   closeLabel={t("Fechar")}
 >
   <div data-camera-dialog class="space-y-4 font-sans text-sm text-foreground">
-    <!-- Muted: a camera's picture has no sound. -->
-    <video
-      use:stream={shown}
-      autoplay
-      playsinline
-      muted
-      aria-label={t("Prévia da sua câmera")}
-      class="aspect-video w-full rounded-lg bg-muted object-contain"
-    ></video>
+    <CameraView {preview} {t} />
     {#if preview.cameras.length > 1}<div
         class="flex flex-wrap items-center gap-2"
       >

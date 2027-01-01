@@ -410,6 +410,8 @@ The microphone goes through RNNoise (`web/features/call/denoise.ts`) before it g
 
 The camera dialog (`CameraDialog`) shows the picture before it goes to the call. The person can put the background out of focus (`web/features/call/blur.ts`). A model finds the person in each frame, in the browser: no picture goes to a server for this. The runtime (`@mediapipe/tasks-vision`, 15 MB) and the model (`selfie_multiclass_256x256`, 16 MB) load only when the person turns the blur on. Only the background is blurred, at a quarter of the size, with the person cut out, so the colors of the person do not make a halo around them. The mask of each frame is mixed with the mask of the frame before, so the edge does not shake.
 
+The dialog also looks at the picture (`web/features/call/camera/cameraPicture.ts`). Once a second the browser makes it 16 by 9 pixels and measures its light. After three looks in a row that are nearly all black, or with no new frames, a warning shows over the picture (`CameraView`). It goes away by itself. No picture leaves the device for this. A person who does not see the preview gets its state in words, in a status line and in the picture's `descriptions` track: the camera's name, the warning, and the state of the blur.
+
 ## Permission rules ("Aprovar sempre")
 
 A person can tell a room to approve some permission asks of their own agents (`shared/approveRules.ts`, Viktor, Dec 2026).
