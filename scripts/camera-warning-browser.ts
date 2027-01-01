@@ -14,15 +14,22 @@ const gallery = await serveBuiltGallery(
     resolve(import.meta.dirname, "../dist-gallery"),
 );
 
-/** A camera of the page: `camera.light` is its picture's light (0 to 255), `camera.stop()` unplugs it. */
+/** A camera of the page: `camera.light` is its picture's light (0 to 255), `camera.frozen` gives no new frame
+ *  while the track says that it is live, and `camera.stop()` unplugs it. */
 function paintedCamera() {
-  const camera = { light: 150, stop: () => {} };
+  const camera = {
+    light: 150,
+    frozen: false,
+    live: () => false,
+    stop: () => {},
+  };
   Object.assign(window, { camera });
   const canvas = document.createElement("canvas");
   canvas.width = 640;
   canvas.height = 360;
   const ink = canvas.getContext("2d")!;
   setInterval(() => {
+    if (camera.frozen) return;
     ink.fillStyle = `rgb(${camera.light} ${camera.light} ${camera.light})`;
     ink.fillRect(0, 0, 640, 360);
     // A frame goes out only when the picture changes.
@@ -32,6 +39,10 @@ function paintedCamera() {
   const devices = {
     getUserMedia: async () => {
       const stream = canvas.captureStream(10);
+      camera.live = () =>
+        stream.getVideoTracks().every((track) => {
+          return track.readyState === "live" && !track.muted;
+        });
       camera.stop = () =>
         stream.getTracks().forEach((track) => {
           track.stop();
@@ -48,6 +59,17 @@ function paintedCamera() {
     value: devices,
   });
 }
+const freeze = (page: Page, frozen: boolean) =>
+  page.evaluate((to) => {
+    (window as unknown as { camera: { frozen: boolean } }).camera.frozen = to;
+  }, frozen);
+const hide = (page: Page, hidden: boolean) =>
+  page.evaluate((to) => {
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      value: to,
+    });
+  }, hidden);
 const light = (page: Page, value: number) =>
   page.evaluate((to) => {
     (window as unknown as { camera: { light: number } }).camera.light = to;
@@ -125,6 +147,22 @@ try {
         return [track?.kind, (track?.activeCues?.[0] as VTTCue)?.text];
       });
     await expect.poll(cue).toEqual(["descriptions", await says.textContent()]);
+
+    // Frozen with a bright picture, and the track still says that it is live. Not while the tab is hidden.
+    await hide(page, true);
+    await freeze(page, true);
+    await page.waitForTimeout(4500);
+    await expect(warning).toHaveCount(0);
+    await hide(page, false);
+    await expect(warning).toHaveText("A câmera parou de enviar imagem.");
+    expect(
+      await page.evaluate(() =>
+        (window as unknown as { camera: { live(): boolean } }).camera.live(),
+      ),
+    ).toBe(true);
+    await page.screenshot({ path: join(output, `${name}-frozen.png`) });
+    await freeze(page, false);
+    await expect(warning).toHaveCount(0);
 
     await page.evaluate(() =>
       (window as unknown as { camera: { stop(): void } }).camera.stop(),

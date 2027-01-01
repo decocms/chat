@@ -2,7 +2,7 @@ import type { Translate } from "../../../lib/translate";
 import type { Blur } from "../blur";
 
 /** What is wrong with my camera's picture, if something is: nearly all black (a cover, no light), or no new frames
- *  (unplugged, or turned off by the computer). */
+ *  (unplugged, turned off by the computer, or frozen while the browser still says that it is on). */
 export type Picture = "fine" | "dark" | "stopped";
 
 /** One look at the camera: does it send frames, and the mean light of the last one (0 to 255; none before the first). */
@@ -45,6 +45,43 @@ export function meanLight(pixels: ArrayLike<number>): number {
   return pixels.length ? sum / (pixels.length / 4) : 0;
 }
 
+/** Tells a camera that stands still: the same number of frames as at the look before. A person who does not move still
+ *  gives new frames. `frames` is undefined when they say nothing (a hidden tab, a paused video, a browser that does not
+ *  count them): the next look only starts the count again. A count that never moved also says nothing. */
+export function createStillness() {
+  let last: number | undefined;
+  return (frames: number | undefined): boolean => {
+    const still = !!frames && frames === last;
+    last = frames;
+    return still;
+  };
+}
+
+/** The frames that a video showed since now. */
+function countFrames(video: HTMLVideoElement) {
+  if (!("requestVideoFrameCallback" in video)) {
+    const old = video as HTMLVideoElement;
+    return {
+      video: old,
+      // Firefox before 132.
+      shown: (): number | undefined =>
+        old.getVideoPlaybackQuality?.().totalVideoFrames,
+      stop: () => {},
+    };
+  }
+  let shown = 0;
+  const next = () => {
+    shown++;
+    request = video.requestVideoFrameCallback(next);
+  };
+  let request = video.requestVideoFrameCallback(next);
+  return {
+    video,
+    shown: (): number | undefined => shown,
+    stop: () => video.cancelVideoFrameCallback(request),
+  };
+}
+
 /** Looks at my camera once a second, on this device only, and tells each change. `video` shows the picture; `camera` is
  *  the camera itself (with the blur on, the picture is another stream). Returns what stops it. */
 export function watchPicture(
@@ -56,8 +93,42 @@ export function watchPicture(
   canvas.width = 16;
   canvas.height = 9;
   const context = canvas.getContext("2d", { willReadFrequently: true });
-  const judge = createPictureJudge();
+  const judge = createPictureJudge(),
+    still = createStillness();
+  let frames = countFrames(video);
+  // With the blur on, the preview gets a new picture also from a camera that froze: another video has the camera alone.
+  let alone: HTMLVideoElement | undefined;
+  const closeAlone = () => {
+    if (alone) alone.srcObject = null;
+    alone = undefined;
+  };
+  /** The video that shows the camera itself. */
+  function source() {
+    if (video.srcObject === camera) {
+      closeAlone();
+      return video;
+    }
+    if (!alone) {
+      alone = document.createElement("video");
+      alone.muted = alone.playsInline = true;
+      alone.srcObject = camera;
+      // Refused: it stays paused, and a paused video says nothing.
+      alone.play().catch(() => {});
+    }
+    return alone;
+  }
   const look = () => {
+    // Nobody sees the preview, and the browser draws no frames in it.
+    if (document.hidden) {
+      still(undefined);
+      return;
+    }
+    const from = source();
+    if (from !== frames.video) {
+      frames.stop();
+      frames = countFrames(from);
+    }
+    const frozen = still(from.paused ? undefined : frames.shown());
     const track = camera.getVideoTracks()[0];
     let light: number | undefined;
     if (context && video.readyState >= video.HAVE_CURRENT_DATA) {
@@ -66,11 +137,16 @@ export function watchPicture(
         context.getImageData(0, 0, canvas.width, canvas.height).data,
       );
     }
-    tell(judge({ sends: track?.readyState === "live" && !track.muted, light }));
+    const sends = track?.readyState === "live" && !track.muted && !frozen;
+    tell(judge({ sends, light }));
   };
   tell("fine");
   const timer = setInterval(look, LOOK_MS);
-  return () => clearInterval(timer);
+  return () => {
+    clearInterval(timer);
+    frames.stop();
+    closeAlone();
+  };
 }
 
 /** What to say over the picture when something is wrong with it, for everybody who looks at the preview. */

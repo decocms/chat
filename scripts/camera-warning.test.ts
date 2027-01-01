@@ -4,6 +4,7 @@ import {
   cameraSays,
   cameraWarning,
   createPictureJudge,
+  createStillness,
   meanLight,
 } from "../web/features/call/camera/cameraPicture";
 import { descriptionTrack } from "../web/features/call/camera/descriptionTrack";
@@ -43,6 +44,21 @@ test("a camera that sends no frames is stopped, also when its last frame had lig
     "fine",
     "stopped",
   ]);
+});
+
+test("a camera that is on but gives no new frame is frozen", () => {
+  const still = createStillness(),
+    looks = (...frames: (number | undefined)[]) => frames.map(still);
+  // A person who does not move: the picture is the same, the frames are new. Also one frame a second.
+  expect(looks(24, 48, 49, 50)).toEqual([false, false, false, false]);
+  expect(looks(50, 50, 51)).toEqual([true, true, false]);
+  // A hidden tab or a paused video says nothing, and the look after it only starts again.
+  expect(looks(undefined, undefined, 51, 60)).toEqual(Array(4).fill(false));
+  // Another video (the blur): its count starts again.
+  expect(looks(3, 20)).toEqual([false, false]);
+  // A browser that never counts.
+  expect(createStillness()(0)).toBe(false);
+  expect([0, 0, 0].map(createStillness())).toEqual([false, false, false]);
 });
 
 test("the light of a frame", () => {
