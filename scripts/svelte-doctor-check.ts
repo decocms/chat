@@ -248,7 +248,10 @@ const reportSchema = z.object({
 const CANARY = "svelteDoctorCanary.ts";
 const CANARY_TEXT =
   'export const used = 1;\nexport const unused = 2;\nconsole.log("canary");\n';
-const CANARY_RULES = ["no-console", "exports"];
+// Many rules run only when a component of the project uses runes. The scan of a part of web/ needs one too.
+const CANARY_RUNES = "SvelteDoctorCanary.svelte";
+const CANARY_RUNES_TEXT =
+  '<script lang="ts">\n  const { a }: { a: string } = $props();\n</script>\n\n{a}\n';
 
 function git(...args: string[]): string {
   const r = Bun.spawnSync(["git", ...args], { cwd: ROOT, stderr: "pipe" });
@@ -310,17 +313,21 @@ async function doctor(cwd: string, args: string[]): Promise<Finding[]> {
   }
 }
 
+/** The findings of the rules and of the dead code. */
+type Scan = { rules: Finding[]; deadCode: Finding[] };
+
 /**
  * Two scans, on copies in a temporary folder: Svelte Doctor writes its history next to what it scans, and needs a
  * package.json there.
- * - The rules, on web/ alone.
+ * - The rules, on web/ alone, without the files in `skip`.
  * - The dead code (knip), on the whole repository: the Worker and the tests use exports of web/ too.
  */
 async function scan(
   root: string,
   files: readonly string[],
   jobs: number,
-): Promise<Finding[]> {
+  skip: ReadonlySet<string> = new Set(),
+): Promise<Scan> {
   // Svelte Doctor says nothing when this optional dependency of it is missing.
   createRequire(join(ROOT, "node_modules/svelte-doctor/package.json")).resolve(
     "knip/session",
@@ -330,11 +337,12 @@ async function scan(
     const web = join(temp, "web");
     const repo = join(temp, "repo");
     const sources = files
-      .filter((file) => file.startsWith("web/"))
+      .filter((file) => file.startsWith("web/") && !skip.has(file))
       .map((file) => file.slice("web/".length));
     copy(sources, join(root, "web"), web);
     copy(["package.json"], root, web);
     writeFileSync(join(web, CANARY), CANARY_TEXT);
+    writeFileSync(join(web, CANARY_RUNES), CANARY_RUNES_TEXT);
     copy(files, root, repo);
     symlinkSync(join(ROOT, "node_modules"), join(repo, "node_modules"));
     writeFileSync(join(repo, "web", CANARY), CANARY_TEXT);
@@ -343,19 +351,24 @@ async function scan(
       join(repo, "main.ts"),
       `import { used } from "./web/svelteDoctorCanary";\nconsole.log(used);\n`,
     );
-    const deadCode = await doctor(repo, ["--no-lint"]);
-    const rules = await doctor(web, ["--no-dead-code", "--jobs", String(jobs)]);
-    const found = [
-      ...rules.map((finding) => ({ ...finding, file: `web/${finding.file}` })),
-      ...deadCode.filter(({ file }) => file.startsWith("web/")),
-    ];
-    const canary = found.filter(({ file }) => file === `web/${CANARY}`);
-    for (const rule of CANARY_RULES)
-      if (!canary.some((finding) => finding.rule === rule))
+    const known = (found: Finding[], file: string, rule: string) => {
+      if (!found.some((f) => f.file === file && f.rule === rule))
         throw new Error(
           `Svelte Doctor did not report the known "${rule}" finding: a part of its scan did not run.`,
         );
-    return found.filter((finding) => !canary.includes(finding));
+    };
+    const deadCode = await doctor(repo, ["--no-lint"]);
+    known(deadCode, `web/${CANARY}`, "exports");
+    const rules = await doctor(web, ["--no-dead-code", "--jobs", String(jobs)]);
+    known(rules, CANARY, "no-console");
+    return {
+      rules: rules
+        .filter(({ file }) => file !== CANARY && file !== CANARY_RUNES)
+        .map((finding) => ({ ...finding, file: `web/${finding.file}` })),
+      deadCode: deadCode.filter(
+        ({ file }) => file.startsWith("web/") && file !== `web/${CANARY}`,
+      ),
+    };
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
@@ -399,11 +412,20 @@ function baseRecords(base: string): Counts | null {
   );
 }
 
-/** The base branch's files, and its counts after this branch's renames. The tool is this branch's. */
+/**
+ * The base branch's files, and what Svelte Doctor finds there. The tool is this branch's.
+ * The rules scan only the files that this branch changes: that is much faster, and the other files have the findings that
+ * they have in `head`. This is not true for a rule that reads more than one file. No such rule has a finding in the
+ * record, so `higherTotals` catches its first one. The dead code scan reads everything.
+ */
 async function scanBase(
   base: string,
   jobs: number,
+  head: Promise<Scan>,
 ): Promise<{ files: Set<string>; counts: Counts }> {
+  const diff = (...args: string[]) =>
+    lines(git("diff", "-z", ...args, base, "--", "web"));
+  const changed = new Set(diff("--name-only", "--no-renames"));
   const temp = mkdtempSync(join(tmpdir(), "svelte-doctor-base-"));
   try {
     const tree = join(temp, "tree");
@@ -417,16 +439,25 @@ async function scanBase(
     const files = lines(git("ls-tree", "-r", "-z", "--name-only", base)).filter(
       (file) => isFile(join(tree, file)),
     );
-    const renamed = git(
-      ...["diff", "-z", "--name-status", "-M", "-l0", "--diff-filter=R"],
-      ...[base, "--", "web"],
-    ).split("\0");
+    const same = new Set(
+      files.filter(
+        (file) =>
+          /^web\/.*\.(?:svelte|[jt]s)$/.test(file) && !changed.has(file),
+      ),
+    );
+    const [old, now] = await Promise.all([scan(tree, files, jobs, same), head]);
+    const renamed = diff("--name-status", "-M", "-l0", "--diff-filter=R");
     const renames = new Map<string, string>();
     for (let i = 0; i + 2 < renamed.length; i += 3)
       renames.set(renamed[i + 1]!, renamed[i + 2]!);
+    const findings = [
+      ...now.rules.filter(({ file }) => same.has(file)),
+      ...old.rules,
+      ...old.deadCode,
+    ];
     return {
       files: new Set(files),
-      counts: moveCounts(count(await scan(tree, files, jobs)), renames),
+      counts: moveCounts(count(findings), renames),
     };
   } finally {
     rmSync(temp, { recursive: true, force: true });
@@ -474,7 +505,8 @@ async function main(): Promise<boolean> {
   );
 
   if (process.argv.includes("--lower")) {
-    const counts = count(await scan(ROOT, files, jobs));
+    const { rules, deadCode } = await scan(ROOT, files, jobs);
+    const counts = count([...rules, ...deadCode]);
     const higher = old ? higherTotals(counts, old) : [];
     if (higher.length) {
       console.error(
@@ -492,10 +524,12 @@ async function main(): Promise<boolean> {
 
   // Read first: a bad record must not cost a scan.
   const records = readRecords();
-  const [findings, before] = await Promise.all([
-    scan(ROOT, files, jobs),
-    scanBase(base, jobs),
+  const head = scan(ROOT, files, jobs);
+  const [{ rules, deadCode }, before] = await Promise.all([
+    head,
+    scanBase(base, jobs, head),
   ]);
+  const findings = [...rules, ...deadCode];
   const counts = count(findings);
   const fresh = added(counts, before.counts, before.files);
   const over = higherTotals(counts, records);
