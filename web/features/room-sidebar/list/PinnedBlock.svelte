@@ -18,6 +18,7 @@
   const chevron = () => (pins.open ? "chevron-down" : "chevron-right");
 </script>
 
+{#snippet name()}<span>{vb.t("Fixados")}</span>{/snippet}
 <div
   data-inbox-pinned
   data-open={pins.open || undefined}
@@ -30,7 +31,7 @@
       aria-expanded={pins.open}
       class="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-3 text-left font-sans text-[13px] leading-5 text-muted-foreground outline-none transition-colors hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
       onclick={pins.toggle}
-      ><Icon icon={chevron()} size={14} />{vb.t("Fixados")}{#if count}<span
+      ><Icon icon={chevron()} size={14} />{@render name()}{#if count}<span
           class="tabular-nums">{count}</span
         >{/if}</button
     >
