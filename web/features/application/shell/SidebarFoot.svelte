@@ -18,7 +18,7 @@
   // panel; opening it goes back to the call's room, whose view opens the stage.
   const calls = callHub(),
     liveCall = calls.live;
-  const call = $derived($liveCall);
+  const call = $derived(liveCall.current);
   // The panel takes me to the call's room with the stage open (the room's view takes the ask: hub.openStage).
   function openCall(camera: boolean) {
     if (!shell.current() || !call) return;

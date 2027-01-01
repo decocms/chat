@@ -4,7 +4,7 @@ import { isKind, type AgentKind } from "../../../shared/agentKinds";
 import type { RoomMachine } from "../../../shared/schemas";
 
 /** The kinds the runner can open now. Antigravity and OpenCode come later: the wizard does not show them yet. */
-export const RUNS: readonly AgentKind[] = ["claude", "codex"];
+const RUNS: readonly AgentKind[] = ["claude", "codex"];
 
 export const KIND_NAME: Record<AgentKind, string> = {
   claude: "Claude Code",
@@ -29,7 +29,7 @@ export const machineLabel = (name: string, lang: "pt" | "en") =>
       : "Computador"
     : name;
 
-export type WizardAgent = {
+type WizardAgent = {
   kind: AgentKind;
   /** Its version ("" when the app does not say), or null when it is not installed. */
   version: string | null;

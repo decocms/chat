@@ -2,7 +2,7 @@
   import Avatar from "../../lib/components/Avatar.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { incomingRing, RING_REPEAT_MS } from "./ring";
+  import { endRing, incomingRing, RING_REPEAT_MS } from "./ring";
   import { callHub, type CallHub } from "./hub";
   import { createCallApi } from "./callApi";
   import { callingText } from "./words";
@@ -25,16 +25,16 @@
     hub?: CallHub;
   } = $props();
   const ring = $derived(
-    $incomingRing && $incomingRing.book !== current ? $incomingRing : null,
+    incomingRing.current?.book === current ? null : incomingRing.current,
   );
   const api = createCallApi();
   // It rings until its time runs out (the server says stop too; this is for a lost notice), with the chime again
   // every few seconds.
   $effect(() => {
-    const value = $incomingRing;
+    const value = incomingRing.current;
     if (!value) return;
     const timer = setTimeout(
-      () => incomingRing.update((r) => (r === value ? null : r)),
+      () => endRing(value),
       Math.max(0, value.until - Date.now()),
     );
     return () => clearTimeout(timer);
@@ -42,17 +42,17 @@
   // The sound follows the ring itself, not the card: a DM that is open shows the ring in its chat (CallLine) and
   // has no card, and it must ring too.
   $effect(() => {
-    if (!$incomingRing) return;
+    if (!incomingRing.current) return;
     chime();
     const sound = setInterval(chime, RING_REPEAT_MS);
     return () => clearInterval(sound);
   });
-  // `ring` follows the store: once the ring is cleared it is null, so each click reads it first (Atender used to
+  // `ring` follows the cell: once the ring is cleared it is null, so each click reads it first (Atender used to
   // read it after clearing it, threw, and went nowhere, 2026-11-25).
   function answer() {
     const value = ring;
     if (!value) return;
-    incomingRing.set(null);
+    endRing();
     // Joined inside the click (the microphone wants the gesture), wherever I am; the DM's view, when it opens, shows
     // the call's stage.
     hub.session(value.book, { title: () => value.name }).join();
@@ -62,7 +62,7 @@
   function decline() {
     const value = ring;
     if (!value) return;
-    incomingRing.set(null);
+    endRing();
     void api.decline(value.book).catch(() => {});
   }
 </script>
