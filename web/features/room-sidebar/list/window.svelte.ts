@@ -91,7 +91,8 @@ export function createListWindow(
     return inboxWindow({ count: count(), rowHeight, offset, viewport, keep });
   }
   const range = $derived.by(rangeNow);
-  const onScreen = $derived(viewport > 0);
+  const isOnScreen = () => viewport > 0;
+  const onScreen = $derived.by(isOnScreen);
   return {
     get range() {
       return range;
