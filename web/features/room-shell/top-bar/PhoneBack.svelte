@@ -55,7 +55,7 @@
         : from === "main"
           ? t("Suas salas")
           : t("Voltar para os threads da sala");
-    return count ? `${does} · ${countLabel}` : does;
+    return count && !sheet.searching ? `${does} · ${countLabel}` : does;
   }
   const leave = (from: string) => (event: Event) => {
     if (!pressed(event, current)) return;
