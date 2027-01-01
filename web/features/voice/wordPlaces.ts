@@ -63,7 +63,7 @@ export function wordsAt(
   return [first, low];
 }
 
-type Edges = Pick<DOMRect, "left" | "right" | "top" | "bottom">;
+type Edges = { left: number; right: number; top: number; bottom: number };
 /** The boxes of words that follow each other, one for each line: the space between two words is in it. */
 export function lines(boxes: readonly Edges[]): Edges[] {
   const out: Edges[] = [];
