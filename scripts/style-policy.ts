@@ -44,10 +44,10 @@ export const VOICE_HOLD_PROPERTIES = [
   "--hold-level",
   "--hold-rest",
 ];
-/** The phone's bottom bar: this one file may say how tall the bar and the card over it are, for the end of what scrolls
- *  behind them, the same way. Nothing else. */
+/** The phone's bottom bar: this one file may say how tall the bar and the card over it are, and were, for the end of what
+ *  scrolls behind them and for the composer that closes, the same way. Nothing else. */
 export const PHONE_BAR_SOURCE = "web/features/phone-bar/barStyle.ts";
-export const PHONE_BAR_PROPERTIES = ["--phone-bar"];
+export const PHONE_BAR_PROPERTIES = ["--phone-bar", "--phone-bar-from"];
 const STYLE_PROPERTY_SOURCES: Record<string, string[]> = {
   [PHONE_BAR_SOURCE]: PHONE_BAR_PROPERTIES,
   [VOICE_HOLD_SOURCE]: VOICE_HOLD_PROPERTIES,
