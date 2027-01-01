@@ -30,6 +30,18 @@
   $effect.pre(() => {
     if (open) draft = untrack(() => title);
   });
+  function save(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
+    event.preventDefault();
+    if (!event.currentTarget.isConnected) return;
+    const next = renamedTitle(draft, title);
+    open = false;
+    if (next) onsave(next);
+  }
+  function cancel(
+    event: MouseEvent & { currentTarget: EventTarget & Element },
+  ) {
+    if (event.currentTarget.isConnected) open = false;
+  }
 </script>
 
 <TitledDialog
@@ -38,17 +50,7 @@
   closeLabel={t("Fechar")}
   initialFocus={() => field}
 >
-  <form
-    data-thread-rename-form
-    class="space-y-3"
-    onsubmit={(event) => {
-      event.preventDefault();
-      if (!event.currentTarget.isConnected) return;
-      const next = renamedTitle(draft, title);
-      open = false;
-      if (next) onsave(next);
-    }}
-  >
+  <form data-thread-rename-form class="space-y-3" onsubmit={save}>
     <Input
       bind:ref={field}
       bind:value={draft}
@@ -59,13 +61,9 @@
       autocomplete="off"
     />
     <div class="flex flex-wrap justify-end gap-2">
-      <Button
-        variant="outline"
-        onclick={(event) => {
-          if (event.currentTarget.isConnected) open = false;
-        }}>{t("Cancelar")}</Button
-      ><Button type="submit" disabled={!renamedTitle(draft, title)}
-        >{t("Salvar")}</Button
+      <Button variant="outline" onclick={cancel}>{t("Cancelar")}</Button><Button
+        type="submit"
+        disabled={!renamedTitle(draft, title)}>{t("Salvar")}</Button
       >
     </div>
   </form>

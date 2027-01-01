@@ -80,7 +80,7 @@ const GAP = 8,
   RATIO = 16 / 9;
 
 /** The size (pixels) of each tile of `columns` × `rows` in a stage of `width` × `height`: always 16:9. */
-export function callTileSize(
+function callTileSize(
   columns: number,
   rows: number,
   width: number,
@@ -122,4 +122,14 @@ export function callGrid(count: number, width: number, height: number) {
       ? (COLUMN_WIDTHS[columns - 1] ?? COLUMN_WIDTHS[0])
       : (FITTED[columns - 1]?.[rows - 1] ?? FITTED_ONE),
   };
+}
+
+/** The size of a face on its tile. */
+export function faceSize(
+  size: "grid" | "big" | "small",
+  fill: boolean,
+  rows: number,
+) {
+  if (size === "small" || (size === "grid" && !fill && rows > 1)) return "base";
+  return !fill || rows > 2 ? "lg" : "2xl";
 }
