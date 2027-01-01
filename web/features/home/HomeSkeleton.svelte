@@ -3,7 +3,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { COMPOSER_BOX, COMPOSER_ROW } from "../composer/shape";
   import { homeText, type HomeLanguage } from "./copy";
-  import { HOME_BAR, HOME_FAB, HOME_SEARCH, homeFabPlace } from "./shape";
+  import { HOME_BAR, HOME_FAB, HOME_FAB_OVER_TABS, HOME_SEARCH } from "./shape";
   // The home's one loading state: the headline and the ask box as bars. The
   // shell draws it with `page` while the home's own module loads (an empty
   // square where the cube goes), and the home keeps the same bars until your
@@ -22,7 +22,7 @@
     lang: HomeLanguage;
     page?: boolean;
     chats?: boolean;
-    /** The foot bar floats (HomeBridge `pill`). */
+    /** The + is in the foot bar (HomeBridge `pill`). */
     pill?: boolean;
   } = $props();
 </script>
@@ -69,13 +69,13 @@
             </div>
           </div>{/each}
       </div>
-      <div
-        aria-hidden="true"
-        data-home-fab-skeleton
-        class={[HOME_FAB, homeFabPlace(pill)]}
-      >
-        <Skeleton class="size-14 rounded-full" />
-      </div>
+      {#if !pill}<div
+          aria-hidden="true"
+          data-home-fab-skeleton
+          class={[HOME_FAB, HOME_FAB_OVER_TABS]}
+        >
+          <Skeleton class="size-14 rounded-full" />
+        </div>{/if}
     </div>
   </main>{/snippet}
 

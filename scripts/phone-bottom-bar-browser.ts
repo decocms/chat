@@ -568,6 +568,10 @@ async function run(width: number, scheme: "light" | "dark") {
     // The browser keeps the list of the trial before.
     await tab("inbox").tap();
     await expect(tab("inbox")).toHaveAttribute("aria-current", "page");
+    // The round button is where a room has its pencil, and nothing floats over the list.
+    await expect(tabs.locator("[data-home-new]")).toHaveCount(1);
+    await expect(page.locator("[data-home-fab]")).toHaveCount(0);
+    const round = (await plus.locator("span").boundingBox())!;
     await shot("26-home-inbox");
     await tab("dms").tap();
     await expect(tab("dms")).toHaveAttribute("aria-current", "page");
@@ -577,23 +581,42 @@ async function run(width: number, scheme: "light" | "dark") {
     await tab("rooms").tap();
     await expect(page.locator(`[data-home-chat="${room}"]`)).toBeVisible();
     await shot("28-home-rooms");
-    // The end of the list is over the bar and the +.
+    // The end of the list is over the bar.
     await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
     const last = (await page
-        .locator("[data-home-chat]:visible")
-        .last()
-        .boundingBox())!,
-      over = (await plus.boundingBox())!;
-    assert(last.y + last.height <= over.y, "the + covers the last row");
-    assert(over.y + over.height <= box.y, "the + is on the bar");
+      .locator("[data-home-chat]:visible")
+      .last()
+      .boundingBox())!;
+    assert(last.y + last.height <= box.y, "the bar covers the last row");
     // A room and back: the same list and the same bar.
     await page.evaluate(() => scrollTo(0, 0));
     await page.locator(`[data-home-chat="${room}"]`).tap();
     await at(`/b/${room}?threads=1`);
+    await expect(pencil).toBeVisible();
+    await page.waitForTimeout(700);
+    assert.deepEqual(
+      [
+        await bar.boundingBox(),
+        await pencil.locator("span").first().boundingBox(),
+      ],
+      [box, round],
+      "the room's bar is another object",
+    );
     await press(back);
     await at("/");
     await expect(tab("rooms")).toHaveAttribute("aria-current", "page");
     assert.deepEqual(await tabs.boundingBox(), box, "the bar moved");
+    // "chat", with the day's summary: the room's bar.
+    await tab("inbox").tap();
+    await page.locator("[data-chat-pinned] :is(a, button)").first().tap();
+    await expect(place).toBeVisible();
+    await expect(tabs).toHaveCount(0);
+    await page.waitForTimeout(700);
+    assert.deepEqual(await bar.boundingBox(), box, "the bar of chat");
+    await shot("30-home-chat");
+    await press(back);
+    await at("/");
+    await expect(tabs).toBeVisible();
     // The keyboard takes its place (keyboard.ts sets the mark; Chromium has no keyboard here).
     await page.evaluate(() =>
       document.documentElement.toggleAttribute("data-keyboard", true),

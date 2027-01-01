@@ -17,17 +17,29 @@ export const PILL_WIDTH =
 export const PILL_FOOT =
   "pb-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))]";
 
-/** The home's tabs (PhoneBar) as the same pill: in its place on the screen, with the same surface. It goes while the
- *  keyboard is open, as the room's does. */
-export const PILL_TABS = `fixed inset-x-0 bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))] z-40 flex px-1.5 md:hidden [:root[data-keyboard]_&]:hidden *:h-15 *:rounded-3xl **:data-rail-pill:bottom-1 ${PILL} ${PILL_GLASS} ${PILL_WIDTH}`;
+/** The bar itself, in a room and on the home: the same size and surface, and the same place on the screen. */
+const PILL_BAR = `h-15 items-center gap-1 px-1.5 font-sans select-none ${PILL} ${PILL_GLASS} ${PILL_WIDTH}`;
 
-/** 12px over it: the home's floating +. */
-export const PILL_FAB =
-  "bottom-[calc(max(0.75rem,env(safe-area-inset-bottom)-0.375rem)+4.5rem)]";
+/** From one page to the next the pages slide, and the bar stays and changes its content (navigation/slide.ts). While the
+ *  picture of a room slides in, the bar is the one in the picture. */
+const PILL_STAYS =
+  "[:root:not(:has([data-page-preview]))_&]:[view-transition-name:phone-bar] [[data-page-preview]_&]:[view-transition-name:phone-bar]";
 
-/** A page that ends over it: the smart Inbox's room, whose composer stays open. */
-export const PILL_UNDER =
-  "pb-[calc(max(0.75rem,env(safe-area-inset-bottom)-0.375rem)+4rem)] [:root[data-keyboard]_&]:pb-0";
+export const PILL_ROOM = `pointer-events-auto flex ${PILL_BAR} ${PILL_STAYS}`;
+
+/** The home's tabs (PhoneBar) in it. The open one is its filled icon and its name: the bar has no other mark. */
+export const PILL_TABS = `fixed inset-x-0 bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))] z-40 flex md:hidden [:root[data-keyboard]_&]:hidden *:h-12 *:rounded-3xl **:data-rail-pill:hidden ${PILL_BAR} ${PILL_STAYS}`;
+
+/** What is at each end of it: 60px. With very large text the ends stay narrow, so that the middle has room. */
+export const PILL_SIDE = "h-12 w-[min(3.75rem,18vw)] shrink-0 rounded-3xl";
+/** The round button at its right: the pencil in a room, the + on the home. */
+export const PILL_ACTION = `${PILL_SIDE} justify-end px-0.5 hover:bg-transparent`;
+export const PILL_ROUND =
+  "relative flex size-[min(2.75rem,14vw)] items-center justify-center rounded-full bg-primary text-primary-foreground";
+
+/** The end of a list that scrolls behind it. */
+export const PILL_END =
+  "pb-[calc(max(0.75rem,env(safe-area-inset-bottom)-0.375rem)+5rem)]";
 
 /** 8px over it, for what is fixed to the screen (AppShell's results where there is no composer). */
 export const PILL_OVER =

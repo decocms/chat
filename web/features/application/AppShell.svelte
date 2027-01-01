@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { PILL_OVER, PILL_UNDER } from "../phone-bar/look";
+  import { PILL_ACTION, PILL_OVER, PILL_ROUND } from "../phone-bar/look";
   /** Where a result shows with no composer on screen: over the phone's tabs, or over its bottom bar where it floats. */
   const FOOT_OVER_TABS =
     "fixed bottom-22 z-60 max-md:bottom-[calc(4.375rem+env(safe-area-inset-bottom))]";
@@ -116,6 +116,7 @@
   import { preloadedViews } from "../deferred-view/preloaded";
   import DeferredRouteStatus from "../deferred-view/DeferredRouteStatus.svelte";
   import HomeSkeleton from "../home/HomeSkeleton.svelte";
+  import NewButton from "../home/phone/NewButton.svelte";
   import ThreadInboxSkeleton from "./ThreadInboxSkeleton.svelte";
   import type { HomeBridge } from "../home/types";
   import { MediaQuery } from "svelte/reactivity";
@@ -571,7 +572,8 @@
   const phoneTabs = $derived(
     phone.current &&
       !$application.sessionDenied &&
-      ($application.route.kind === "home" || smartPhoneRoom),
+      // The smart Inbox's room has the room's own floating bar (RoomScene), for the people who have it.
+      ($application.route.kind === "home" || (smartPhoneRoom && !$phoneBar)),
   );
   function pickPhone(tab: PhoneTab) {
     if (!current()) return;
@@ -1282,10 +1284,7 @@
                 : "md:col-start-3"
               : "md:col-start-2",
             // The smart Inbox's foot bar (PhoneTabs) under the room.
-            phoneTabs &&
-              ($phoneBar
-                ? PILL_UNDER
-                : "pb-[calc(3.625rem+env(safe-area-inset-bottom))]"),
+            phoneTabs && "pb-[calc(3.625rem+env(safe-area-inset-bottom))]",
           ]
         : homeInbox && !phone.current
           ? // The Inbox's list and what it opened, full height: each draws its part of the home's frame (HomeDesk).
@@ -1438,6 +1437,15 @@
     </div>{/if}
   <!-- The bar draws while your account loads too (its counts and your face land later), so the home's loading state
     and the smart Inbox's have the real bar, not a copy (Gimenes, df22340d msg 3437). -->
+  {#snippet newInBar()}{#if personal.current.me}<NewButton
+        {home}
+        me={personal.current.me}
+      />{:else}<span
+        aria-hidden="true"
+        class={[PILL_ACTION, "flex items-center"]}
+        ><span class={PILL_ROUND}><Icon icon="plus" class="size-5" /></span
+        ></span
+      >{/if}{/snippet}
   {#if phoneTabs && !phoneWelcome}<PhoneTabs
       pill={$phoneBar}
       current={smartPhoneRoom || smartTab === "threads" ? "inbox" : smartTab}
@@ -1448,6 +1456,7 @@
       onprofile={() => {
         if (current()) services.actions.navigate(settingsHref());
       }}
+      action={$phoneBar ? newInBar : undefined}
     />{/if}
   <IncomingCall
     current={$room.roomId ?? null}
