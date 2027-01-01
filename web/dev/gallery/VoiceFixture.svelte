@@ -23,10 +23,6 @@
     source.start();
     return out.stream;
   }
-  Object.defineProperty(navigator, "mediaDevices", {
-    configurable: true,
-    value: { getUserMedia: voice },
-  });
 </script>
 
 <script lang="ts">
@@ -38,6 +34,11 @@
   // Voice messages in the real chat, in each state, over the real composer with a microphone of the page
   // (`dev/gallery.html?probe=voice&theme=dark&lang=en`). The messages have no sound here: a play says that it failed,
   // unless the server of the page answers `/api/books/sala/files/<id>`.
+  // Here, not with the module: the other pages of the gallery load this file too, and keep their own devices.
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia: voice },
+  });
   const page = galleryPage();
   const { room, messages } = voiceRoom();
   const vb = chatBridge(page, NAMES);

@@ -14,6 +14,8 @@ const SLACK_MS = 20;
 /** A mark is a little larger than its word. */
 const ROOM = 2;
 type Box = { x: number; y: number; width: number; height: number };
+/** One empty list: the same one again draws nothing. */
+const NONE: Box[] = [];
 
 /** What the text of a voice message follows: its sound, and when each word starts. */
 export type Follow = {
@@ -30,9 +32,12 @@ export function createFollow(props: () => Follow) {
   // The text has another size or another place: the marks are measured again.
   let layout = $state.raw(0);
   let box: HTMLElement | null = null;
-  let marks = $state.raw<Box[]>([]);
+  let marks = $state.raw(NONE);
+  /** The closed text moved to a line of its sound. */
+  let moved = false;
 
-  const following = $derived(!!places.length && props().playback.started);
+  const started = $derived(props().playback.started);
+  const following = $derived(started && !!places.length);
   /** The first word that is still to come. A number, so that nothing below runs again for each frame of the same word. */
   const next = $derived.by(() =>
     following ? wordsAt(places, props().playback.pos + SLACK_MS)[1] : 0,
@@ -43,8 +48,10 @@ export function createFollow(props: () => Follow) {
 
   /** A box for each line of these words, which are one after the other. */
   function boxes(words: readonly WordPlace[]): Box[] {
+    // Before any measure: most texts never play.
+    if (!words.length) return NONE;
     const from = box?.parentElement?.getBoundingClientRect();
-    if (!from) return [];
+    if (!from) return NONE;
     return lines(words.flatMap(({ range }) => [...range.getClientRects()])).map(
       (line) => ({
         x: line.left - from.left - ROOM,
@@ -66,8 +73,13 @@ export function createFollow(props: () => Follow) {
   function mark() {
     void layout;
     const now = together(places[next - 1]);
-    if (following) showLine(now[0]?.range);
-    else if (box) box.scrollTop = 0;
+    if (following) {
+      moved = true;
+      showLine(now[0]?.range);
+    } else if (moved && box) {
+      moved = false;
+      box.scrollTop = 0;
+    }
     marks = boxes(now);
   }
   /** An effect: the words to come, lighter. */
@@ -117,6 +129,31 @@ export function createFollow(props: () => Follow) {
       const measure = () => {
         layout++;
       };
+      // A name that changed, or a link that became a chip.
+      const changes = new MutationObserver(find),
+        sizes = new ResizeObserver(measure);
+      // The words have places only while the sound is started or the mouse is on the text: the browser moves each live
+      // Range at each change of the page, so the words of a whole chat made its first draw slow.
+      let watching = false,
+        over = false;
+      const begin = () => {
+        if (watching) return;
+        watching = true;
+        find();
+        changes.observe(inner, {
+          childList: true,
+          characterData: true,
+          subtree: true,
+        });
+        sizes.observe(inner);
+      };
+      const end = () => {
+        watching = false;
+        changes.disconnect();
+        sizes.disconnect();
+        hover = undefined;
+        places = [];
+      };
       const click = (event: MouseEvent) => {
         // The end of a selection in this text is not a click on a word.
         const selection = getSelection();
@@ -126,35 +163,37 @@ export function createFollow(props: () => Follow) {
             selection.containsNode(inner, true))
         )
           return;
+        // A tap comes with no move before it.
+        begin();
         const word = under(event);
         if (word) props().playback.playFrom(word.start);
+        if (!over && !started) end();
       };
       const point = (event: PointerEvent) => {
-        hover = event.pointerType === "mouse" ? under(event) : undefined;
+        over = event.pointerType === "mouse";
+        if (over) begin();
+        hover = over ? under(event) : undefined;
       };
       const leave = () => {
+        over = false;
         hover = undefined;
+        if (!started) end();
       };
-      find();
-      // A name that changed, or a link that became a chip.
-      const changes = new MutationObserver(find),
-        sizes = new ResizeObserver(measure);
-      changes.observe(inner, {
-        childList: true,
-        characterData: true,
-        subtree: true,
+      $effect(() => {
+        if (!started) return;
+        begin();
+        return () => {
+          if (!over) end();
+        };
       });
-      sizes.observe(inner);
       node.addEventListener("click", click);
       node.addEventListener("pointermove", point);
       node.addEventListener("pointerleave", leave);
       return () => {
-        changes.disconnect();
-        sizes.disconnect();
+        end();
         node.removeEventListener("click", click);
         node.removeEventListener("pointermove", point);
         node.removeEventListener("pointerleave", leave);
-        places = [];
         box = null;
       };
     },

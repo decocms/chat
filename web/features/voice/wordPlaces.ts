@@ -15,10 +15,8 @@ export function wordPlaces(
     starts = readStarts(words, said.length);
   if (!starts) return [];
   const drawn: { word: string; range: Range }[] = [];
-  const nodes = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
   let open = false;
-  while (nodes.nextNode()) {
-    const node = nodes.currentNode as Text;
+  function readText(node: Text) {
     for (const { 0: part, index } of node.data.matchAll(/\s+|\S+/g)) {
       if (!part.trim()) {
         open = false;
@@ -37,6 +35,19 @@ export function wordPlaces(
       }
     }
   }
+  function read(node: Node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      readText(node as Text);
+      return;
+    }
+    // The transcript's rich text removes the newlines next to blocks. Inline marks can still split one word.
+    const boundary =
+      node instanceof Element && node.matches("blockquote, pre, br");
+    if (boundary) open = false;
+    for (const child of node.childNodes) read(child);
+    if (boundary) open = false;
+  }
+  read(box);
   const moved = moveStarts(
     said,
     starts,

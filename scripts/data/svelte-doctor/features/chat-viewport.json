@@ -1,0 +1,7 @@
+{
+  "web/features/chat-viewport/controller.ts": {
+    "exports": 6,
+    "types": 2,
+    "unused-function-export": 1
+  }
+}

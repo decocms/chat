@@ -1,0 +1,20 @@
+{
+  "web/features/agents/account.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/agents/room.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/agents/runner.ts": {
+    "exports": 2,
+    "prefer-runes": 1,
+    "types": 1,
+    "unused-function-export": 2
+  },
+  "web/features/agents/service.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/agents/tutorial.ts": {
+    "exports": 1
+  }
+}

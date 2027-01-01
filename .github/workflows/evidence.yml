@@ -1,0 +1,226 @@
+name: Before and after evidence
+
+# Two builds of the browser app, the same scripted use of each one, and a report of what is not the same
+# (docs/evidence.md). On demand only: no pull request waits for it. ci.yml starts it, and keeps two full runs from
+# going at the same time; this file has no trigger of its own, so there is no way around that.
+on:
+  workflow_call:
+    inputs:
+      head:
+        description: Branch, tag or commit to prove
+        type: string
+        required: true
+      base:
+        description: Compare with the commit where the head left this branch (empty = main)
+        type: string
+        default: ""
+      seed:
+        description: Put this regression into the head on purpose (scripts/evidence/regressions.ts)
+        type: string
+        default: ""
+      only:
+        description: Only the scenarios with one of these texts in their name, comma-separated (empty = all)
+        type: string
+        default: ""
+      scope:
+        description: '"changed" = only what covers the changed folders, plus the common scenarios'
+        type: string
+        default: ""
+      pictures:
+        description: '"all" keeps the picture of every step'
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.refs.outputs.base }}
+      head: ${{ steps.refs.outputs.head }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - id: refs
+        env:
+          HEAD_REF: ${{ inputs.head }}
+          BASE_REF: ${{ inputs.base }}
+        run: |
+          commit() { git rev-parse --verify --quiet "origin/$1^{commit}" || git rev-parse --verify "$1^{commit}"; }
+          head=$(commit "$HEAD_REF")
+          # Where the two parted: a newer base would show its own changes as differences of the head.
+          base=$(git merge-base "$(commit "${BASE_REF:-main}")" "$head")
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "Base \`$base\`, head \`$head\`" >> "$GITHUB_STEP_SUMMARY"
+          git diff --name-only "$base" "$head" -- web shared > changed.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-changed
+          path: changed.txt
+          # No file of the app changed: an empty list.
+          retention-days: 3
+
+  build:
+    needs: plan
+    strategy:
+      matrix:
+        side: [base, head]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # The harness is always this workflow's own commit, the same for both sides.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.side == 'base' && needs.plan.outputs.base || needs.plan.outputs.head }}
+          # Not in .gitignore: Tailwind does not read ignored files.
+          path: evidence-checkout
+      - uses: ./.github/actions/setup
+      - run: bun install --frozen-lockfile
+        working-directory: evidence-checkout
+      - name: Build
+        env:
+          SIDE: ${{ matrix.side }}
+          SEED: ${{ matrix.side == 'head' && inputs.seed || '' }}
+        run: bun scripts/evidence/prepare.ts evidence-checkout ".evidence/out/$SIDE" ${SEED:+--seed "$SEED"}
+      - name: Seed the world
+        if: ${{ matrix.side == 'base' }}
+        run: bun scripts/evidence/seed.ts .evidence/out/base .evidence/out/state
+      - run: tar -C .evidence/out -cf - . | zstd -T0 -3 -o build.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-build-${{ matrix.side }}
+          path: build.tar.zst
+          compression-level: 0
+          retention-days: 3
+
+  compare:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [desktop-light, desktop-dark, phone-light, phone-dark]
+        shard: [1/2, 2/2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          browser: "true"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: evidence-{build-*,changed}
+          path: .evidence/in
+      - run: mkdir -p .evidence/out && for side in base head; do zstd -dc ".evidence/in/evidence-build-$side/build.tar.zst" | tar -C .evidence/out -xf -; done
+      - name: Compare
+        env:
+          PROFILE: ${{ matrix.profile }}
+          SHARD: ${{ matrix.shard }}
+          ONLY: ${{ inputs.only }}
+          CHANGED: ${{ inputs.scope == 'changed' && '.evidence/in/evidence-changed/changed.txt' || '' }}
+          PICTURES: ${{ inputs.pictures }}
+        run: >-
+          bun scripts/evidence/run.ts --base .evidence/out/base --head .evidence/out/head --state .evidence/out/state
+          --out .evidence/results --profile "$PROFILE" --shard "$SHARD"
+          ${ONLY:+--only "$ONLY"} ${CHANGED:+--changed "$CHANGED"} ${PICTURES:+--pictures "$PICTURES"}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: evidence-result-${{ matrix.profile }}-${{ strategy.job-index }}
+          path: .evidence/results/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+  timing:
+    if: ${{ !inputs.only || inputs.only == 'timing' }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [desktop-light, phone-light]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          browser: "true"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: evidence-build-*
+          path: .evidence/in
+      - run: mkdir -p .evidence/out && for side in base head; do zstd -dc ".evidence/in/evidence-build-$side/build.tar.zst" | tar -C .evidence/out -xf -; done
+      - name: Measure
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: >-
+          bun scripts/evidence/timing.ts --base .evidence/out/base --head .evidence/out/head --state .evidence/out/state
+          --out .evidence/results --profile "$PROFILE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-timing-${{ matrix.profile }}
+          path: .evidence/results/
+          include-hidden-files: true
+          retention-days: 14
+
+  # Red when something is different, or when a part proves nothing: a green run is the evidence.
+  report:
+    if: ${{ always() && needs.build.result == 'success' }}
+    needs: [plan, build, compare, timing]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: evidence-*
+          path: .evidence/in
+      - name: Report
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          HEAD: ${{ needs.plan.outputs.head }}
+          PART: ${{ inputs.only || inputs.scope == 'changed' && 'what covers the changed folders, and the common scenarios' || '' }}
+        run: |
+          for side in base head; do
+            mkdir -p ".evidence/out/$side"
+            zstd -dc ".evidence/in/evidence-build-$side/build.tar.zst" | tar -C .evidence/out -xf - "./$side/build.json"
+          done
+          mkdir -p .evidence/results && mv .evidence/in/evidence-result-* .evidence/in/evidence-timing-* .evidence/results/ 2>/dev/null || true
+          git diff -U0 "$BASE" "$HEAD" -- web shared > .evidence/change.diff
+          code=0
+          bun scripts/evidence/report.ts --base .evidence/out/base/build.json --head .evidence/out/head/build.json \
+            --results .evidence/results --diff .evidence/change.diff --expect 8 --out .evidence/report ${PART:+--part "$PART"} || code=$?
+          cat .evidence/report/evidence.md >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: evidence-report
+          path: .evidence/report/
+          include-hidden-files: true
+          retention-days: 90
