@@ -279,9 +279,11 @@ export default [
       await t.step("the menu of another thread", () =>
         t.phone ? hold(t, done) : done.click({ button: "right" }),
       );
-      await t.step("its status", () =>
-        t.press(see(t, "[data-thread-menu-status]")),
-      );
+      await t.step("its status", async () => {
+        await t.press(see(t, "[data-thread-menu-status]"));
+        // The list beside gets the thread's tasks again, a moment later.
+        await t.page.waitForTimeout(2000);
+      });
     },
   }),
   scenario({
