@@ -5,6 +5,7 @@
   import { epicStatus } from "../room-sidebar/model";
   import { BAR_GUARD_MS, topLine } from "./model";
   import PhoneTopRow from "./PhoneTopRow.svelte";
+  import { focusButton, focusLost, heldButton } from "./rowFocus";
   import { PhonePlace, type PhonePlaceProps } from "./place.svelte";
   /** The one row at the top of a conversation on a phone, for the people who have the phone's bar: Back, where you are (a
    *  tap opens the map) and the search. The field is at the foot (docs/design.md, "The phone's bottom bar"). A list and
@@ -53,12 +54,25 @@
         event.target instanceof Element &&
         !!event.target.closest("[data-phone-back], [data-phone-bar-back]"));
   }
+  // Before the row or the bar goes: what had the focus in it has it in the other one after.
+  let held: string | null = null;
+  $effect.pre(() => {
+    void at.here;
+    held = heldButton();
+  });
   $effect(() => {
-    const was = from;
+    const was = from,
+      to = held;
     from = at.here;
-    if (from !== "chat" || was === "chat") return;
-    quietUntil = performance.now() + BAR_GUARD_MS;
-    if (was !== "search" || !byKey) return;
+    if (was === from) return;
+    if (from === "chat") quietUntil = performance.now() + BAR_GUARD_MS;
+    if (from !== "chat" || was !== "search" || !byKey) {
+      if (to)
+        void tick().then(() => {
+          if (props.current() && focusLost()) focusButton(to);
+        });
+      return;
+    }
     byKey = false;
     void tick().then(() => {
       if (props.current()) button?.focus({ preventScroll: true });

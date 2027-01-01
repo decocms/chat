@@ -45,6 +45,7 @@
   import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
   import { badge, roomRows } from "../../../shared/state/select";
   import { canKillThread } from "../../../shared/threadKill";
+  import { focusButton, focusLost } from "./rowFocus";
   import { PILL_GROW } from "./look";
   import { BAR_GUARD_MS, mapPlaces, type MapPlace } from "./model";
 
@@ -276,6 +277,13 @@
     grow={PILL_GROW}
     closeLabel={t("Fechar")}
     data-phone-map={level}
+    onCloseAutoFocus={(event) => {
+      // The name that opened it can be gone: a pane has its own, in the bar.
+      const inMap = document.activeElement?.closest("[data-phone-map]");
+      if (!current() || !(inMap || focusLost())) return;
+      event.preventDefault();
+      focusButton("[data-phone-bar-place]");
+    }}
     class={more ? SCROLLER_MORE : SCROLLER}
   >
     <div class="contents" onclickcapture={guard}>

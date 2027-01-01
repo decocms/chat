@@ -125,12 +125,18 @@ const under = (page: Page) =>
           names.getBoundingClientRect().bottom - 0.5
       )
         found.push("the conversation starts under the row at the top");
-      if (chat.getBoundingClientRect().bottom < innerHeight - 1)
+      if (chat.getBoundingClientRect().bottom < visualViewport!.height - 1)
         found.push("the conversation does not go on behind the bar");
       const card = document.querySelector("[data-room-composer]")!,
         top = Math.min(foot.top, card.getBoundingClientRect().top),
         last = [...chat.querySelectorAll("[data-chat-message]")].at(-1);
-      if (chat.scrollHeight - chat.scrollTop - chat.clientHeight < 2 && last) {
+      // A short result covers the end of the conversation for its few seconds (ComposerSlot).
+      const covers = shown("[data-slot-covers]")[0];
+      if (
+        chat.scrollHeight - chat.scrollTop - chat.clientHeight < 2 &&
+        last &&
+        !covers
+      ) {
         const end = last.getBoundingClientRect().bottom;
         if (end > top + 0.5)
           found.push(`the last message ends ${end - top}px under it`);
@@ -755,14 +761,17 @@ async function run(width: number, scheme: "light" | "dark") {
     await at("/");
     await expect(tab("rooms")).toHaveAttribute("aria-current", "page");
     assert.deepEqual(await tabs.boundingBox(), box, "the bar moved");
-    // "chat", with the day's summary: a conversation, with its field in the same place.
+    // "chat", with the day's summary: a conversation. This person's agent is off, so a card has the field's place.
     await tab("inbox").tap();
     await page.locator("[data-chat-pinned] button:visible").first().tap();
     await expect(place).toBeVisible();
     await expect(tabs).toHaveCount(0);
     await page.waitForTimeout(700);
-    await resting();
-    assert.deepEqual(await composer.boundingBox(), box, "the field of chat");
+    await expect(top).toBeVisible();
+    await expect(bar).toBeHidden();
+    await expect(page.locator("[data-room-composer]")).toContainText(
+      "Ligue seu agent",
+    );
     await shot("30-home-chat");
     await press(back);
     await at("/");
@@ -891,7 +900,7 @@ async function run(width: number, scheme: "light" | "dark") {
     // The open thread's row is the way to what you do to it, and the search is at the top of the conversation.
     await expect(
       map.locator('[data-phone-map-place="thread"]'),
-    ).toHaveAttribute("data-phone-map-more", "");
+    ).toHaveAttribute("data-phone-map-more");
     await expect(map.locator("[data-phone-map-search]")).toHaveCount(0);
     assert.deepEqual(
       await map
@@ -912,9 +921,17 @@ async function run(width: number, scheme: "light" | "dark") {
       ],
     );
     await shot("03-map");
+    const chatTop = () =>
+        page
+          .locator("[data-room-chat]")
+          .evaluate((node) => Math.round(node.getBoundingClientRect().top)),
+      was = await chatTop();
     await press(map.locator('[data-phone-map-place="doc"]'));
     await expect(layout).toHaveAttribute("data-sheet", "doc");
     await expect(name).toHaveText("Doc");
+    // The conversation behind does not move, and the focus goes on to the name in the bar.
+    assert.equal(await chatTop(), was, "the conversation moved under the Doc");
+    await expect(place).toBeFocused();
     await expect(page.locator("[data-document]")).toContainText(
       "Conferir as métricas do dia",
     );

@@ -482,6 +482,11 @@
             ? "px-2"
             : "mr-2 px-2",
         beside,
+        // Under a list or a pane the row at the top is not drawn: its 52px stay free, so the conversation does not move.
+        phoneBar &&
+          !phoneBar.talk &&
+          !($view.sheet === "doc" && $view.pane === "search") &&
+          "mt-13",
         (props.overlayOpen || focus) && "hidden",
       ]}
     >
