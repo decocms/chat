@@ -412,7 +412,7 @@ Pamela approved mock 4 (deco.chat room b1e9be13fb69, thread 13af137f).
 1. An action on one item stays on the item. Example: the menu of a thread's row in a room's sidebar.
 2. A filter for a part of the list stays at the top of the view. Example: a room's inbox chips (Pra você, Todas, Done).
 3. An action on the selected items stays in a bar above the list. That bar shows only when you select an item.
-   - In the chat, the bar of the selected messages ("Encaminhar", `ForwardBar`) takes the composer's place. A bar above the chat covers or moves the messages, because the chat keeps its scroll at the bottom. Its "Copiar" ends selection mode and the room notice says "Copiado".
+   - In the chat, the bar of the selected messages ("Encaminhar", `ForwardBar`) takes the composer's place. A bar above the chat covers or moves the messages, because the chat keeps its scroll at the bottom. Its "Copiar" ends selection mode and the room notice says "Copiado". Its three actions always fit: below 36rem of bar width (a pane open) it has the phone's form, with an x and an icon for "Copiar", and below 28rem on a computer "Encaminhar" is an icon too, with its name in a tooltip.
 4. A request of your own Claude does not go in the top bar. It is a row of the composer's slot (see "The composer's slot").
 5. The close button of a view stays in the view.
 
