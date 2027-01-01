@@ -370,10 +370,18 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(back).toHaveCount(0);
     await expect(pencil).toHaveCount(0);
     await expect(field).toBeHidden();
-    const end = await page
-      .locator("[data-room-search]")
-      .evaluate((node) => innerHeight - node.getBoundingClientRect().bottom);
-    assert(Math.abs(end) < 1, `the search ends ${end}px over the screen's end`);
+    // The pane comes up 12px as it opens: it ends at the screen's end when it stands still.
+    await expect
+      .poll(
+        () =>
+          page
+            .locator("[data-room-search]")
+            .evaluate((node) =>
+              Math.abs(innerHeight - node.getBoundingClientRect().bottom),
+            ),
+        { message: "how far the search ends from the screen's end" },
+      )
+      .toBeLessThan(1);
   };
   const leave = () => field.evaluate((node: HTMLElement) => node.blur());
   /** How many history entries there are: the field of a conversation adds none. */
@@ -1316,16 +1324,22 @@ async function run(width: number, scheme: "light" | "dark") {
       link.textContent = "link";
       link.dataset.trial = "";
       link.style.cssText =
-        "position:sticky;top:120px;display:block;width:60px;height:44px";
+        "position:sticky;top:120px;z-index:50;display:block;width:60px;height:44px";
       link.onclick = (event) => event.preventDefault();
       document.querySelector("[data-room-chat]")!.prepend(link);
     });
     // Playwright's own tap scrolls to it first, and a sticky link never comes to rest under that.
     const link = (await page.locator("[data-trial]").boundingBox())!;
-    await page.touchscreen.tap(
-      link.x + link.width / 2,
-      link.y + link.height / 2,
+    const middle = { x: link.x + link.width / 2, y: link.y + link.height / 2 };
+    assert(
+      await page.evaluate(
+        ({ x, y }) =>
+          !!document.elementFromPoint(x, y)?.closest("[data-trial]"),
+        middle,
+      ),
+      "a message is over the trial's link",
     );
+    await page.touchscreen.tap(middle.x, middle.y);
     await page.waitForTimeout(300);
     await expect(field).toBeVisible();
     await at(here);

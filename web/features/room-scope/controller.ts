@@ -348,6 +348,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     readPoint: (roomId, thread) =>
       services.stateModule.openedReadPoint(roomId, thread),
     accountKnown: () => services.stateModule.accountKnown(),
+    followsShorter: () => get(services.phoneBar),
     send,
     render: (value) => project(value),
     selectThread: (thread) => {
