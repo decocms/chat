@@ -821,4 +821,3 @@ export function createRootRoomSession(options: {
     },
   };
 }
-export type RootRoomSession = ReturnType<typeof createRootRoomSession>;
