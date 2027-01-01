@@ -69,7 +69,7 @@ test("the mixed icons of the mock: the color with the most chroma wins", () => {
 
 describe("the color a room shows", () => {
   const shown = (known: RoomTint, room: { title: string; icon: null }) =>
-    get(shownRoomTint(known, room));
+    get(shownRoomTint(known, room.title, { icon: room.icon }));
 
   test("the member's pick wins over the icon's color; an unknown value is no color", () => {
     expect(storedRoomTint("green", "purple")).toBe("green");

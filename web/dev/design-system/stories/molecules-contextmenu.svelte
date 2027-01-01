@@ -15,8 +15,8 @@
 
   let { story }: { story: string } = $props();
 
-  let pinned = $state(true);
-  let view = $state("grid");
+  let pinned = $state.raw(true);
+  let view = $state.raw("grid");
 </script>
 
 {#if story === "default"}

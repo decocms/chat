@@ -1,11 +1,9 @@
 <script lang="ts">
   import Notice from "../user-center/Notice.svelte";
-  import { onDestroy } from "svelte";
   import type { PwaService } from "./service";
-  import { pwaText } from "./copy";
+  import { pwaText, type PwaText } from "./copy";
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import Heading from "../../lib/ui/Heading.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { installOffer } from "./platform";
   import { PLAY_STORE } from "../download/platform";
@@ -23,21 +21,16 @@
   }: {
     owner: PwaService;
     lang: string;
-    /** One row (the phone home): the title, the install button and ×; the benefits stay out. */
+    /** One row (the phone home): the title, the install button and ×. */
     compact?: boolean;
     /** A row of the phone's user center, like NotifyOffer's `row` (docs/design.md, "The user center"). */
     row?: boolean;
   } = $props();
   const view = $derived(owner.state);
-  let active = true;
-  onDestroy(() => {
-    active = false;
-  });
-  const current = (event: Event) =>
-    active &&
-    event.currentTarget instanceof Element &&
-    event.currentTarget.isConnected;
-  const text = (key: Parameters<typeof pwaText>[1]) => pwaText(lang, key);
+  const close = (event: { currentTarget: EventTarget & Element }) => {
+    if (event.currentTarget.isConnected) owner.dismissInstall();
+  };
+  const text = (key: PwaText) => pwaText(lang, key);
 </script>
 
 {#if row}<Notice show={!!installOffer($view)}
@@ -51,6 +44,8 @@
         <img
           src="/icon-192.png?v=deco"
           alt=""
+          width="28"
+          height="28"
           class="size-7 shrink-0 rounded-lg"
         /><span class="grid min-w-0 flex-1"
           ><span class="truncate text-sm font-medium">{text("installRow")}</span
@@ -61,23 +56,26 @@
           label={text("close")}
           size="icon-xs"
           class="hidden group-focus-within:inline-flex group-hover:inline-flex [@media(hover:none)]:inline-flex"
-          onclick={(event) => {
-            if (current(event)) owner.dismissInstall();
-          }}><Icon icon="x" /></IconButton
+          onclick={close}><Icon icon="x" /></IconButton
         ><Button size="xs" href={PLAY_STORE} target="_blank" rel="noopener"
           >{text("playStore")}</Button
         >
       </div>
     </div></Notice
-  >{:else if installOffer($view) && compact}
+  >{:else if compact && installOffer($view)}
   <section
     data-install
     data-compact
     class="space-y-2 rounded-surface border border-border bg-card py-2 pr-2 pl-3 font-sans text-sm text-foreground"
   >
     <div class="flex items-center gap-3 max-md:gap-2">
-      <img src="/icon-192.png?v=deco" alt="" class="size-8 rounded-lg" /><span
-        class="min-w-0 flex-1 leading-5 font-medium max-md:text-[15px]"
+      <img
+        src="/icon-192.png?v=deco"
+        alt=""
+        width="32"
+        height="32"
+        class="size-8 rounded-lg"
+      /><span class="min-w-0 flex-1 leading-5 font-medium max-md:text-[15px]"
         >{text("install")}</span
       ><Button
         size="sm"
@@ -86,33 +84,8 @@
         href={PLAY_STORE}
         target="_blank"
         rel="noopener">{text("playStore")}</Button
-      ><IconButton
-        size="icon-sm"
-        label={text("close")}
-        onclick={(event) => {
-          if (current(event)) owner.dismissInstall();
-        }}><Icon icon="x" /></IconButton
+      ><IconButton size="icon-sm" label={text("close")} onclick={close}
+        ><Icon icon="x" /></IconButton
       >
     </div>
-  </section>{:else if installOffer($view)}
-  <section
-    data-install
-    class="mb-4 space-y-3 rounded-surface border border-border bg-card p-4 font-sans text-sm text-foreground"
-  >
-    <div class="flex items-center gap-3">
-      <img
-        src="/icon-192.png?v=deco"
-        alt=""
-        class="size-10 rounded-control"
-      /><Heading class="flex-1 text-lg">{text("install")}</Heading><IconButton
-        label={text("close")}
-        onclick={(event) => {
-          if (current(event)) owner.dismissInstall();
-        }}><Icon icon="x" /></IconButton
-      >
-    </div>
-    <p class="m-0 text-muted-foreground">{text("benefits")}</p>
-    <Button href={PLAY_STORE} target="_blank" rel="noopener"
-      >{text("playStore")}</Button
-    >
   </section>{/if}

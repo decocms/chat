@@ -1,3 +1,4 @@
+import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
 export const cardVariants = tv(
@@ -24,3 +25,9 @@ export const cardVariants = tv(
 );
 
 export type CardVariants = VariantProps<typeof cardVariants>;
+
+export const cardClass = (
+  size: CardVariants["size"],
+  interactive: CardVariants["interactive"],
+  className?: string,
+) => cn(cardVariants({ size, interactive }), className);

@@ -25,10 +25,16 @@
     pinned = $state(false),
     ref = $state<HTMLElement | null>(null),
     touch = false;
-  const allowed = () => !show || (ref !== null && show(ref));
+  const allowed = () => (show ? ref !== null && show(ref) : true);
   function pin(next: boolean) {
     pinned = next;
     open = next;
+  }
+  function press(event: PointerEvent) {
+    touch = event.pointerType === "touch";
+  }
+  function tap() {
+    if (touch) pin(!open && allowed());
   }
   $effect(() => {
     if (!pinned) return;
@@ -58,15 +64,7 @@
   }
   disableCloseOnTriggerClick
 >
-  <TooltipTrigger
-    bind:ref
-    onpointerdown={(event: PointerEvent) => {
-      touch = event.pointerType === "touch";
-    }}
-    onclick={() => {
-      if (touch) pin(!open && allowed());
-    }}
-  >
+  <TooltipTrigger bind:ref onpointerdown={press} onclick={tap}>
     {#snippet child({ props })}{@render trigger(props)}{/snippet}
   </TooltipTrigger>
   <TooltipContent {side} sideOffset={4} class="max-w-xs wrap-anywhere"
