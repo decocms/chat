@@ -30,7 +30,7 @@ export const PILL_GROW = {
 
 /** When the composer closes: its surface shrinks to the bar's (`vb-pill-return`) while what is in the bar comes in. */
 export const PILL_RETURNS =
-  "before:absolute before:inset-x-0 before:bottom-0 before:-z-10 before:h-15 before:animate-pill-return before:rounded-[1.875rem] before:bg-background before:opacity-0 *:animate-in *:duration-150 *:fade-in motion-reduce:before:animate-none motion-reduce:*:animate-none";
+  "before:absolute before:inset-x-0 before:bottom-0 before:-z-10 before:h-15 before:animate-pill-return before:rounded-[1.875rem] before:bg-background before:opacity-0 *:animate-in *:duration-150 *:[--tw-enter-opacity:0] motion-reduce:before:animate-none motion-reduce:*:animate-none";
 
 /** What scrolls behind it (RoomLayoutFrame sets `--phone-bar`, its height with the card over it): the end stops above
  *  it, and a message that you jump to does not land under it. */
