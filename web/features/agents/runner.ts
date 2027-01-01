@@ -1,5 +1,5 @@
 import * as z from "zod/mini";
-import { get, readable, writable, type Readable } from "svelte/store";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 import type { FetchLike } from "../../app/transport";
 import { createAgentLease, agentClock, type AgentClock } from "./lease";
 import { RUNNER_TTL } from "./model";
@@ -86,8 +86,8 @@ const blank = (): RunnerState => ({
 });
 /** The runner state of an owner with no runner (the gallery's and the tests' owners): no folder, so nothing shows. */
 export const runnerStateOf = (owner: {
-  runner?: { state: Readable<RunnerState> };
-}): Readable<RunnerState> => owner.runner?.state ?? readable(blank());
+  runner?: { state: Reading<RunnerState> };
+}): Reading<RunnerState> => owner.runner?.state ?? createCell(blank());
 /** Optional local folder hints are read only after an existing permission grant; they never prompt. */
 export function createLocalRunner(
   options: {
@@ -100,7 +100,7 @@ export function createLocalRunner(
 ) {
   const fetcher = options.fetcher ?? fetch,
     clock = options.clock ?? agentClock,
-    state = writable<RunnerState>(blank()),
+    state = createCell<RunnerState>(blank()),
     probeLease = createAgentLease(clock);
   let active = true,
     scope = "",
@@ -169,7 +169,7 @@ export function createLocalRunner(
                     Where,
                     signal,
                   )
-                : Promise.resolve(get(state).where),
+                : Promise.resolve(state.peek().where),
               needPing ? json("/ping", Ping, signal) : Promise.resolve(null),
             ]);
             return [

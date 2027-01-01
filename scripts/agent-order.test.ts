@@ -3,7 +3,7 @@
 // when these sessions were Svelte stores.
 //   bun test scripts/agent-order.test.ts
 import { expect, test } from "bun:test";
-import { get, type Readable } from "svelte/store";
+import { get } from "svelte/store";
 import type { AgentGrantsResult, AgentsResult } from "../shared/schemas";
 import type { Room } from "../shared/room";
 import { createAgentAccountSession } from "../web/features/agents/account";
@@ -13,8 +13,9 @@ import {
   createLocalRunner,
   runnerStateOf,
 } from "../web/features/agents/runner";
+import type { Reading } from "../web/lib/cell.svelte";
 
-const now = <T>(state: Readable<T>) => get(state);
+const now = <T>(state: Reading<T>) => state.peek();
 
 const settle = async () => {
   for (let i = 0; i < 40; i++) await Promise.resolve();
