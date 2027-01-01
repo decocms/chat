@@ -8,7 +8,7 @@
   import type { AppsPanelView } from "./appsPanel.svelte";
   /** Connects an MCP server to the room. The session keeps what is typed. */
   let { panel, t }: { panel: AppsPanelView; t: AppsProps["t"] } = $props();
-  const url = $props.id() + "-url";
+  const id = $props.id();
   const scopes = () => [
     { value: "me", label: t("Só minha: só eu e meus agents") },
     {
@@ -38,8 +38,8 @@
   class="space-y-3 rounded-control border border-border p-3"
   onsubmit={connect}
 >
-  <Label for={url}>{t("URL do servidor MCP")}</Label><Input
-    id={url}
+  <Label for={id + "-url"}>{t("URL do servidor MCP")}</Label><Input
+    id={id + "-url"}
     value={panel.url}
     required
     placeholder="https://…/mcp"
