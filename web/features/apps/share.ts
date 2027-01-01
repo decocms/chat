@@ -9,7 +9,7 @@ import {
   ShareResult,
   ShareState,
 } from "../../../shared/schemas";
-import { writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import { appRouteHash } from "./model";
 import { copyChatText } from "../chat/clipboard";
 import type { NoticeAction } from "../room-sidebar/threadActions";
@@ -219,7 +219,7 @@ export const appShareVisibility = (
 
 /** Each app's public link as last seen in this tab, by file id: the card's and the top bar's link buttons read and
  *  write it, so switching one updates the other. `undefined`: not known yet. */
-export const shareLinks = writable<Record<string, ShareResult | null>>({});
+export const shareLinks = createCell<Record<string, ShareResult | null>>({});
 export const setShareLink = (fileId: string, link: ShareResult | null) =>
   shareLinks.update((all) => ({ ...all, [fileId]: link }));
 

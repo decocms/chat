@@ -492,13 +492,18 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     clock,
   );
   // The app showing in the right pane, for the sidebar's pinned-app highlight.
-  const activePinApp = derived([apps.state, layout.state], ([value, view]) =>
-    value.target &&
-    view.pane === "apps" &&
-    (view.mobile || view.documentVisible)
-      ? value.target
-      : null,
-  );
+  const activePinApp = writable<AppTarget | null>(null);
+  function markPinApp() {
+    const view = layout.read(),
+      { target } = apps.state.peek();
+    const next =
+      target && view.pane === "apps" && (view.mobile || view.documentVisible)
+        ? target
+        : null;
+    if (next !== get(activePinApp)) activePinApp.set(next);
+  }
+  track(watch(() => apps.state.current, markPinApp));
+  track(layout.state.subscribe(markPinApp));
   track(
     authority.listen(() => {
       direct.dispose();

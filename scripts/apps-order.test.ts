@@ -3,7 +3,6 @@
 // when their state was Svelte stores.
 //   bun test scripts/apps-order.test.ts
 import { expect, test } from "bun:test";
-import { get, type Readable } from "svelte/store";
 import type { Room } from "../shared/room";
 import type { Connection } from "../shared/schemas";
 import { AppsFailure, type AppsApi } from "../web/features/apps/api";
@@ -12,8 +11,9 @@ import { createDirectMcp } from "../web/features/apps/direct";
 import { createAppPinOwner } from "../web/features/apps/pin";
 import { createAppsSession } from "../web/features/apps/session";
 import { uploadMessage } from "../web/features/apps/uploadMessage";
+import type { Reading } from "../web/lib/cell.svelte";
 
-const now = <T>(state: Readable<T>) => get(state);
+const now = <T>(state: Reading<T>) => state.peek();
 
 const settle = async () => {
   for (let i = 0; i < 40; i++) await Promise.resolve();

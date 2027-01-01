@@ -12,12 +12,12 @@
   let { props }: { props: AppsProps } = $props();
   const view = untrack(() => props.owner.state),
     pinView = untrack(() => props.owner.pin.state);
-  const session = $derived($view);
+  const session = $derived(view.current);
   const denied = () => session.denied;
   const panel = createAppsPanel(
     () => props,
     () => session,
-    () => $pinView,
+    () => pinView.current,
     () => $appFocusRequest,
   );
 </script>

@@ -37,8 +37,7 @@
     open(): void;
   } = $props();
   const app = createEmbeddedApp(() => doc);
-  const ownerState = app.owner.state;
-  const view = $derived($ownerState);
+  const view = $derived(app.owner.state.current);
   const identity = $derived(
     view.room && view.connections !== null
       ? appIdentity(view.room, view.connections, app.target)
