@@ -13,6 +13,9 @@ const DARK = 12;
 /** This many looks in a row change the answer: a camera starts black, and a hand can pass before it. */
 const LOOKS = 3;
 const LOOK_MS = 1000;
+/** A slow machine can give a blurred picture only once in some seconds: it stands still after this many looks with no new
+ *  frame, and not after one. */
+const SLOW_LOOKS = 3;
 
 export function createPictureJudge() {
   let now: Picture = "fine",
@@ -45,24 +48,24 @@ export function meanLight(pixels: ArrayLike<number>): number {
   return pixels.length ? sum / (pixels.length / 4) : 0;
 }
 
-/** Tells a camera that stands still: the same number of frames as at the look before. A person who does not move still
- *  gives new frames. `frames` is undefined when they say nothing (a hidden tab, a paused video, a browser that does not
- *  count them): the next look only starts the count again. A count that never moved also says nothing. */
+/** Tells a picture that stands still: no new frame in `looks` looks in a row. A person who does not move still gives new
+ *  frames. `frames` is how many came until now, or undefined when they say nothing (a hidden tab, a paused video, a
+ *  browser that does not count them): the next look only starts the count again. A count at 0 also says nothing. */
 export function createStillness() {
-  let last: number | undefined;
-  return (frames: number | undefined): boolean => {
-    const still = !!frames && frames === last;
+  let last: number | undefined,
+    times = 0;
+  return (frames: number | undefined, looks = 1): boolean => {
+    times = frames && frames === last ? times + 1 : 0;
     last = frames;
-    return still;
+    return times >= looks;
   };
 }
 
-/** The frames that a video showed since now. */
+/** Counts the frames that a video shows from now on. */
 function countFrames(video: HTMLVideoElement) {
   if (!("requestVideoFrameCallback" in video)) {
     const old = video as HTMLVideoElement;
     return {
-      video: old,
       // Firefox before 132.
       shown: (): number | undefined =>
         old.getVideoPlaybackQuality?.().totalVideoFrames,
@@ -76,9 +79,33 @@ function countFrames(video: HTMLVideoElement) {
   };
   let request = video.requestVideoFrameCallback(next);
   return {
-    video,
     shown: (): number | undefined => shown,
     stop: () => video.cancelVideoFrameCallback(request),
+  };
+}
+/** Looks at the frames of a video. Another stream in it starts the count again: its first frame can take long. */
+function watchFrames() {
+  const still = createStillness();
+  let source: MediaProvider | null = null,
+    frames: ReturnType<typeof countFrames> | undefined;
+  const stop = () => {
+    frames?.stop();
+    frames = undefined;
+    source = null;
+  };
+  return {
+    still(video: HTMLVideoElement | undefined, looks?: number): boolean {
+      if (!video) stop();
+      else if (!frames || video.srcObject !== source) {
+        stop();
+        source = video.srcObject;
+        frames = countFrames(video);
+      }
+      return still(video?.paused ? undefined : frames?.shown(), looks);
+    },
+    /** A look that says nothing. */
+    pass: () => void still(undefined),
+    stop,
   };
 }
 
@@ -94,41 +121,36 @@ export function watchPicture(
   canvas.height = 9;
   const context = canvas.getContext("2d", { willReadFrequently: true });
   const judge = createPictureJudge(),
-    still = createStillness();
-  let frames = countFrames(video);
-  // With the blur on, the preview gets a new picture also from a camera that froze: another video has the camera alone.
+    preview = watchFrames(),
+    source = watchFrames();
+  // With the blur on, the preview has another stream than the camera, and each of the two can freeze alone: the blur
+  // draws the last frame of a frozen camera again and again, and a blur that failed stops while the camera goes on.
   let alone: HTMLVideoElement | undefined;
   const closeAlone = () => {
     if (alone) alone.srcObject = null;
     alone = undefined;
   };
-  /** The video that shows the camera itself. */
-  function source() {
-    if (video.srcObject === camera) {
-      closeAlone();
-      return video;
-    }
-    if (!alone) {
-      alone = document.createElement("video");
-      alone.muted = alone.playsInline = true;
-      alone.srcObject = camera;
-      // Refused: it stays paused, and a paused video says nothing.
-      alone.play().catch(() => {});
-    }
+  /** The camera without the blur, in a video that nobody sees. */
+  function openAlone() {
+    if (alone) return alone;
+    alone = document.createElement("video");
+    alone.muted = alone.playsInline = true;
+    alone.srcObject = camera;
+    // Refused: it stays paused, and a paused video says nothing.
+    alone.play().catch(() => {});
     return alone;
   }
   const look = () => {
     // Nobody sees the preview, and the browser draws no frames in it.
     if (document.hidden) {
-      still(undefined);
+      preview.pass();
+      source.pass();
       return;
     }
-    const from = source();
-    if (from !== frames.video) {
-      frames.stop();
-      frames = countFrames(from);
-    }
-    const frozen = still(from.paused ? undefined : frames.shown());
+    const blurred = video.srcObject !== camera;
+    if (!blurred) closeAlone();
+    const cameraStill = source.still(blurred ? openAlone() : undefined),
+      previewStill = preview.still(video, blurred ? SLOW_LOOKS : 1);
     const track = camera.getVideoTracks()[0];
     let light: number | undefined;
     if (context && video.readyState >= video.HAVE_CURRENT_DATA) {
@@ -137,14 +159,19 @@ export function watchPicture(
         context.getImageData(0, 0, canvas.width, canvas.height).data,
       );
     }
-    const sends = track?.readyState === "live" && !track.muted && !frozen;
+    const sends =
+      track?.readyState === "live" &&
+      !track.muted &&
+      !cameraStill &&
+      !previewStill;
     tell(judge({ sends, light }));
   };
   tell("fine");
   const timer = setInterval(look, LOOK_MS);
   return () => {
     clearInterval(timer);
-    frames.stop();
+    preview.stop();
+    source.stop();
     closeAlone();
   };
 }

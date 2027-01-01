@@ -1,11 +1,13 @@
 /** My camera's preview in words (web/features/call): when the picture is dark or stopped, and what the person hears. */
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import {
   cameraSays,
   cameraWarning,
   createPictureJudge,
   createStillness,
   meanLight,
+  watchPicture,
+  type Picture,
 } from "../web/features/call/camera/cameraPicture";
 import { descriptionTrack } from "../web/features/call/camera/descriptionTrack";
 
@@ -48,7 +50,8 @@ test("a camera that sends no frames is stopped, also when its last frame had lig
 
 test("a camera that is on but gives no new frame is frozen", () => {
   const still = createStillness(),
-    looks = (...frames: (number | undefined)[]) => frames.map(still);
+    looks = (...frames: (number | undefined)[]) =>
+      frames.map((one) => still(one));
   // A person who does not move: the picture is the same, the frames are new. Also one frame a second.
   expect(looks(24, 48, 49, 50)).toEqual([false, false, false, false]);
   expect(looks(50, 50, 51)).toEqual([true, true, false]);
@@ -58,7 +61,165 @@ test("a camera that is on but gives no new frame is frozen", () => {
   expect(looks(3, 20)).toEqual([false, false]);
   // A browser that never counts.
   expect(createStillness()(0)).toBe(false);
-  expect([0, 0, 0].map(createStillness())).toEqual([false, false, false]);
+  expect(looks(0, 0, 0)).toEqual([false, false, false]);
+});
+
+test("a slow picture stands still only after more looks", () => {
+  const still = createStillness(),
+    looks = (...frames: number[]) => frames.map((one) => still(one, 3));
+  expect(looks(1, 1, 1, 2, 2, 2, 3)).toEqual(Array(7).fill(false));
+  expect(looks(3, 3, 3, 3, 4)).toEqual([false, false, true, true, false]);
+});
+
+/** `watchPicture` with videos of the test: `seconds` passes time, and `rate` is the frames in each second of the preview
+ *  and of the camera (a fraction: one frame in some seconds). */
+function watched(blurred: boolean) {
+  class Video {
+    static all: Video[] = [];
+    HAVE_CURRENT_DATA = 2;
+    readyState = 2;
+    paused = false;
+    muted = false;
+    playsInline = false;
+    srcObject: unknown = null;
+    private waiting = new Map<number, () => void>();
+    private id = 0;
+    constructor() {
+      Video.all.push(this);
+    }
+    play = async () => {};
+    requestVideoFrameCallback(run: () => void) {
+      this.waiting.set(++this.id, run);
+      return this.id;
+    }
+    cancelVideoFrameCallback = (id: number) => void this.waiting.delete(id);
+    frame() {
+      const now = [...this.waiting.values()];
+      this.waiting.clear();
+      for (const run of now) run();
+    }
+    get counted() {
+      return this.waiting.size;
+    }
+  }
+  const page = globalThis as unknown as { document?: unknown },
+    before = page.document,
+    fake = {
+      hidden: false,
+      createElement: (name: string) =>
+        name === "video"
+          ? new Video()
+          : {
+              getContext: () => ({
+                drawImage() {},
+                // A bright picture.
+                getImageData: () => ({ data: [150, 150, 150, 255] }),
+              }),
+            },
+    };
+  page.document = fake;
+  jest.useFakeTimers();
+  const track = { readyState: "live", muted: false },
+    camera = { getVideoTracks: () => [track] },
+    preview = new Video();
+  preview.srcObject = blurred ? {} : camera;
+  const told: Picture[] = [],
+    stop = watchPicture(
+      preview as unknown as HTMLVideoElement,
+      camera as unknown as MediaStream,
+      (now) => void (told.at(-1) === now || told.push(now)),
+    );
+  let clock = 0;
+  return {
+    fake,
+    track,
+    preview,
+    told,
+    camera,
+    videos: Video.all,
+    seconds(count: number, rate: { preview: number; camera: number }) {
+      for (let tick = 0; tick < count * 10; tick++) {
+        clock++;
+        const due = (perSecond: number) =>
+          Math.floor((clock * perSecond) / 10) >
+          Math.floor(((clock - 1) * perSecond) / 10);
+        if (due(rate.preview)) preview.frame();
+        if (due(rate.camera))
+          for (const one of Video.all) if (one !== preview) one.frame();
+        jest.advanceTimersByTime(100);
+      }
+      return told.at(-1);
+    },
+    close() {
+      stop();
+      jest.useRealTimers();
+      page.document = before;
+    },
+  };
+}
+const ON = { preview: 10, camera: 10 };
+test("with no blur: a frozen camera, and a stopped track", () => {
+  const look = watched(false);
+  try {
+    expect(look.seconds(10, ON)).toBe("fine");
+    expect(look.seconds(5, { preview: 0, camera: 0 })).toBe("stopped");
+    expect(look.seconds(5, ON)).toBe("fine");
+    look.track.readyState = "ended";
+    expect(look.seconds(5, ON)).toBe("stopped");
+    expect(look.videos).toHaveLength(1);
+  } finally {
+    look.close();
+  }
+});
+test("with the blur on, each of the two that freezes alone is told", () => {
+  const look = watched(true);
+  try {
+    expect(look.seconds(10, ON)).toBe("fine");
+    // The camera goes on, and the picture that the others get stays on its last bright frame.
+    expect(look.seconds(7, { preview: 0, camera: 24 })).toBe("stopped");
+    expect(look.seconds(5, ON)).toBe("fine");
+    // The camera froze, and the blur draws its last frame again and again.
+    expect(look.seconds(5, { preview: 24, camera: 0 })).toBe("stopped");
+    expect(look.seconds(5, ON)).toBe("fine");
+  } finally {
+    look.close();
+  }
+  expect(look.videos.map((one) => one.counted)).toEqual([0, 0]);
+  expect(look.videos[1]!.srcObject).toBeNull();
+});
+test("a machine that blurs slowly is not frozen", () => {
+  for (const rate of [2, 1, 1 / 2, 1 / 3, 1 / 4]) {
+    const look = watched(true);
+    try {
+      look.seconds(60, { preview: rate, camera: 24 });
+      expect([rate, look.told]).toEqual([rate, ["fine"]]);
+    } finally {
+      look.close();
+    }
+  }
+});
+test("no false alarm: a hidden tab, a paused video, and a blur whose first frame is late", () => {
+  const look = watched(false),
+    none = { preview: 0, camera: 0 };
+  try {
+    look.seconds(3, ON);
+    look.fake.hidden = true;
+    look.seconds(20, none);
+    look.fake.hidden = false;
+    look.seconds(3, ON);
+    look.preview.paused = true;
+    look.seconds(20, none);
+    look.preview.paused = false;
+    look.seconds(3, ON);
+    look.preview.srcObject = {};
+    look.seconds(20, { preview: 0, camera: 10 });
+    look.seconds(3, ON);
+    look.preview.srcObject = look.camera;
+    look.seconds(3, ON);
+    expect(look.told).toEqual(["fine"]);
+  } finally {
+    look.close();
+  }
 });
 
 test("the light of a frame", () => {
