@@ -169,7 +169,7 @@
   });
   // The panel takes me to the call's room with the stage open (the room's view takes the ask: hub.openStage).
   function openLiveCall(camera: boolean) {
-    const live = get(liveCall);
+    const live = liveCall.peek();
     if (!current() || !live) return;
     calls.openStage(live.room, camera);
     services.actions.navigate(`/b/${live.room}`);
@@ -1203,14 +1203,14 @@
             controller={services.navigation}
             lang={services.language}
           />{/if}
-        {#snippet liveCallPanel()}{#if $liveCall}<CallPanel
-              call={$liveCall.session}
-              title={$liveCall.title}
+        {#snippet liveCallPanel()}{#if liveCall.current}<CallPanel
+              call={liveCall.current.session}
+              title={liveCall.current.title}
               onopen={() => openLiveCall(false)}
               oncamera={() => openLiveCall(true)}
               t={services.t}
             />{/if}{/snippet}
-        <UserCenter above={$liveCall ? liveCallPanel : undefined}
+        <UserCenter above={liveCall.current ? liveCallPanel : undefined}
           ><UpdateRow
             show={!!personal.current.updateAvailable}
             lang={services.language === "en" ? "en" : "pt"}

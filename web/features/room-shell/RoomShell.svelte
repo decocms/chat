@@ -27,9 +27,11 @@
     ),
   );
   const authorized = $derived.by(() => {
+    // `roomScope` only peeks at the two.
     void root.current;
-    application.current.navigationGeneration;
-    application.current.sessionDenied;
+    // `roomScope` only peeks at the two.
+    void root.current;
+    void application.current;
     return presentation.services.roomScope();
   });
 </script>
