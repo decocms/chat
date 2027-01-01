@@ -35,8 +35,7 @@
           : `○ ${text("alone")}`}
       </li>
       <li>
-        {agent.mark}
-        {text(agent.text)}{#if agent.off}<Button
+        {`${agent.mark} ${text(agent.text)}`}{#if agent.off}<Button
             variant="link"
             size="sm"
             onclick={onturnon}>{text("turnOn")}</Button
