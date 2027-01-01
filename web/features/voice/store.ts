@@ -28,7 +28,7 @@ export function memoryVoices(): VoiceStore {
 }
 
 /** Every access is guarded: a browser without the database only loses what a reload would bring back. */
-export function deviceVoices(idb: IDBFactory | undefined): VoiceStore {
+function deviceVoices(idb: IDBFactory | undefined): VoiceStore {
   const memory = memoryVoices();
   let opening: Promise<IDBDatabase | null> | undefined;
   const open = () =>

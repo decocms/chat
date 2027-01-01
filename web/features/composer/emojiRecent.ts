@@ -3,7 +3,7 @@
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
 
 /** How many recent emojis the picker keeps: two rows of the grid. */
-export const RECENT_EMOJIS = 16;
+const RECENT_EMOJIS = 16;
 const key = (account: string) => `vb.emoji.recent.${account}`;
 
 function browserStorage(): Storage | null {

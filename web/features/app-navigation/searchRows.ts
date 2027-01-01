@@ -27,7 +27,7 @@ export type SearchRow = {
   done?: boolean;
 };
 
-export const SEARCH_GROUPS = [
+const SEARCH_GROUPS = [
   "link",
   "recent",
   "rooms",
@@ -150,6 +150,26 @@ export function searchRows(input: {
     })),
   ];
 }
+
+/** The rows of a search session as it is now (search.ts `state`). */
+export const sessionRows = (
+  me: MeResult | null,
+  lang: HomeLanguage,
+  view: Pick<
+    Parameters<typeof searchRows>[0],
+    "query" | "recent" | "result" | "only"
+  >,
+  link: RoomTarget | null,
+) =>
+  searchRows({
+    me,
+    lang,
+    query: view.query,
+    recent: view.recent,
+    result: view.result,
+    link,
+    only: view.only,
+  });
 
 /** The rows by group, in the groups' order, each with its label and each row's index in `rows`. */
 export function searchGroups(rows: readonly SearchRow[], lang: HomeLanguage) {

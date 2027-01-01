@@ -1,5 +1,5 @@
 /** Length of every seeked timeline (ms): progress 0..1 maps to 0..TIMELINE_MS. */
-export const TIMELINE_MS = 1000;
+const TIMELINE_MS = 1000;
 
 /**
  * Seeks a paused CSS animation that Tailwind declares (`animate-…: <name> 1s linear both paused`). The look stays in
@@ -73,4 +73,3 @@ export function createSeekPlayback(
     },
   };
 }
-export type SeekPlayback = ReturnType<typeof createSeekPlayback>;

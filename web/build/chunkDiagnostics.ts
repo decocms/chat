@@ -9,7 +9,7 @@ import { projectFilesystemPath } from "./filesystemPaths";
 const digest = (b: string | Uint8Array) =>
   createHash("sha256").update(b).digest("hex");
 /** Never persist absolute paths, raw query contents, source code or environment values. */
-export function diagnosticModuleLabel(root: string) {
+function diagnosticModuleLabel(root: string) {
   const roots = [resolve(root), realpathSync(root)].map((p) =>
     p.replaceAll("\\", "/"),
   );
