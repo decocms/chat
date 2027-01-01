@@ -132,8 +132,8 @@ export default [
         // The list beside has it too.
         if (!t.phone)
           await t.page
-            .locator("[data-thread-inbox-row]:visible")
-            .filter({ hasText: "Já liguei a minha." })
+            .locator("button:visible")
+            .filter({ hasText: /Bruno Reis:\s*Já liguei/ })
             .first()
             .waitFor();
         await t.page.waitForTimeout(2000);

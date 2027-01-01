@@ -116,6 +116,8 @@ const ACTION_MS = 12_000;
  *  time, not on what the person does. */
 const NOT_COMPARED =
   /^\/api\/metrics\/|^\/api\/me\/settings-usage|^\/assets\/|^\/sw\.js/;
+/** Room commands that only read. */
+const COMMAND_READS = new Set(["doc.get", "schedule.list"]);
 /** `POST /api/rpc` methods that only read. */
 const RPC_READS = new Set([
   "messages.get",
@@ -374,7 +376,7 @@ function describeRequest(request: Request, clean: (text: string) => string) {
         const command = params?.command?.t ?? "";
         return RPC_READS.has(method)
           ? { write: false, text: `rpc ${method}` }
-          : command.startsWith("typing.")
+          : command.startsWith("typing.") || COMMAND_READS.has(command)
             ? { write: false, text: `rpc ${command}` }
             : {
                 write: true,

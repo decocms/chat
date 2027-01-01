@@ -12,6 +12,17 @@ const openShop = (t: Driver) =>
 /** Studio is the outside account service. This address answers nobody, as Studio when it is down. */
 const NO_STUDIO = { STUDIO_ORIGIN: "http://127.0.0.1:9" };
 
+/** Waits for the page after a sign-out. The server closes the sockets first, so the app can ask `/api/me`, get 401 and
+ *  leave for /login before its own way out (/login?out=1). Which one is first depends on the time: the question waits
+ *  here (docs/evidence.md, "Not covered"). */
+async function signedOut(t: Driver, press: () => Promise<unknown>) {
+  const late = "**/api/me";
+  await t.page.route(late, () => undefined);
+  await press();
+  await t.page.waitForURL(/\/login\?out=1/);
+  await t.page.unroute(late);
+}
+
 export default [
   scenario({
     name: "sign-in errors",
@@ -171,8 +182,7 @@ export default [
         await t.page.unroute("**/auth/logout");
         await t.page.goto(`${ORIGIN}/settings`);
         await button(t, out).waitFor();
-        await t.press(button(t, out));
-        await t.page.waitForURL(/\/login\?out=1/);
+        await signedOut(t, () => t.press(button(t, out)));
       });
       await t.step("nobody is signed in now", async () => {
         await t.page.goto(`${ORIGIN}/settings`);
@@ -193,12 +203,13 @@ export default [
       await t.open("/settings");
       await t.step("sign out everywhere", async () => {
         await t.press(button(t, /^(Sair de tudo|Sign out everywhere)$/));
-        await t.press(
-          t.page
-            .locator("[role=alertdialog]:visible, [role=dialog]:visible")
-            .getByRole("button", { name: /^(Sair|Sign out)$/ }),
+        await signedOut(t, () =>
+          t.press(
+            t.page
+              .locator("[role=alertdialog]:visible, [role=dialog]:visible")
+              .getByRole("button", { name: /^(Sair|Sign out)$/ }),
+          ),
         );
-        await t.page.waitForURL(/\/login\?out=1/);
       });
       await t.step("another device is out too", async () => {
         await context.addCookies(other);
