@@ -43,7 +43,6 @@
     else if (props.kind === "leave") void props.controller.confirmLeave();
     else void props.controller.confirmDelete();
   };
-  const mark = () => ({ [`data-room-${props.kind}`]: "" });
 </script>
 
 <TitledDialog
@@ -65,7 +64,12 @@
         <li>{homeText(props.lang, "archiveRoomStays")}</li>
         <li>{homeText(props.lang, "archiveRoomRestore")}</li>
       </ul>{/if}
-    <div class="flex flex-wrap gap-2" {...mark()}>
+    <div
+      class="flex flex-wrap gap-2"
+      data-room-archive={props.kind === "archive" ? "" : undefined}
+      data-room-leave={props.kind === "leave" ? "" : undefined}
+      data-room-delete={props.kind === "delete" ? "" : undefined}
+    >
       <Button bind:ref={cancelButton} variant="outline" onclick={cancel}
         >{homeText(props.lang, "cancel")}</Button
       ><Button
