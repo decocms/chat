@@ -28,14 +28,14 @@
     t: props.services.t,
   }));
   const me = () => personal.current.me ?? null;
-  const phase = $derived($list.phase);
+  const phase = $derived(list.current.phase);
   // The room's threads that the last read listed, as every list of threads draws them (one thread map).
   const scope = () => ({ room: props.room.id });
   const rows = $derived(
     inboxThreadRows(
       facts.current,
       scope(),
-      $list.keys,
+      list.current.keys,
       me()?.notification_level,
     ),
   );

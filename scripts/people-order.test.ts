@@ -3,7 +3,6 @@
 // new one by then, and not one turn later. The same steps, in the same order, passed when these were Svelte stores.
 //   bun test scripts/people-order.test.ts
 import { afterEach, expect, test } from "bun:test";
-import { get, type Readable } from "svelte/store";
 import type { Decision } from "../shared/room";
 import { createPinnedThreads } from "../web/features/application/pinnedThreads";
 import { createDecisionsSession } from "../web/features/decisions/model";
@@ -11,8 +10,9 @@ import { HomeFailure } from "../web/features/home/api";
 import type { PeopleRoom } from "../web/features/people/model";
 import { useRoomOrg } from "../web/features/people/roomOrg";
 import { createPeopleSession } from "../web/features/people/session";
+import type { Reading } from "../web/lib/cell.svelte";
 
-const now = <T>(state: Readable<T>) => get(state);
+const now = <T>(state: Reading<T>) => state.peek();
 
 /** An answer that a test gives later. */
 function answers<T>() {
