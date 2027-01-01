@@ -404,6 +404,57 @@ describe("the history of what the bar opens", () => {
   });
 });
 
+// "Link do app na sala" and a doc link: the room reads them before `startAsPhone` (RoomScene.svelte).
+for (const on of [false, true])
+  describe(`a link to a pane, ${on ? "with the bar" : "with today's bars"}`, () => {
+    const open = (pane: "apps" | "doc") => {
+      const history = tab(
+        pane === "doc" ? "/b/room#doc" : "/b/room#app:room/x",
+      );
+      const left: string[] = [];
+      const load = () => {
+        const layout = createRoomLayout({
+          scopeKey: "room",
+          current: () => true,
+          onDocumentClosed() {},
+          phoneBar: () => on,
+          browser: history.browser,
+        });
+        history.listen(() => {
+          if (!layout.consumePop()) left.push(history.browser.href());
+        });
+        layout.setPane(pane, { open: true });
+        layout.startAsPhone();
+        return layout;
+      };
+      return { history, left, load };
+    };
+    for (const pane of ["apps", "doc"] as const)
+      test(`${pane}: it opens, a reload keeps it with no second entry, and Back goes to the chat`, () => {
+        const { history, left, load } = open(pane);
+        expect(load().read()).toMatchObject({ pane, sheet: "doc" });
+        expect(history.at()).toBe(1);
+        const again = load();
+        expect(again.read()).toMatchObject({ pane, sheet: "doc" });
+        expect(history.entries.length).toBe(2);
+        history.back();
+        expect(again.read().sheet).toBeNull();
+        expect(left).toEqual([]);
+        // The page's own entry keeps the app's mark, for the Back that leaves the room.
+        expect(history.browser.state()).toEqual({ vbInApp: true, vbAt: 3 });
+      });
+    test("a reload with something of the bar open over the app keeps the app", () => {
+      const { history, load } = open("apps");
+      load().openLayer("compose");
+      const again = load();
+      history.settle();
+      expect(get(again.layer)).toBeNull();
+      expect(again.read()).toMatchObject({ pane: "apps", sheet: "doc" });
+      history.back();
+      expect(again.read().sheet).toBeNull();
+    });
+  });
+
 describe("a dialog of the composer", () => {
   test("Back closes the dialog, then the composer", () => {
     const { history, layout, left } = phone();

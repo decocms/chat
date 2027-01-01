@@ -105,7 +105,9 @@ export function createRoomLayout(
   const scopeKey = options.scopeKey;
   let active = true,
     geometry: RoomGeometry | null = null,
-    mountRevision = 0;
+    mountRevision = 0,
+    // The link that opened the room asked for a pane, before `startAsPhone`: the phone opens it then.
+    linkedPane = false;
   // A new room opens on its doc, not on the last room's decision log.
   docDecisionsOpen.set(false);
   let value: RoomLayoutState = {
@@ -233,7 +235,9 @@ export function createRoomLayout(
     layerBack: layers.back,
     read: () => value,
     startAsPhone() {
-      if (active && !geometry && !value.mobile) publish({ mobile: true });
+      if (!active || geometry || value.mobile) return;
+      publish({ mobile: true });
+      if (linkedPane) history.open("doc");
     },
     setPane(requested, flags = {}) {
       // Decisões lives inside the Doc pane (chat-desktop #156): asking for it opens the Doc with the log shown.
@@ -269,7 +273,7 @@ export function createRoomLayout(
         if (value.mobile && flags.open) {
           if (toggle) history.close();
           else history.open("doc");
-        }
+        } else if (flags.open && !geometry) linkedPane = true;
       };
       keepLayer = !flags.open;
       intent(set);

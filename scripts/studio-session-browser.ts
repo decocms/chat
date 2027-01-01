@@ -116,17 +116,8 @@ async function run(width: number, colorScheme: "light" | "dark") {
   );
   const question = (page: Page) =>
     page.getByRole("region", { name: "Permissão do app" });
-  /** On a phone, an address picks the Apps panel but leaves it closed. The person opens it. */
-  const panel = async (page: Page) => {
-    if (!phone) return;
-    await page.locator('[data-phone-thread-item="mais"]').click();
-    const apps = page.locator('[data-phone-mais-item="apps"]');
-    await apps.click();
-    await expect(apps).toHaveCount(0);
-  };
   /** The question is there and nothing went out: a picture of it. */
   const asks = async (page: Page, text: string, name: string) => {
-    await panel(page);
     await expect(question(page)).toContainText(
       "usar move_card em Quadro (quadro.example.test)",
     );
@@ -184,7 +175,6 @@ async function run(width: number, colorScheme: "light" | "dark") {
   // Any other server opens as before.
   const other = await context.newPage();
   await other.goto(address(poll, "id=7"));
-  await panel(other);
   await opens(other, ["ui", "identity", "call"]);
   await context.close();
 }
