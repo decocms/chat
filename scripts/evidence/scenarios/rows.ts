@@ -68,9 +68,29 @@ export default [
         await t.press(see(t, "[data-message-editor-cancel]"));
         await gone(t, EDITOR);
       });
+      if (!t.phone) {
+        await t.step("edit it with the keys", () =>
+          edit(t, "Escrevo o texto hoje."),
+        );
+        await t.step("Escape leaves it", async () => {
+          await t.page.keyboard.press("Escape");
+          await gone(t, EDITOR);
+        });
+      }
       await t.step("edit it again", () => edit(t, "Escrevo o texto hoje."));
-      await t.step("save it", async () => {
+      // The room does not take it: the text stays in the box, with the reason.
+      const refuse = (route: import("@playwright/test").Route) =>
+        /msg\.edit/.test(route.request().postData() ?? "")
+          ? route.fulfill({ status: 500, body: "{}" })
+          : route.fallback();
+      await t.step("the save fails", async () => {
+        await t.page.route("**/api/rpc", refuse);
         await box().fill("Escrevo o texto amanhã.");
+        await t.press(see(t, "[data-message-editor-save]"));
+        await see(t, `${EDITOR} [role=alert]`).waitFor();
+      });
+      await t.step("save it", async () => {
+        await t.page.unroute("**/api/rpc", refuse);
         await t.press(see(t, "[data-message-editor-save]"));
         await gone(t, EDITOR);
         await arrives(t, "Escrevo o texto amanhã.");
@@ -143,6 +163,8 @@ export default [
             )
           ).id,
         );
+      // Ana follows the thread: its card counts what is new to her.
+      await t.as("ana").say(site, "Pode ser a Inter.", { thread });
       for (const file of files)
         await bruno.say(site, "Mais um arquivo.", {
           thread,
@@ -157,6 +179,14 @@ export default [
       };
       await t.open(`/b/${site}`);
       await t.step("the card", () => card().scrollIntoViewIfNeeded());
+      await t.step("a file of the thread", async () => {
+        await t.press(see(t, 'a[title="colunas-b.txt"]'));
+        await see(t, "[data-file-viewer]").waitFor();
+      });
+      await t.step("close the file", async () => {
+        await t.page.goBack();
+        await gone(t, "[data-file-viewer]");
+      });
       await t.step("its menu", openMenu);
       await t.step("rename it", async () => {
         await t.press(see(t, `${menu} [data-thread-menu-rename]`));
@@ -180,7 +210,7 @@ export default [
     async run(t) {
       const { dm } = t.world,
         bruno = t.as("bruno");
-      for (let n = 1; n <= 4; n++) await bruno.say(dm, `Orçamento ${n}`);
+      for (let n = 1; n <= 30; n++) await bruno.say(dm, `Orçamento ${n}`);
       const box = () => see(t, "[data-list-top-bar] input"),
         results = "[data-smart-search-results]",
         rest = () => t.page.waitForTimeout(900);
@@ -188,6 +218,14 @@ export default [
       await t.step("a word", async () => {
         await box().fill("orçamento");
         await see(t, "[data-inbox-hit-message]").waitFor();
+        await rest();
+      });
+      await t.step("more results", async () => {
+        const more = see(t, `${results}`).getByRole("button", {
+          name: /^(Mostrar mais|Show more)$/,
+        });
+        await more.scrollIntoViewIfNeeded();
+        await more.click();
         await rest();
       });
       await t.step("nothing found", async () => {
@@ -240,9 +278,10 @@ export default [
       if (t.phone) return;
       await t.step("the pointer leaves", () => t.page.mouse.move(2, 2));
       await t.step("with the keys", () => chip("bruno").focus());
-      const row = "[data-agent-presence]";
-      if (await t.page.locator(`${row}:visible`).count())
-        await t.step("my agent's card", () => see(t, row).hover());
+      await t.step("my own agents", async () => {
+        await chip("ana").click();
+        await t.page.waitForTimeout(600);
+      });
     },
   }),
 ];
