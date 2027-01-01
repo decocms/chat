@@ -64,15 +64,11 @@ for (const flag of ["off", "on"]) {
       const ctx = await context(), page = await ctx.newPage();
       await page.goto(base + "/", { waitUntil: "networkidle" });
       await page.goto(`${base}/b/${other}`, { waitUntil: "networkidle" });
-      await page.locator('a[href*="#app:"]').first().click({ timeout: 15000 }).catch((e) => console.log("PROBE note", String(e).split("\n")[0]));
-      const target = ctx.pages().at(-1)!;
-      check("from another room: the link opens the app", await visible(target, "app", true), `tabs ${ctx.pages().length} ${target.url()}`); await target.screenshot({ path: `${evidence}/${flag}-other-open.png` });
-      if (target === page) {
-        await page.evaluate(() => history.back());
-        check("from another room: Back closes the app", await visible(page, "app", false));
-        await page.evaluate(() => history.back());
-        check("from another room: Back again goes to that room", await page.waitForURL((url) => url.pathname.includes(other), { timeout: 15000 }).then(() => true, () => false), page.url());
-      }
+      const [tab] = await Promise.all([ctx.waitForEvent("page", { timeout: 20000 }), page.locator('a[href*="#app:"]').first().click({ timeout: 15000 })]);
+      check("from another room: the link's tab opens the app", await visible(tab, "app", true), tab.url()); await tab.screenshot({ path: `${evidence}/${flag}-other-open.png` });
+      await tab.evaluate(() => history.back());
+      check("from another room: Back shows the chat", (await visible(tab, "app", false)) && (await message(tab)), tab.url());
+      await tab.close();
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       check("a room with no such link opens on the chat", (await message(page)) && (await visible(page, "app", false))); await page.screenshot({ path: `${evidence}/${flag}-plain.png` });
       await ctx.close();
