@@ -13,7 +13,7 @@
   import { Dialog as SheetPrimitive } from "bits-ui";
   import Icon from "./Icon.svelte";
   import { selectTextOnAutoFocus } from "./overlay";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** `size` is the width of a left or right sheet. */
   let {
@@ -30,6 +30,10 @@
     size?: "sm" | "lg";
     hideCloseButton?: boolean;
   } = $props();
+  function focusOnOpen(event: Event) {
+    onOpenAutoFocus?.(event);
+    if (!event.defaultPrevented) selectTextOnAutoFocus(ref);
+  }
 </script>
 
 <SheetPrimitive.Portal>
@@ -40,10 +44,7 @@
   <SheetPrimitive.Content
     bind:ref
     data-slot="sheet-content"
-    onOpenAutoFocus={(event) => {
-      onOpenAutoFocus?.(event);
-      if (!event.defaultPrevented) selectTextOnAutoFocus(ref);
-    }}
+    onOpenAutoFocus={focusOnOpen}
     class={cn(
       "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-50 flex flex-col gap-4 shadow-lg transition ease-in-out data-[state=closed]:duration-200 data-[state=open]:duration-200",
       SIDES[side],

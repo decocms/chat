@@ -1,3 +1,29 @@
+<script lang="ts" module>
+  import { cn } from "../studio/cn";
+  import { studioType } from "./type";
+
+  /** A destructive confirmation on the Studio alert dialog: Cancel takes focus, the action stays open until the caller closes it. */
+  type ConfirmDialogProps = {
+    open?: boolean;
+    title: string;
+    description?: string;
+    confirmLabel: string;
+    cancelLabel: string;
+    busy?: boolean;
+    confirmDisabled?: boolean;
+    error?: string;
+    onconfirm: () => void;
+    onOpenChange?: (open: boolean) => void;
+    returnFocus?: () => HTMLElement | null;
+  };
+  const LOOK = cn(studioType, "text-sm text-foreground");
+  /** A handler that does `act` in place of what the browser or the dialog would do. */
+  const inPlace = (act: () => void) => (event: Event) => {
+    event.preventDefault();
+    act();
+  };
+</script>
+
 <script lang="ts">
   import AlertDialog from "../studio/AlertDialog.svelte";
   import AlertDialogAction from "../studio/AlertDialogAction.svelte";
@@ -8,11 +34,8 @@
   import AlertDialogHeader from "../studio/AlertDialogHeader.svelte";
   import AlertDialogTitle from "../studio/AlertDialogTitle.svelte";
   import Spinner from "../studio/Spinner.svelte";
-  import { registerDialog } from "../studio/dialogController";
-  import { cn } from "../studio/utils";
-  import { studioType } from "./type";
+  import { returnFocusTo } from "./returnFocus";
 
-  /** A destructive confirmation on the Studio alert dialog: Cancel takes focus, the action stays open until the caller closes it. */
   let {
     open = $bindable(false),
     title,
@@ -25,49 +48,25 @@
     onconfirm,
     onOpenChange,
     returnFocus,
-  }: {
-    open?: boolean;
-    title: string;
-    description?: string;
-    confirmLabel: string;
-    cancelLabel: string;
-    busy?: boolean;
-    confirmDisabled?: boolean;
-    error?: string;
-    onconfirm: () => void;
-    onOpenChange?: (open: boolean) => void;
-    returnFocus?: () => HTMLElement | null;
-  } = $props();
-  let cancelButton = $state<HTMLElement | null>(null);
-  $effect(() => {
-    if (open)
-      return registerDialog(() => {
-        open = false;
-        onOpenChange?.(false);
-      });
-  });
+  }: ConfirmDialogProps = $props();
+  let cancelButton = $state.raw<HTMLElement | null>(null);
+  const focusCancel = inPlace(() => cancelButton?.focus());
+  const confirm = inPlace(() => onconfirm());
+  const giveFocusBack = (event: Event) => returnFocusTo(event, returnFocus?.());
+  const stayWhileBusy = (event: KeyboardEvent) => {
+    if (busy) event.preventDefault();
+  };
 </script>
 
 <AlertDialog bind:open {onOpenChange}>
   <AlertDialogContent
-    class={cn(studioType, "text-sm text-foreground")}
+    class={LOOK}
     preventScroll={false}
     preventBodyPointerEvents={false}
     preventOverflowTextSelection={false}
-    onOpenAutoFocus={(event) => {
-      event.preventDefault();
-      cancelButton?.focus();
-    }}
-    onCloseAutoFocus={(event) => {
-      const target = returnFocus?.();
-      if (target?.isConnected) {
-        event.preventDefault();
-        target.focus();
-      }
-    }}
-    onEscapeKeydown={(event) => {
-      if (busy) event.preventDefault();
-    }}
+    onOpenAutoFocus={focusCancel}
+    onCloseAutoFocus={giveFocusBack}
+    onEscapeKeydown={stayWhileBusy}
   >
     <AlertDialogHeader>
       <AlertDialogTitle>{title}</AlertDialogTitle>
@@ -87,10 +86,7 @@
         variant="destructive"
         disabled={busy || confirmDisabled}
         aria-busy={busy || undefined}
-        onclick={(event) => {
-          event.preventDefault();
-          onconfirm();
-        }}
+        onclick={confirm}
         >{#if busy}<Spinner size="xs" />{/if}{confirmLabel}</AlertDialogAction
       >
     </AlertDialogFooter>

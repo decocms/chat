@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLThAttributes } from "svelte/elements";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   let {
     class: className,

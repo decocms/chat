@@ -1,3 +1,10 @@
+<script module lang="ts">
+  const SCROLLER =
+      "gap-4 overflow-y-auto px-3 pb-3 font-sans text-sm text-foreground",
+    // More of it is under the foot: it fades there, so the cut does not look like the end.
+    SCROLLER_MORE = `${SCROLLER} mask-b-from-[calc(100%-4rem)] mask-b-to-100%`;
+</script>
+
 <script lang="ts">
   import { get } from "svelte/store";
   import { untrack, type Snippet } from "svelte";
@@ -9,7 +16,7 @@
   import type { IconName } from "../../lib/studio/icons";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import { recordSettingsUsage } from "../account/api";
   import { localTimes } from "../chat/time";
@@ -37,7 +44,9 @@
   import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
   import { badge, roomRows } from "../../../shared/state/select";
   import { canKillThread } from "../../../shared/threadKill";
+  import { PILL_GROW } from "./look";
   import { BAR_GUARD_MS, mapPlaces, type MapPlace } from "./model";
+
   /**
    * The map of a room, from the phone's bottom bar: only places to go, with the one you are in marked. What you do to the
    * thread or the room (its status, link, name, calls, deleting it) is one level in, behind ⋯. Each level is a layer of
@@ -98,6 +107,17 @@
   $effect.pre(() => {
     if ($layer === "map" || $layer === "actions") level = $layer;
   });
+  // Some of it is under the foot: a small phone, or large text.
+  let more = $state.raw(false);
+  /** The end of what is in the drawer: while it is out of the scroller, there is more. */
+  function atEnd(node: HTMLElement) {
+    const observer = new IntersectionObserver(
+      ([entry]) => (more = !entry!.isIntersecting),
+      { root: node.parentElement!.parentElement },
+    );
+    observer.observe(node);
+    return { destroy: () => observer.disconnect() };
+  }
   const places = $derived(
     mapPlaces({
       panes,
@@ -185,21 +205,21 @@
     );
   }
 
-  const conversations = $derived(conversationEntries($personal.me));
+  const conversations = $derived(conversationEntries(personal.current.me));
   const rooms = $derived(
     open
-      ? roomRows($facts, "all")
+      ? roomRows(facts.current, "all")
           .filter((row) => row.room.id !== room.id)
           .slice(0, ROOMS)
       : [],
   );
-  const inboxCount = $derived(badge($facts, "threads"));
+  const inboxCount = $derived(badge(facts.current, "threads"));
   const faces = $derived(
     room.members
       .filter((email) => email !== room.me)
       .map((email) => ({
         email,
-        version: roomAvatarVersion(room, $personal.me, email),
+        version: roomAvatarVersion(room, personal.current.me, email),
       })),
   );
 </script>
@@ -237,9 +257,10 @@
   }}
   ><DrawerContent
     side="bottom"
+    grow={PILL_GROW}
     closeLabel={t("Fechar")}
     data-phone-map={level}
-    class="gap-4 overflow-y-auto px-4 pb-4 font-sans text-sm text-foreground"
+    class={more ? SCROLLER_MORE : SCROLLER}
   >
     <div class="contents" onclickcapture={guard}>
       {#if level === "map"}
@@ -260,7 +281,7 @@
               person={peer
                 ? {
                     email: peer,
-                    version: roomAvatarVersion(room, $personal.me, peer),
+                    version: roomAvatarVersion(room, personal.current.me, peer),
                   }
                 : null}
               {lang}
@@ -318,28 +339,32 @@
               solo ? CHANNEL_NAME : t("Nesta sala"),
             )}{/if}
           <div
-            class="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2"
+            class="grid grid-cols-[repeat(auto-fit,minmax(7.75rem,1fr))] gap-2"
           >
             {#each places.main as place (place.id)}<Button
                 variant="ghost"
                 data-phone-map-place={place.id}
                 aria-current={place.current ? "page" : undefined}
-                class="h-auto min-h-16 min-w-0 justify-start gap-3 rounded-xl bg-muted px-3 py-3 text-left text-base whitespace-normal aria-[current=page]:bg-accent"
+                class="relative h-auto min-h-16 min-w-0 justify-start gap-[clamp(0.375rem,5vw-0.625rem,0.5rem)] rounded-xl bg-muted has-[>svg]:px-[clamp(0.375rem,10vw-1.625rem,0.625rem)] py-3 text-left text-[clamp(0.875rem,4.2vw,1rem)] whitespace-normal aria-[current=page]:bg-accent"
                 onclick={go(() => visit(place.id))}
                 ><Icon icon={place.icon} size={22} class="size-5.5" /><span
                   class="min-w-0 flex-1 break-words">{place.label}</span
-                >{#if place.current}{@render mark()}{:else if place.count}<span
+                >{#if place.current}<!-- In the corner: "Chat da sala" has the line. --><span
+                    class="absolute top-1 right-1.5 [&>svg]:size-3.5"
+                    >{@render mark()}</span
+                  >{:else if place.count}<span
                     class="text-xs font-normal text-muted-foreground tabular-nums"
                     >{place.count}</span
                   >{/if}</Button
               >{/each}
           </div>
-          <div class="flex flex-wrap gap-x-1">
+          <!-- The icons are under the icons of the tiles, and five places have two rows from 360 px. -->
+          <div class="-mx-1 flex flex-wrap">
             {#each places.rest as place (place.id)}<Button
                 variant="ghost"
                 data-phone-map-place={place.id}
                 aria-current={place.current ? "page" : undefined}
-                class="h-11 max-w-full min-w-0 gap-2 rounded-full px-2.5 font-normal aria-[current=page]:bg-accent"
+                class="h-11 max-w-full min-w-0 gap-1.5 rounded-full px-2 font-normal aria-[current=page]:bg-accent"
                 onclick={go(() => visit(place.id))}
                 ><span
                   class={[
@@ -356,7 +381,7 @@
               >{/each}{#if onagents}<Button
                 variant="ghost"
                 data-phone-map-agents
-                class="h-11 max-w-full min-w-0 gap-2 rounded-full px-2.5 font-normal"
+                class="h-11 max-w-full min-w-0 gap-1.5 rounded-full px-2 font-normal"
                 onclick={go(onagents)}
                 ><span
                   class="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
@@ -370,7 +395,7 @@
           {@render label(t("Ir para"))}
           <div
             data-phone-map-rooms
-            class="-mx-4 flex gap-1 overflow-x-auto overscroll-x-contain px-4 pt-1.5 pb-1 [scrollbar-width:none]"
+            class="-mx-3 flex gap-1 overflow-x-auto overscroll-x-contain px-3 pt-1.5 pb-1 [scrollbar-width:none]"
           >
             {#snippet face(
               id: string,
@@ -534,6 +559,7 @@
             )}{/if}
         </div>
       {/if}
+      <span use:atEnd aria-hidden="true" class="-mt-4 h-0 shrink-0"></span>
     </div></DrawerContent
   ></Drawer
 >

@@ -2,7 +2,7 @@
   import type { ComponentProps } from "svelte";
   import Icon from "./Icon.svelte";
   import PaginationLink from "./PaginationLink.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   let {
     class: className,

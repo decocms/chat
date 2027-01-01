@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLTableAttributes } from "svelte/elements";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** `card` stands on its own; `flush` sits inside a surface that already draws the edge, with quieter headers and hairlines. */
   let {

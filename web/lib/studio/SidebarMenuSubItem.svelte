@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLLiAttributes } from "svelte/elements";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `SidebarMenuSubItem`. */
   let {

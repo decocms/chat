@@ -1,3 +1,11 @@
+<script lang="ts" module>
+  import { PILL_ACTION, PILL_OVER, PILL_ROUND } from "../phone-bar/look";
+  /** Where a result shows with no composer on screen: over the phone's tabs, or over its bottom bar where it floats. */
+  const FOOT_OVER_TABS =
+    "fixed bottom-22 z-60 max-md:bottom-[calc(4.375rem+env(safe-area-inset-bottom))]";
+  const FOOT_OVER_PILL = `fixed bottom-22 z-60 ${PILL_OVER}`;
+</script>
+
 <script lang="ts">
   import { prefersReducedMotion } from "svelte/motion";
   import { railNames } from "../app-navigation/railNames";
@@ -108,6 +116,7 @@
   import { preloadedViews } from "../deferred-view/preloaded";
   import DeferredRouteStatus from "../deferred-view/DeferredRouteStatus.svelte";
   import HomeSkeleton from "../home/HomeSkeleton.svelte";
+  import NewButton from "../home/phone/NewButton.svelte";
   import ThreadInboxSkeleton from "./ThreadInboxSkeleton.svelte";
   import type { HomeBridge } from "../home/types";
   import { MediaQuery } from "svelte/reactivity";
@@ -140,6 +149,7 @@
     personal = untrack(() => services.personal.state),
     facts = untrack(() => services.personal.facts),
     room = untrack(() => services.rootRoom.state),
+    phoneBar = untrack(() => services.phoneBar),
     appInstalled = untrack(() => services.navigation.appInstalled);
   // The call I am in is the app's (callHub): off a room (Home, the archive, the settings), the DM list's foot shows
   // its panel; opening it goes back to the call's room, whose view opens the stage.
@@ -147,7 +157,7 @@
     liveCall = calls.live;
   // The hold music follows the app's call from the start, like the call itself.
   holdMusic();
-  $effect(() => calls.setMe($personal.me?.email ?? ""));
+  $effect(() => calls.setMe(personal.current.me?.email ?? ""));
   // The installed app's icon badge: the red number (the conversations unread for you, the number in the window's
   // title), live with /api/me. Before /api/me answers, the badge keeps what it had (a dot from a push while the app
   // was closed).
@@ -155,7 +165,7 @@
     typeof navigator === "undefined" ? undefined : navigator,
   );
   $effect(() => {
-    if ($personal.me) appBadge(badge($facts, "all"));
+    if (personal.current.me) appBadge(badge(facts.current, "all"));
   });
   // The panel takes me to the call's room with the stage open (the room's view takes the ask: hub.openStage).
   function openLiveCall(camera: boolean) {
@@ -251,7 +261,11 @@
   let welcomeKept = $state(welcomeFlags.on);
   const welcomeOn = $derived(
     welcomeKept ||
-      welcomeEligible($personal.me ?? null, welcomeFlags, onboardingDone),
+      welcomeEligible(
+        personal.current.me ?? null,
+        welcomeFlags,
+        onboardingDone,
+      ),
   );
   $effect(() => {
     if (!welcomeOn || welcomeKept) return;
@@ -272,7 +286,7 @@
     !phone.current &&
     route.kind === "room" &&
     (isSmartInboxId(route.target.roomId) ||
-      isConversationRoom(get(personal).me, route.target.roomId));
+      isConversationRoom(personal.peek().me, route.target.roomId));
   const inboxPage = (route: ApplicationRoute) =>
     route.kind === "home" ||
     (listRoom(route) && !phone.current) ||
@@ -285,7 +299,7 @@
     listRoute ||
       ($application.route.kind === "home" &&
         (!!$application.route.inbox ||
-          (!phone.current && ($personal.me?.books.length ?? 1) > 0))),
+          (!phone.current && (personal.current.me?.books.length ?? 1) > 0))),
   );
   // A phone's `/`: the list of conversations with the Inbox's tabs as chips over it (HomePanel). The page holds
   // the Inbox open for their counts, as the desktop Home does; no Inbox sheet opens over it.
@@ -304,7 +318,7 @@
       homeBuilt = true;
       return;
     }
-    if (!$personal.me) return;
+    if (!personal.current.me) return;
     const timer = setTimeout(() => {
       void homeModule.ensure();
       homeBuilt = true;
@@ -340,7 +354,7 @@
     if (
       pageInbox &&
       !$application.sessionDenied &&
-      $personal.me &&
+      personal.current.me &&
       !$inboxView.binding
     )
       untrack(() => inbox.open(undefined, inboxPage));
@@ -358,9 +372,9 @@
   $effect(() => {
     const onSettings =
       !$application.sessionDenied && $application.route.kind === "settings";
-    if (onSettings && $personal.me && !$accountView.open)
+    if (onSettings && personal.current.me && !accountView.current.open)
       untrack(() => services.account.open());
-    else if (!onSettings && $accountView.open)
+    else if (!onSettings && accountView.current.open)
       untrack(() => services.account.close());
   });
   // Home and settings share one frame: the rail, a sidebar (your DMs, or the settings' sections) and the page.
@@ -374,7 +388,10 @@
   const dmRoute = $derived(
     roomPage &&
       $application.route.kind === "room" &&
-      (isConversationRoom($personal.me, $application.route.target.roomId) ||
+      (isConversationRoom(
+        personal.current.me,
+        $application.route.target.roomId,
+      ) ||
         isSmartInboxId($application.route.target.roomId)),
   );
   const framed = $derived(paged || dmRoute);
@@ -383,8 +400,8 @@
   const deskListLoading = $derived(
     homeInbox &&
       !phone.current &&
-      !$personal.me &&
-      !$personal.error &&
+      !personal.current.me &&
+      !personal.current.error &&
       !$application.sessionDenied,
   );
   // The smart Inbox's sidebar pill (version B: Pra você, DMs, Não lidas, Esperando você, Abertas), the last one you
@@ -401,16 +418,16 @@
   // The numbers of the pills Não lidas and Esperando você: Pra você's rows (the threads you follow and your DMs), as
   // InboxNav lists them, counted by list-pills/model.ts listCounts. A phone has no SmartSidebar.
   const smartCounts = $derived(
-    phone.current || !$personal.me
+    phone.current || !personal.current.me
       ? undefined
       : inboxCounts(
           inboxThreadRows(
-            $facts,
+            facts.current,
             "threads",
             new Set($inboxView.threads.map((thread) => threadKey(thread))),
-            $personal.me.notification_level,
+            personal.current.me.notification_level,
           ),
-          roomRows($facts, "dms", null).map(conversationFacts),
+          roomRows(facts.current, "dms", null).map(conversationFacts),
         ),
   );
   function pickSmart(tab: SmartSidebarTab) {
@@ -464,7 +481,7 @@
       // Once the session runs (services.start, after this effect's first run): the account's saved copy draws `me`
       // before it, and the landing opened then would find the session idle and fail (#1538).
       $application.lifecycle === "started" &&
-      $personal.me &&
+      personal.current.me &&
       !phone.current
     ) {
       if (untrack(() => smartLanding) === null)
@@ -492,7 +509,7 @@
   // The smart Inbox's id (it is not among /api/me's books): kept in this browser per account, and one shared request
   // for the landing and the sidebar (inboxId.ts). A remount or a route change asks nothing more, and never cancels it.
   const account = $derived(
-    phone.current ? null : ($personal.me?.email ?? null),
+    phone.current ? null : (personal.current.me?.email ?? null),
   );
   let smartInboxFound = $state<{ account: string; id: string } | null>(null);
   const smartInboxId = $derived(
@@ -519,7 +536,7 @@
   const smartSearchRoom = $derived.by(() => {
     if (phone.current) return undefined;
     if (openConversation) return openConversation;
-    const me = $personal.me;
+    const me = personal.current.me;
     const id = smartInboxId;
     if (!me || !id) return undefined;
     return {
@@ -555,7 +572,8 @@
   const phoneTabs = $derived(
     phone.current &&
       !$application.sessionDenied &&
-      ($application.route.kind === "home" || smartPhoneRoom),
+      // The smart Inbox's room has the room's own floating bar (RoomScene), for the people who have it.
+      ($application.route.kind === "home" || (smartPhoneRoom && !$phoneBar)),
   );
   function pickPhone(tab: PhoneTab) {
     if (!current()) return;
@@ -625,7 +643,7 @@
     welcomeOpen = $state(false),
     welcomeWanted = false;
   $effect(() => {
-    const email = $personal.me?.email;
+    const email = personal.current.me?.email;
     if (!welcomeOn || !email || welcome) return;
     untrack(() => {
       const storage = welcomeStorage;
@@ -648,7 +666,7 @@
   const welcomeView = $derived(welcome?.state ?? null);
   // Whether the DM with @chat (the welcome, over) is the page now, kept for a reload.
   $effect(() => {
-    const email = $personal.me?.email;
+    const email = personal.current.me?.email;
     if (!welcome || !email) return;
     const open = welcomeShown && !!$welcomeView?.progress.finished;
     try {
@@ -686,7 +704,7 @@
     !!welcome &&
       welcomeOpen &&
       $application.route.kind === "home" &&
-      !!$personal.me,
+      !!personal.current.me,
   );
   // Your agent's state for the sidebar's row too, not only while the conversation is open: read now, then every 3 s
   // with the conversation open and every 30 s with it closed, until your agent is online.
@@ -835,6 +853,7 @@
     },
     inbox,
     smartTab: phoneTabs || homeKept ? smartTab : undefined,
+    pill: $phoneBar,
     oninbox: () => {
       if (current())
         void services.navigation.callbacks.smartInbox?.().catch(() => {});
@@ -884,7 +903,7 @@
     const newThreadKey = (event: KeyboardEvent) => {
       if (
         !current() ||
-        !get(personal).me ||
+        !personal.peek().me ||
         event.defaultPrevented ||
         !isLauncherShortcut(event, macKeys)
       )
@@ -940,7 +959,7 @@
         t: services.t,
         name: (email) =>
           smartSearchRoom?.names?.[email] ??
-          personName($personal.me ?? null, email),
+          personName(personal.current.me ?? null, email),
         ago,
       }}
       search={(filter, signal) =>
@@ -1041,7 +1060,7 @@
   ]}
 >
   {#if !$application.sessionDenied}
-    {#if $personal.me}<AppNavigation
+    {#if personal.current.me}<AppNavigation
         controller={services.navigation}
         inRoom={roomPage}
         inInbox={listBeside}
@@ -1064,7 +1083,7 @@
         data-app-navigation-placeholder
         class="sticky top-0 col-start-1 row-start-1 h-14 bg-sidebar md:hidden"
       ></div>{/if}
-    {#if $personal.me && framed}<!-- Desktop: one framed surface under the DM list and the page,
+    {#if personal.current.me && framed}<!-- Desktop: one framed surface under the DM list and the page,
       the same as a room's (RoomLayoutFrame), so the list doesn't jump when you go from a DM back home. -->
       <div
         aria-hidden="true"
@@ -1121,31 +1140,31 @@
               ? services.t("Buscar no Inbox")
               : services.t("Buscar na conversa")}
             searchPeople={{
-              me: smartSearchRoom?.me ?? $personal.me?.email ?? "",
+              me: smartSearchRoom?.me ?? personal.current.me?.email ?? "",
               members: smartSearchRoom?.members ?? [],
               vb: {
                 t: services.t,
                 name: (email) =>
                   smartSearchRoom?.names?.[email] ??
-                  personName($personal.me ?? null, email),
+                  personName(personal.current.me ?? null, email),
                 avatarVersion: (email) =>
-                  personVersion($personal.me ?? null, email),
+                  personVersion(personal.current.me ?? null, email),
               },
             }}
             >{#snippet pinned()}<ChatPinned
-                me={$personal.me}
-                facts={$facts}
+                me={personal.current.me}
+                facts={facts.current}
                 selected={smartRoomDesk || welcomeDmHere}
                 lang={services.language === "en" ? "en" : "pt"}
-                now={$personal.now}
+                now={personal.current.now}
                 onopen={() => {
                   if (current())
                     void services.navigation.callbacks
                       .smartInbox?.()
                       .catch(() => {});
                 }}
-              />{/snippet}{#snippet action()}{#if $personal.me}<NewMessage
-                  me={$personal.me}
+              />{/snippet}{#snippet action()}{#if personal.current.me}<NewMessage
+                  me={personal.current.me}
                   lang={services.language}
                   onconnect={services.navigation.callbacks.connect}
                   ondismiss={services.navigation.callbacks.dismiss}
@@ -1177,7 +1196,7 @@
             />{/if}{/snippet}
         <UserCenter above={$liveCall ? liveCallPanel : undefined}
           ><UpdateRow
-            show={!!$personal.updateAvailable}
+            show={!!personal.current.updateAvailable}
             lang={services.language === "en" ? "en" : "pt"}
           /><NotifyOffer
             owner={services.pwa}
@@ -1186,15 +1205,15 @@
           /><AppOffer
             installed={$appInstalled}
             lang={services.language === "en" ? "en" : "pt"}
-          />{#if $personal.me}<Requests
+          />{#if personal.current.me}<Requests
               center
-              invites={$personal.me.invites ?? []}
-              requests={$personal.me.requests}
+              invites={personal.current.me.invites ?? []}
+              requests={personal.current.me.requests}
               lang={services.language === "en" ? "en" : "pt"}
               onjoin={services.navigation.callbacks.answerInvite}
               onanswer={services.navigation.callbacks.answerRequest}
             />{#if !smartRoomDesk}<!-- Not in the smart Inbox: its summary is where you act (Pamela, 2026-12-17). --><InboxShortcut
-                waits={$personal.me.waits}
+                waits={personal.current.me.waits}
                 lang={services.language === "en" ? "en" : "pt"}
                 onopen={() => {
                   if (current())
@@ -1232,10 +1251,10 @@
           <SmartSidebar mode={smartMode} t={services.t} onpick={() => {}}
             >{#snippet pinned()}<ChatPinned
                 me={null}
-                facts={$facts}
+                facts={facts.current}
                 selected={false}
                 lang={services.language === "en" ? "en" : "pt"}
-                now={$personal.now}
+                now={personal.current.now}
                 onopen={() => {}}
               />{/snippet}{#snippet action()}<IconButton
                 size="icon-xs"
@@ -1287,9 +1306,10 @@
         >
           <Home {...home} />
         </div>{/if}
-      {#if welcomeShown && welcome && $personal.me}<WelcomeChat
+      {#if welcomeShown && welcome && drafts && personal.current.me}<WelcomeChat
           session={welcome}
-          me={$personal.me}
+          {drafts}
+          me={personal.current.me}
           lang={services.language}
           onopen={(room) => {
             if (current()) services.actions.navigate(`/b/${room}`);
@@ -1327,6 +1347,7 @@
             {...home}
           />{:else if $homeModuleView.phase !== "error"}<HomeSkeleton
             page
+            pill={$phoneBar}
             label={services.language === "en" ? "Loading…" : "Carregando…"}
             lang={services.language === "en" ? "en" : "pt"}
           />{:else}<DeferredRouteStatus
@@ -1390,10 +1411,13 @@
         </div>{/if}
     </div>
   {/if}
-  {#snippet threadsPicture()}{#if $pagePreview?.list}<ThreadsPreview
+  {#snippet threadsPicture(
+    underBar: boolean,
+  )}{#if $pagePreview?.list}<ThreadsPreview
         room={$pagePreview.list}
         {services}
         {drafts}
+        {underBar}
       />{/if}{/snippet}
   <!-- A phone: the picture of the thread that slides in, over the page that it leaves. The thread
     itself is built under it and takes its place (services `pagePreview`). -->
@@ -1414,15 +1438,26 @@
     </div>{/if}
   <!-- The bar draws while your account loads too (its counts and your face land later), so the home's loading state
     and the smart Inbox's have the real bar, not a copy (Gimenes, df22340d msg 3437). -->
+  {#snippet newInBar()}{#if personal.current.me}<NewButton
+        {home}
+        me={personal.current.me}
+      />{:else}<span
+        aria-hidden="true"
+        class={[PILL_ACTION, "flex items-center"]}
+        ><span class={PILL_ROUND}><Icon icon="plus" class="size-5" /></span
+        ></span
+      >{/if}{/snippet}
   {#if phoneTabs && !phoneWelcome}<PhoneTabs
+      pill={$phoneBar}
       current={smartPhoneRoom || smartTab === "threads" ? "inbox" : smartTab}
-      facts={$personal.me ? $facts : undefined}
+      facts={personal.current.me ? facts.current : undefined}
       t={services.t}
       onpick={pickPhone}
-      me={$personal.me ?? undefined}
+      me={personal.current.me ?? undefined}
       onprofile={() => {
         if (current()) services.actions.navigate(settingsHref());
       }}
+      action={$phoneBar ? newInBar : undefined}
     />{/if}
   <IncomingCall
     current={$room.roomId ?? null}
@@ -1437,14 +1472,14 @@
       owner={onboarding}
       lang={services.language === "en" ? "en" : "pt"}
     />{/if}
-  {#if $personal.me}<Tour
+  {#if personal.current.me}<Tour
       {tour}
       lang={services.language === "en" ? "en" : "pt"}
     />{/if}
   <!-- "Novo comunicado" (the + of a new DM): one dialog over any page, its draft kept until it is sent. -->
   <!-- "Nova thread" (the Inbox's + menu, a room's +, ⌥⌘N): one dialog over any page, a drawer on a phone. -->
-  {#if $personal.me}<NewThreadLauncher
-      me={$personal.me}
+  {#if personal.current.me}<NewThreadLauncher
+      me={personal.current.me}
       t={services.t}
       locale={applicationLocale(services.language === "en" ? "en" : "pt")}
       phone={phone.current}
@@ -1459,9 +1494,9 @@
       upload={services.actions.newThreadRoom.upload}
       openThread={services.actions.openInboxThread}
     />{/if}
-  {#if $personal.me}<BroadcastComposer
+  {#if personal.current.me}<BroadcastComposer
       bind:open={$broadcastComposerOpen}
-      me={$personal.me}
+      me={personal.current.me}
       lang={services.language === "en" ? "en" : "pt"}
       t={services.t}
       api={broadcastApi}
@@ -1472,6 +1507,8 @@
   <ComposerSlot
     t={services.t}
     place="foot"
-    class="fixed bottom-22 z-60 max-md:bottom-[calc(4.375rem+env(safe-area-inset-bottom))]"
+    class={$phoneBar && ($application.route.kind === "room" || phoneTabs)
+      ? FOOT_OVER_PILL
+      : FOOT_OVER_TABS}
   />
 </div>

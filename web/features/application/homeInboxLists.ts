@@ -1,13 +1,15 @@
 import { broadcastWaitLabel } from "../broadcasts/model";
 import type { InboxResult, MeResult } from "../../../shared/schemas";
 import { threadWait, type ThreadWait } from "../../../shared/threadWait";
-import type { InboxTask, Wait } from "../../app/types";
+import type { Wait } from "../../app/types";
 import { choicesOf, type Choices } from "../chat-interactive/eligibility";
 import { mentionTags } from "../../../shared/refs";
 import { flatText } from "../../../shared/inline/flatten";
 import { fold, roomLabel, type RoomSummary } from "../home/model";
 import type { CopyVars } from "./copy";
 import { roomInboxModel, type RoomInboxMessage } from "./roomInboxModel";
+
+type InboxTask = InboxResult["tasks"][number];
 
 /**
  * The old Inbox's tabs (For you, Mentions, Tasks) read from GET /api/inbox. The

@@ -8,7 +8,7 @@ import { callableOf } from "../agents/model";
  * message that asks your own agent to draw three options. Pure: the dialog draws the tiles and `images.ts` makes the
  * PNG.
  */
-export type IconTint = (typeof TINTS)[number];
+type IconTint = (typeof TINTS)[number];
 export type IconIdea =
   | Readonly<{ kind: "emoji"; text: string; tint: IconTint }>
   | Readonly<{ kind: "initials"; text: string; tint: IconTint }>;

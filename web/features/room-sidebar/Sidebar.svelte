@@ -11,7 +11,7 @@
   import { studioType } from "../../lib/components/type";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import StateBadge from "../waits/StateBadge.svelte";
   import Count from "../../lib/components/Count.svelte";
   import AgentPresenceRows from "./AgentPresenceRows.svelte";
@@ -124,9 +124,7 @@
     renaming = $state({ id: "", title: "" });
   let announcement = $state("");
   // The threads as drawn: a state the menu just set shows in the inbox at once (optimistic), before the room's copy.
-  const edits = untrack(() => owner.edits);
   const drawnRoom = $derived.by(() => {
-    void $edits;
     // A thread killed here leaves the list at once (killThread), before the room's copy drops it.
     const epics = room.epics
       .filter((epic) => !owner.killed(epic.id))

@@ -141,10 +141,8 @@ export function createInteractiveSession(
       // AnswerStatus.svelte): the card is on screen. A vote that did not go is the room's snackbar. A poll's close
       // keeps its line in its dialog, which is over the snackbar.
       if (op.kind === "reply" && kind !== "poll" && active) {
-        console.info("interactive answer refused", state.error);
         lastAnswer = again;
       } else if (op.kind !== "close" && active) {
-        console.warn("interactive answer refused", state.error);
         failure = snackbar.fail(
           state.error,
           op.kind === "reply"

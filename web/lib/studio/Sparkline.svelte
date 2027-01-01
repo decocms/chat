@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { HTMLAttributes } from "svelte/elements";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** A trend in a glance: thin purple bars, bottom-aligned, 20px tall. One bar per value, oldest first. */
   let {

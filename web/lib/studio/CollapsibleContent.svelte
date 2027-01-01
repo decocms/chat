@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Collapsible as CollapsiblePrimitive } from "bits-ui";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Animates height like `AccordionContent`; reduced motion turns it back into a plain toggle. */
   let {

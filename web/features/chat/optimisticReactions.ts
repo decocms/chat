@@ -1,4 +1,4 @@
-import { derived, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import type { ChatMessage } from "../../app/chatTypes";
@@ -36,7 +36,7 @@ const has = (
 type Message = Pick<ChatMessage, "id" | "reactions" | "thread">;
 type Request = (command: RoomCommand) => Promise<CommandOutcome>;
 
-export function createOptimisticReactions(
+function createOptimisticReactions(
   clock: ClientClock = clientClock,
   waits: Pick<OptimisticWaits, "hide"> = optimisticWaits,
 ) {
@@ -51,9 +51,9 @@ export function createOptimisticReactions(
       known.get(r.key) === r.want || (answered.get(r.key) ?? 0) > r.seq,
   });
   const lines = new Map<string, Line>();
-  const failed = writable(new Map<string, unknown>());
   const failedNow = new Map<string, unknown>();
-  const publishFailed = () => failed.set(new Map(failedNow));
+  const failed = createCell<ReadonlySet<string>>(new Set());
+  const publishFailed = () => failed.set(new Set(failedNow.keys()));
   function shake(key: string) {
     if (failedNow.has(key)) clock.cancel(failedNow.get(key));
     failedNow.set(
@@ -93,18 +93,10 @@ export function createOptimisticReactions(
     tx.settle(outcome);
     if (outcome === "refused") shake(r.key);
   }
-  const pending = derived(overlay, () => {
-    const wants = new Map<string, boolean>();
-    for (const r of overlay.values()) wants.set(r.key, r.want);
-    return wants;
-  });
-  const state = derived([pending, failed], ([pending, failed]) => ({
-    pending: pending as ReadonlyMap<string, boolean>,
-    failed: new Set(failed.keys()) as ReadonlySet<string>,
-  }));
   return {
-    subscribe: state.subscribe,
-    key: keyOf,
+    /** Whether your reaction was refused a moment ago: its chip shakes. */
+    failed: (roomId: string, id: number, emoji: string) =>
+      failed.current.has(keyOf(roomId, id, emoji)),
     /** Toggles your `emoji` on the message as drawn (with its overlay): the chat changes at once. */
     toggle(
       roomId: string,
@@ -139,20 +131,19 @@ export function createOptimisticReactions(
       messages: readonly Pick<ChatMessage, "id" | "reactions">[],
       me: string,
     ) {
-      for (const r of overlay.values()) {
+      for (const r of overlay.peek()) {
         if (r.room !== roomId) continue;
         const message = messages.find((one) => one.id === r.id);
         if (message) known.set(r.key, has(message.reactions, r.emoji, me));
       }
       overlay.sync();
     },
-    /** The rows with your pending reactions over the room's copy. */
+    /** The rows with your pending reactions over the room's copy. A `$derived` that calls it draws again when they
+     *  change. */
     apply<T extends Pick<ChatMessage, "id" | "reactions">>(
       roomId: string,
       rows: readonly T[],
       me: string,
-      /** The store's `pending`: passed so a draw depends on it. */
-      _pending?: ReadonlyMap<string, boolean>,
     ): T[] {
       const drawn = overlay.values().filter((r) => r.room === roomId);
       if (!drawn.length) return rows as T[];

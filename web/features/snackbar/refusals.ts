@@ -1,7 +1,7 @@
 /**
  * The room's known refusals, each in the person's words (the warnings standard, chat-ux `guia-texto-de-erro.md`
  * "Recusas do servidor"): one short sentence, sentence case and a period, translated (application/copy.ts has the
- * English). The server's own text is never shown: it is matched here and goes to the console. A reason not in this
+ * English). The server's own text is never shown: it is matched here, and only its code goes to the console. A reason not in this
  * list is "Não deu certo.". Desktop has the same list (chat-desktop `src/snackbar.rs` REFUSALS).
  *
  * Each entry is the server's text (src/book.ts `Refused`, `changeMessage`, `react`, `pinAdd`; shared/dm.ts,

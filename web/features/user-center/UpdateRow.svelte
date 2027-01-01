@@ -1,9 +1,17 @@
+<script lang="ts" module>
+  import { buttonVariants } from "../../lib/studio/button";
+  import { cn } from "../../lib/studio/cn";
+  /** "Atualizar" on the right: the look of the light outline button, pressed with the row under it. */
+  const drawnButton = cn(
+    buttonVariants({ variant: "outline", size: "xs" }),
+    "pointer-events-none peer-active:translate-y-px motion-reduce:peer-active:translate-y-0 pointer-coarse:h-7 pointer-coarse:px-3 pointer-coarse:text-sm",
+  );
+</script>
+
 <script lang="ts">
   import Notice from "./Notice.svelte";
   import WhatsNewDialog from "./WhatsNewDialog.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { buttonVariants } from "../../lib/studio/button";
-  import { cn } from "../../lib/studio/utils";
   import {
     loadReleaseItems,
     markReleaseNotesSeen,
@@ -31,13 +39,11 @@
     show?: boolean;
     onreload?: () => void;
   } = $props();
-  const en = $derived(lang === "en");
   let items = $state<ReleaseItem[]>([]),
     version = $state<string | null>(null),
     open = $state(false),
     newest: string | null = null;
-  $effect(() => {
-    if (!show) return;
+  function readNotes() {
     let live = true;
     void loadReleaseItems(lang).then((r) => {
       if (!live) return;
@@ -48,10 +54,19 @@
     return () => {
       live = false;
     };
+  }
+  $effect(() => {
+    if (show) return readNotes();
   });
+  const openNotes = () => {
+    open = true;
+  };
   const update = () => {
     markReleaseNotesSeen(newest);
     onreload();
+  };
+  const updateFromRow = (event: { currentTarget: Element }) => {
+    if (event.currentTarget.isConnected) update();
   };
 </script>
 
@@ -66,36 +81,32 @@
     <button
       type="button"
       class="peer absolute inset-0 cursor-pointer rounded-lg border-0 bg-transparent p-0 hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring active:bg-sidebar-accent"
-      aria-label={en ? "New version: update" : "Nova versão: atualizar"}
+      aria-label={lang === "en"
+        ? "New version: update"
+        : "Nova versão: atualizar"}
       data-update-now
-      onclick={(event) => {
-        if (event.currentTarget.isConnected) update();
-      }}
+      onclick={updateFromRow}
     ></button><span
       aria-hidden="true"
       class="pointer-events-none relative mr-1 flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand text-brand-foreground pointer-coarse:mr-0"
       ><Icon icon="refresh-cw-01" class="size-4" /></span
     ><span class="pointer-events-none relative grid min-w-0 flex-1"
       ><span class="truncate text-sm font-semibold"
-        >{en ? "New version" : "Nova versão"}</span
+        >{lang === "en" ? "New version" : "Nova versão"}</span
       >{#if items.length}<button
           type="button"
           class="pointer-events-auto relative w-fit max-w-full cursor-pointer border-0 bg-transparent p-0 text-left font-sans text-xs text-muted-foreground underline decoration-current/40 underline-offset-2 after:absolute after:-inset-x-2 after:-top-1 after:-bottom-1.5 after:content-[''] hover:text-foreground hover:decoration-current focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:after:-inset-x-3 pointer-coarse:after:-top-1.5 pointer-coarse:after:-bottom-2.5"
           data-release-toggle
-          onclick={() => (open = true)}
+          onclick={openNotes}
           ><span class="block truncate"
-            >{en ? "What's new" : "O que há de novo"}</span
+            >{lang === "en" ? "What's new" : "O que há de novo"}</span
           ></button
         >{:else if version}<span
           class="truncate text-xs text-muted-foreground tabular-nums"
           >{version}</span
         >{/if}</span
-    ><span
-      aria-hidden="true"
-      class={cn(
-        buttonVariants({ variant: "outline", size: "xs" }),
-        "pointer-events-none peer-active:translate-y-px motion-reduce:peer-active:translate-y-0 pointer-coarse:h-7 pointer-coarse:px-3 pointer-coarse:text-sm",
-      )}>{en ? "Update" : "Atualizar"}</span
+    ><span aria-hidden="true" class={drawnButton}
+      >{lang === "en" ? "Update" : "Atualizar"}</span
     >
   </div></Notice
 >

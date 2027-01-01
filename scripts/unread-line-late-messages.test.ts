@@ -33,8 +33,9 @@ const lines = (from: number, to: number) =>
   );
 
 /** `read`: the newest message you had read. `row`: the height of a message (5 of 60 fit a phone, 5 of 200 do not). */
-function phone(read: number, row: number, client = 600) {
-  let room: Room,
+function phone(read: number | undefined, row: number, client = 600) {
+  let answered = read !== undefined,
+    room: Room,
     top = 0,
     faces = 0,
     keep: KeepChat,
@@ -109,6 +110,7 @@ function phone(read: number, row: number, client = 600) {
     schedule: () => 0,
     cancel() {},
     readPoint: () => read,
+    accountKnown: () => answered,
   });
   const presentation = createChatPresentation(viewport);
   function project(value: KeepChat) {
@@ -142,6 +144,14 @@ function phone(read: number, row: number, client = 600) {
   return {
     viewport,
     asked,
+    /** The server's /api/me: the read point is known, and the open room is drawn again (RootRoomSession.represent). */
+    account(point: number | undefined) {
+      read = point;
+      answered = true;
+      // As the room's page does it: no new state of the room comes with it.
+      if (viewport.accountAnswered()) project("stay");
+      frame();
+    },
     /** A `state`: the copy on this phone (live false), or the server's answer. */
     state(messages: Message[], isLive: boolean, whole = false) {
       live = isLive;
@@ -196,6 +206,14 @@ function phone(read: number, row: number, client = 600) {
       faces = 28;
       frame();
     },
+    /** The same faces, and the account's answer draws the chat again before the first render's callback ran. */
+    facesThenAnotherDraw() {
+      project(viewport.pinned() ? undefined : "stay");
+      faces = 28;
+      grown();
+      project("stay");
+      frame();
+    },
     unread: () => drawn.unread,
     line: () => surface.divider!(),
     place,
@@ -217,6 +235,14 @@ for (const [name, row, client] of [
     chat.page(lines(1, 23));
     expect(chat.unread()).toEqual({ id: 9, count: 20 });
     expect(chat.place(25)).toBe(at);
+  });
+
+  test(`a second draw before the first one's callback (${name}): the line keeps its place`, () => {
+    const chat = phone(8, row, client);
+    chat.state(lines(1, 40), true, true);
+    const at = chat.line();
+    chat.facesThenAnotherDraw();
+    expect(chat.line()).toBe(at);
   });
 
   test(`only read messages come after the open (${name}): the line keeps its place`, () => {
@@ -448,4 +474,68 @@ test("messages that came in a hidden tab: the next one does not move the line to
   chat.viewport.visibility(true);
   chat.message(lines(114, 114)[0]!);
   expect(chat.unread()).toEqual({ id: 111, count: 4 });
+});
+
+// The app starts from the account's saved copy: a thread can open before /api/me says what you had read. The line must
+// be the one of an open that knew it.
+type Phone = ReturnType<typeof phone>;
+const mineOf = (id: number) => ({ ...lines(id, id)[0]!, author: ME });
+/** The same steps twice: the account known at the open, and its answer after them. */
+function both(read: number, steps: (p: Phone) => void) {
+  const known = phone(read, 40, 400);
+  steps(known);
+  const late = phone(undefined, 40, 400);
+  steps(late);
+  expect(late.unread()).toBeNull();
+  const last = late.place(22);
+  late.account(read);
+  expect(late.place(22)).toBe(last); // no message moves
+  return { known: known.unread(), late: late.unread() };
+}
+test("late account: the line comes before the room is live", () => {
+  const { known, late } = both(10, (p) => p.state(lines(1, 22), false));
+  expect(late).toEqual({ id: 11, count: 12 });
+  expect(late).toEqual(known);
+});
+test("late account: the line comes after the room is live", () => {
+  const { known, late } = both(10, (p) => {
+    p.state(lines(1, 22), false);
+    p.state(lines(1, 22), true);
+  });
+  expect(late).toEqual({ id: 11, count: 12 });
+  expect(late).toEqual(known);
+});
+test("late account: everything was read, so no line", () => {
+  const { known, late } = both(22, (p) => p.state(lines(1, 22), true));
+  expect(late).toBeNull();
+  expect(late).toEqual(known);
+});
+test("late account: no line over messages that came while you looked, from someone else or from you", () => {
+  const { known, late } = both(22, (p) => {
+    p.state(lines(1, 22), true);
+    p.message(lines(23, 23)[0]!);
+    p.message(mineOf(24));
+    p.message(lines(25, 25)[0]!);
+  });
+  expect(late).toBeNull();
+  expect(late).toEqual(known);
+});
+test("late account: with unread ones at the open, the line is over the first of them, and yours is not counted", () => {
+  const { known, late } = both(10, (p) => {
+    p.state(lines(1, 22), true);
+    p.message(lines(23, 23)[0]!);
+    p.message(mineOf(24));
+  });
+  expect(late).toEqual({ id: 11, count: 13 });
+  expect(late).toEqual(known);
+});
+test("a room that the account did not have, and that you join while it is open, gets no line", () => {
+  const p = phone(undefined, 40, 400);
+  p.state(lines(1, 22), true);
+  p.account(undefined); // the account answers, without the room
+  p.message(lines(23, 23)[0]!);
+  p.account(0); // you joined: now it has the room
+  expect(p.unread()).toBeNull();
+  p.account(10);
+  expect(p.unread()).toBeNull();
 });

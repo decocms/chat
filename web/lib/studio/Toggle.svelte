@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Toggle as TogglePrimitive } from "bits-ui";
-  import { toggleVariants, type ToggleVariants } from "./toggle";
-  import { cn } from "./utils";
+  import { toggleClass, type ToggleVariants } from "./toggle";
 
   /** Ported from @decocms/ui `Toggle`. `bind:pressed` replaces Radix's `defaultPressed`/`pressed` pair. */
   let {
@@ -20,5 +19,5 @@
   bind:pressed
   data-slot="toggle"
   {...rest}
-  class={cn(toggleVariants({ variant, size }), className)}
+  class={toggleClass(variant, size, className)}
 />

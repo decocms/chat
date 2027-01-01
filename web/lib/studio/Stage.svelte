@@ -2,8 +2,7 @@
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import Icon from "./Icon.svelte";
-  import { stageVariants, type StageState } from "./stage-tracker";
-  import { cn } from "./utils";
+  import { stageClass, type StageState } from "./stage-tracker";
 
   /** One step of a flow: done (checked), current (lime) or upcoming (quiet). */
   let {
@@ -26,7 +25,7 @@
   data-state={state}
   aria-current={state === "current" ? "step" : undefined}
   {...rest}
-  class={cn(stageVariants({ state }), className)}
+  class={stageClass(state, className)}
 >
   {#if state === "done"}
     <Icon icon="check-circle" class="size-3.5 stroke-[1.5]" />

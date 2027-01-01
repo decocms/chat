@@ -1,18 +1,11 @@
 <script lang="ts">
-  import Badge from "./Badge.svelte";
-  import Checkbox from "./Checkbox.svelte";
-  import Command from "./Command.svelte";
-  import CommandEmpty from "./CommandEmpty.svelte";
-  import CommandGroup from "./CommandGroup.svelte";
-  import CommandInput from "./CommandInput.svelte";
-  import CommandItem from "./CommandItem.svelte";
-  import CommandList from "./CommandList.svelte";
-  import Icon from "./Icon.svelte";
   import type { Option } from "./multi-select";
+  import MultiSelectList from "./MultiSelectList.svelte";
+  import MultiSelectSummary from "./MultiSelectSummary.svelte";
   import Popover from "./Popover.svelte";
   import PopoverContent from "./PopoverContent.svelte";
   import PopoverTrigger from "./PopoverTrigger.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `MultiSelect`. As there, the selection always follows `defaultValue`: update it from `onValueChange`. */
   let {
@@ -40,41 +33,10 @@
     onSearchChange?: (term: string) => void;
   } = $props();
 
-  const selectedValues = $derived(defaultValue);
-  const allSelected = $derived(
-    selectedValues.length === options.length && options.length > 0,
-  );
   let open = $state(false);
-
-  function handleInputKeyDown(
-    event: KeyboardEvent & { currentTarget: HTMLInputElement },
-  ) {
-    if (event.key === "Enter") {
-      open = true;
-    } else if (event.key === "Backspace" && !event.currentTarget.value) {
-      onValueChange(selectedValues.slice(0, -1));
-    }
-  }
-
-  function toggleOption(option: Option) {
-    onValueChange(
-      selectedValues.includes(option.value)
-        ? selectedValues.filter((value) => value !== option.value)
-        : [...selectedValues, option.value],
-    );
-  }
-
-  function toggleAll() {
-    onValueChange(
-      selectedValues.length === options.length
-        ? []
-        : options.map((option) => option.value),
-    );
-  }
-
-  function stop(event: Event) {
-    event.stopPropagation();
-  }
+  const stayOpen = () => {
+    open = true;
+  };
 </script>
 
 <Popover bind:open>
@@ -89,46 +51,12 @@
         )}
         {disabled}
       >
-        {#if selectedValues.length > 0}
-          <div class="flex items-center justify-between w-full min-w-0">
-            <div class="flex items-center gap-1 min-w-0 flex-1">
-              {#each selectedValues.slice(0, maxCount) as value (value)}
-                {@const option = options.find((o) => o.value === value)}
-                <Badge variant="outline" size="lg" class="bg-card max-w-28">
-                  {#if option?.icon}
-                    <Icon icon={option.icon} class="h-3 w-3 shrink-0" />
-                  {/if}
-                  <span class="truncate">{option?.label}</span>
-                </Badge>
-              {/each}
-              {#if selectedValues.length > maxCount}
-                <Badge
-                  variant="outline"
-                  size="lg"
-                  class="bg-card flex-shrink-0"
-                >
-                  +{selectedValues.length - maxCount}
-                </Badge>
-              {/if}
-            </div>
-            <div class="flex items-center shrink-0 ml-2">
-              <Icon
-                icon="chevron-down"
-                class="text-muted-foreground size-3.5 shrink-0"
-              />
-            </div>
-          </div>
-        {:else}
-          <div class="flex w-full items-center justify-between gap-2">
-            <span class="text-subtle-foreground pl-1.5 text-sm">
-              {placeholder}
-            </span>
-            <Icon
-              icon="chevron-down"
-              class="text-muted-foreground size-3.5 shrink-0"
-            />
-          </div>
-        {/if}
+        <MultiSelectSummary
+          {options}
+          selected={defaultValue}
+          {maxCount}
+          {placeholder}
+        />
       </button>
     {/snippet}
   </PopoverTrigger>
@@ -137,66 +65,12 @@
     align="start"
     preventScroll={modalPopover}
   >
-    <Command shouldFilter={!onSearchChange} class="rounded-xl">
-      <CommandInput
-        placeholder="Search..."
-        onkeydown={handleInputKeyDown}
-        onValueChange={onSearchChange}
-        class="rounded-t-xl"
-      />
-      <CommandList class="rounded-b-xl">
-        <CommandEmpty>No results found.</CommandEmpty>
-        <CommandGroup>
-          <CommandItem onSelect={toggleAll} class="cursor-pointer">
-            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-            <div
-              class="flex items-center w-full"
-              onclick={(event) => {
-                event.stopPropagation();
-                toggleAll();
-              }}
-            >
-              <Checkbox
-                bind:checked={() => allSelected, () => {}}
-                onCheckedChange={toggleAll}
-                class="mr-2 [&_svg]:!text-primary-foreground"
-                onclick={stop}
-              />
-              <span>(Select All)</span>
-            </div>
-          </CommandItem>
-          {#each options as option (option.value)}
-            {@const isSelected = selectedValues.includes(option.value)}
-            <CommandItem
-              onSelect={() => toggleOption(option)}
-              class="cursor-pointer"
-            >
-              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-              <div
-                class="flex items-center w-full"
-                onclick={(event) => {
-                  event.stopPropagation();
-                  toggleOption(option);
-                }}
-              >
-                <Checkbox
-                  bind:checked={() => isSelected, () => {}}
-                  onCheckedChange={() => toggleOption(option)}
-                  class="mr-2 [&_svg]:!text-primary-foreground"
-                  onclick={stop}
-                />
-                {#if option.icon}
-                  <Icon
-                    icon={option.icon}
-                    class="mr-2 h-4 w-4 text-muted-foreground"
-                  />
-                {/if}
-                <span>{option.label}</span>
-              </div>
-            </CommandItem>
-          {/each}
-        </CommandGroup>
-      </CommandList>
-    </Command>
+    <MultiSelectList
+      {options}
+      selected={defaultValue}
+      onchange={onValueChange}
+      onenter={stayOpen}
+      {onSearchChange}
+    />
   </PopoverContent>
 </Popover>

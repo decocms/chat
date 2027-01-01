@@ -1,45 +1,18 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import Button from "./Button.svelte";
-  import type { ComboboxOption } from "./combobox";
-  import Command from "./Command.svelte";
-  import CommandEmpty from "./CommandEmpty.svelte";
-  import CommandGroup from "./CommandGroup.svelte";
-  import CommandInput from "./CommandInput.svelte";
-  import CommandItem from "./CommandItem.svelte";
-  import CommandList from "./CommandList.svelte";
-  import Icon from "./Icon.svelte";
+  import { optionOf, type ComboboxOption } from "./combobox";
+  import ComboboxList from "./ComboboxList.svelte";
+  import ComboboxTrigger from "./ComboboxTrigger.svelte";
   import Popover from "./Popover.svelte";
   import PopoverContent from "./PopoverContent.svelte";
   import PopoverTrigger from "./PopoverTrigger.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `Combobox`. Controlled: `value` changes only through `onChange`. The render props are snippets, and `width` is a complete class literal. */
-  let {
-    options,
-    value,
-    onChange,
-    placeholder = "Select...",
-    triggerClassName,
-    contentClassName,
-    width = "w-[200px]",
-    renderTrigger,
-    renderItem,
-    emptyMessage = "No results found.",
-    searchPlaceholder = "Search...",
-    filter,
-    renderSearchAction,
-    onSearchChange,
-    ariaLabel,
-  }: {
+  const props: {
     options: ComboboxOption[];
     value: string;
     onChange: (value: string) => void;
-    placeholder?: string;
-    triggerClassName?: string;
-    contentClassName?: string;
-    width?: string;
-    renderTrigger?: Snippet<[ComboboxOption | undefined]>;
     renderItem?: Snippet<[ComboboxOption, boolean]>;
     emptyMessage?: string;
     searchPlaceholder?: string;
@@ -49,94 +22,56 @@
     renderSearchAction?: Snippet<[() => void]>;
     /** The search text as typed, for options fetched by query. Reset to "" on close. */
     onSearchChange?: (search: string) => void;
+    placeholder?: string;
+    triggerClassName?: string;
+    width?: string;
+    renderTrigger?: Snippet<[ComboboxOption | undefined]>;
     /** The trigger's accessible name, for a combobox without a visible label. */
     ariaLabel?: string;
+    contentClassName?: string;
   } = $props();
 
-  const selectedOption = $derived(
-    options.find((option) => option.value === value),
-  );
+  const selectedOption = $derived(optionOf(props.options, props.value));
   let open = $state(false);
 
+  const resetSearch = (next: boolean) => {
+    if (!next) props.onSearchChange?.("");
+  };
   function close() {
     open = false;
-    onSearchChange?.("");
+    props.onSearchChange?.("");
   }
 </script>
 
-{#snippet searchAction()}
-  {@render renderSearchAction?.(close)}
-{/snippet}
-
-<Popover
-  bind:open
-  onOpenChange={(next) => {
-    if (!next) onSearchChange?.("");
-  }}
->
+<Popover bind:open onOpenChange={resetSearch}>
   <PopoverTrigger>
-    {#snippet child({ props })}
-      {#if renderTrigger}
-        <div {...props} class={cn("cursor-pointer", triggerClassName)}>
-          {@render renderTrigger(selectedOption)}
-        </div>
-      {:else}
-        <Button
-          {...props}
-          variant="outline"
-          role="combobox"
-          aria-label={ariaLabel}
-          class={cn(
-            "justify-between rounded-[var(--vb-studio-control-radius,0.625rem)]",
-            width,
-            triggerClassName,
-          )}
-        >
-          {selectedOption ? selectedOption.label : placeholder}
-          <Icon icon="chevron-selector-vertical" class="opacity-50" />
-        </Button>
-      {/if}
+    {#snippet child({ props: attributes })}
+      <ComboboxTrigger
+        {attributes}
+        option={selectedOption}
+        placeholder={props.placeholder}
+        triggerClassName={props.triggerClassName}
+        width={props.width}
+        renderTrigger={props.renderTrigger}
+        ariaLabel={props.ariaLabel}
+      />
     {/snippet}
   </PopoverTrigger>
   <!-- The width comes last because React set it inline, above any class. -->
   <PopoverContent
-    class={cn("p-0", contentClassName, "w-(--bits-popover-anchor-width)")}
+    class={cn("p-0", props.contentClassName, "w-(--bits-popover-anchor-width)")}
   >
-    <Command {filter}>
-      <CommandInput
-        placeholder={searchPlaceholder}
-        class="h-9"
-        onValueChange={onSearchChange}
-        action={renderSearchAction ? searchAction : undefined}
-      />
-      <CommandList>
-        <CommandEmpty>{emptyMessage}</CommandEmpty>
-        <CommandGroup>
-          {#each options as option (option.value)}
-            {@const isSelected = value === option.value}
-            <CommandItem
-              value={option.label}
-              onSelect={() => {
-                onChange(option.value === value ? "" : option.value);
-                close();
-              }}
-            >
-              {#if renderItem}
-                {@render renderItem(option, isSelected)}
-              {:else}
-                {option.label}
-                <Icon
-                  icon="check"
-                  class={cn(
-                    "ml-auto",
-                    isSelected ? "opacity-100" : "opacity-0",
-                  )}
-                />
-              {/if}
-            </CommandItem>
-          {/each}
-        </CommandGroup>
-      </CommandList>
-    </Command>
+    <ComboboxList
+      options={props.options}
+      value={props.value}
+      onChange={props.onChange}
+      renderItem={props.renderItem}
+      emptyMessage={props.emptyMessage}
+      searchPlaceholder={props.searchPlaceholder}
+      filter={props.filter}
+      renderSearchAction={props.renderSearchAction}
+      onSearchChange={props.onSearchChange}
+      onclose={close}
+    />
   </PopoverContent>
 </Popover>

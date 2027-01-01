@@ -79,6 +79,8 @@ export type ScrollCapture = ScrollMetrics & {
 export type ChatSurface = {
   connected(): boolean;
   metrics(): ScrollMetrics;
+  /** How much of its foot is under the phone's bottom bar (px). */
+  covered?(): number;
   top(value: number): void;
   anchor?(edge?: "first" | "last"): ScrollAnchor | undefined;
   offset?(id: number): number | undefined;
@@ -111,6 +113,9 @@ export function createChatViewport(options: {
   /** Your read point in a room when it opens (the newest message id you had read): a thread opens at the first
    *  message after it, under "N mensagens não lidas". Undefined: not known, so the thread opens at the newest. */
   readPoint?: (roomId: string, thread?: string) => number | undefined;
+  /** The server answered who you are: what `readPoint` says now is what it says of this open. False while the app has
+   *  only the account's saved copy. */
+  accountKnown?: () => boolean;
 }) {
   const size = options.size ?? (() => CHAT_WINDOW);
   let active = true,
@@ -135,6 +140,11 @@ export function createChatViewport(options: {
     // left, or the one on screen when the tab went hidden).
     readRoom: string | null = null,
     readFrom: number | undefined = undefined,
+    // The room opened before the account was known: its first answer gives the read point, and no later one does (a
+    // room that it does not have yet, and that you join while it is open, gets no line over what you already read).
+    readAsked = false,
+    // The newest message of the thread as it opened. The ones after it came while you were looking.
+    openedLast = 0,
     // The first unread message of the thread on screen: the "N mensagens não lidas" line goes over it. It stays while
     // the thread is open.
     divider: number | null = null,
@@ -179,7 +189,7 @@ export function createChatViewport(options: {
   /** A mention on screen is seen: the @ button stops counting it. */
   function passMentions(ids: number[]) {
     if (!surface?.connected() || !surface.offset) return ids;
-    const client = surface.metrics().client;
+    const client = surface.metrics().client - (surface.covered?.() ?? 0);
     return ids.filter((id) => {
       const top = surface!.offset!(id);
       if (top !== undefined && top >= 0 && top < client - 40) {
@@ -447,7 +457,9 @@ export function createChatViewport(options: {
     const last =
       count && surface?.connected() ? surface.anchor?.("last") : undefined;
     if (last) {
-      const cut = last.offset > surface!.metrics().client - 40;
+      const cut =
+        last.offset >
+        surface!.metrics().client - (surface!.covered?.() ?? 0) - 40;
       leftAt = Math.max(leftAt!, cut ? last.id - 1 : last.id);
       count = below();
     }
@@ -479,6 +491,13 @@ export function createChatViewport(options: {
           seen.get(target) ?? 0,
           (readRoom && options.readPoint?.(readRoom, target)) || 0,
         );
+  /** The read point as the room opened, from the account's first answer and never a later one. False: nothing new. */
+  function askReadPoint(roomId: string) {
+    if (!readAsked || !(options.accountKnown?.() ?? true)) return false;
+    readAsked = false;
+    readFrom = options.readPoint?.(roomId);
+    return readFrom !== undefined;
+  }
   /** The thread opens at its first unread message: the window draws from a little before it. */
   function openAtDivider() {
     if (divider === null) return;
@@ -752,10 +771,13 @@ export function createChatViewport(options: {
       if (room?.id !== next.id) {
         if (readRoom !== next.id) {
           readRoom = next.id;
-          readFrom = options.readPoint?.(next.id);
+          readFrom = undefined;
+          readAsked = true;
           seen.clear();
         }
       }
+      // At once, or after the open (`accountAnswered`).
+      askReadPoint(next.id);
       if (changed || fresh) {
         scope++;
         detach();
@@ -833,6 +855,7 @@ export function createChatViewport(options: {
         const point = readUpTo(selected),
           now = visibleMessages();
         divider = firstUnread(point);
+        openedLast = messages().at(-1)?.id ?? 0;
         mentionFrom = point ?? messages().at(-1)?.id ?? 0;
         // A whole state after a long time can have none of them: the thread opens anew.
         const last = now.find((message) => message.id === lastDrawn)?.id;
@@ -854,6 +877,16 @@ export function createChatViewport(options: {
       live = authoritative;
       if (searching !== null) goSoon(searching, 0);
       return changed;
+    },
+    /** The account answered. If the room opened before that, the unread line comes now, over a message that was there
+     *  at the open, and the chat stays where it is. True: draw again. */
+    accountAnswered() {
+      if (!current() || !room || !askReadPoint(room.id)) return false;
+      const point = readUpTo(thread),
+        first = firstUnread(point);
+      divider = first !== null && first <= openedLast ? first : null;
+      mentionFrom = point ?? mentionFrom;
+      return true;
     },
     selection(): {
       list: Message[];

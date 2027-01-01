@@ -1,9 +1,10 @@
 <script lang="ts">
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { CallSession } from "./session";
-  import { holdMusic, type HoldMusic } from "./holdMusic";
+  import CallPanelSong from "./music/CallPanelSong.svelte";
+  import type { HoldMusic } from "./holdMusic";
   /** The call I am in, at the foot of the sidebar (like Discord's "Voice Connected"): it stays while I read the
    * room, the threads and the docs with the stage closed. A click on it opens the stage again; under it the
    * microphone, the camera, the screen; at its right the hang-up. */
@@ -12,7 +13,7 @@
     title,
     onopen,
     oncamera,
-    music: musicProp,
+    music,
     t,
   }: {
     call: CallSession;
@@ -26,19 +27,28 @@
     music?: HoldMusic;
     t(text: string, vars?: Record<string, string | number>): string;
   } = $props();
-  const view = $derived(call.state);
-  const live = $derived($view.phase === "in");
-  // The hold music while I am alone (holdMusic.ts): its song under the call's place, with a small spinning disc.
-  const music = $derived((musicProp ?? holdMusic()).state);
+  const callState = $derived(call.state);
+  const view = $derived($callState);
+  const live = $derived(view.phase === "in");
   // The panel has the color of the box under it (you and your agent, UserCenter). A round control: solid. `on`: the camera or the screen goes out.
   const control = "size-8 rounded-full [&_svg]:size-4";
   const idle =
     "bg-background text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground";
   const on =
     "bg-sidebar-foreground text-sidebar hover:bg-sidebar-foreground hover:text-sidebar";
+  const leave = () => void call.leave();
+  const mute = () => void call.toggleMute();
+  const camera = () => {
+    if (view.camera) call.stopCamera();
+    else oncamera();
+  };
+  const share = () => {
+    if (view.sharing) void call.stopShare();
+    else void call.share();
+  };
 </script>
 
-{#if $view.phase !== "idle"}<div
+{#if view.phase !== "idle"}<div
     data-call-panel
     class="flex flex-col gap-2 rounded-xl bg-sidebar-accent/50 p-2 font-sans text-sidebar-foreground"
   >
@@ -59,14 +69,7 @@
             >{live ? t("Na call") : t("Conectando…")}</span
           >
           <span class="truncate text-xs text-muted-foreground">{title}</span>
-          {#if $music.playing && $music.song}<span
-              data-hold-music-panel
-              class="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
-              ><span
-                aria-hidden="true"
-                class="size-3 shrink-0 animate-[spin_4s_linear_infinite] rounded-full bg-(image:--vb-vinyl) motion-reduce:animate-none"
-              ></span><span class="truncate">{$music.song.title}</span></span
-            >{/if}
+          <CallPanelSong {music} />
         </span>
       </button>
       <IconButton
@@ -74,49 +77,48 @@
         label={t("Sair da call")}
         variant="destructive"
         class="size-8 shrink-0 rounded-full hover:bg-destructive [&_svg]:size-4"
-        onclick={() => call.leave()}><Icon icon="phone-hang-up" /></IconButton
+        onclick={leave}><Icon icon="phone-hang-up" /></IconButton
       >
     </div>
     <div class="flex items-center gap-1.5 px-1">
       <IconButton
         data-call-panel-mic
-        label={$view.muted
+        label={view.muted
           ? t("Ativar o microfone")
           : t("Silenciar o microfone")}
-        aria-pressed={!$view.muted}
+        aria-pressed={!view.muted}
         disabled={!live}
         class={cn(
           control,
-          $view.muted
+          view.muted
             ? "bg-destructive text-destructive-foreground hover:bg-destructive hover:text-destructive-foreground"
             : idle,
         )}
-        onclick={() => call.toggleMute()}
+        onclick={mute}
         ><Icon
-          icon={$view.muted ? "microphone-off-01" : "microphone-01"}
+          icon={view.muted ? "microphone-off-01" : "microphone-01"}
         /></IconButton
       >
       <IconButton
         data-call-panel-camera
-        label={$view.camera ? t("Desligar a câmera") : t("Ligar a câmera")}
-        aria-pressed={$view.camera}
+        label={view.camera ? t("Desligar a câmera") : t("Ligar a câmera")}
+        aria-pressed={view.camera}
         disabled={!live}
-        class={cn(control, $view.camera ? on : idle)}
-        onclick={() => ($view.camera ? call.stopCamera() : oncamera())}
+        class={cn(control, view.camera ? on : idle)}
+        onclick={camera}
         ><Icon
-          icon={$view.camera ? "video-recorder" : "video-recorder-off"}
+          icon={view.camera ? "video-recorder" : "video-recorder-off"}
         /></IconButton
       >
       <IconButton
         data-call-panel-share
-        label={$view.sharing
+        label={view.sharing
           ? t("Parar de compartilhar a tela")
           : t("Compartilhar a tela")}
-        aria-pressed={$view.sharing}
+        aria-pressed={view.sharing}
         disabled={!live}
-        class={cn(control, $view.sharing ? on : idle)}
-        onclick={() => ($view.sharing ? call.stopShare() : call.share())}
-        ><Icon icon="monitor-01" /></IconButton
+        class={cn(control, view.sharing ? on : idle)}
+        onclick={share}><Icon icon="monitor-01" /></IconButton
       >
     </div>
   </div>{/if}

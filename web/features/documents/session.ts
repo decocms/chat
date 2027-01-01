@@ -104,7 +104,7 @@ export function createDocumentDrafts() {
     },
   };
 }
-export type DocumentDrafts = ReturnType<typeof createDocumentDrafts>;
+type DocumentDrafts = ReturnType<typeof createDocumentDrafts>;
 export type DocumentView = {
   target: DocumentTarget | null;
   text: string;

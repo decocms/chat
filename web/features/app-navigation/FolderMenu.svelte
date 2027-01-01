@@ -1,26 +1,13 @@
 <script lang="ts">
-  import { untrack } from "svelte";
-  import { get } from "svelte/store";
-  import { snackbar } from "../snackbar/store";
   import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
-  import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
-  import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
-  import DropdownMenuShortcut from "../../lib/studio/DropdownMenuShortcut.svelte";
-  import DropdownMenuSub from "../../lib/studio/DropdownMenuSub.svelte";
-  import DropdownMenuSubContent from "../../lib/studio/DropdownMenuSubContent.svelte";
-  import DropdownMenuSubTrigger from "../../lib/studio/DropdownMenuSubTrigger.svelte";
-  import Button from "../../lib/studio/Button.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
-  import { TINTS } from "../../../shared/schemas";
   import { createApplicationCopy } from "../application/copy";
   import type { HomeLanguage } from "../home/copy";
-  import { orderedRooms } from "../home/model";
-  import { roomUnread } from "../../../shared/state/select";
   import type { AppNavigationSession } from "./controller";
-  import { folderLabel } from "./railFolders";
-  import { knownTint, tintDot, tintName } from "./tints";
+  import { offerUndo } from "./menus/folderGone.svelte";
+  import FolderMenuItems from "./menus/FolderMenuItems.svelte";
+  import { folderById } from "./menus/folders";
+  import { atPointer } from "./menus/pointer";
   /**
    * A folder's menu on the rail (like Discord's): a right-click, a long press
    * or Shift+F10 on the folder opens it at the pointer. "Renomear pasta" (F2)
@@ -36,172 +23,50 @@
     controller: AppNavigationSession;
     lang: HomeLanguage;
   } = $props();
-  const personal = $derived(controller.personal.state),
-    facts = $derived(controller.personal.facts),
-    nav = $derived(controller.state),
-    mutations = $derived(controller.rooms.state),
-    openFolders = $derived(controller.openFolders);
-  const t = $derived(createApplicationCopy(lang));
+  const {
+    personal: { state: personal },
+    state: nav,
+  } = $derived(controller);
   const anchor = $derived($nav.folderMenu);
-  const folder = $derived(
-    anchor
-      ? $personal.me?.folders?.find((folder) => folder.id === anchor.id)
-      : null,
-  );
-  const rooms = $derived(
-    folder
-      ? orderedRooms(
-          ($personal.me?.books ?? []).filter(
-            (room) => room.rail_folder === folder.id,
-          ),
-        )
-      : [],
-  );
-  const name = $derived(
-    folder ? (folderLabel(folder, rooms) ?? t("Pasta")) : "",
-  );
-  const gone = $derived($nav.folderGone);
-  // "Pasta excluída · Desfazer" is the app's one snackbar (ds-aviso v4: one at a time), for as long as the undo lasts.
+  const open = $derived(folderById(personal.current.me, anchor?.id, lang));
+  offerUndo(() => ({
+    gone: $nav.folderGone,
+    lang,
+    undo: () => controller.undoDelete(),
+  }));
   $effect(() => {
-    const deleted = gone;
-    if (!deleted) return;
-    return untrack(() => {
-      const id = snackbar.notice(
-        `${deleted.name ?? t("Pasta")} ${
-          deleted.rooms === 1
-            ? t("excluída · 1 sala voltou pro rail")
-            : t("excluída · {n} salas voltaram pro rail", { n: deleted.rooms })
-        }`,
-        null,
-        { label: t("Desfazer"), run: () => controller.undoDelete() },
-      );
-      return () => snackbar.dismiss({ id });
-    });
+    if (anchor && !open) controller.closeFolderMenu();
   });
-  const news = $derived(rooms.some((room) => roomUnread($facts, room.id)));
-  const point = $derived(
-    anchor
-      ? {
-          getBoundingClientRect: (): DOMRect => {
-            const { x, y } = anchor,
-              box = { x, y, width: 0, height: 0 };
-            return {
-              ...box,
-              top: y,
-              left: x,
-              right: x,
-              bottom: y,
-              toJSON: () => box,
-            };
-          },
-        }
-      : null,
-  );
-  $effect(() => {
-    if ($nav.folderMenu && !folder) controller.closeFolderMenu();
-  });
-  const itemClass = "gap-2";
-  // Excluir: a solid red row under the pointer or the keyboard, as the room menu's.
-  const destructiveFocus =
-    "data-[variant=destructive]:focus:bg-destructive data-[variant=destructive]:focus:text-destructive-foreground dark:data-[variant=destructive]:focus:bg-destructive data-[variant=destructive]:focus:*:[svg]:!text-destructive-foreground";
+  const label = (name: string) =>
+    createApplicationCopy(lang)("Ações de {name}", { name });
+  const closed = (next: boolean) => {
+    if (!next) controller.closeFolderMenu();
+  };
+  const giveFocusBack = (event: Event) => {
+    event.preventDefault();
+    // The name field takes the focus itself.
+    if ($nav.folderName) return;
+    controller.returnFocus(null)?.focus({ preventScroll: true });
+  };
 </script>
 
-{#key anchor}{#if folder && point}{@const id = folder.id}
-    <DropdownMenu
-      open
-      onOpenChange={(open) => {
-        if (!open) controller.closeFolderMenu();
-      }}
-    >
+{#key anchor}{#if anchor && open}<DropdownMenu open onOpenChange={closed}>
       <DropdownMenuContent
-        customAnchor={point}
+        customAnchor={atPointer(anchor)}
         side="bottom"
         align="start"
         sideOffset={2}
-        data-folder-menu={id}
-        aria-label={t("Ações de {name}", { name })}
+        data-folder-menu={open.folder.id}
+        aria-label={label(open.name)}
         class="w-56"
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          // The name field takes the focus itself.
-          if (get(controller.state).folderName) return;
-          controller.returnFocus(null)?.focus({ preventScroll: true });
-        }}
+        onCloseAutoFocus={giveFocusBack}
       >
-        <DropdownMenuItem
-          class={itemClass}
-          data-folder-menu-rename
-          onSelect={() => controller.renameFolder(id)}
-          ><Icon icon="pencil-01" />{t("Renomear pasta")}<DropdownMenuShortcut
-            >F2</DropdownMenuShortcut
-          ></DropdownMenuItem
-        >
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger class={itemClass} data-folder-menu-color
-            ><Icon icon="palette" />{t("Cor da pasta")}</DropdownMenuSubTrigger
-          >
-          <DropdownMenuSubContent class="w-44" data-folder-menu-colors>
-            {#each [null, ...TINTS] as tint (tint ?? "none")}{@const on =
-                knownTint(folder.tint) === tint}<DropdownMenuItem
-                class={itemClass}
-                data-folder-tint={tint ?? "none"}
-                data-current={on || undefined}
-                onSelect={() => controller.colorFolder(id, tint)}
-                ><span
-                  class={cn("size-3.5 shrink-0 rounded-full", tintDot(tint))}
-                ></span><span class="flex-1">{t(tintName(tint))}</span
-                >{#if on}<Icon icon="check" />{/if}</DropdownMenuItem
-              >{/each}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-        <DropdownMenuItem
-          class={itemClass}
-          disabled={!news}
-          onSelect={() => controller.markFolderRead(id)}
-          ><Icon icon="check-circle" />{t(
-            "Marcar pasta como lida",
-          )}</DropdownMenuItem
-        >
-        <DropdownMenuSeparator />
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger class={itemClass}
-            ><Icon icon="switch-vertical-01" />{t(
-              "Reordenar",
-            )}</DropdownMenuSubTrigger
-          >
-          <DropdownMenuSubContent class="w-44">
-            <DropdownMenuItem
-              class={itemClass}
-              disabled={!controller.canMove(id, -1) ||
-                !!$mutations.pending.rail}
-              onSelect={() => controller.move(id, -1)}
-              ><Icon icon="arrow-up" />{t("Para cima")}</DropdownMenuItem
-            >
-            <DropdownMenuItem
-              class={itemClass}
-              disabled={!controller.canMove(id, 1) || !!$mutations.pending.rail}
-              onSelect={() => controller.move(id, 1)}
-              ><Icon icon="arrow-down" />{t("Para baixo")}</DropdownMenuItem
-            >
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-        <DropdownMenuItem
-          class={itemClass}
-          disabled={$openFolders.size === 0}
-          data-folder-menu-close-all
-          onSelect={() => controller.closeFolders()}
-          ><Icon icon="minimize-01" />{t(
-            "Fechar todas as pastas",
-          )}</DropdownMenuItem
-        >
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          variant="destructive"
-          class={cn(itemClass, destructiveFocus)}
-          data-folder-menu-delete
-          onSelect={() => controller.deleteFolder(id)}
-          ><Icon icon="trash-01" />{t("Excluir pasta")}</DropdownMenuItem
-        >
+        <FolderMenuItems
+          {controller}
+          folder={open.folder}
+          rooms={open.rooms}
+          {lang}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   {/if}{/key}

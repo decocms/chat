@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
   import type { SidebarBridge, SidebarProps } from "../../app/sidebar";
   import FavoriteStar from "../app-navigation/FavoriteStar.svelte";
   import { isSmartInboxId } from "../../../shared/dm";
@@ -28,15 +27,26 @@
     current?: () => boolean;
   } = $props();
   let active = true;
-  onDestroy(() => (active = false));
+  $effect(() => () => {
+    active = false;
+  });
   let hooksOpen = $state(false);
-  const inThread = $derived(thread !== "main");
+  const inThread = () => thread !== "main";
   let announcement = $state("");
   // The room's notice at the foot of the screen ("Copiado"), as the thread menu says it.
   function say(text: string) {
     if (!active) return;
     if (vb.notice) vb.notice(text);
     else announcement = text;
+  }
+  function copyLink() {
+    if (current()) void copyThreadLink(roomId, thread, say, vb.t);
+  }
+  function openHooks() {
+    if (current()) hooksOpen = true;
+  }
+  function hooksChange(open: boolean) {
+    if (!open) hooksOpen = false;
   }
 </script>
 
@@ -49,15 +59,13 @@
       iconSize={16}
     />{/if}
   <IconButton
-    label={vb.t(inThread ? "Copiar link da thread" : "Copiar link da sala")}
+    label={vb.t(inThread() ? "Copiar link da thread" : "Copiar link da sala")}
     tooltipSide="bottom"
-    data-main-copy-link={inThread ? undefined : ""}
-    data-thread-copy-link={inThread ? "" : undefined}
+    data-main-copy-link={inThread() ? undefined : ""}
+    data-thread-copy-link={inThread() ? "" : undefined}
     size="icon"
     class="shrink-0 text-muted-foreground hover:text-foreground"
-    onclick={() => {
-      if (current()) void copyThreadLink(roomId, thread, say, vb.t);
-    }}><Icon icon="link-01" size={16} /></IconButton
+    onclick={copyLink}><Icon icon="link-01" size={16} /></IconButton
   >
   {#if !isSmartInboxId(roomId)}<IconButton
       label={vb.t("Webhooks")}
@@ -67,16 +75,12 @@
       aria-haspopup="dialog"
       aria-expanded={hooksOpen}
       class="shrink-0 text-muted-foreground hover:text-foreground"
-      onclick={() => {
-        if (current()) hooksOpen = true;
-      }}><Icon icon="zap" size={16} /></IconButton
+      onclick={openHooks}><Icon icon="zap" size={16} /></IconButton
     >{/if}
 </div>
 {#if hooksOpen}<HooksDialog
     open
-    onOpenChange={(open) => {
-      if (!open) hooksOpen = false;
-    }}
+    onOpenChange={hooksChange}
     {roomId}
     thread="main"
     t={vb.t}

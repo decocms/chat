@@ -122,7 +122,7 @@ export type AgentRoom = {
   /** A channel bot's "Gerenciar": the room's People pane, where its Bots section manages it (Gimenes msg 12297). */
   manageBot?(botId: string): void;
 };
-/** The context key (exported for tests that mount a card in a room). */
-export const KEY = Symbol("deco-chat-agent-room");
+/** The context key of the room that a card is in. */
+const KEY = Symbol("deco-chat-agent-room");
 export const provideAgentRoom = (room: AgentRoom) => setContext(KEY, room);
 export const agentRoom = () => getContext<AgentRoom | undefined>(KEY);

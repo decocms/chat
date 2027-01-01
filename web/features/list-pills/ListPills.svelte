@@ -1,6 +1,6 @@
 <script lang="ts" generics="Id extends string">
   import FilterChip from "../../lib/components/FilterChip.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   /**
    * The row of pills under a list's top bar (version B; Gimenes, deco.chat df22340d msgs 4726, 4745): the Inbox's
    * Pra você, DMs, Não lidas, Esperando você and Abertas, a room's Pra você, Todas and Não lidas. Each pill is
@@ -31,7 +31,7 @@
     label: string;
     class?: string;
   } = $props();
-  let row = $state<HTMLElement | null>(null);
+  let row = $state.raw<HTMLElement | null>(null);
   // The chosen pill scrolls into view when it changes (a pill picked by a stored choice, past the row's edge).
   $effect(() => {
     if (still) return;
@@ -40,6 +40,9 @@
     );
     chosen?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   });
+  const pickOther = (id: Id) => () => {
+    if (id !== active) onpick(id);
+  };
 </script>
 
 <div
@@ -56,9 +59,7 @@
       active={active === pill.id}
       tooltip={pill.tooltip}
       data-list-pill={pill.id}
-      onclick={() => {
-        if (pill.id !== active) onpick(pill.id);
-      }}
+      onclick={pickOther(pill.id)}
       >{pill.label}{#if pill.count}<span
           data-list-pill-count
           class={cn(

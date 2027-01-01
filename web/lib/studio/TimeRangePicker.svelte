@@ -11,12 +11,12 @@
   import PopoverTrigger from "./PopoverTrigger.svelte";
   import ScrollArea from "./ScrollArea.svelte";
   import {
-    expressionToDate,
     getTimeRangeDisplayText,
     QUICK_RANGES,
+    timeRangeError,
     type QuickRange,
   } from "./time-expressions";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** A quick range such as "Last 24 hours", or an absolute one typed or picked. `value` binds; `onChange` reports the same change. */
   let {
@@ -62,37 +62,23 @@
     onChange?.(next);
   }
 
-  function handleQuickRangeSelect(range: QuickRange) {
-    previous = { from: range.from, to: range.to };
-    localFrom = range.from;
-    localTo = range.to;
-    open = false;
-    commit({ from: range.from, to: range.to });
-  }
+  const pickQuick =
+    ({ from, to }: QuickRange) =>
+    () => {
+      previous = { from, to };
+      localFrom = from;
+      localTo = to;
+      open = false;
+      commit({ from, to });
+    };
 
   function handleApply() {
-    const fromResult = expressionToDate(localFrom);
-    const toResult = expressionToDate(localTo);
-    if (!fromResult.valid || !fromResult.date) {
-      validationError = "Invalid 'From' date";
-      return;
-    }
-    if (!toResult.valid || !toResult.date) {
-      validationError = "Invalid 'To' date";
-      return;
-    }
-    if (fromResult.date >= toResult.date) {
-      validationError = "'From' must be before 'To'";
-      return;
-    }
-    validationError = null;
+    validationError = timeRangeError(localFrom, localTo);
+    if (validationError) return;
     commit({ from: localFrom, to: localTo });
     open = false;
   }
-
-  const displayText = $derived(
-    getTimeRangeDisplayText(value.from, value.to, quickRanges),
-  );
+  const keepFocus = (event: Event) => event.preventDefault();
 </script>
 
 <Popover bind:open>
@@ -106,7 +92,9 @@
       >
         <div class="flex items-center gap-1.5">
           <Icon icon="clock" class="text-muted-foreground size-4" />
-          <span class="text-sm">{displayText}</span>
+          <span class="text-sm"
+            >{getTimeRangeDisplayText(value.from, value.to, quickRanges)}</span
+          >
         </div>
         <Icon icon="chevron-down" class="text-muted-foreground size-4" />
       </Button>
@@ -117,7 +105,7 @@
     class="w-[540px] p-0 data-[state=closed]:[animation-duration:0s]"
     align="end"
     sideOffset={4}
-    onCloseAutoFocus={(event) => event.preventDefault()}
+    onCloseAutoFocus={keepFocus}
   >
     <div class="flex">
       <div class="border-border flex-1 border-r p-4">
@@ -159,7 +147,7 @@
             {#each quickRanges as range (range.value)}
               <button
                 type="button"
-                onclick={() => handleQuickRangeSelect(range)}
+                onclick={pickQuick(range)}
                 class={cn(
                   "w-full cursor-pointer rounded-lg px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed",
                   "hover:bg-accent hover:text-accent-foreground",

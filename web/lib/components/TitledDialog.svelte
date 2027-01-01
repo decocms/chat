@@ -5,8 +5,8 @@
   import DialogDescription from "../studio/DialogDescription.svelte";
   import DialogHeader from "../studio/DialogHeader.svelte";
   import DialogTitle from "../studio/DialogTitle.svelte";
-  import { registerDialog } from "../studio/dialogController";
-  import { cn } from "../studio/utils";
+  import { cn } from "../studio/cn";
+  import { returnFocusTo } from "./returnFocus";
   import { studioType } from "./type";
 
   /** The Studio dialog with its title, optional description and a translated close button. */
@@ -32,13 +32,13 @@
     /** Extra classes for the content box, e.g. a fixed height. */
     class?: string;
   } = $props();
-  $effect(() => {
-    if (open)
-      return registerDialog(() => {
-        open = false;
-        onOpenChange?.(false);
-      });
-  });
+  function focusFirst(event: Event) {
+    const target = initialFocus?.();
+    if (!target) return;
+    event.preventDefault();
+    target.focus();
+  }
+  const giveFocusBack = (event: Event) => returnFocusTo(event, returnFocus?.());
 </script>
 
 <Dialog bind:open {onOpenChange}>
@@ -46,20 +46,8 @@
     {closeLabel}
     preventScroll={false}
     preventOverflowTextSelection={false}
-    onOpenAutoFocus={(event) => {
-      const target = initialFocus?.();
-      if (target) {
-        event.preventDefault();
-        target.focus();
-      }
-    }}
-    onCloseAutoFocus={(event) => {
-      const target = returnFocus?.();
-      if (target?.isConnected) {
-        event.preventDefault();
-        target.focus();
-      }
-    }}
+    onOpenAutoFocus={focusFirst}
+    onCloseAutoFocus={giveFocusBack}
     class={cn(
       studioType,
       "flex max-h-[90dvh] flex-col overflow-auto text-sm text-foreground",

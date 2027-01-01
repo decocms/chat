@@ -22,7 +22,7 @@
 </script>
 
 <script lang="ts">
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** The agent is generating: a 3×3 grid ripples in one chart colour. */
   const chart = CHARTS[Math.ceil(Math.random() * 5) - 1] ?? CHARTS[0];

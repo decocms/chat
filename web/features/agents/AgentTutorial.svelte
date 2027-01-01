@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { untrack } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { roomAgentText } from "./roomCopy";
   import { tutorialFrame, tutorialLength } from "./tutorial";
   /**
@@ -17,7 +17,7 @@
   const frame = $derived(
     tutorialFrame(still ? tutorialLength(prompt) - 1 : ms, prompt),
   );
-  onMount(() => {
+  function play() {
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     still = reduced.matches;
     const start = performance.now();
@@ -26,7 +26,8 @@
       if (!still) ms = (performance.now() - start) % tutorialLength(prompt);
     }, 50);
     return () => clearInterval(timer);
-  });
+  }
+  $effect(() => untrack(play));
   const CARET = "ml-px inline-block h-3.5 w-1.5 translate-y-0.5 bg-foreground";
 </script>
 

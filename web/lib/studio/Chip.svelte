@@ -1,8 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLAnchorAttributes, HTMLAttributes } from "svelte/elements";
-  import { chipVariants, type ChipVariants } from "./chip";
-  import { cn } from "./utils";
+  import { chipClass, type ChipVariants } from "./chip";
 
   /** An entity named inline: a goal, an area, an app. `asChild` became `href` for a link and the `child` snippet for any other element. */
   let {
@@ -21,7 +20,7 @@
       child?: Snippet<[{ props: Record<string, unknown> }]>;
       children?: Snippet;
     } = $props();
-  const classes = $derived(cn(chipVariants({ size }), className));
+  const classes = $derived(chipClass(size, className));
 </script>
 
 {#if child}

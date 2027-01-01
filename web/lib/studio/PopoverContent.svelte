@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Popover as PopoverPrimitive } from "bits-ui";
   import { selectTextOnAutoFocus } from "./overlay";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** `glass` is the frosted panel for comment threads, confirmations and annotations floating over content. */
   let {
@@ -18,6 +18,10 @@
     /** Portal target. Pass a dialog's content to keep wheel-scroll working inside a scroll-locked dialog. */
     container?: PopoverPrimitive.PortalProps["to"];
   } = $props();
+  function focusOnOpen(event: Event) {
+    onOpenAutoFocus?.(event);
+    if (!event.defaultPrevented) selectTextOnAutoFocus(ref);
+  }
 </script>
 
 <PopoverPrimitive.Portal to={container}>
@@ -28,10 +32,7 @@
     {sideOffset}
     translate="no"
     data-variant={variant}
-    onOpenAutoFocus={(event) => {
-      onOpenAutoFocus?.(event);
-      if (!event.defaultPrevented) selectTextOnAutoFocus(ref);
-    }}
+    onOpenAutoFocus={focusOnOpen}
     class={cn(
       "text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:[--tw-exit-opacity:0] data-[state=open]:[--tw-enter-opacity:0] data-[state=closed]:[--tw-exit-scale:.95] data-[state=open]:[--tw-enter-scale:.95] data-[side=bottom]:[--tw-enter-translate-y:-0.5rem] data-[side=left]:[--tw-enter-translate-x:0.5rem] data-[side=right]:[--tw-enter-translate-x:-0.5rem] data-[side=top]:[--tw-enter-translate-y:0.5rem] z-50 w-72 origin-(--bits-popover-content-transform-origin) rounded-[var(--vb-studio-surface-radius,0.625rem)] overflow-hidden outline-hidden",
       variant === "glass"

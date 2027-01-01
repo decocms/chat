@@ -13,6 +13,9 @@ import { OpaqueAppTransport } from "./transport";
 import { SandboxProxyTransport, type SandboxCsp } from "./sandboxProxy";
 import { APP_COMPOSE, appDraft, safeOpenLink, type AppDraft } from "./model";
 import { toolError, type AppAsk } from "./tools";
+import { asError, createLogger } from "../../lib/logger";
+
+const log = createLogger("apps");
 export type RoomAppBridgeOptions = {
   frame: HTMLIFrameElement;
   current(): boolean;
@@ -79,8 +82,10 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
       const sent = super.sendHostContextChange(params);
       // The SDK's setHostContext does not await the notification.
       void sent?.catch((error: unknown) => {
+        // The app was closed, or its document left while this was on its way (`revoked` tells the person): nobody is
+        // there to read it. The same refusal while the app is open is a real failure.
         if (
-          (!active || !options.frame.isConnected) &&
+          !current() &&
           error instanceof Error &&
           (error.message === "App is no longer active" ||
             error.message === "App document authorization expired")
@@ -89,7 +94,7 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
         }
         if (typeof globalThis.reportError === "function")
           globalThis.reportError(error);
-        else console.error(error);
+        else log.error("host context not sent", { error: asError(error) });
       });
       return sent;
     }

@@ -7,7 +7,7 @@
   import TooltipContent from "./TooltipContent.svelte";
   import TooltipProvider from "./TooltipProvider.svelte";
   import TooltipTrigger from "./TooltipTrigger.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Collapses or expands the sidebar; on a phone it opens the sheet. */
   let {
@@ -19,6 +19,10 @@
 
   const sidebar = useSidebar();
   const KEYS = ["⌘", "B"];
+  const toggle: typeof onclick = (event) => {
+    onclick?.(event);
+    sidebar.toggleSidebar();
+  };
 </script>
 
 <TooltipProvider delayDuration={300}>
@@ -33,10 +37,7 @@
           variant="ghost"
           size="icon"
           class={cn("size-7", className)}
-          onclick={(event) => {
-            onclick?.(event);
-            sidebar.toggleSidebar();
-          }}
+          onclick={toggle}
           {...rest}
         >
           <Icon icon="layout-left" />

@@ -19,8 +19,8 @@
 
 <script lang="ts">
   import { Tabs as TabsPrimitive } from "bits-ui";
-  import type { TabsVariant } from "./tabs";
-  import { cn } from "./utils";
+  import { tabsLook, type TabsVariant } from "./tabs";
+  import { cn } from "./cn";
 
   let {
     ref = $bindable(null),
@@ -33,7 +33,7 @@
     class?: string;
   } = $props();
 
-  const parentVariant = $derived(variant || "pill");
+  const parentVariant = $derived(tabsLook(variant));
   let x = $state(0);
   let width = $state(0);
   let hasActive = $state(false);

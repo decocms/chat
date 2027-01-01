@@ -1,11 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
-  import {
-    projectIconVariants,
-    type ProjectIconVariants,
-  } from "./project-icon";
-  import { cn } from "./utils";
+  import { projectIconClass, type ProjectIconVariants } from "./project-icon";
 
   /** Small tiles are round (nav rows, chips); large ones are rounded squares (rails, cards). */
   let {
@@ -30,6 +26,5 @@
   bind:this={ref}
   data-slot="project-icon"
   {...rest}
-  class={cn(projectIconVariants({ color, size }), className)}
-  >{@render children?.()}</span
+  class={projectIconClass(color, size, className)}>{@render children?.()}</span
 >
