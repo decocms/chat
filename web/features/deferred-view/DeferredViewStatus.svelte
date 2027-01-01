@@ -16,6 +16,10 @@
     current(): boolean;
   } = $props();
   const t = $derived(createApplicationCopy(lang));
+  /** Not for a press on a button that already left the page, or on a view that another one replaced. */
+  function retryIfCurrent(event: { currentTarget: EventTarget & Element }) {
+    if (event.currentTarget.isConnected && current()) retry();
+  }
 </script>
 
 {#if phase === "error"}<section
@@ -26,11 +30,8 @@
     <p role="alert">
       {t("Não deu para carregar esta tela.")}
     </p>
-    <Button
-      variant="outline"
-      onclick={(event) => {
-        if (event.currentTarget.isConnected && current()) retry();
-      }}>{t("Tentar de novo")}</Button
+    <Button variant="outline" onclick={retryIfCurrent}
+      >{t("Tentar de novo")}</Button
     >
   </section>{:else}<section
     data-deferred-view
