@@ -51,6 +51,30 @@ export function threadPreview(
   };
 }
 
+/** The row's preview: the last line, else how many replies the thread has (its last line is not loaded). */
+export function lastLine({
+  last,
+  replies,
+  me,
+  name,
+  t,
+}: {
+  last: ThreadRowLast | null;
+  replies?: number;
+  me: string;
+  name: (email: string) => string;
+  t: ThreadRowCopy;
+}): { text: string; who: InboxPreviewWho } | null {
+  if (last) return threadPreview(last, me, name, t);
+  if (!replies) return null;
+  const text =
+    replies === 1 ? t("1 resposta") : t("{n} respostas", { n: replies });
+  return { text, who: null };
+}
+
+export const draftLine = (draft: string | undefined, t: ThreadRowCopy) =>
+  draft ? { label: t("Rascunho"), text: draft } : null;
+
 const REASON: Readonly<Record<string, string>> = {
   mentioned: "você foi mencionado",
   wrote: "você escreveu",
