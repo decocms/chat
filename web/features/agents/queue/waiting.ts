@@ -1,4 +1,4 @@
-import type { Room } from "../../../shared/room";
+import type { Room } from "../../../../shared/room";
 import { agentQueue } from "../model";
 import type { RoomAgentState } from "../room";
 import { roomAgentText } from "../roomCopy";
