@@ -358,7 +358,7 @@ function option(name: string): string | undefined {
 
 // The `verify` job stops after 10 minutes, and then it shows no output of any check.
 const seconds = Number(
-  option("--timeout") ?? (process.env.GITHUB_ACTIONS === "true" ? 360 : 1800),
+  option("--timeout") ?? (process.env.GITHUB_ACTIONS === "true" ? 360 : 3600),
 );
 
 /** Runs a tool of node_modules with node. Returns its output. */
@@ -584,7 +584,11 @@ function findBase(): { commit: string; name: string } {
   const { GITHUB_ACTIONS, GITHUB_EVENT_NAME, GITHUB_BASE_REF } = process.env;
   const ci = GITHUB_ACTIONS === "true";
   const rev = option("--base");
-  const name = rev?.replace(/^origin\//, "") ?? (GITHUB_BASE_REF || "main");
+  const name =
+    rev
+      ?.replace(/^origin\//, "")
+      .replace(/^([0-9a-f]{10})[0-9a-f]{30}$/, "$1") ??
+    (GITHUB_BASE_REF || "main");
   try {
     if (rev || !ci)
       return {
