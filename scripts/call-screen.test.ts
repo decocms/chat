@@ -1,7 +1,6 @@
 /** A shared screen belongs to the call where the person pressed share. When that call is over, or does not take it, its
  *  picture and its sound go off, and it never passes to a later call. */
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { get } from "svelte/store";
 import type { CallApi } from "../web/features/call/callApi";
 import { createCallSession } from "../web/features/call/session";
 
@@ -160,11 +159,11 @@ function room(answer: (name: string) => Promise<unknown> = async () => taken) {
     sent,
     closed,
     people,
-    view: () => get(call.state),
+    view: () => call.state.peek(),
     async join() {
       call.join();
       await settle();
-      expect(get(call.state).phase).toBe("in");
+      expect(call.state.peek().phase).toBe("in");
       people(`s${sessions}`, "other");
       await settle();
     },

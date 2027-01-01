@@ -1,4 +1,5 @@
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
+import { createEvent } from "../../lib/event";
 import type { HoldMusic, HoldMusicView } from "../../features/call/holdMusic";
 import {
   denoiseOn,
@@ -110,7 +111,7 @@ export function callPage(params: URLSearchParams) {
     handles: {},
     book: { title: "deco-chat-product" },
   } as unknown as Room;
-  const store = writable<CallView>({
+  const store = createCell<CallView>({
     phase: params.get("phase") === "idle" ? "idle" : "in",
     muted: peers[0]?.muted ?? false,
     sharing: false,
@@ -147,7 +148,7 @@ export function callPage(params: URLSearchParams) {
   });
   // `music=playing|waiting|blocked|off`: the hold music of a person alone in the call, as it shows.
   const musicMode = params.get("music") ?? "";
-  const musicView = writable<HoldMusicView>({
+  const musicView = createCell<HoldMusicView>({
     song:
       musicMode === "playing" || musicMode === "blocked"
         ? {
@@ -163,7 +164,7 @@ export function callPage(params: URLSearchParams) {
     off: musicMode === "off",
   });
   const music: HoldMusic = {
-    state: { subscribe: musicView.subscribe },
+    state: musicView,
     toggle: () => musicView.update((view) => ({ ...view, off: !view.off })),
     skip() {},
     play: () => musicView.update((view) => ({ ...view, playing: true })),
@@ -173,7 +174,7 @@ export function callPage(params: URLSearchParams) {
     store.update((view) => ({ ...view, ...next }));
   // The machine's own devices (a screenshot stubs enumerateDevices), and the choice in device storage, as the real
   // session reads them.
-  const devices = writable<CallDevices>({
+  const devices = createCell<CallDevices>({
     inputs: [],
     outputs: [],
     mic: storedDevice("audioinput"),
@@ -194,9 +195,10 @@ export function callPage(params: URLSearchParams) {
     });
   }
   void refreshDevices();
-  const hearingMe = writable(false);
+  const hearingMe = createCell(false);
   const call: CallSession = {
-    state: { subscribe: store.subscribe },
+    state: store,
+    changed: createEvent<CallView>(),
     setPeers() {},
     join: () => patch({ phase: "in" }),
     leave: () => patch({ phase: "idle" }),
@@ -212,16 +214,16 @@ export function callPage(params: URLSearchParams) {
     setVolume: (email, volume) =>
       callVolumes.update((now) => ({ ...now, [email]: volume })),
     toggleCleanup: async (key) => {
-      const now = get(micCleanup);
+      const now = micCleanup.peek();
       saveCleanup({ ...now, [key]: !now[key] });
       return true;
     },
-    devices: { subscribe: devices.subscribe },
+    devices,
     refreshDevices: () => void refreshDevices(),
-    hearingMe: { subscribe: hearingMe.subscribe },
+    hearingMe,
     toggleHearMe: () => hearingMe.update((on) => !on),
     // A voice at a normal level, so the meter shows.
-    micLevel: { subscribe: writable(45).subscribe },
+    micLevel: createCell(45),
     chooseMic: async (id) => {
       storeDevice("audioinput", id);
       devices.update((value) => ({ ...value, mic: id }));

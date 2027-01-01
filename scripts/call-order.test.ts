@@ -9,7 +9,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { get } from "svelte/store";
+import type { Reading } from "../web/lib/cell.svelte";
 import { holdMusic } from "../web/features/call/holdMusic";
 import {
   callHub,
@@ -20,7 +20,7 @@ import {
 import type { CallSession } from "../web/features/call/session";
 import { incomingRing, ringNotice } from "../web/features/call/ring";
 
-const now = get;
+const now = <T>(value: Reading<T>) => value.peek();
 const ME = "ana@example.com";
 /** What happened, in order. */
 let log: string[] = [];
