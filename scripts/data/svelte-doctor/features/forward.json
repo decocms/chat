@@ -1,15 +1,4 @@
 {
-  "web/features/forward/ForwardBar.svelte": {
-    "no-inline-object": 1,
-    "prop-mutation": 1
-  },
-  "web/features/forward/ForwardPicker.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "no-expensive-derived": 1,
-    "no-inline-event-handler": 1,
-    "no-repeated-derived-allocation": 2
-  },
   "web/features/forward/destinations.ts": {
     "exports": 1
   },

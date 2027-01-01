@@ -1,21 +1,4 @@
 {
-  "web/features/smart-inbox/TriageFocus.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "no-deep-derived-chain": 1,
-    "no-deep-nesting": 1,
-    "no-giant-component": 1,
-    "no-hydration-mismatch-template-values": 1,
-    "no-inline-event-handler": 21,
-    "no-inline-object": 2,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 2,
-    "no-unnecessary-derived-dependency": 3,
-    "no-unnecessary-state": 1,
-    "no-untrack-misuse": 1,
-    "performance-budget": 1,
-    "prop-mutation": 2
-  },
   "web/features/smart-inbox/agents.ts": {
     "unused-function-export": 1
   }

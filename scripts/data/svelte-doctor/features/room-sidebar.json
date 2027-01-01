@@ -104,18 +104,6 @@
     "no-inline-object": 2,
     "no-unnecessary-derived-dependency": 1
   },
-  "web/features/room-sidebar/inbox.ts": {
-    "exports": 8,
-    "types": 1,
-    "unused-function-export": 1
-  },
-  "web/features/room-sidebar/listHead.ts": {
-    "exports": 1
-  },
-  "web/features/room-sidebar/model.ts": {
-    "exports": 1,
-    "unused-function-export": 4
-  },
   "web/features/room-sidebar/session.ts": {
     "prefer-runes": 1
   },

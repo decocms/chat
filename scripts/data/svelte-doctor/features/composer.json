@@ -12,30 +12,6 @@
     "performance-budget": 1,
     "prop-mutation": 14
   },
-  "web/features/composer/ComposerForm.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "derived-with-side-effect": 1,
-    "excessive-reactive-subscriptions": 1,
-    "input-without-label": 1,
-    "no-class-instance-as-$state": 1,
-    "no-deep-derived-chain": 2,
-    "no-deep-nesting": 4,
-    "no-derived-side-effect": 1,
-    "no-effect-for-derived": 1,
-    "no-giant-component": 1,
-    "no-inline-event-handler": 21,
-    "no-inline-object": 7,
-    "no-legacy-lifecycle": 1,
-    "no-mixed-runes-and-stores": 1,
-    "no-repeated-derived-allocation": 2,
-    "no-unnecessary-derived-dependency": 1,
-    "no-unnecessary-state": 1,
-    "no-untrack-misuse": 3,
-    "performance-budget": 1,
-    "prefer-runes": 1,
-    "prop-mutation": 6
-  },
   "web/features/composer/askMarks.ts": {
     "prefer-runes": 1
   },

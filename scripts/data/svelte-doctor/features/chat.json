@@ -1,31 +1,4 @@
 {
-  "web/features/chat/AppCard.svelte": {
-    "no-inline-event-handler": 2,
-    "no-legacy-lifecycle": 1
-  },
-  "web/features/chat/AskRun.svelte": {
-    "component-render-cost": 1,
-    "no-inline-object": 1,
-    "no-repeated-derived-allocation": 1,
-    "no-unnecessary-derived-dependency": 1
-  },
-  "web/features/chat/AttachmentCard.svelte": {
-    "button-has-name": 1
-  },
-  "web/features/chat/Attachments.svelte": {
-    "component-complexity-score": 1,
-    "no-inline-event-handler": 2,
-    "no-inline-object": 1,
-    "no-legacy-lifecycle": 1,
-    "performance-budget": 1
-  },
-  "web/features/chat/CallLine.svelte": {
-    "component-render-cost": 1,
-    "effect-without-cleanup": 1,
-    "no-inline-object": 1,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 2
-  },
   "web/features/chat/Chat.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
@@ -42,20 +15,6 @@
     "performance-budget": 1,
     "prefer-runes": 1,
     "prop-mutation": 2
-  },
-  "web/features/chat/DayPill.svelte": {
-    "component-complexity-score": 1,
-    "no-legacy-lifecycle": 1
-  },
-  "web/features/chat/Embed.svelte": {
-    "component-complexity-score": 1,
-    "no-inline-event-handler": 4,
-    "no-inline-object": 1,
-    "no-legacy-lifecycle": 1,
-    "performance-budget": 1
-  },
-  "web/features/chat/JumpToLatest.svelte": {
-    "no-repeated-derived-allocation": 2
   },
   "web/features/chat/Message.svelte": {
     "component-complexity-score": 1,
@@ -85,9 +44,6 @@
     "no-unnecessary-state": 2,
     "performance-budget": 1,
     "prop-mutation": 4
-  },
-  "web/features/chat/MessageApp.svelte": {
-    "no-inline-event-handler": 1
   },
   "web/features/chat/MessageEditor.svelte": {
     "component-complexity-score": 1,
@@ -143,60 +99,11 @@
     "no-inline-object": 4,
     "no-repeated-derived-allocation": 1
   },
-  "web/features/chat/SystemLine.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "no-deep-nesting": 5,
-    "no-giant-component": 1,
-    "no-inline-event-handler": 4,
-    "no-inline-object": 2,
-    "no-legacy-lifecycle": 1,
-    "no-repeated-derived-allocation": 3,
-    "no-unnecessary-derived-dependency": 1,
-    "performance-budget": 1
-  },
-  "web/features/chat/UnreadDivider.svelte": {
-    "no-inline-object": 1
-  },
-  "web/features/chat/arrivals.ts": {
-    "exports": 1
-  },
   "web/features/chat/editing.ts": {
     "prefer-runes": 1
   },
-  "web/features/chat/jumboEmoji.ts": {
-    "exports": 1
-  },
-  "web/features/chat/messageApps.ts": {
-    "exports": 1
-  },
-  "web/features/chat/model.ts": {
-    "exports": 1,
-    "types": 2,
-    "unused-function-export": 6
-  },
-  "web/features/chat/optimisticReactions.ts": {
-    "unused-function-export": 1
-  },
-  "web/features/chat/privacy.ts": {
-    "exports": 1,
-    "unused-function-export": 1
-  },
-  "web/features/chat/prodDismiss.ts": {
-    "exports": 1,
-    "unused-function-export": 1
-  },
-  "web/features/chat/reactions.ts": {
-    "exports": 1
-  },
   "web/features/chat/roomSearch.ts": {
-    "prefer-runes": 1,
-    "types": 1,
-    "unused-function-export": 1
-  },
-  "web/features/chat/swipe.ts": {
-    "exports": 1,
-    "unused-function-export": 1
+    "prefer-runes": 1
   },
   "web/features/chat/threadUndo.ts": {
     "prefer-runes": 1
