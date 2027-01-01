@@ -73,13 +73,15 @@
             heading={t("Recentes")}
             rooms={choice.groups.recent}
             {mod}
-            {choice}
+            initial={choice.initial}
+            picked={choice.room}
             {t}
             {onpick}
           />{/if}{#if choice.groups.others.length}<RoomOptions
             heading={t("Outras salas")}
             rooms={choice.groups.others}
-            {choice}
+            initial={choice.initial}
+            picked={choice.room}
             {t}
             {onpick}
           />{/if}
