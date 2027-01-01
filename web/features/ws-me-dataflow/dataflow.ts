@@ -475,6 +475,8 @@ export type DataflowHub = ReturnType<typeof createDataflowHub>;
 
 /** room.here's heartbeat: the room counts this tab as here for 75 s. */
 const HERE_EVERY_MS = 30_000;
+/** A room.here waits for the one before it, but not longer than this: a request that hangs must not stop the next. */
+const HERE_WAIT_MS = 10_000;
 
 /** The open room without its socket: the same surface as createRoomConnection. It reads the room (room.get, resumed
  *  from the room the session has), then applies, in order and only after that read, each /realtime event for this
@@ -493,6 +495,9 @@ export function createHttpRoomConnection(
      *  online and reads nothing; when it is seen again room.here goes at once and the room reads then. */
     seen?: () => boolean;
     listenSeen?: (callback: () => void) => () => void;
+    /** The page is on screen, also when the room may not read yet (`seen` is false until /api/me answers). What was on
+     *  screen then is read as soon as `seen` allows it, or when you leave the room before that. */
+    onScreen?: () => boolean;
     /** Your account, for a refused read: true = it lists this room (it is read again), false = it does not, null = not
      *  known yet. Only false ends the room; else the room is asked again. */
     listed?: (roomId: string) => boolean | null;
@@ -551,18 +556,58 @@ export function createHttpRoomConnection(
       options.onEvent(state);
     });
   }
+  // What the room hears about this tab goes in the order that it was said: a "nobody looks" that lands after "seen"
+  // would stop the reads, and a thread.open that lands before the first room.here would read the room.
+  let telling: Promise<void> | null = null;
+  function inTurn<T>(tell: () => Promise<T>): Promise<T> {
+    const before = telling;
+    const run = before ? turnAfter(before).then(tell) : tell();
+    const done: Promise<void> = run
+      .then(
+        () => {},
+        () => {},
+      )
+      .then(() => {
+        if (telling === done) telling = null;
+      });
+    telling = done;
+    return run;
+  }
+  const turnAfter = (before: Promise<void>) =>
+    new Promise<void>((resolve) => {
+      const late = schedule(resolve, HERE_WAIT_MS);
+      void before.then(() => {
+        cancel(late);
+        resolve();
+      });
+    });
+  /** The threads that were on screen while the room could not read yet. */
+  const owed = new Set<string>();
+  const onScreen = () => options.onScreen?.() ?? false;
+  function tellHere(shown: string, on: boolean, visible: boolean) {
+    void inTurn(() =>
+      options.api.here(roomId, shown, on, options.peek, options.reads, visible),
+    ).catch(() => {});
+  }
+  /** Read what was on screen. The thread on screen now goes last: the room keeps it as this tab's thread. */
+  function readOwed() {
+    for (const shown of owed) if (shown !== thread) tellHere(shown, true, true);
+    owed.clear();
+  }
   function here(on: boolean) {
-    if (roomId)
-      void options.api
-        .here(
-          roomId,
-          thread,
-          on,
-          options.peek,
-          options.reads,
-          options.seen?.() ?? true,
-        )
-        .catch(() => {});
+    if (!roomId) return;
+    const visible = options.seen?.() ?? true;
+    if (on && visible) readOwed();
+    else if (on && onScreen()) owed.add(thread);
+    tellHere(thread, on, visible);
+  }
+  /** You leave the room. One that you saw and that could not read yet reads first, as an open does. */
+  function leave() {
+    if (roomId && owed.size && onScreen()) {
+      readOwed();
+      tellHere(thread, true, true);
+    }
+    here(false);
   }
   function beat() {
     if (disposed) return;
@@ -579,8 +624,10 @@ export function createHttpRoomConnection(
         if (options.reads) here(true);
         return { ok: true };
       }
+      if (!(options.seen?.() ?? true) && onScreen()) owed.add(thread);
     }
-    const out = await options.api.command(roomId, command);
+    const send = () => options.api.command(roomId, command);
+    const out = await (command.t === "thread.open" ? inTurn(send) : send());
     if (!out) return { ok: false, error: "offline" };
     if (!out.ok) return out;
     // What the socket would have sent to this tab alone (files, doc, history, a repeated send).
@@ -646,7 +693,7 @@ export function createHttpRoomConnection(
       stop();
       for (const timer of [retry, heartbeat, reread])
         if (timer !== undefined) cancel(timer);
-      if (started) here(false);
+      if (started) leave();
     },
     /** The existing bridge: true = sent (over HTTP, its answer comes later). */
     send(command: RoomCommand) {

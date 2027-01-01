@@ -453,6 +453,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
                 api: dataflowApi,
                 seen: mayRead,
                 listenSeen: listenMayRead,
+                onScreen: browser.seen,
                 listed(roomId) {
                   const { me, fromCopy } = personal.state.peek();
                   if (!me || fromCopy) return null;
@@ -506,7 +507,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       : {}),
     // The one read (docs/architecture.md, "The state module"): only when the page is seen, as room.here `visible`.
     seen: browser.seen,
-    listenSeen: browser.listenSeen,
+    // Also when /api/me answers: the dot of the open room goes when the room reads.
+    listenSeen: listenMayRead,
     onRead: (roomId, thread, upto) => {
       // An alert's guess for it goes; the Inbox's look reads the thread, not the room's read point (Book peek + reads).
       optimisticWaits.forget(roomId, thread);

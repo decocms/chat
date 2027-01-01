@@ -8,6 +8,11 @@ import type { HomeApi } from "../web/features/home/api";
 import type { ContentRpcClient } from "../shared/contentRpc";
 import type { MeResult } from "../shared/schemas";
 import { createApplicationServices } from "../web/features/application/services";
+import {
+  createHttpRoomConnection,
+  type DataflowApi,
+  type DataflowHub,
+} from "../web/features/ws-me-dataflow/dataflow";
 
 const ANA = "ana@example.test",
   ROOM = "aaaaaaaaaaaa",
@@ -21,7 +26,13 @@ function app(copy: MeResult | null) {
   const href = `http://x/b/${ROOM}?t=t1`;
   let read = READ,
     seen = true,
-    listening = () => {};
+    listening = () => {},
+    tab: "away" | "hidden" | "seen" = "away";
+  const threads = new Set<string>();
+  const reading = (thread: string) => {
+    read = NEWEST;
+    threads.add(thread);
+  };
   const open: { name: string; arrive(): void; answer(): void }[] = [];
   const request = <T>(name: string, run: () => T) =>
     new Promise<T>((resolve) => {
@@ -91,10 +102,23 @@ function app(copy: MeResult | null) {
     call(method: string, params: Record<string, unknown>) {
       if (method === "room.get")
         return request("room", () => ({ ok: true, result: state() }));
+      // The room keeps what the last room.here said (`hidden`), and thread.open reads only when that was "seen".
       if (method === "room.here")
         return request("here", () => {
-          if (params.here && params.visible !== false) read = NEWEST;
+          const visible = params.visible !== false;
+          tab = params.here ? (visible ? "seen" : "hidden") : "away";
+          if (tab === "seen") reading(params.thread as string);
           return { ok: true, result: { online: [ANA], opened: true } };
+        });
+      const command = params.command as
+        { t: string; thread: string } | undefined;
+      if (method === "room.command" && command?.t === "thread.open")
+        return request("thread.open", () => {
+          if (tab !== "hidden") {
+            tab = "seen";
+            reading(command.thread);
+          }
+          return { ok: true, result: { events: [] } };
         });
       return Promise.resolve({
         ok: false,
@@ -186,8 +210,14 @@ function app(copy: MeResult | null) {
     /** The read point that the thread's unread line starts from. */
     point: () => services.stateModule.openedReadPoint(ROOM, "t1"),
     known: () => services.stateModule.accountKnown(),
-    /** What the server has as read. */
+    /** What the server has as read, and the threads that it read. */
     read: () => read,
+    threads: () => [...threads].sort(),
+    /** What the room knows about this tab. */
+    tab: () => tab,
+    waiting: () => open.map((one) => one.name),
+    bold: () =>
+      services.stateModule.drawn.peek().conversations.get(`${ROOM}/main`)?.bold,
   };
 }
 type App = ReturnType<typeof app>;
@@ -237,7 +267,97 @@ for (const [copy, name] of [
       await one.settle();
       expect(one.known()).toBe(true);
       expect(one.point()).toBe(READ);
-      // And the open reads the room.
+      // And the open reads the room, there and on this screen.
       expect(one.read()).toBe(NEWEST);
+      expect(one.tab()).toBe("seen");
+      expect(!!one.bold()).toBe(false);
       one.services.dispose();
     });
+
+for (const [copy, name] of [
+  [null, "no saved account"],
+  [saved, "a saved account"],
+] as const) {
+  test(`${name}: a room that you leave before the account answers is read`, async () => {
+    const one = app(copy);
+    await one.answer("here");
+    expect(one.read()).toBe(READ);
+    one.services.actions.navigate("/");
+    await one.settle();
+    expect(one.read()).toBe(NEWEST);
+    expect(one.threads()).toEqual(["t1"]);
+    expect(one.tab()).toBe("away");
+    one.services.dispose();
+  });
+  test(`${name}: a page that nobody sees reads nothing when the room closes`, async () => {
+    const one = app(copy);
+    await one.answer("here");
+    one.look(false);
+    one.services.actions.navigate("/");
+    await one.settle();
+    expect(one.read()).toBe(READ);
+    expect(one.tab()).toBe("away");
+    one.services.dispose();
+  });
+  test(`${name}: "nobody looks" does not land after "seen"`, async () => {
+    const one = app(copy);
+    await one.answer("account");
+    // The first room.here is still on its way, so the second one waits.
+    expect(one.waiting().filter((name) => name === "here")).toHaveLength(1);
+    await one.settle();
+    expect(one.tab()).toBe("seen");
+    expect(one.point()).toBe(READ);
+    one.services.dispose();
+  });
+  test(`${name}: another thread, before the room heard of the open, keeps the line; both threads are read`, async () => {
+    const one = app(copy);
+    await turn();
+    one.services.rootRoom.send({ t: "thread.open", thread: "main" });
+    await turn();
+    expect(one.waiting()).not.toContain("thread.open");
+    await one.answer("here");
+    await one.answer("thread.open");
+    expect(one.read()).toBe(READ);
+    await one.answer("account");
+    expect(one.point()).toBe(READ);
+    await one.settle();
+    expect(one.threads()).toEqual(["main", "t1"]);
+    one.services.dispose();
+  });
+}
+
+test("a room.here that never answers holds the next one for 10 s only", async () => {
+  const sent: boolean[] = [],
+    timers = new Map<number, () => void>();
+  let timer = 0,
+    look = () => {};
+  const never = () => new Promise<never>(() => {});
+  const link = createHttpRoomConnection({
+    url: () => `http://x/ws/${ROOM}?t=t1`,
+    onEvent() {},
+    onRemoved() {},
+    onUnavailable() {},
+    hub: { listen: () => () => {} } as unknown as DataflowHub,
+    api: {
+      room: never,
+      here(_room: string, _thread: string, here: boolean) {
+        sent.push(here);
+        return never();
+      },
+    } as unknown as DataflowApi,
+    listenSeen: (callback) => ((look = callback), () => {}),
+    schedule: ((run: () => void, ms: number) => {
+      if (ms === 10_000) timers.set(++timer, run);
+      return timer;
+    }) as never,
+    cancel: (() => {}) as never,
+  } as Parameters<typeof createHttpRoomConnection>[0]);
+  link.start();
+  look();
+  await turn();
+  expect(sent).toEqual([true]);
+  for (const run of timers.values()) run();
+  await turn();
+  expect(sent).toEqual([true, true]);
+  link.dispose();
+});
