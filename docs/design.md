@@ -304,7 +304,7 @@ The bar is a pill that floats over the conversation, as the site editor's bar (t
 - The chat and the threads list go on behind it. `--phone-bar` is the height of the bar with the card over it. The end of a scroll keeps that room free, and so does a jump to a message, so nothing that you can read or press stays under the bar. A pane ends above the bar.
 - Open, the composer is the same pill in the same place, 8 px over the keyboard. What takes the composer's place (an archived room, a forward selection) is a card over the bar.
 - The bar does not hide when you scroll.
-- The map grows from the bar and goes back into it, in the same place, in 260 ms (`DrawerContent` `grow`). You can close it while it still opens. Its main places are two to a row, with one line each, also on a screen of 320 px.
+- The map grows from the bar and goes back into it, in the same place, in 260 ms (`DrawerContent` `grow`). You can close it while it still opens. Its main places are two to a row, with one line each, also on a screen of 320 px. From 360 px all of it fits, as before. Where it does not (a small phone, large text), its foot fades until you are at the end.
 - The composer comes up from the bar's 60 px when it has more lines, and its surface goes back to them when it closes. With `prefers-reduced-motion` all of these are there at once.
 
 1. **Voltar** (`arrow-left`) is the history's back: a pane closes to where it opened, a thread goes to the page before it. With a direct link, which has no page before, it goes to the parent.

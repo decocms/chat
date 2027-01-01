@@ -1,3 +1,10 @@
+<script module lang="ts">
+  const SCROLLER =
+      "gap-4 overflow-y-auto px-3 pb-3 font-sans text-sm text-foreground",
+    // More of it is under the foot: it fades there, so the cut does not look like the end.
+    SCROLLER_MORE = `${SCROLLER} mask-b-from-[calc(100%-4rem)] mask-b-to-100%`;
+</script>
+
 <script lang="ts">
   import { get } from "svelte/store";
   import { untrack, type Snippet } from "svelte";
@@ -39,6 +46,7 @@
   import { canKillThread } from "../../../shared/threadKill";
   import { PILL_GROW } from "./look";
   import { BAR_GUARD_MS, mapPlaces, type MapPlace } from "./model";
+
   /**
    * The map of a room, from the phone's bottom bar: only places to go, with the one you are in marked. What you do to the
    * thread or the room (its status, link, name, calls, deleting it) is one level in, behind ⋯. Each level is a layer of
@@ -99,6 +107,17 @@
   $effect.pre(() => {
     if ($layer === "map" || $layer === "actions") level = $layer;
   });
+  // Some of it is under the foot: a small phone, or large text.
+  let more = $state.raw(false);
+  /** The end of what is in the drawer: while it is out of the scroller, there is more. */
+  function atEnd(node: HTMLElement) {
+    const observer = new IntersectionObserver(
+      ([entry]) => (more = !entry!.isIntersecting),
+      { root: node.parentElement!.parentElement },
+    );
+    observer.observe(node);
+    return { destroy: () => observer.disconnect() };
+  }
   const places = $derived(
     mapPlaces({
       panes,
@@ -241,7 +260,7 @@
     grow={PILL_GROW}
     closeLabel={t("Fechar")}
     data-phone-map={level}
-    class="gap-4 overflow-y-auto px-3 pb-3 font-sans text-sm text-foreground"
+    class={more ? SCROLLER_MORE : SCROLLER}
   >
     <div class="contents" onclickcapture={guard}>
       {#if level === "map"}
@@ -326,7 +345,7 @@
                 variant="ghost"
                 data-phone-map-place={place.id}
                 aria-current={place.current ? "page" : undefined}
-                class="relative h-auto min-h-16 min-w-0 justify-start gap-2 rounded-xl bg-muted px-2.5 py-3 text-left text-[clamp(0.875rem,4.2vw,1rem)] whitespace-normal aria-[current=page]:bg-accent"
+                class="relative h-auto min-h-16 min-w-0 justify-start gap-[clamp(0.375rem,5vw-0.625rem,0.5rem)] rounded-xl bg-muted has-[>svg]:px-[clamp(0.5rem,5vw-0.5rem,0.625rem)] py-3 text-left text-[clamp(0.875rem,4.2vw,1rem)] whitespace-normal aria-[current=page]:bg-accent"
                 onclick={go(() => visit(place.id))}
                 ><Icon icon={place.icon} size={22} class="size-5.5" /><span
                   class="min-w-0 flex-1 break-words">{place.label}</span
@@ -339,12 +358,13 @@
                   >{/if}</Button
               >{/each}
           </div>
-          <div class="flex flex-wrap gap-x-1">
+          <!-- The icons are under the icons of the tiles, and five places have two rows from 360 px. -->
+          <div class="-mx-1 flex flex-wrap">
             {#each places.rest as place (place.id)}<Button
                 variant="ghost"
                 data-phone-map-place={place.id}
                 aria-current={place.current ? "page" : undefined}
-                class="h-11 max-w-full min-w-0 gap-2 rounded-full px-2.5 font-normal aria-[current=page]:bg-accent"
+                class="h-11 max-w-full min-w-0 gap-1.5 rounded-full px-2 font-normal aria-[current=page]:bg-accent"
                 onclick={go(() => visit(place.id))}
                 ><span
                   class={[
@@ -361,7 +381,7 @@
               >{/each}{#if onagents}<Button
                 variant="ghost"
                 data-phone-map-agents
-                class="h-11 max-w-full min-w-0 gap-2 rounded-full px-2.5 font-normal"
+                class="h-11 max-w-full min-w-0 gap-1.5 rounded-full px-2 font-normal"
                 onclick={go(onagents)}
                 ><span
                   class="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
@@ -539,6 +559,7 @@
             )}{/if}
         </div>
       {/if}
+      <span use:atEnd aria-hidden="true" class="-mt-4 h-0 shrink-0"></span>
     </div></DrawerContent
   ></Drawer
 >

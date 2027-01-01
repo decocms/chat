@@ -123,6 +123,58 @@ const under = (page: Page) =>
   });
 const broken: string[] = [],
   pictures: string[] = [];
+/** The open map: a place has one line, and the field at its foot is all in view. Where the screen is too small for all of
+ *  it, the foot fades until you are at the end. `whole`: it must fit, with the small places in two rows. */
+async function mapFits(page: Page, id: string, whole: boolean) {
+  const search = page.locator("[data-phone-map-search]"),
+    read = () =>
+      search.evaluate((field) => {
+        const scroller = field.closest<HTMLElement>(".overflow-y-auto")!,
+          places = [
+            ...document.querySelectorAll<HTMLElement>("[data-phone-map-place]"),
+          ].filter((node) => node.dataset.phoneMapPlace !== "thread"),
+          small = [
+            ...places.filter((node) => !node.querySelector(".break-words")),
+            ...document.querySelectorAll("[data-phone-map-agents]"),
+          ];
+        return {
+          folded: places
+            .filter(
+              (node) =>
+                (node.querySelector(".break-words")?.getBoundingClientRect()
+                  .height ?? 0) >
+                1.6 * parseFloat(getComputedStyle(node).lineHeight),
+            )
+            .map((node) => node.innerText),
+          rows: new Set(
+            small.map((node) => Math.round(node.getBoundingClientRect().top)),
+          ).size,
+          cut:
+            field.getBoundingClientRect().bottom >
+            scroller.getBoundingClientRect().bottom + 0.5,
+          fades: getComputedStyle(scroller).maskImage !== "none",
+        };
+      });
+  const first = await read();
+  assert.deepEqual(first.folded, [], `${id}: a place has two lines`);
+  if (whole)
+    assert.deepEqual(
+      [first.cut, first.rows],
+      [false, 2],
+      `${id}: the map does not fit`,
+    );
+  assert.equal(first.fades, first.cut, `${id}: the foot fades when it is cut`);
+  await search.evaluate((field) => {
+    const scroller = field.closest(".overflow-y-auto")!;
+    scroller.scrollTop = scroller.scrollHeight;
+  });
+  await expect
+    .poll(async () => {
+      const { cut, fades } = await read();
+      return { cut, fades };
+    })
+    .toEqual({ cut: false, fades: false });
+}
 
 async function phone(
   email: string,
@@ -407,18 +459,7 @@ async function run(width: number, scheme: "light" | "dark") {
       [box.x, box.width, foot],
       "the map has the bar's place",
     );
-    // "Chat da sala" has one line.
-    for (const text of await map
-      .locator("[data-phone-map-place]")
-      .evaluateAll((all) =>
-        all.flatMap((node) => {
-          const words = node.querySelector("span.break-words");
-          return words && words.getClientRects()[0]!.height > 30
-            ? [words.textContent]
-            : [];
-        }),
-      ))
-      assert.fail(`${text} has two lines`);
+    await mapFits(page, tag, true);
     await watch();
     await page.goBack();
     await expect(map).toHaveCount(0);
@@ -1140,6 +1181,7 @@ async function sizes() {
     ["320", 320, 568, 16],
     ["landscape", 667, 375, 16],
     ["large-text", 390, 844, 24],
+    ["430", 430, 932, 16],
   ] as const) {
     const { context, page } = await phone(me.email, {
       width,
@@ -1183,6 +1225,14 @@ async function sizes() {
       );
       await page.screenshot({ path: `${output}/24-${id}-writing.png` });
       pictures.push(`24-${id}-writing.png`);
+      await page.goBack();
+      await page.waitForTimeout(700);
+      await page.locator("[data-phone-bar-place]:visible").tap();
+      await expect(page.locator("[data-phone-map-search]")).toBeVisible();
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: `${output}/25-${id}-map.png` });
+      pictures.push(`25-${id}-map.png`);
+      await mapFits(page, id, id === "430");
     } catch (error) {
       broken.push(
         `size ${id}: ${String(error).split("\n").slice(0, 8).join(" ")}`,
