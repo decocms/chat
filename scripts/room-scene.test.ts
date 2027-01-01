@@ -274,21 +274,19 @@ test("what takes the composer's place closes it", () => {
   });
 });
 
-test("the smart Inbox's main has no bar, and the channel's has no pencil", () => {
+test("the channel has no pencil, and the smart Inbox's waits for its field", () => {
   withWriting((writing) => expect(writing.writes).toBe(false), {
     channel: true,
   });
-  const at = page({ mobile: true }, { smart: true });
-  Object.assign(at.read.view!, { header: { room: ROOM, thread: "main" } });
-  const stop = effect_root(() => {
-    const writing = new RoomWriting(
-      at.room,
-      at.place,
-      { on: false } as never,
-      at.read,
-      { selection: null },
-    );
-    expect([writing.bar, writing.rest]).toEqual([false, undefined]);
-  });
-  stop();
+  withWriting(
+    (writing, at) => {
+      Object.assign(at.read.view!, { trigger: {} });
+      // The bar is there on the Inbox's main chat too.
+      expect(writing.bar).toBe(true);
+      writing.smartWrites = true;
+      flush();
+      expect(writing.writes).toBe(true);
+    },
+    { smart: true },
+  );
 });

@@ -14,8 +14,7 @@ const TEXT_FIELD = "[data-composer-field] textarea";
 
 /**
  * Where you write, and the phone's one bar at the bottom (web/features/phone-bar) that opens it, for the people who have
- * it (src/flags.ts `phoneBarOn`): the bar takes the place of the top bar and of the foot bar. The smart Inbox's main
- * keeps the home's tabs (AppShell).
+ * it (src/flags.ts `phoneBarOn`): the bar takes the place of the top bar and of the foot bar.
  */
 export class RoomWriting {
   #room: OpenedRoom;
@@ -107,8 +106,7 @@ export class RoomWriting {
   }
   #hasBar() {
     const { phoneBar, layout, view } = this.#read;
-    if (!phoneBar || !layout.mobile || !view) return false;
-    return !(this.#kind.smart && view.header.thread === "main");
+    return phoneBar && layout.mobile && !!view;
   }
   #canWrite() {
     const { view } = this.#read,
