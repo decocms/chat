@@ -13,28 +13,26 @@
   let { story }: { story: string } = $props();
 
   // The profile form validates on submit, then on every change, as react-hook-form does by default.
-  let profile = $state({
-    name: "Ana Souza",
-    email: "ana@example.com",
-    bio: "",
-    notifications: true,
-  });
+  let name = $state.raw("Ana Souza");
+  let email = $state.raw("ana@example.com");
+  let bio = $state.raw("");
+  let notifications = $state.raw(true);
   let profileSubmitted = $state(false);
   const nameError = $derived(
-    profileSubmitted && profile.name === "" ? "Name is required." : undefined,
+    profileSubmitted && name === "" ? "Name is required." : undefined,
   );
   const emailError = $derived(
     !profileSubmitted
       ? undefined
-      : profile.email === ""
+      : email === ""
         ? "Email is required."
-        : /^\S+@\S+$/.test(profile.email)
+        : /^\S+@\S+$/.test(email)
           ? undefined
           : "Enter a valid email address.",
   );
 
   // The slug form validates from the first change (`mode: "onChange"`).
-  let slug = $state("");
+  let slug = $state.raw("");
   let slugChecked = $state(false);
   const slugError = $derived(
     !slugChecked
@@ -45,16 +43,21 @@
           ? undefined
           : "Slugs can only contain lowercase letters, numbers, and dashes.",
   );
+  const save = (event: SubmitEvent) => {
+    event.preventDefault();
+    profileSubmitted = true;
+  };
+  const checkSlug = () => {
+    slugChecked = true;
+  };
+  const create = (event: SubmitEvent) => {
+    event.preventDefault();
+    checkSlug();
+  };
 </script>
 
 {#if story === "default"}
-  <form
-    class="grid w-96 gap-6"
-    onsubmit={(event) => {
-      event.preventDefault();
-      profileSubmitted = true;
-    }}
-  >
+  <form class="grid w-96 gap-6" onsubmit={save}>
     <FormField name="name" error={nameError}>
       <FormItem>
         <FormLabel>Name</FormLabel>
@@ -64,7 +67,7 @@
               {...props}
               placeholder="Your full name"
               name="name"
-              bind:value={profile.name}
+              bind:value={name}
             />
           {/snippet}
         </FormControl>
@@ -84,7 +87,7 @@
               type="email"
               placeholder="you@company.com"
               name="email"
-              bind:value={profile.email}
+              bind:value={email}
             />
           {/snippet}
         </FormControl>
@@ -100,7 +103,7 @@
               {...props}
               placeholder="A short description about yourself."
               name="bio"
-              bind:value={profile.bio}
+              bind:value={bio}
             />
           {/snippet}
         </FormControl>
@@ -117,7 +120,7 @@
         </div>
         <FormControl>
           {#snippet child({ props })}
-            <Switch {...props} bind:checked={profile.notifications} />
+            <Switch {...props} bind:checked={notifications} />
           {/snippet}
         </FormControl>
       </FormItem>
@@ -125,13 +128,7 @@
     <Button type="submit" class="justify-self-start">Save changes</Button>
   </form>
 {:else if story === "with-validation"}
-  <form
-    class="grid w-96 gap-6"
-    onsubmit={(event) => {
-      event.preventDefault();
-      slugChecked = true;
-    }}
-  >
+  <form class="grid w-96 gap-6" onsubmit={create}>
     <FormField name="slug" error={slugError}>
       <FormItem>
         <FormLabel>Organization slug</FormLabel>
@@ -142,7 +139,7 @@
               placeholder="acme-inc"
               name="slug"
               bind:value={slug}
-              oninput={() => (slugChecked = true)}
+              oninput={checkSlug}
             />
           {/snippet}
         </FormControl>

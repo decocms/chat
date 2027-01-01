@@ -14,8 +14,8 @@
  *  8. "Reconectando…"
  *  9. your scheduled messages: they can wait for days, so everything else goes before them
  */
-export type SlotLink = "hidden" | "reconnecting" | "offline" | "back";
-export type SlotNeedKind = "ask" | "stuck" | "message" | "review" | "scheduled";
+type SlotLink = "hidden" | "reconnecting" | "offline" | "back";
+type SlotNeedKind = "ask" | "stuck" | "message" | "review" | "scheduled";
 export type SlotNeed = {
   id: string;
   kind: SlotNeedKind;

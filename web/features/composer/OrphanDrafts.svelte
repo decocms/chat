@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { untrack } from "svelte";
   import type { Room } from "../../../shared/room";
   import type { ChatBridge } from "../../app/chatTypes";
   import type { ComposerDrafts, OrphanDraft } from "./drafts";
+  import { OrphanReview } from "./orphanReview.svelte";
   import Dialog from "../../lib/studio/Dialog.svelte";
   import DialogContent from "../../lib/studio/DialogContent.svelte";
   import DialogDescription from "../../lib/studio/DialogDescription.svelte";
@@ -16,75 +17,22 @@
     vb,
   }: { room: Room; drafts: ComposerDrafts; vb: ChatBridge } = $props();
   const changes = untrack(() => drafts.changes);
-  let selected = $state.raw<OrphanDraft | null>(null),
-    open = $state(false),
-    notice = $state("");
-  let active = true,
-    ticket = 0;
   const orphans = $derived.by(() => {
     $changes;
     return drafts.orphans(room);
   });
-  const current = $derived(
-    selected &&
-      orphans.some(
-        (item) =>
-          item.scope === selected?.scope && item.state === selected?.state,
-      ),
-  );
-  const reviewText = $derived(
-    selected
-      ? [
-          `Thread: ${selected.scope.thread}`,
-          selected.state.text,
-          selected.state.replyId ? `Reply: ${selected.state.replyId}` : "",
-          ...selected.state.attachments.map(
-            (item) =>
-              `${item.name} (${item.type}, ${item.size} bytes; ${item.phase})`,
-          ),
-          selected.state.poll.question
-            ? `Poll: ${selected.state.poll.question}`
-            : "",
-          selected.state.poll.multi ? vb.t("Permitir várias respostas") : "",
-          ...selected.state.poll.options.filter(Boolean),
-        ]
-          .filter(Boolean)
-          .join("\n\n")
-      : "",
-  );
-  $effect(() => {
-    if (selected && !current) {
-      open = false;
-      selected = null;
-      notice = "";
-      ticket++;
-    }
+  const review = new OrphanReview(() => orphans, {
+    get room() {
+      return room;
+    },
+    get drafts() {
+      return drafts;
+    },
+    get vb() {
+      return vb;
+    },
   });
-  async function copy() {
-    if (!active || !open || !current || !selected) return;
-    const own = ++ticket,
-      snapshot = selected;
-    try {
-      await navigator.clipboard.writeText(reviewText);
-      if (active && own === ticket && selected === snapshot && open && current)
-        notice = vb.t("Copiado");
-    } catch {
-      if (active && own === ticket && selected === snapshot && open && current)
-        notice = vb.t("Não deu para copiar. Selecione o texto.");
-    }
-  }
-  function discard() {
-    if (!active || !open || !current || !selected) return;
-    if (drafts.discardOrphan(selected, room)) {
-      open = false;
-      selected = null;
-      ticket++;
-    }
-  }
-  onDestroy(() => {
-    active = false;
-    ticket++;
-  });
+  const start = (draft: OrphanDraft) => () => review.start(draft);
 </script>
 
 {#if orphans.length}
@@ -94,20 +42,13 @@
   >
     <span>{vb.t("Rascunhos de conversas removidas")}: {orphans.length}</span>
     {#each orphans as item (item.scope.thread)}
-      <Button
-        variant="outline"
-        size="sm"
-        onclick={() => {
-          selected = item;
-          notice = "";
-          open = true;
-          ticket++;
-        }}>{vb.t("Revisar rascunho")}: {item.scope.thread}</Button
+      <Button variant="outline" size="sm" onclick={start(item)}
+        >{vb.t("Revisar rascunho")}: {item.scope.thread}</Button
       >
     {/each}
   </aside>
 {/if}
-<Dialog bind:open>
+<Dialog bind:open={review.open}>
   <DialogContent
     class="font-sans text-sm text-foreground"
     closeLabel={vb.t("Fechar")}
@@ -127,19 +68,24 @@
     </DialogHeader>
     <Textarea
       readonly
-      value={reviewText}
+      value={review.text}
       aria-label={vb.t("Rascunho original")}
       rows={8}
     />
-    {#if notice}<p role="status" class="m-0 text-sm text-muted-foreground">
-        {notice}
+    {#if review.notice}<p
+        role="status"
+        class="m-0 text-sm text-muted-foreground"
+      >
+        {review.notice}
       </p>{/if}
     <div class="flex justify-end gap-2">
-      <Button variant="outline" disabled={!current} onclick={copy}
+      <Button variant="outline" disabled={!review.current} onclick={review.copy}
         >{vb.t("Copiar")}</Button
       >
-      <Button variant="destructive" disabled={!current} onclick={discard}
-        >{vb.t("Descartar rascunho")}</Button
+      <Button
+        variant="destructive"
+        disabled={!review.current}
+        onclick={review.discard}>{vb.t("Descartar rascunho")}</Button
       >
     </div>
   </DialogContent>

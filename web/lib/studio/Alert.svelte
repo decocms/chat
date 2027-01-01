@@ -1,8 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
-  import { alertVariants, type AlertVariants } from "./alert";
-  import { cn } from "./cn";
+  import { alertClass, type AlertVariants } from "./alert";
 
   let {
     variant,
@@ -23,7 +22,7 @@
   data-slot="alert"
   role="alert"
   {...rest}
-  class={cn(alertVariants({ variant }), className)}
+  class={alertClass(variant, className)}
 >
   {@render children?.()}
 </div>
