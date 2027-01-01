@@ -3,7 +3,7 @@
 // internet are faked, and each request that leaves is kept with the token it carried.
 //   bun test scripts/studio-session-mcp.test.ts
 import { Database } from "bun:sqlite";
-import { afterAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import type { Env } from "../src/index";
@@ -26,7 +26,8 @@ mock.module("cloudflare:workers", () => ({
 }));
 // A build output that only the page of the MCP app needs.
 mock.module("../dist-mcp/index.html", () => ({ default: "" }));
-const { default: worker, ensureSchema } = await import("../src/index");
+// Its own copy: the schema runs once for each copy, and another test file's database may have taken that run.
+const { default: worker, ensureSchema } = (await import(`${"../src/index"}?studio-session`)) as typeof import("../src/index");
 const { handleAgentMcp } = await import("../src/agent");
 const { startSession } = await import("../src/auth");
 const { accessToken, grantTokensKey, sealTokens, unsealTokens } = await import("../src/studioOrgs");
@@ -80,7 +81,7 @@ function answer(url: URL, s: Sent, body: string): Response {
   return Response.json({ jsonrpc: "2.0", id, result }, { headers: { "mcp-session-id": `session of ${s.token}` } });
 }
 const realFetch = globalThis.fetch;
-globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
+const fakeFetch = (async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
   const url = new URL(input instanceof Request ? input.url : input);
   const headers = new Headers(init.headers);
   const body = init.body ? String(init.body) : "";
@@ -99,10 +100,15 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
 const realTimeout = globalThis.setTimeout;
 /** The waits of a test, in ms: they pass at once. */
 let waits: number[] = [];
-globalThis.setTimeout = ((run: () => void, ms = 0) => {
+const fakeTimeout = ((run: () => void, ms = 0) => {
   if (ms) waits.push(ms);
   return realTimeout(run);
 }) as typeof setTimeout;
+// Not at load: a file that stops while it loads runs no afterAll, and the next files would keep these.
+beforeAll(() => {
+  globalThis.fetch = fakeFetch;
+  globalThis.setTimeout = fakeTimeout;
+});
 afterAll(() => {
   globalThis.fetch = realFetch;
   globalThis.setTimeout = realTimeout;

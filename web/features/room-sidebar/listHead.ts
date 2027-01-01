@@ -12,7 +12,7 @@ export const ROOM_PILLS = "px-2 pt-2 pb-1 max-md:px-1";
 
 /** Each pill's label and tooltip (pt; the app's `t` translates them). Done threads stay in Todas (Gimenes: no Done
  *  chip). */
-export const ROOM_PILL_TEXT: Record<RoomPill, readonly [string, string]> = {
+const ROOM_PILL_TEXT: Record<RoomPill, readonly [string, string]> = {
   you: ["Pra você", "Threads que esperam por você"],
   all: ["Todas", "Todas as threads da sala, feitas também"],
   unread: ["Não lidas", "Só as threads com novidade para você"],

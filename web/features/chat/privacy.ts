@@ -5,15 +5,12 @@ export const permissionAsk = (message: Message) =>
   /^\u23f8/.test(message.text || "") &&
   /"options":\["Aprovar","Negar"\]/.test(message.choices || "");
 // The private-ask rule is shared with the CLI hub's replica (shared/replica/privacy.ts).
-export {
-  messageById,
-  privateAskForOther,
-} from "../../../shared/replica/privacy";
+export { messageById } from "../../../shared/replica/privacy";
 import {
   messageById,
   privateAskForOther,
 } from "../../../shared/replica/privacy";
-export function permissionReply(room: Room, message: Message): boolean {
+function permissionReply(room: Room, message: Message): boolean {
   if (!message.reply_to || message.kind === "agent") return false;
   const prompt = messageById(room, message.reply_to);
   return !!prompt && permissionAsk(prompt) && prompt.author === message.author;

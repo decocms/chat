@@ -69,10 +69,14 @@ export function slidePages(
     for (const animation of held) animation.cancel();
   });
   void transition.ready.then(() => {
-    // The browser's own crossfade.
+    // The browser's own crossfade. The phone's floating bar keeps it: the bar stays, and its content changes.
     for (const animation of doc.getAnimations()) {
       const effect = animation.effect as KeyframeEffect | null;
-      if (effect?.pseudoElement?.startsWith("::view-transition"))
+      const pseudo = effect?.pseudoElement ?? "";
+      if (
+        pseudo.startsWith("::view-transition") &&
+        !pseudo.endsWith("(phone-bar)")
+      )
         animation.cancel();
     }
     const over = `::view-transition-${motion === "in" ? "new" : "old"}(root)`,
