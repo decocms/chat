@@ -5,10 +5,10 @@ export type DeviceAlerts = { notifications: boolean; sound: boolean };
 export type Permission = NotificationPermission | "unsupported";
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
 
+/** The old single switch for sound and notifications ("1" = muted). Read once by the migration. */
+const LEGACY_MUTE_KEY = "vb.mute";
 export const NOTIFY_KEY = "vb.notify",
   SOUND_KEY = "vb.sound",
-  /** The old single switch for sound and notifications ("1" = muted). Read once by the migration. */
-  LEGACY_MUTE_KEY = "vb.mute",
   /** "1" after this device was offered notifications once (banner or first send). It is not offered again. */
   ASKED_KEY = "vb.notifyAsked";
 
@@ -95,7 +95,7 @@ export function saveDeviceAlert(
 }
 
 /** Why the Notifications switch cannot turn on here, or "ready". */
-export function notificationAvailability(view: {
+function notificationAvailability(view: {
   permission: Permission;
   iosWeb: boolean;
   pushSupported: boolean;
@@ -106,6 +106,30 @@ export function notificationAvailability(view: {
   if (view.permission === "denied") return "denied" as const;
   return "ready" as const;
 }
+
+type NotificationView = Parameters<typeof notificationAvailability>[0] & {
+  notifications: boolean;
+  enabling: boolean;
+  error: string;
+};
+/** What the Notifications switch and the line under it show. */
+export function notificationAlerts(
+  view: NotificationView,
+  push: PushState["status"],
+) {
+  const availability = notificationAvailability(view),
+    on = availability === "ready" && view.notifications,
+    { enabling } = view;
+  return {
+    availability,
+    on,
+    enabling,
+    failed: on && !enabling && (view.error === "enable" || push === "failed"),
+    /** The server has no push key. */
+    unavailable: on && push === "unavailable",
+  };
+}
+export type NotificationAlerts = ReturnType<typeof notificationAlerts>;
 
 export type EnableOutcome =
   "on" | "denied" | "dismissed" | "off" | "unavailable" | "failed";

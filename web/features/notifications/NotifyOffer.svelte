@@ -1,8 +1,7 @@
 <script lang="ts">
   import Notice from "../user-center/Notice.svelte";
-  import { onDestroy } from "svelte";
   import type { PwaService } from "../pwa/service";
-  import { pwaText } from "../pwa/copy";
+  import { pwaText, type PwaText } from "../pwa/copy";
   import { notificationOffer } from "./device";
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -24,16 +23,15 @@
     /** The user center: one row like "Your agent" (docs/design.md, "The user center"). */
     row?: boolean;
   } = $props();
+  type Pressed = { currentTarget: EventTarget & Element };
   const view = $derived(owner.state);
-  let active = true;
-  onDestroy(() => {
-    active = false;
-  });
-  const text = (key: Parameters<typeof pwaText>[1]) => pwaText(lang, key);
-  const live = (event: Event) =>
-    active &&
-    event.currentTarget instanceof Element &&
-    event.currentTarget.isConnected;
+  const text = (key: PwaText) => pwaText(lang, key);
+  const ask = (event: Pressed) => {
+    if (event.currentTarget.isConnected) owner.askNotifications();
+  };
+  const notNow = (event: Pressed) => {
+    if (event.currentTarget.isConnected) owner.skipNotifications();
+  };
 </script>
 
 {#if row}<Notice show={!!notificationOffer($view)}
@@ -57,15 +55,8 @@
         label={text("offerLater")}
         size="icon-xs"
         class="hidden group-hover:inline-flex group-focus-within:inline-flex [@media(hover:none)]:inline-flex"
-        onclick={(event) => {
-          if (live(event)) owner.skipNotifications();
-        }}><Icon icon="x" /></IconButton
-      ><Button
-        size="xs"
-        onclick={(event) => {
-          if (live(event)) owner.askNotifications();
-        }}>{text("offerOn")}</Button
-      >
+        onclick={notNow}><Icon icon="x" /></IconButton
+      ><Button size="xs" onclick={ask}>{text("offerOn")}</Button>
     </div></Notice
   >{:else if notificationOffer($view)}<div
     data-notify-offer
@@ -75,16 +66,8 @@
   >
     <Icon icon="bell-01" size={16} /><span class="min-w-0 flex-1 leading-5"
       >{text("offer")}</span
-    ><Button
-      size="sm"
-      variant="outline"
-      onclick={(event) => {
-        if (live(event)) owner.askNotifications();
-      }}>{text("offerOn")}</Button
-    ><IconButton
-      label={text("close")}
-      onclick={(event) => {
-        if (live(event)) owner.skipNotifications();
-      }}><Icon icon="x" /></IconButton
+    ><Button size="sm" variant="outline" onclick={ask}>{text("offerOn")}</Button
+    ><IconButton label={text("close")} onclick={notNow}
+      ><Icon icon="x" /></IconButton
     >
   </div>{/if}

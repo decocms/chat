@@ -82,8 +82,10 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
       const sent = super.sendHostContextChange(params);
       // The SDK's setHostContext does not await the notification.
       void sent?.catch((error: unknown) => {
+        // The app was closed, or its document left while this was on its way (`revoked` tells the person): nobody is
+        // there to read it. The same refusal while the app is open is a real failure.
         if (
-          (!active || !options.frame.isConnected) &&
+          !current() &&
           error instanceof Error &&
           (error.message === "App is no longer active" ||
             error.message === "App document authorization expired")

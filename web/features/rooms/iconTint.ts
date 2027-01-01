@@ -85,14 +85,16 @@ export const storedRoomTint = (
 ): RoomTint => knownTint(tint) ?? knownTint(iconTint);
 
 /** The color a room shows, as it is known: the member's pick or the icon's stored one at once, else the one the page
- *  works out from the icon, or from the marble of a room with no icon. `icon`: the icon's URL. */
+ *  works out from the icon, or from the marble of a room with no icon. `guess.icon`: the icon's URL. No `guess`: only
+ *  the known one. */
 export function shownRoomTint(
   known: RoomTint,
-  room: { title: string; icon: string | null | undefined },
+  title: string,
+  guess: { icon: string | null } | undefined,
 ): Readable<RoomTint> {
-  if (known) return readable(known);
-  const url = room.icon;
-  if (!url) return readable(marbleTint(room.title));
+  if (known || !guess) return readable(known);
+  const url = guess.icon;
+  if (!url) return readable(marbleTint(title));
   return readable<RoomTint>(null, (set) => {
     let live = true;
     void guessIconTint(url).then((tint) => {
