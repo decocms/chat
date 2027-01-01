@@ -254,6 +254,42 @@ export default [
     },
   }),
   scenario({
+    name: "phone bottom bar: over a pane",
+    only: "phone",
+    ...BAR,
+    async run(t) {
+      const { tap, openMap, place } = barOf(t),
+        key = (name: string) => () => t.page.keyboard.press(name),
+        write = () => tap("[data-phone-bar-write]");
+      await t.open(`/b/${t.world.site}?t=${t.world.threads.prices}`);
+      await t.step("the map, to the doc", openMap);
+      await t.step("the doc", () => place("doc"));
+      await t.step("write over the doc", write);
+      await t.step("a draft", () => field(t).fill("Falta uma foto."));
+      await t.step("Escape closes the composer", key("Escape"));
+      await t.step("Enter on the pencil", key("Enter"));
+      await t.step("the button closes it", () => tap("[data-composer-close]"));
+      await t.step("write once more", write);
+      await t.step("Back closes it", () => t.page.goBack());
+      await t.step("the map over the doc", openMap);
+      await t.step("search", () => tap("[data-phone-map-search]"));
+      await t.step("Escape in the search", key("Escape"));
+      await t.step("Back to the thread", () => t.page.goBack());
+      await t.step("the map of the thread", openMap);
+      await t.step("its actions", () => tap("[data-phone-map-more]"));
+      await t.step("the button goes back", () => tap("[data-phone-map-back]"));
+      await t.step("its actions again", () => tap("[data-phone-map-more]"));
+      await t.step("rename", () => tap('[data-phone-map-action="rename"]'));
+      await t.step("a new name", () =>
+        see(t, "[data-thread-rename-input]").fill("Preços novos"),
+      );
+      await t.step("save it", key("Enter"));
+      await t.step("the map, to the threads", openMap);
+      await t.step("the threads", () => place("threads"));
+      await t.step("the pencil starts a thread", write);
+    },
+  }),
+  scenario({
     name: "phone bottom bar: rooms",
     only: "phone",
     ...BAR,
