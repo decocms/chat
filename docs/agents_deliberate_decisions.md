@@ -10922,3 +10922,16 @@ an image somewhere else.
 - Risk: low. Every drawer uses `DrawerContent`, but without `grow` its page and its timing are the same.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-01 · fix/camera-stream-left-open · The camera dialog turns off every camera it opened
+
+- Agent: claude-opus-5-6
+- Context: The camera dialog asked the browser for the camera two times and turned off only the last one. The first stayed on after the dialog closed. The coordinator asked for a small fix from main.
+- Decision:
+  - The state of the preview moves from `CameraDialog.svelte` to `camera/cameraPreview.svelte.ts`, so that a unit test with fake streams can hold each way out. `refactor/svelte-doctor-call` has the same file, so the fix goes there with no new design.
+  - Each request has a number. An answer to an old request is turned off when it comes.
+  - In `session.ts`, a camera on its way to the call is turned off if the call ends, or if the request to send it fails.
+- Other options: A fix inside the component (a unit test cannot run it). A browser test only (slow, and it cannot choose when the browser answers).
+- Risk: low. The dialog looks and works the same. A real camera was not tested.
+- Undo: Revert the pull request.
+- Status: open
