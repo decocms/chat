@@ -20,6 +20,51 @@ async function copied(t: Driver, name: string, press: () => Promise<void>) {
 const clipboard = (t: Driver) =>
   t.page.evaluate(() => navigator.clipboard.readText());
 
+type Agent = Awaited<ReturnType<ReturnType<Driver["as"]>["agent"]>>;
+/** The agent asks, and its person answers in the room: the question becomes a line of the chat. */
+async function answered(
+  t: Driver,
+  agent: Agent,
+  thread: string,
+  text: string,
+  choices: string[],
+) {
+  const room_id = t.world.site;
+  const made = (await agent("post", {
+    room_id,
+    thread,
+    text,
+    choices,
+    model: "Claude",
+  })) as { id?: number; message_id?: number };
+  const asked = made.id ?? made.message_id;
+  if (!asked) throw new Error(`No id: ${JSON.stringify(made)}`);
+  await t.as("ana").say(room_id, choices[0]!, { thread, reply_to: asked });
+}
+/** One second of silence. */
+function silence() {
+  const rate = 8000,
+    sound = new Uint8Array(44 + rate).fill(128),
+    view = new DataView(sound.buffer);
+  const word = (at: number, text: string) =>
+    [...text].forEach((letter, i) =>
+      view.setUint8(at + i, letter.charCodeAt(0)),
+    );
+  word(0, "RIFF");
+  view.setUint32(4, 36 + rate, true);
+  word(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true);
+  word(36, "data");
+  view.setUint32(40, rate, true);
+  return sound;
+}
+
 export default [
   // A fresh page for each way to open it: a phone comes back to the pane that was open.
   ...(["open", "beside", "expand"] as const).map((way) =>
@@ -235,6 +280,196 @@ export default [
         see(t, "[data-thread-copy-link]").click(),
       );
       await expectLink(threads.footer);
+    },
+  }),
+  scenario({
+    name: "lines of events and of approvals",
+    covers: ["features/chat", "features/composer"],
+    async run(t) {
+      const { site, threads } = t.world,
+        thread = threads.prices;
+      // Else the server approves each permission by itself.
+      await t.as("ana").http("/api/me/auto-approve", { on: false });
+      const agent = await t.as("ana").agent();
+      await agent("read_room", { room_id: site });
+      for (const tool of [
+        "WebFetch",
+        "WebFetch",
+        "mcp__figma__get_file",
+        "Bash",
+      ])
+        await answered(
+          t,
+          agent,
+          thread,
+          `⏸ Seu Claude pede permissão · **${tool}**\nAbrir example.test`,
+          ["Aprovar", "Negar"],
+        );
+      await t.as("bruno").say(site, "Agora as perguntas.", { thread });
+      await answered(
+        t,
+        agent,
+        thread,
+        "❓ Seu Claude pergunta · **Planos**\nQual plano vem primeiro?",
+        ["Mensal", "Anual"],
+      );
+      await agent("post", {
+        room_id: site,
+        thread,
+        text: "🚀 No ar · abc1234",
+        card: {
+          root: "c",
+          elements: {
+            c: {
+              type: "Card",
+              props: { title: "🚀 No ar · abc1234" },
+              children: ["a"],
+            },
+            a: { type: "Actions", children: ["g"] },
+            g: {
+              type: "LinkButton",
+              props: {
+                label: "Commit",
+                url: "https://github.com/example/site/commit/abc1234",
+              },
+            },
+          },
+        },
+        model: "Claude",
+      });
+      const line = () => see(t, "[data-system-trigger]"),
+        list = "[data-system-popover]";
+      await t.open(`/b/${site}?t=${thread}`, "the approvals and the events");
+      await see(t, "[data-ask-run]").waitFor();
+      await line().waitFor();
+      if (!t.phone) {
+        await t.step("the list on hover", async () => {
+          await line().hover();
+          await see(t, list).waitFor();
+        });
+        await t.step("the pointer leaves", async () => {
+          await t.page.mouse.move(2, 2);
+          await gone(t, list);
+        });
+      }
+      await t.step("the list by a press", async () => {
+        await t.press(line());
+        await see(t, list).waitFor();
+      });
+      await t.step("Escape closes it", async () => {
+        await t.page.keyboard.press("Escape");
+        await gone(t, list);
+      });
+      await t.step("open it again", async () => {
+        await t.press(line());
+        await see(t, list).waitFor();
+      });
+      await t.step("a press outside closes it", async () => {
+        await t.press(message(t, "Agora as perguntas."));
+        await gone(t, list);
+      });
+    },
+  }),
+  scenario({
+    name: "a page of an agent in a message",
+    covers: ["features/chat", "features/apps"],
+    variables: {
+      MODEL_JUDGE: "fixture/html",
+      DECISION_API: "http://127.0.0.1:9/api/alpha/decisions",
+    },
+    async run(t) {
+      const { site, threads } = t.world,
+        thread = threads.footer;
+      const agent = await t.as("ana").agent();
+      await agent("read_room", { room_id: site });
+      await agent("post", {
+        room_id: site,
+        thread,
+        text: "Veja as colunas.",
+        html: "<!doctype html><title>Colunas</title><body style='margin:0;background:#fff;color:#111'><button id=ask style='height:60px' onclick=\"decoChat.send('Gostei das colunas.')\">Gostei</button>",
+        model: "Claude",
+      });
+      const embed = "[data-chat-embed]";
+      /** The button in the page: its frame can be in another frame. */
+      const ask = async () => {
+        for (let left = 60; left; left--) {
+          for (const frame of t.page.frames()) {
+            const button = frame.locator("#ask");
+            if (await button.count().catch(() => 0)) return button;
+          }
+          await t.page.waitForTimeout(200);
+        }
+        throw new Error("The page of the agent did not open");
+      };
+      await t.open(`/b/${site}?t=${thread}`);
+      await t.step("the page is there", async () => {
+        await arrives(t, "Veja as colunas.");
+        await see(t, embed).scrollIntoViewIfNeeded();
+        await see(t, `${embed} iframe[aria-busy=false]`).waitFor();
+        await ask();
+      });
+      const question = `${embed} [role=group]`;
+      await t.step("it asks to write as you", async () => {
+        await t.press(await ask());
+        await see(t, question).waitFor();
+      });
+      await t.step("refuse", async () => {
+        await t.press(
+          see(t, `${question} button`).locator("xpath=../button[2]"),
+        );
+        await gone(t, question);
+      });
+      await t.step("it asks again, and may", async () => {
+        await t.press(await ask());
+        await t.press(see(t, `${question} button`));
+        await arrives(t, "Gostei das colunas.");
+      });
+    },
+  }),
+  scenario({
+    name: "a sound file in a message",
+    covers: ["features/chat"],
+    async run(t) {
+      const { site, threads } = t.world,
+        bruno = t.as("bruno");
+      const file = await bruno.upload(
+        site,
+        "toque.wav",
+        "audio/wav",
+        silence(),
+      );
+      await bruno.say(site, "O toque novo.", {
+        thread: threads.footer,
+        files: [file.id],
+      });
+      await t.open(`/b/${site}?t=${threads.footer}`);
+      await t.step("the player", async () => {
+        await arrives(t, "O toque novo.");
+        await message(t, "O toque novo.").scrollIntoViewIfNeeded();
+      });
+    },
+  }),
+  scenario({
+    name: "thread row: a draft and its status",
+    only: "desktop",
+    covers: ["features/room-sidebar", "features/composer"],
+    async run(t) {
+      const { site, threads } = t.world;
+      await t.open(`/b/${site}?t=${threads.footer}`);
+      await t.step("write and do not send", () =>
+        see(t, "[data-composer] textarea").fill("Três colunas, com"),
+      );
+      await t.open(`/b/${site}?t=${threads.prices}`, "the row has the draft");
+      await t.step("the statuses", async () => {
+        await see(t, "[data-epic-bar-actions] button").click();
+        await see(t, '[role="menu"]').waitFor();
+      });
+      await t.step("in review", async () => {
+        await t.page.keyboard.press("ArrowDown");
+        await t.page.keyboard.press("ArrowDown");
+        await t.page.keyboard.press("Enter");
+        await gone(t, '[role="menu"]');
+      });
     },
   }),
 ];

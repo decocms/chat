@@ -157,6 +157,10 @@ Of 324 features, 235 have a check on a desktop, 217 on a phone, and 63 have none
 | File, image, video and audio cards in a message              | `composer attachments`, voice-message-browser.ts                    | `composer attachments`, composer-slot-browser.ts                    |
 | App card in a message                                        | `app card in a message`                                             | `app card in a message`                                             |
 | System lines grouped in one line                             | `system lines` (seen)                                               | `system lines` (seen)                                               |
+| The list of the grouped lines; a run of approvals            | `lines of events and of approvals`                                  | `lines of events and of approvals`                                  |
+| A page of an agent in a message, and what it asks            | `a page of an agent in a message`                                   | `a page of an agent in a message`                                   |
+| A sound file in a message                                    | `a sound file in a message`                                         | `a sound file in a message`                                         |
+| A draft in a thread row, and the status menu                 | `thread row: a draft and its status`                                | —                                                                   |
 | Trace of a question your Claude asked                        | `agent question`                                                    | `agent question`                                                    |
 | Call line in the chat, with join or answer                   | `call line: refuse and join`                                        | `call line: refuse and join`                                        |
 | Floating day label while you scroll                          | `room`                                                              | `room`                                                              |
