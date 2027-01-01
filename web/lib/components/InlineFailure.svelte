@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from "../studio/Icon.svelte";
-  import { cn } from "../studio/utils";
+  import { cn } from "../studio/cn";
   /**
    * A failure next to where it started (ds-aviso v4): the style of a message's "Não enviada" line, a 12 px
    * `alert-circle` and the sentence in `destructive-text` (4.5:1 in light and dark). `text` is already translated.

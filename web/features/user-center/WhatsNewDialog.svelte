@@ -6,7 +6,7 @@
   import DialogTitle from "../../lib/studio/DialogTitle.svelte";
   import { registerDialog } from "../../lib/studio/dialogController";
   import { studioType } from "../../lib/components/type";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { ReleaseItem } from "./releaseNotes";
   /**
    * "O que há de novo" (Pam, thread 1497d9bb): what the "Nova versão" row's link opens, only for who wants it. The launch

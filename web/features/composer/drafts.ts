@@ -50,6 +50,12 @@ import { overRpc } from "../app-navigation/newThread";
 import { createRoomApi, type FetchLike } from "../../app/transport";
 import { createVoiceApi } from "./voiceApi";
 import { noSendRecorder, type SendRecorder } from "./sendMetrics";
+import { asError, createLogger } from "../../lib/logger";
+import { failureDetails } from "../snackbar/errors";
+
+const log = createLogger("composer");
+/** The reasons that the composer itself gives. Any other is the server's text: a log says only its code. */
+const OWN_REASONS = ["offline", "voice-lost", "unconfirmed", "failed"];
 export type ComposerPhase = "idle" | "pending" | "error" | "unconfirmed";
 export type PollDraft = {
   question: string;
@@ -571,12 +577,15 @@ export function createComposerDrafts(
     }
     /** A refused send stays in the thread as "Não enviada · Tentar de novo · Apagar", whatever the reason (the secret
      *  filter too) and even with the box empty: never back in the composer, which stays as it is (the warnings
-     *  standard, Pamela #4624). The reason goes to the console; the row's hint has its known sentence (refusals.ts). */
+     *  standard, Pamela #4624). The reason's code goes to the console; the row's hint has its known sentence (refusals.ts). */
     function fail(clientId: string, error: string) {
       const item = get(outbox).find((one) => one.clientId === clientId);
       if (!item) return;
       metrics.failed(clientId, error);
-      console.warn("send refused", error);
+      log.warn("message not sent", {
+        reason: OWN_REASONS.includes(error) ? error : "refused",
+        ...failureDetails(error),
+      });
       forget(clientId);
       patch(clientId, { status: "failed", error });
       if (backs.has(clientId)) void takeBackVoice(clientId);
@@ -679,7 +688,9 @@ export function createComposerDrafts(
             return text.trim();
           } catch (error) {
             if (again || controller.signal.aborted) {
-              console.warn("voice message without a transcript", error);
+              log.warn("voice message without a transcript", {
+                error: asError(error),
+              });
               return "";
             }
             await new Promise<void>((resolve) => clock.schedule(resolve, 2000));

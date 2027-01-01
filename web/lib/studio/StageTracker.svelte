@@ -3,7 +3,7 @@
   import Icon from "./Icon.svelte";
   import Stage from "./Stage.svelte";
   import { stageNumberVariants, stageStateAt } from "./stage-tracker";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Stages joined by hairline connectors. The line height is the one Studio pages inherit; the pills sit on that line. */
   let {

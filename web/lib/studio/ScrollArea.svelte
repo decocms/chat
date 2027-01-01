@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ScrollArea as ScrollAreaPrimitive } from "bits-ui";
   import ScrollBar from "./ScrollBar.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   let {
     class: className,

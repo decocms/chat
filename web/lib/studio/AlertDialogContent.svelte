@@ -1,7 +1,7 @@
 <script lang="ts">
   import { AlertDialog as AlertDialogPrimitive } from "bits-ui";
   import AlertDialogOverlay from "./AlertDialogOverlay.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Opening focuses the dialog itself, not Cancel: Bits UI does that by default, as the React component does by hand. */
   let {

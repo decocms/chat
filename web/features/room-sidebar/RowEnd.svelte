@@ -3,7 +3,7 @@
   // ("3/7"), else a done thread's ✓. The @ and the ✓ sit in the number's 18px box, so they share its axis. The row's
   // tooltip says the rest.
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import StateBadge from "../waits/StateBadge.svelte";
   import { rowEnd, type RowEndInput } from "./rowEnd";
   import type { ThreadRowCopy } from "./threadRow";

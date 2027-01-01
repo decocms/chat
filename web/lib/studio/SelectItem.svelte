@@ -2,7 +2,7 @@
   import { Select as SelectPrimitive } from "bits-ui";
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** `description` is a secondary line under the option; it stays out of the trigger, which shows `label` (or the item's text). */
   let {

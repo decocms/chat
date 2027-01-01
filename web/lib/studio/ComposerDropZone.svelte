@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import Icon from "./Icon.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Shown over the composer while files are dragged onto it. */
   let {

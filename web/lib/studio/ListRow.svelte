@@ -6,7 +6,7 @@
     listRowVariants,
     type ListRowVariants,
   } from "./list-row";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** One thing in a list: lead, title over meta, and an optional trailing action. `asChild` became `href` for a link and the `child` snippet for any other element. */
   let {

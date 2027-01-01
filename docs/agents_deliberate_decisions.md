@@ -10860,3 +10860,33 @@ an image somewhere else.
 - Risk: low. A new rune in a later version of Svelte must be added to the list in the rule.
 - Undo: Remove the rule from `eslint.config.js` and its two files.
 - Status: open
+
+### 2026-12-31 · refactor/svelte-doctor-lot0 · A logger, and runes in the unit tests
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`, in lots by folder. The lots need a shared base first. The request does not choose its shape.
+- Decision:
+  - `cn` comes only from `web/lib/studio/cn.ts`. The old `utils.ts` is gone.
+  - `createLogger("call")` (`web/lib/logger.ts`) gives `info`, `warn` and `error`: each line has the scope, a fixed message and named details. The scope is bound to the console's own functions, so the console still shows the line that called. It sends nothing to the server.
+  - A log never has the server's text. A refusal can name people ("owner must be a member email: …" has the emails of the room). `failureDetails` keeps the code, the status and the browser's own error.
+  - Six logs are gone. The error translator (`snackbar/errors.ts`) logs the same failure, or the person reads its reason on the screen.
+  - `bunfig.toml` loads `scripts/svelte-modules.ts` before `bun test`, so a test can import a session that uses `createCell`. A script that Bun runs without `test` does not get it.
+- Other options: The console under another name (it only hides the call from the rule). A logger with its own functions (the console then shows the logger's line for each message). The Svelte plugin in each test file (each test that imports a session, also through other files, needs it).
+- Risk: low. A test that compiles `.svelte.ts` files another way must do it in its own process.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · feat/phone-bar-floating · The phone's bottom bar floats over the conversation
+
+- Agent: claude-opus-5-6
+- Context: The owner said that the live bar felt strange, because the site editor's bar floats. The bar was a row at the foot of the room, from edge to edge. The request gives the editor as the model. It does not choose the chat's tokens, or how the chat knows what the bar covers. Only the people of the flag `phone_bar` see it.
+- Decision:
+  - The place, the height, the corners and the surface are the editor's: 60 px, radius 30 px, 16 px from the sides, 93% of the background with a 24 px blur. The colors, the shadow and the edge are the chat's tokens. The edge is a 1 px outline, because a shadow alone does not show in the dark theme.
+  - The chat and the threads list go to the foot of the screen, behind the bar. `--phone-bar` is the height of the bar with the card over it. It is the padding of the scroll's end and its `scroll-padding-bottom`. The viewport reads the second one, as it reads `scroll-padding-top` for the glass bar of a computer.
+  - `web/features/phone-bar/barStyle.ts` writes that one custom property, and `scripts/style-policy.ts` lets it, as it lets six other files. A height in the classes is not possible: the card over the bar has any height.
+  - A pane (the Doc, Arquivos) still ends above the bar. Its own bars and buttons are at its foot.
+  - The blur stays. In Chrome with a phone's screen and a processor 6 times slower, a scroll has the same frame times with it and without it. The graphics chip of a cheap phone was not measured.
+- Other options: A copy of the editor's colors (two palettes in one app). An empty block at the end of the chat in place of the padding (the viewport then counts it as content). A bar that hides on scroll (the editor's does not).
+- Risk: low. Without the flag, the room has the same page as before.
+- Undo: Revert the pull request.
+- Status: open

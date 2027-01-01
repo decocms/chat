@@ -1,10 +1,26 @@
+<script lang="ts" module>
+  /** The name, as a button and while the room loads. */
+  const PLACE =
+    "h-12 min-w-0 flex-1 shrink flex-col justify-center gap-0 rounded-3xl px-1 text-center font-normal";
+  /** What is on each side of it: 60px. With very large text the sides stay narrow, so that the name has room. */
+  const SIDE = "h-12 w-[min(3.75rem,18vw)] shrink-0 rounded-3xl";
+  const BACK = `${SIDE} flex-col gap-0.5 px-0 text-[0.6875rem] leading-3.5 font-semibold`;
+  const WRITE = `${SIDE} justify-end px-0.5 hover:bg-transparent`;
+</script>
+
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { buttonVariants } from "../../lib/studio/button";
-  import { cn } from "../../lib/studio/utils";
-  import { PILL, PILL_FOOT, PILL_GLASS, PILL_WIDTH } from "./look";
+  import { cn } from "../../lib/studio/cn";
+  import {
+    PILL,
+    PILL_FOOT,
+    PILL_GLASS,
+    PILL_RETURNS,
+    PILL_WIDTH,
+  } from "./look";
   import type { BarLine } from "./model";
   /** The phone's bottom bar as it is drawn: Back, where you are, and the pencil. The room fills it (PhoneRoomBar), and so
    *  does the room that still loads (RoomSkeleton), so it does not move when the room comes. A pill over the conversation
@@ -20,6 +36,7 @@
     onwrite,
     loading,
     subtitle = false,
+    returns = false,
     root = $bindable(null),
   }: {
     t: (text: string, vars?: Record<string, string | number>) => string;
@@ -37,10 +54,10 @@
     loading?: Snippet<[width?: string]>;
     /** The second line is not known yet either. */
     subtitle?: boolean;
+    /** It comes back in the place of the composer that closed. */
+    returns?: boolean;
     root?: HTMLElement | null;
   } = $props();
-  const PLACE =
-    "h-12 min-w-0 flex-1 shrink flex-col justify-center gap-0 rounded-3xl px-1 text-center font-normal";
 </script>
 
 {#snippet name()}{#if title || !loading}<span
@@ -78,13 +95,10 @@
       PILL,
       PILL_GLASS,
       PILL_WIDTH,
+      returns && PILL_RETURNS,
     ]}
   >
-    <Button
-      variant="ghost"
-      data-phone-bar-back
-      class="h-12 w-15 shrink-0 flex-col gap-0.5 rounded-3xl px-0 text-[11px] leading-3.5 font-semibold"
-      onclick={onback}
+    <Button variant="ghost" data-phone-bar-back class={BACK} onclick={onback}
       ><Icon icon="arrow-left" size={22} class="size-5.5" />{t(
         "Voltar",
       )}</Button
@@ -105,10 +119,10 @@
         variant="ghost"
         data-phone-bar-write
         aria-label={pencil.label}
-        class="h-12 w-15 shrink-0 justify-end rounded-3xl px-0.5 hover:bg-transparent"
+        class={WRITE}
         onclick={onwrite}
         ><span
-          class="relative flex size-11 items-center justify-center rounded-full bg-primary text-primary-foreground"
+          class="relative flex size-[min(2.75rem,14vw)] items-center justify-center rounded-full bg-primary text-primary-foreground"
           ><Icon
             icon="pencil-01"
             size={20}
@@ -120,7 +134,7 @@
         ></Button
       >{:else}<!-- The name stays in the middle. --><span
         aria-hidden="true"
-        class="w-15 shrink-0"
+        class={SIDE}
       ></span>{/if}
   </nav>
 </div>

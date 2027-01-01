@@ -2,7 +2,7 @@
  *  waveform, the length written into a WebM, the drag of the held microphone, and the send with its failures. */
 import { plugin } from "bun";
 import { expect, test } from "bun:test";
-import { compile, compileModule } from "svelte/compiler";
+import { compile } from "svelte/compiler";
 import { get } from "svelte/store";
 import type { RoomCommand } from "../shared/commands";
 import { RoomCommandSchema } from "../shared/commands";
@@ -44,15 +44,6 @@ plugin({
         generate: "server",
       }).js.code,
       loader: "ts",
-    }));
-    build.onLoad({ filter: /\.svelte\.(js|ts)$/ }, async ({ path }) => ({
-      contents: compileModule(
-        new Bun.Transpiler({ loader: "ts" }).transformSync(
-          await Bun.file(path).text(),
-        ),
-        { filename: path, generate: "server" },
-      ).js.code,
-      loader: "js",
     }));
     build.onResolve({ filter: /icons\.svg\?no-inline$/ }, () => ({
       path: "icons.svg",

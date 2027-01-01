@@ -17,8 +17,20 @@ export const PILL_WIDTH =
 export const PILL_FOOT =
   "pb-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))]";
 
-/** The map grows from the bar: the same place and the same surface, opaque. */
-export const PILL_PANEL = `bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))] bg-background ${PILL} ${PILL_WIDTH}`;
+/** 8px over it, for what is fixed to the screen (AppShell's results where there is no composer). */
+export const PILL_OVER =
+  "max-md:bottom-[calc(max(0.75rem,env(safe-area-inset-bottom)-0.375rem)+4.25rem)]";
+
+/** The map grows from it (DrawerContent `grow`): the same place, and the same surface, opaque. */
+export const PILL_GROW = {
+  place: `bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))] max-h-[85dvh] rounded-[1.875rem] text-foreground ${PILL_WIDTH}`,
+  surface: "rounded-t-[1.875rem] bg-background",
+  lift: "outline-1 outline-hairline shadow-[var(--vb-glass-shadow),var(--vb-shadow-lg)]",
+};
+
+/** When the composer closes: its surface shrinks to the bar's (`vb-pill-return`) while what is in the bar comes in. */
+export const PILL_RETURNS =
+  "before:absolute before:inset-x-0 before:bottom-0 before:-z-10 before:h-15 before:animate-pill-return before:rounded-[1.875rem] before:bg-background before:opacity-0 *:animate-in *:duration-150 *:fade-in motion-reduce:before:animate-none motion-reduce:*:animate-none";
 
 /** What scrolls behind it (RoomLayoutFrame sets `--phone-bar`, its height with the card over it): the end stops above
  *  it, and a message that you jump to does not land under it. */

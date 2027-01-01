@@ -7,7 +7,7 @@
   import type { HTMLInputAttributes } from "svelte/elements";
   import Badge from "./Badge.svelte";
   import Icon from "./Icon.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Free text that turns into tags: emails, keywords, labels. `bind:value` replaces React's `defaultValue`/`value` pair. */
   let {

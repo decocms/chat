@@ -1,6 +1,6 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { MARK_DOT, type TeamMark } from "./teamMarks";
   /** An agent's tile with its status dot (green listening, amber working, gray off or offline): small in a person's
    *  chip in Equipe (`sm`, rings in the row's color), bigger in their agents' card (`md`, rings in the popover's). */

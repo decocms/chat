@@ -6,7 +6,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   /**
    * The four statuses of an epic (A fazer … Feito), the current one checked. One write path for the desktop pill's
    * menu (EpicActions, `menu`) and the phone thread's ⋮ → Status sheet (RoomHeader, `sheet`; Gimenes df22340d msgs

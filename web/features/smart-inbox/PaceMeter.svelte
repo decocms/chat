@@ -4,7 +4,7 @@
   // as Progress draws its fill (no inline style): the mark is the right edge of the second one's value.
   // The track is foreground/10, not muted: muted is almost the card's colour (#f5f4f2 on #fffffd, and 23% on 21% in
   // dark), so the bar read as white. The fill is `primary`, Progress's "dark" tone. The mark is not clipped by the track.
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   let {
     value,
     expected = null,

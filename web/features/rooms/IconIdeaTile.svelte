@@ -1,6 +1,6 @@
 <script lang="ts">
   import { avatarVariants } from "../../lib/studio/avatar";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { tintDot, tintInk } from "../app-navigation/tints";
   import type { IconIdea } from "./iconIdeas";
   /** One idea of "Ícone da sala" (iconIdeas.ts) as a room tile: the same shape as the room's avatar of that size, its

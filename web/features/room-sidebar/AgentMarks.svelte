@@ -2,7 +2,7 @@
   import HoverCard from "../../lib/components/HoverCard.svelte";
   import Drawer from "../../lib/studio/Drawer.svelte";
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { Ack } from "../../../shared/room";
   import { roomAgentText } from "../agents/roomCopy";
   import type { Presence } from "./model";

@@ -2,7 +2,7 @@
   import { Tooltip as TooltipPrimitive } from "bits-ui";
   import type { Snippet } from "svelte";
   import TooltipProvider from "../studio/TooltipProvider.svelte";
-  import { cn } from "../studio/utils";
+  import { cn } from "../studio/cn";
   import { studioType } from "./type";
 
   /** Rich details on a popover surface: opens on hover or keyboard focus, and a tap toggles it on touch screens (a tooltip alone never opens there). Render the element in `trigger` and spread the props it receives onto it. */

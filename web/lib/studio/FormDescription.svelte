@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import { useFormField } from "./form";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Help text under the control; the control is described by it. */
   let {

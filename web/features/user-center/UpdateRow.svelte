@@ -3,7 +3,7 @@
   import WhatsNewDialog from "./WhatsNewDialog.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { buttonVariants } from "../../lib/studio/button";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import {
     loadReleaseItems,
     markReleaseNotesSeen,

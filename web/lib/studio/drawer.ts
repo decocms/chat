@@ -163,8 +163,9 @@ export function createDrawerMotion(options: {
   side: () => DrawerSide;
   panel: HTMLElement;
   scrim: HTMLElement | null;
-  /** It grows from a bar and shrinks back (`vb-drawer-grow`), in place of the slide from its side. */
-  grows?: boolean;
+  /** It grows from a bar and shrinks back, in place of the slide from its side: its surface moves inside the panel,
+   *  which cuts it (`vb-drawer-grow`), and its shadow comes when it is open (`vb-drawer-lift`). */
+  growing?: { surface: HTMLElement; lift: HTMLElement };
   request(open: boolean): void;
   presented(shown: boolean): void;
 }) {
@@ -174,10 +175,17 @@ export function createDrawerMotion(options: {
   const reduced = win.matchMedia("(prefers-reduced-motion: reduce)");
   // No CSS animation (a test DOM): the slide still runs in time; there is just nothing to seek.
   const panel = createSeekPlayback(
-    options.panel,
-    () => `vb-drawer-${options.grows ? "grow" : options.side()}`,
+    options.growing?.surface ?? options.panel,
+    () => `vb-drawer-${options.growing ? "grow" : options.side()}`,
     () => {},
   );
+  const lift = options.growing
+    ? createSeekPlayback(
+        options.growing.lift,
+        () => "vb-drawer-lift",
+        () => {},
+      )
+    : null;
   const scrim = options.scrim
     ? createSeekPlayback(
         options.scrim,
@@ -207,6 +215,7 @@ export function createDrawerMotion(options: {
   function position(value: number) {
     progress = clamp(value, 0, 1);
     panel.set(progress);
+    lift?.set(progress);
     scrim?.set(progress);
   }
   function show(value: boolean) {
@@ -227,7 +236,7 @@ export function createDrawerMotion(options: {
       start = win!.performance.now(),
       duration = reduced.matches
         ? 0
-        : (options.grows
+        : (options.growing
             ? DRAWER_GROW_MS
             : to
               ? DRAWER_OPEN_MS
@@ -381,6 +390,7 @@ export function createDrawerMotion(options: {
       release();
       for (const off of [...stops]) off();
       panel.dispose();
+      lift?.dispose();
       scrim?.dispose();
       reduced.removeEventListener("change", motionChanged);
     },

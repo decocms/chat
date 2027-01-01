@@ -34,11 +34,12 @@ export const COMPOSER_REST = [
 export const COMPOSER_OPEN = [
   PILL,
   PILL_WIDTH,
+  "animate-pill-open motion-reduce:animate-none *:data-chat-box:animate-in *:data-chat-box:fade-in *:data-chat-box:duration-150 motion-reduce:*:data-chat-box:animate-none",
   "bg-background *:data-chat-box:bg-transparent *:data-chat-box:shadow-none *:data-composer-suggestions:left-0 *:data-composer-suggestions:mb-2 *:data-composer-suggestions:max-w-full",
 ].join(" ");
 export const COMPOSER_CLOSE_SPACE = "pl-12!";
 export const COMPOSER_CLOSE =
-  "absolute bottom-2 left-1 z-10 size-11 rounded-full text-muted-foreground";
+  "absolute bottom-1.5 left-1 z-10 size-11 animate-in rounded-full text-muted-foreground duration-150 fade-in motion-reduce:animate-none";
 
 /** A short result alone in the slot ("Copiado") covers the end of the conversation instead of pushing it: the strip
  *  goes up by the row and its border (SlotRow: 60px, 52px on a computer). When something that lasts takes the row, the

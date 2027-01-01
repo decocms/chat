@@ -835,6 +835,9 @@
   --animate-drawer-left: vb-drawer-left 1s linear both paused;
   --animate-drawer-right: vb-drawer-right 1s linear both paused;
   --animate-drawer-grow: vb-drawer-grow 1s linear both paused;
+  --animate-drawer-lift: vb-drawer-lift 1s linear both paused;
+  --animate-pill-open: vb-pill-open 220ms var(--vb-ease-out-cubic);
+  --animate-pill-return: vb-pill-return 220ms var(--vb-ease-out-cubic);
   --animate-drawer-scrim: vb-drawer-scrim 1s linear both paused;
   --animate-room-pane: vb-room-pane 1s linear both paused;
   --animate-room-document-width: vb-room-document-width 1s linear both paused;
@@ -857,17 +860,49 @@
       transform: translateY(0);
     }
   }
-  /* From the phone's bottom bar (phone-bar/look.ts, 60px): the bar fades under the panel while the panel grows. */
+  /* From the phone's bottom bar (phone-bar/look.ts, 60px): the panel comes up from it, and covers it at once. */
   @keyframes vb-drawer-grow {
     from {
-      height: 3.75rem;
+      transform: translateY(calc(100% - 3.75rem));
       opacity: 0;
     }
     30% {
       opacity: 1;
     }
     to {
-      height: var(--drawer-height);
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+  @keyframes vb-drawer-lift {
+    from,
+    60% {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  /* The composer in the bar's place: it comes up from the bar's 60px (the sides leave room for its shadow), and its
+     surface goes back to them. */
+  @keyframes vb-pill-open {
+    from {
+      clip-path: inset(calc(100% - 3.75rem) -4rem -4rem);
+    }
+    to {
+      clip-path: inset(-4rem -4rem -4rem);
+    }
+  }
+  @keyframes vb-pill-return {
+    from {
+      height: calc(
+        var(--phone-bar-from, 4.5rem) -
+          max(0.75rem, env(safe-area-inset-bottom) - 0.375rem)
+      );
+      opacity: 1;
+    }
+    to {
+      height: 3.75rem;
       opacity: 1;
     }
   }

@@ -5,7 +5,7 @@
     buttonGroupVariants,
     type ButtonGroupVariants,
   } from "./button-group";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   let {
     orientation,
