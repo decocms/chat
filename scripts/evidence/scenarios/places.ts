@@ -527,6 +527,20 @@ export default [
           await t.page.keyboard.press("Enter");
           await content.first().waitFor();
         });
+      const agent = async () => {
+        if (await content.count()) return;
+        await t.press(card('$="/claude"'));
+        await content.first().waitFor();
+      };
+      await agent();
+      await t.step("turn it off in the card", () =>
+        t.press(see(t, "[data-agent-card-switch]")),
+      );
+      await agent();
+      await t.step("go to what it does", () =>
+        t.press(see(t, "[data-agent-task]")),
+      );
+      await t.open(`/b/${site}`, "the room");
       await t.step("a person's card", async () => {
         await t.press(card('="clara@example.test"'));
         await content.first().waitFor();
