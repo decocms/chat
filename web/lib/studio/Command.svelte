@@ -14,6 +14,10 @@
   }: CommandPrimitive.RootProps = $props();
 
   let count = $state(0);
+  const report: CommandPrimitive.RootProps["onStateChange"] = (state) => {
+    count = state.filtered.count;
+    onStateChange?.(state);
+  };
   setContext<CommandContext>(COMMAND_CONTEXT, {
     get count() {
       return count;
@@ -25,10 +29,7 @@
   bind:value
   bind:ref
   data-slot="command"
-  onStateChange={(state) => {
-    count = state.filtered.count;
-    onStateChange?.(state);
-  }}
+  onStateChange={report}
   class={cn(
     "bg-popover text-popover-foreground flex h-full w-full flex-col overflow-hidden rounded-md",
     className,
