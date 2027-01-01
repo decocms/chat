@@ -27,7 +27,7 @@ export type SearchRow = {
   done?: boolean;
 };
 
-export const SEARCH_GROUPS = [
+const SEARCH_GROUPS = [
   "link",
   "recent",
   "rooms",
