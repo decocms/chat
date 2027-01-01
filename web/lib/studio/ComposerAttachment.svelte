@@ -37,6 +37,8 @@
     <img
       {src}
       alt={name}
+      width="44"
+      height="44"
       class="size-11 rounded-[0.625rem] object-cover outline-1 -outline-offset-1 outline-hairline"
     />
   {:else}

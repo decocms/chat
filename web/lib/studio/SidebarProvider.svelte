@@ -21,7 +21,7 @@
   // svelte-ignore state_referenced_locally
   let internalOpen = $state(defaultOpen);
   let openMobile = $state(false);
-  const current = $derived(open ?? internalOpen);
+  const isOpen = () => open ?? internalOpen;
 
   function setOpen(next: boolean) {
     if (open === undefined) internalOpen = next;
@@ -31,10 +31,10 @@
 
   setSidebarContext({
     get state() {
-      return current ? ("expanded" as const) : ("collapsed" as const);
+      return isOpen() ? ("expanded" as const) : ("collapsed" as const);
     },
     get open() {
-      return current;
+      return isOpen();
     },
     setOpen,
     get isMobile() {
@@ -48,7 +48,7 @@
     },
     toggleSidebar() {
       if (mobile.current) openMobile = !openMobile;
-      else setOpen(!current);
+      else setOpen(!isOpen());
     },
   });
 </script>
