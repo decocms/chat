@@ -3,7 +3,7 @@
 // order, passed when these were Svelte stores.
 //   bun test scripts/device-order.test.ts
 import { afterEach, expect, mock, test } from "bun:test";
-import { createDeviceLock } from "../web/features/account/device";
+import { browserDeviceLock } from "../web/features/account/device";
 import { settingsUsage } from "../web/features/account/page/usage";
 import type { PushApi } from "../web/features/notifications/api";
 import { createPushReconciler } from "../web/features/notifications/reconcile";
@@ -29,6 +29,25 @@ function answers<T>() {
     },
   };
 }
+const real = {
+  document: globalThis.document,
+  window: globalThis.window,
+  IntersectionObserver: globalThis.IntersectionObserver,
+  fetch: globalThis.fetch,
+  matchMedia: globalThis.matchMedia,
+  MutationObserver: globalThis.MutationObserver,
+  Element: globalThis.Element,
+  PublicKeyCredential: globalThis.PublicKeyCredential,
+  localStorage: globalThis.localStorage,
+  setTimeout: globalThis.setTimeout,
+  clearTimeout: globalThis.clearTimeout,
+};
+const realNow = Date.now;
+afterEach(() => {
+  Object.assign(globalThis, real);
+  Date.now = realNow;
+  Reflect.deleteProperty(navigator, "credentials");
+});
 const key = () =>
   ({
     type: "public-key",
@@ -45,20 +64,27 @@ function device(log: unknown[] = [], stored: string | null = null) {
     return [enabled, locked, busy, error];
   };
   const ask = (what: string) => () => (log.push([what, ...say()]), reply.ask());
-  const lock = createDeviceLock({
-    storage: {
+  const credentials = { create: ask("create"), get: ask("get") };
+  Object.assign(globalThis, {
+    localStorage: {
       getItem: () => value,
-      setItem: (_key, next) => void (value = next),
+      setItem: (_key: string, next: string) => void (value = next),
       removeItem: () => void (value = null),
     },
-    credentials: { create: ask("create"), get: ask("get") },
-    random: (size) => new Uint8Array(size),
-    now: () => at,
-    clock: {
-      schedule: (run: () => void) => (timer = run),
-      cancel: () => void (timer = null),
-    },
+    PublicKeyCredential: class {},
+    setTimeout: (run: () => void, ms?: number, ...rest: unknown[]) =>
+      ms === 60_000 ? (timer = run) : real.setTimeout(run, ms, ...rest),
+    clearTimeout: (which: unknown) =>
+      which === timer
+        ? void (timer = null)
+        : real.clearTimeout(which as Parameters<typeof clearTimeout>[0]),
   });
+  Object.defineProperty(navigator, "credentials", {
+    configurable: true,
+    value: credentials,
+  });
+  Date.now = () => at;
+  const lock = browserDeviceLock();
   return {
     lock,
     reply,
@@ -73,6 +99,7 @@ function device(log: unknown[] = [], stored: string | null = null) {
 }
 
 test("lock: busy before the question, then on, locked after a while, and open again", async () => {
+  expect(device([], "AQI=").say()).toEqual([true, true, false, ""]);
   const log: unknown[] = [],
     { lock, reply, say, away, late } = device(log);
   log.push(["new", ...say()]);
@@ -96,7 +123,6 @@ test("lock: busy before the question, then on, locked after a while, and open ag
   log.push(["open", ...say()]);
   await lock.configure(false, "me", () => true);
   log.push(["off", ...say()]);
-  expect(device([], "AQI=").say()).toEqual([true, true, false, ""]);
   expect(log).toEqual([
     ["new", false, false, false, ""],
     ["create", false, false, true, ""],
@@ -113,17 +139,6 @@ test("lock: busy before the question, then on, locked after a while, and open ag
     ["off", false, false, false, ""],
   ]);
 });
-
-const real = {
-  document: globalThis.document,
-  window: globalThis.window,
-  IntersectionObserver: globalThis.IntersectionObserver,
-  fetch: globalThis.fetch,
-  matchMedia: globalThis.matchMedia,
-  MutationObserver: globalThis.MutationObserver,
-  Element: globalThis.Element,
-};
-afterEach(() => void Object.assign(globalThis, real));
 
 test("account page: nothing is observed or counted behind the lock, and it starts again when it opens", async () => {
   const counted: string[] = [];

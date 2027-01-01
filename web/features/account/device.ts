@@ -1,10 +1,10 @@
 import { createCell } from "../../lib/cell.svelte";
 import { authClock, type AuthClock } from "../auth/owner";
-export const DEVICE_LOCK_AFTER = 5 * 60_000;
+const DEVICE_LOCK_AFTER = 5 * 60_000;
 type Credentials = Pick<CredentialsContainer, "create" | "get">;
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
 /** A local display lock, not server authentication. It never changes a login session or registers with the server. */
-export function createDeviceLock(options: {
+function createDeviceLock(options: {
   storage: Storage;
   credentials: Credentials | null;
   random: (size: number) => Uint8Array<ArrayBuffer>;
