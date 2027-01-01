@@ -7,6 +7,7 @@
   import { tick, untrack } from "svelte";
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
+  import { PILL_CARD, PILL_CLEAR, PILL_FOOT } from "../phone-bar/look";
   import { paneFocus } from "./focus";
   import { holdNotice } from "../snackbar/store";
   import type { RoomLayoutProps, RoomLayoutCells } from "./types";
@@ -111,11 +112,15 @@
   }
   // The phone room's bottom bar: a sixth grid row, absent on desktop.
   const tabs = $derived($view.mobile && (!!props.tabbar || !!props.phoneBar));
-  // The phone's bottom bar (web/features/phone-bar) is in that row, and it takes the place of the top bar too. Where you
-  // can write, an open pane leaves the composer's row free: its slot shows there, and you write from the pane.
+  // The phone's bottom bar (web/features/phone-bar) is in that row, and it takes the place of the top bar too. It floats:
+  // the chat and the threads go on behind it, and `--phone-bar` is the room that their end keeps free for it, with the
+  // composer's row (what waits for you, or the open composer). A pane ends above it. Where you can write, an open pane
+  // leaves the composer's row free: its slot shows there, and you write from the pane.
   const phoneBar = $derived($view.mobile ? props.phoneBar : undefined);
   const composing = $derived(!!phoneBar?.composing);
   const underPane = $derived(!!phoneBar?.writes && $view.sheet === "doc");
+  let composerHeight = $state(0),
+    barHeight = $state(0);
   // Phone: the doc leaves the composer's row free, so the same message box stays under it (Gui #11950).
   const overComposer = $derived($view.mobile && $view.pane === "doc" && !tabs);
   // A phone keeps the threads panel under the thread it opened, so Back finds its rows, its scroll and its pill.
@@ -279,6 +284,7 @@
         : "grid-cols-[auto_minmax(0,1fr)_auto]",
       $view.resizing && "cursor-col-resize select-none",
     ]}
+    style:--phone-bar={phoneBar ? `${composerHeight + barHeight}px` : undefined}
   >
     {#if $view.mobile}
       <!-- Phones: the room's threads are a panel, as the doc and the other panes (Gimenes, df22340d msg 3364): it takes
@@ -294,14 +300,21 @@
           class={[
             "z-20 col-start-2 row-start-3 flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background",
             !threadsShown && "invisible",
-            tabs ? "row-end-6" : "row-end-6 pb-[env(safe-area-inset-bottom)]",
+            phoneBar
+              ? "row-end-7"
+              : tabs
+                ? "row-end-6"
+                : "row-end-6 pb-[env(safe-area-inset-bottom)]",
             // The bar's pencil is this list's "Nova thread".
             phoneBar && "[&_[data-room-fab]]:hidden",
           ]}
         >
           <!-- The rows sit 16 px in from the edges, as the home's Threads list (HomePanel). -->
           <div
-            class="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-4"
+            class={[
+              "flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-4",
+              phoneBar && PILL_CLEAR,
+            ]}
           >
             {@render props.sidebar()}
           </div>
@@ -480,7 +493,10 @@
             // Under the bar: scroll-padding is how far the bar covers it (chat-viewport/surface.ts `coveredTop`).
             under
               ? "row-start-1 row-end-5 mt-2 scroll-pt-room-header pt-room-header"
-              : "row-start-4",
+              : phoneBar
+                ? // Its layers (the ↓ button, the day) stay under the composer's row and the bar.
+                  ["isolate row-start-4 row-end-7", PILL_CLEAR]
+                : "row-start-4",
             under && !columned && !carded && "rounded-tr-surface",
             // Its own layer in a room switch, so the conversation lifts in (browser.viewTransition).
             "vt-room:[view-transition-name:room-chat]",
@@ -493,6 +509,7 @@
     </div>
     <div
       bind:this={composer}
+      bind:offsetHeight={composerHeight}
       inert={props.overlayOpen ||
         ($view.mobile &&
           !!$view.sheet &&
@@ -510,8 +527,10 @@
                 ? // Over a pane, so the @ list that opens upwards shows. Open, it carries the home-bar inset.
                   [
                     underPane && "relative z-30 bg-background",
-                    composing &&
-                      "pb-[env(safe-area-inset-bottom)] [:root[data-keyboard]_&]:pb-0",
+                    // Around what floats here, the conversation is to touch.
+                    "pointer-events-none [&>*]:pointer-events-auto",
+                    !phoneBar.writes && PILL_CARD,
+                    composing && [PILL_FOOT, "[:root[data-keyboard]_&]:pb-2"],
                   ]
                 : tabs
                   ? "" // The bar under it carries the home-bar inset.
@@ -605,6 +624,7 @@
       </div>
     </section>
     {#if tabs}<div
+        bind:offsetHeight={barHeight}
         data-room-tabbar
         class={[
           "pointer-events-none z-30 col-start-2 row-start-6 min-w-0 [:root[data-keyboard]_&]:hidden",

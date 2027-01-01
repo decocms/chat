@@ -26,6 +26,7 @@
   /** The rows of the tallest phone. */
   const ROWS = 12;
   const personal = untrack(() => services.personal.state),
+    phoneBar = untrack(() => services.phoneBar),
     facts = untrack(() => services.personal.facts);
   const me = $derived($personal.me ?? null);
   const none = () => {};
@@ -69,6 +70,7 @@
 
 <!-- The panel's own classes (RoomLayoutFrame: its box, and the 16px of a phone's fields). -->
 <div
+  data-under-phone-bar={$phoneBar ? "" : undefined}
   class="flex min-h-0 flex-1 flex-col overflow-hidden px-4 max-md:bg-background [&_input]:text-[16px]"
 >
   <div class="flex h-full flex-col overflow-hidden p-2 text-sm leading-5">
