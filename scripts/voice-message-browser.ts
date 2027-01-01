@@ -706,6 +706,20 @@ try {
     };
     const play = (message: typeof one) =>
       message.locator("[data-voice-play]").click();
+    const firstSeekOf = async (message: typeof one) => {
+      const audio = message.locator("audio");
+      await audio.evaluate((node: HTMLAudioElement) => {
+        node.addEventListener(
+          "seeked",
+          () => {
+            node.dataset.testFirstWordSeek = String(node.currentTime);
+          },
+          { once: true },
+        );
+      });
+      return async () =>
+        Number(await audio.getAttribute("data-test-first-word-seek"));
+    };
 
     // No mark before the first play, and no Tab stop for a word: "Show all" is the only one.
     await expect(one.locator("[data-voice-word]")).toHaveCount(0);
@@ -718,16 +732,7 @@ try {
     await expect(bia.locator("html")).not.toHaveAttribute("data-voice-ranges");
     // The first tap has no move before it, and it still finds its word.
     const first = await pointOf(two, "looked");
-    const audio = two.locator("audio");
-    await audio.evaluate((node: HTMLAudioElement) => {
-      node.addEventListener(
-        "seeked",
-        () => {
-          node.dataset.testFirstWordSeek = String(node.currentTime);
-        },
-        { once: true },
-      );
-    });
+    const firstSeek = await firstSeekOf(two);
     await two.locator("[data-rich-content]").evaluate(
       (node, { x, y }) =>
         void node.dispatchEvent(
@@ -740,11 +745,7 @@ try {
       first,
     );
     // The play request can resolve before the first seek finishes loading.
-    await expect
-      .poll(async () =>
-        Number(await audio.getAttribute("data-test-first-word-seek")),
-      )
-      .toBeGreaterThanOrEqual(0.09);
+    await expect.poll(firstSeek).toBeGreaterThanOrEqual(0.09);
     await expect.poll(async () => (await now(two)).paused).toBe(false);
     await expect(two.locator("[data-voice-word]")).toHaveCount(1);
     await follows(two);
@@ -883,33 +884,46 @@ try {
     stt = { text: SAID, words: TIMES };
 
     // An edit that keeps the words keeps their times; another text has none.
-    const edit = async (from: string, to: string) => {
-      await messages(ana).nth(1).hover();
-      await messages(ana)
-        .nth(1)
+    const edit = async (message: typeof one, from: string, to: string) => {
+      await message.hover();
+      await message
         .locator("[data-message-toolbar] [data-edit-message]")
         .click();
-      const box = messages(ana)
-        .nth(1)
-        .locator("[data-message-editor] textarea");
+      const box = message.locator("[data-message-editor] textarea");
       await box.fill((await box.inputValue()).replace(from, to));
       await box.press("Enter");
-      await expect(
-        messages(ana).nth(1).locator("[data-message-editor] textarea"),
-      ).toHaveCount(0);
+      await expect(box).toHaveCount(0);
     };
-    await edit("this morning", "this afternoon");
+    await edit(messages(ana).nth(1), "this morning", "this afternoon");
     await expect(two).toContainText("this afternoon");
     await play(two);
     await bia.waitForTimeout(400);
     await follows(two);
     await play(two);
     await edit(
+      messages(ana).nth(1),
       (await two.locator("[data-rich-content]").innerText()).trim(),
       "Never mind, I was wrong about all of it.",
     );
     await expect(two).toContainText("Never mind");
     await expect(two.locator("[data-voice-word]")).toHaveCount(0);
+
+    // Rich text consumes the newlines around a quote, but its words keep their own times.
+    await say({ text: "Alpha Beta Gamma", words: [0, 100, 100] });
+    await expect(messages(bia)).toHaveCount(5);
+    await edit(
+      messages(ana).last(),
+      "Alpha Beta Gamma",
+      "Alpha\n> Beta\nGamma",
+    );
+    const quoted = messages(bia).last();
+    await expect(quoted.locator("blockquote")).toHaveText("Beta");
+    await quoted.locator("[data-voice-more]").click();
+    await quoted.scrollIntoViewIfNeeded();
+    const quoteSeek = await firstSeekOf(quoted);
+    await click(quoted, "Beta");
+    await expect.poll(quoteSeek).toBeGreaterThanOrEqual(0.99);
+    await play(quoted);
   });
 
   // Every state of the approved mock, in each look.
