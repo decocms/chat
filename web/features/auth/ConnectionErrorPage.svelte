@@ -36,12 +36,13 @@
       /^\/api\/books\/([a-z0-9]{6,40})\/connections\//,
     )?.[1],
   );
-  const back = $derived(room ? `/b/${room}` : "/");
 </script>
 
 <AuthFrame title={copy[lang].title}>
   <p role="alert" class="m-0 text-muted-foreground">
     {copy[lang][failure]}
   </p>
-  <a class={buttonVariants()} href={back}>{copy[lang].back}</a>
+  <a class={buttonVariants()} href={room ? `/b/${room}` : "/"}
+    >{copy[lang].back}</a
+  >
 </AuthFrame>
