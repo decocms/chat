@@ -22,6 +22,12 @@ export class FocusPeek {
   /** Your own message: a 4s receipt, then the line goes (an agent or a reply brings it back). */
   #seenSent = $state<number | null>(null);
   #reply = $derived.by(() => lastSince(this.#given.list, this.#since));
+  /** Your agents write with your email: theirs is a reply, not your message. Derived: an update of your account that
+   *  keeps your email does not start the receipt's time again. */
+  #mine = $derived.by(() => {
+    const reply = this.#reply;
+    return reply?.author === this.#given.me && reply.kind !== "agent";
+  });
   #workers = $derived.by(() =>
     threadWorkers(this.#given.room, this.#given.thread, this.#now),
   );
@@ -37,11 +43,6 @@ export class FocusPeek {
       const timer = setTimeout(() => (this.#seenSent = id), 4000);
       return () => clearTimeout(timer);
     });
-  }
-  /** Your agents write with your email: theirs is a reply, not your message. */
-  get #mine() {
-    const reply = this.#reply;
-    return reply?.author === this.#given.me && reply.kind !== "agent";
   }
   line(
     failed: Parameters<typeof failedLine>[0] | undefined,
