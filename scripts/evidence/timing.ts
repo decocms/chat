@@ -132,7 +132,10 @@ async function side(build: string) {
     browser = await launchBrowser(server.port),
     context = await openContext(browser, profile!, "ana");
   await server.clock(NOW);
-  await context.addInitScript(preparePage, { at: NOW, seed: 7 });
+  await context.addInitScript(preparePage, {
+    offset: NOW - Date.now(),
+    seed: 7,
+  });
   const page = await context.newPage(),
     cdp = await context.newCDPSession(page);
   await cdp.send("Performance.enable");
