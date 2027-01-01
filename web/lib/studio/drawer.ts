@@ -63,7 +63,7 @@ export const DRAWER_OPEN_MS = 360;
 /** A full close slide (ms): shorter than the open, so closing feels quick. */
 export const DRAWER_CLOSE_MS = 260;
 /** From a bar to a panel, and back (ms): a shorter way, so a shorter time. */
-export const DRAWER_GROW_MS = 260;
+const DRAWER_GROW_MS = 260;
 /** The most that one frame moves it on (ms): the frame that draws the panel is long on a slow phone, and the start of
  *  such a short way is then still seen. */
 const GROW_STEP_MS = 32;
