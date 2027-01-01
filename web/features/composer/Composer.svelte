@@ -27,6 +27,7 @@
   import { firstDone, reviewJumps, type DoneWait } from "../waits/doneAction";
   import { flatText } from "../../../shared/inline/flatten";
   import { roomHasThread } from "../../../shared/call";
+  import { dialogLayer } from "./restDialog.svelte";
   import ScheduleSheet from "../schedule/ScheduleSheet.svelte";
   import { createScheduleDesk } from "../schedule/desk";
   import { scheduledNeed } from "../schedule/rows";
@@ -300,6 +301,11 @@
     return () => mine.dispose();
   });
   const deskState = $derived(desk.state);
+  dialogLayer(
+    () => props.rest,
+    () => $deskState.sheet !== null,
+    () => desk.closeAll(),
+  );
   const all = scheduled.state;
   const waitingRoom = $derived(
     scheduledRoom($all, scheduledKey(props.room.me, props.room.id)),
@@ -518,6 +524,14 @@
       ...(scheduleNeed ? [scheduleNeed] : []),
     ];
   });
+  // The phone's bar says "Esperando você" while a row here waits for you, never longer. Your own message that waits for
+  // its time does not.
+  const waitsForYou = $derived(needs.length > (scheduleNeed ? 1 : 0));
+  $effect(() => {
+    const now = waitsForYou;
+    untrack(() => props.rest?.onwaiting?.(now));
+  });
+  onDestroy(() => props.rest?.onwaiting?.(false));
 </script>
 
 <svelte:window {onpagehide} />
@@ -535,7 +549,7 @@
     }}
     onfold={() => {
       fold();
-      entry.focus();
+      if (!props.rest?.on) entry.focus();
     }}
     onleft={left}
     onchanged={changed}
@@ -560,5 +574,7 @@
       {locale}
       show={showText}
       onschedule={(at) => sendAt?.(at) ?? Promise.resolve("")}
-      onclosed={() => entry.focus()}
+      onclosed={() => {
+        if (!props.rest?.on) entry.focus();
+      }}
     />{/key}{/if}
