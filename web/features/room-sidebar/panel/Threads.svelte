@@ -11,6 +11,8 @@
     dm,
     panel,
   }: { at: SidebarProps; dm: boolean; panel: SidebarPanel } = $props();
+  /** The room's call, while one is on. */
+  const liveCall = $derived(at.call);
   const lang = () => (at.locale?.startsWith("en") ? "en" : "pt");
   const hasActions = () =>
     at.room.members.includes(at.room.me) || !!at.onpin || !!at.onclosebar;
@@ -42,13 +44,13 @@
     onmenu={panel.openMenu}
     menuThread={panel.menu?.id}
     action={hasActions() ? actions : undefined}
-    beforeRows={at.call ? callBanner : undefined}
+    beforeRows={liveCall ? callBanner : undefined}
     roomIcon={at.roomIcon}
   />
 </div>
 {#snippet actions(fab = false)}<BarActions {fab} {at} {panel} />{/snippet}
-{#snippet callBanner()}{#if at.call}<div class="px-2 py-2 max-md:hidden">
-      {@render at.call()}
+{#snippet callBanner()}{#if liveCall}<div class="px-2 py-2 max-md:hidden">
+      {@render liveCall()}
     </div>{/if}{/snippet}
 <!-- Pinned on top of the threads, on a phone too: InboxList's "Fixados" block (thread 88ee3af0, m12181). People & agents is a pane beside the chat. -->
 {#snippet pinned()}<PinnedItems
