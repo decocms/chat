@@ -14,7 +14,6 @@ import { answers, optimisticWaits } from "../waits/optimistic";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { createAction, type Phase } from "../optimistic";
 import { snackbar } from "../snackbar/store";
-import { logger } from "../../lib/logger";
 export type InteractiveState = { phase: Phase; error: string };
 export const idleState = (): InteractiveState => ({ phase: "idle", error: "" });
 type Operation = {
@@ -142,10 +141,8 @@ export function createInteractiveSession(
       // AnswerStatus.svelte): the card is on screen. A vote that did not go is the room's snackbar. A poll's close
       // keeps its line in its dialog, which is over the snackbar.
       if (op.kind === "reply" && kind !== "poll" && active) {
-        logger.info("interactive answer refused", state.error);
         lastAnswer = again;
       } else if (op.kind !== "close" && active) {
-        logger.warn("interactive answer refused", state.error);
         failure = snackbar.fail(
           state.error,
           op.kind === "reply"
