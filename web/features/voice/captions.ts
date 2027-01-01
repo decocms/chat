@@ -60,13 +60,16 @@ const plain = (text: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** What is said at a moment, for a person who moves the position without the sound. */
+/** What is said at a moment, for a person who moves the position without the sound: with no markdown marks, which a screen
+ *  reader would read. */
 export const phraseAt = (phrases: readonly Phrase[], pos: number) =>
   phrases
     .filter((one) => one.start <= pos)
     .at(-1)
     ?.words.map((one) => one.word)
-    .join(" ");
+    .join(" ")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\*+|__|~~|`+/g, "");
 
 /** The captions of a voice message, as the address of a WebVTT file. With the words' times: a caption for each phrase,
  *  and the time of each word in it. Without them: the whole text, for as long as the sound is. */
@@ -90,7 +93,11 @@ export function voiceCaptions(
     : [
         `${stamp(0)} --> ${stamp(Math.max(ms, 10))}\n${plain(voiceWords(text).join(" "))}`,
       ];
-  return `data:text/vtt;charset=utf-8,${encodeURIComponent(
-    `WEBVTT\n\n${cues.join("\n\n")}\n`,
-  )}`;
+  // Half of an emoji (a text from another client, or cut at the limit) makes `encodeURIComponent` throw, and the whole
+  // chat would stop. Not `toWellFormed()`: Safari before 16.4 and Firefox before 119 do not have it.
+  const file = `WEBVTT\n\n${cues.join("\n\n")}\n`.replace(
+    /\p{Surrogate}/gu,
+    "\ufffd",
+  );
+  return `data:text/vtt;charset=utf-8,${encodeURIComponent(file)}`;
 }

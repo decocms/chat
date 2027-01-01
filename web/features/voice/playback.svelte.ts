@@ -70,6 +70,8 @@ export function createPlayback(props: () => VoicePlayerProps) {
   }
   /** From a word of the text. */
   function playFrom(to: number) {
+    // A word with a time after the end has no sound: a play from there would start again at 0.
+    if (to >= props().ms) return;
     seek(to);
     // The sound itself, not `playing`: its event comes a moment after a pause.
     if (audio?.paused) void play(audio);

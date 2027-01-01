@@ -807,6 +807,12 @@ test("a tap on a word before the file is known plays from that word", async () =
     audio.currentTime = 6;
     frame?.();
     expect(playback.pos).toBe(6000);
+    // A word with a time after the end of the sound.
+    playback.playFrom(9000);
+    expect([audio.currentTime, playback.pos]).toEqual([6, 6000]);
+    audio.paused = true;
+    playback.playFrom(9500);
+    expect([audio.paused, audio.currentTime]).toEqual([true, 6]);
   } finally {
     [page.requestAnimationFrame, page.cancelAnimationFrame] = before;
   }

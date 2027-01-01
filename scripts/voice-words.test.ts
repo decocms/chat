@@ -418,6 +418,26 @@ Depois <00:00:03.300>a <00:00:03.400>gente <00:00:03.700>fala.
   expect(phraseAt(phrases, 3500)).toBe("Depois a gente fala.");
   expect(phraseAt([], 3500)).toBeUndefined();
 });
+test("half of an emoji does not stop the chat", () => {
+  for (const words of [undefined, [0, 10, 10]])
+    for (const half of ["\ud83c", "\udf89"]) {
+      const text = `oi ${half} tchau`,
+        file = voiceCaptions(text, voicePhrases(text, words, 1000), 1000);
+      expect(decodeURIComponent(file)).toContain("\ufffd");
+      expect(decodeURIComponent(file)).toContain("tchau");
+    }
+  expect(decodeURIComponent(voiceCaptions("oi 🎉", [], 1000))).toContain(
+    "oi 🎉",
+  );
+});
+test("the phrase that a screen reader says has no markdown marks", () => {
+  const text =
+      "Veja **o preço** em [nossa página](https://example.test/a) `hoje`.",
+    words = voiceWords(text).map(() => 10);
+  expect(phraseAt(voicePhrases(text, words, 5000), 4000)).toBe(
+    "Veja o preço em nossa página hoje.",
+  );
+});
 test("with no times the caption is the whole text, for the whole sound", () => {
   const file = decodeURIComponent(
     voiceCaptions("1 < 2 & 3\n\nfim", voicePhrases("", undefined, 1), 65_250),
