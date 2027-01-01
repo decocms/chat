@@ -34,7 +34,7 @@ export const COMPOSER_REST = [
 export const COMPOSER_OPEN = [
   PILL,
   PILL_WIDTH,
-  "bg-background py-0.5 pr-0.5 *:data-chat-box:bg-transparent *:data-chat-box:shadow-none *:data-composer-suggestions:left-0 *:data-composer-suggestions:mb-2 *:data-composer-suggestions:max-w-full",
+  "bg-background *:data-chat-box:bg-transparent *:data-chat-box:shadow-none *:data-composer-suggestions:left-0 *:data-composer-suggestions:mb-2 *:data-composer-suggestions:max-w-full",
 ].join(" ");
 export const COMPOSER_CLOSE_SPACE = "pl-12!";
 export const COMPOSER_CLOSE =
