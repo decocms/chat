@@ -160,7 +160,9 @@ import type {
   RoomScopePresentation,
   RoomScope,
 } from "./types";
+import { createLogger } from "../../lib/logger";
 
+const log = createLogger("room");
 /** A single authenticated Book connection owns feature sessions, not canonical
  * room state. RootRoomSession remains the only reducer/cache/transport owner. */
 export function createRoomScope(options: RoomScopeOptions): RoomScope {
@@ -1128,15 +1130,11 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     const key = `${scope.roomId}|${row.email}|${row.name}|${row.status ?? "receipt"}`;
     if (offRoster.has(key)) return;
     offRoster.add(key);
-    console.error(
-      "agent not in the room's roster: not shown",
-      JSON.stringify({
-        room: scope.roomId,
-        email: row.email,
-        name: row.name,
-        status: row.status ?? "receipt",
-      }),
-    );
+    log.error("agent not in the room's roster: not shown", {
+      room: scope.roomId,
+      name: row.name,
+      status: row.status ?? "receipt",
+    });
   }
   /** Your agent row in this room that acked: its switch (shared/callable.ts), by its id, else its @name. */
   function ownAgentRow(ack: Ack) {
@@ -2249,7 +2247,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     else if (event.t === "error")
       showNotice(t(errorText(event.error, "Não deu para fixar.")));
     else if (event.t === "blocked") {
-      console.info("blocked", event.reason);
+      log.info("message blocked as a secret", { kind: event.reason });
       showNotice(t(CODE_COPY.secret!));
     }
     if (event.t === "threadActivity") {
