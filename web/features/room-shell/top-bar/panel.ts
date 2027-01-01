@@ -1,5 +1,5 @@
 import { isPanelToggleKey } from "../panelViews";
-import { sidePanelLauncher } from "../sidePanel";
+import { panelTabs } from "../panelTabs.svelte";
 import type { HeaderRead } from "./place.svelte";
 import { pressed } from "./pressed";
 import type { RoomHeaderProps } from "./types";
@@ -25,7 +25,7 @@ export class HeaderPanel {
   #toggle() {
     const { layout } = this.#props;
     if (!layout.read().documentVisible && !this.#read.layout.mobile)
-      sidePanelLauncher.set(true);
+      panelTabs.launcher = true;
     layout.toggleDocument();
   }
   open = (event: Event) => {

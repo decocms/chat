@@ -1,4 +1,3 @@
-import { writable } from "svelte/store";
 import type { IconName } from "../../lib/studio/icons";
 import { paneIcons, paneLabel } from "../documents/paneIcons";
 import type { DocumentPane } from "../documents/types";
@@ -164,16 +163,6 @@ export function nextAfterClose(
   const rest = tabs.filter((tab) => tab.pane !== pane);
   return (rest[Math.max(0, at - 1)] ?? rest[0])?.pane;
 }
-
-/** The chips you opened, for every room of this tab of the browser (not saved): rooms open the same way. */
-export const sidePanelOpened = writable<DocumentPane[]>([]);
-
-/**
- * Asked for the launcher (`SidePanelLauncher`): ⌥⌘B opened the panel with no tab (the last tab's × closes the panel
- * instead). It shows only with no tab open (`launcherShows`), until a pick, another pane (a link, the search) or the
- * panel closes. For this browser tab.
- */
-export const sidePanelLauncher = writable(false);
 
 /**
  * The column shows the launcher only with no tab open in this room (Valls, msg 217): with tabs, the panel always opens
