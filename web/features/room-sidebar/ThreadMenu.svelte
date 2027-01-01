@@ -1,35 +1,7 @@
-<script lang="ts">
+<script lang="ts" module>
   import type { Epic } from "../../../shared/room";
-  import { studioType } from "../../lib/components/type";
-  import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
-  import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
-  import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
-  import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
-  import DropdownMenuShortcut from "../../lib/studio/DropdownMenuShortcut.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/cn";
   import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
-  import { threadDoneKeys } from "./model";
-  /**
-   * A thread row's menu in the room's inbox (like the room's menu in the rail): a
-   * right-click, a long press or Shift+F10 on the row opens it at the pointer,
-   * or under the row from the keyboard. One menu for the whole list. The room's
-   * name on top of the sidebar has no menu: its buttons are right beside it (RoomActions, Gimenes msg 10178).
-   */
-  let {
-    epic,
-    point,
-    t,
-    onclose,
-    oncopy,
-    onrename,
-    unread = false,
-    onread,
-    ondismiss,
-    onstatus,
-    onhooks,
-    onkill,
-  }: {
+  type ThreadMenuProps = {
     epic: Pick<Epic, "id" | "title" | "done">;
     point: MenuPoint;
     t: (text: string, vars?: Record<string, string | number>) => string;
@@ -49,92 +21,95 @@
     onhooks?: () => void;
     /** "Deletar thread" (shared/threadKill.ts). None: you can't kill this thread, and the item is not there. */
     onkill?: () => void;
-  } = $props();
-  // The menu opens at the pointer: a zero-size box there is its anchor.
-  const anchor = $derived({
-    getBoundingClientRect: (): DOMRect => {
-      const { x, y } = point,
-        box = { x, y, width: 0, height: 0 };
-      return {
-        ...box,
-        top: y,
-        left: x,
-        right: x,
-        bottom: y,
-        toJSON: () => box,
-      };
-    },
-  });
-  const itemClass = "gap-2";
+  };
+</script>
+
+<script lang="ts">
+  import { studioType } from "../../lib/components/type";
+  import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
+  import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
+  import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
+  import { cn } from "../../lib/studio/cn";
+  import { atPointer } from "../app-navigation/menus/pointer";
+  import { threadDoneKeys } from "./model";
+  import ThreadMenuItem from "./thread/ThreadMenuItem.svelte";
+  /**
+   * A thread row's menu in the room's inbox (like the room's menu in the rail): a
+   * right-click, a long press or Shift+F10 on the row opens it at the pointer,
+   * or under the row from the keyboard. One menu for the whole list. The room's
+   * name on top of the sidebar has no menu: its buttons are right beside it (RoomActions, Gimenes msg 10178).
+   */
+  const props: ThreadMenuProps = $props();
+  const closed = (open: boolean) => {
+    if (!open) props.onclose();
+  };
+  const name = () => props.t("Ações de {name}", { name: props.epic.title });
+  const read = () => props.onread?.(!!props.unread);
+  const keepFocus = (event: Event) => event.preventDefault();
 </script>
 
 <!-- No scroll lock (preventScroll): it turns off the pointer on the page, so the finger lifting after a long
      press in the phone's drawer lands on the drawer's backdrop and closes the drawer. -->
 
-<DropdownMenu
-  open
-  onOpenChange={(open) => {
-    if (!open) onclose();
-  }}
->
+<DropdownMenu open onOpenChange={closed}>
   <DropdownMenuContent
-    customAnchor={anchor}
+    customAnchor={atPointer(props.point)}
     preventScroll={false}
     side="bottom"
     align="start"
     sideOffset={2}
-    data-thread-menu={epic.id}
-    aria-label={t("Ações de {name}", { name: epic.title })}
+    data-thread-menu={props.epic.id}
+    aria-label={name()}
     class={cn(studioType, "w-56")}
-    onCloseAutoFocus={(event) => event.preventDefault()}
+    onCloseAutoFocus={keepFocus}
   >
-    <DropdownMenuItem class={itemClass} data-thread-menu-link onSelect={oncopy}
-      ><Icon icon="link-01" />{t("Copiar link da thread")}</DropdownMenuItem
-    >
-    {#if onrename}<DropdownMenuItem
-        class={itemClass}
+    <ThreadMenuItem
+      data-thread-menu-link
+      icon="link-01"
+      label={props.t("Copiar link da thread")}
+      onSelect={props.oncopy}
+    />
+    {#if props.onrename}<ThreadMenuItem
         data-thread-menu-rename
-        onSelect={onrename}
-        ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
-      >{/if}
-    {#if onread}<DropdownMenuItem
-        class={itemClass}
-        data-thread-menu-read={unread ? "read" : "unread"}
-        onSelect={() => onread(unread)}
-        >{#if unread}<Icon icon="check-circle" />{t(
-            "Marcar como lida",
-          )}{:else}<Icon icon="mail-01" />{t(
-            "Marcar como não lida",
-          )}{/if}</DropdownMenuItem
-      >{/if}
-    {#if ondismiss}<DropdownMenuItem
-        class={itemClass}
+        icon="pencil-01"
+        label={props.t("Renomear thread")}
+        onSelect={props.onrename}
+      />{/if}
+    {#if props.onread}<ThreadMenuItem
+        data-thread-menu-read={props.unread ? "read" : "unread"}
+        icon={props.unread ? "check-circle" : "mail-01"}
+        label={props.t(
+          props.unread ? "Marcar como lida" : "Marcar como não lida",
+        )}
+        onSelect={read}
+      />{/if}
+    {#if props.ondismiss}<ThreadMenuItem
         data-thread-menu-dismiss
-        onSelect={ondismiss}
-        ><Icon icon="bell-off-01" />{t("Não tenho interesse")}</DropdownMenuItem
-      >{/if}
-    {#if onstatus}<DropdownMenuItem
-        class={itemClass}
-        data-thread-menu-status={epic.done ? "reopen" : "done"}
-        onSelect={onstatus}
-        >{#if epic.done}<Icon icon="refresh-cw-01" />{t(
-            "Reabrir thread",
-          )}{:else}<Icon icon="check-circle" />{t(
-            "Marcar como feita",
-          )}{/if}<DropdownMenuShortcut>{threadDoneKeys()}</DropdownMenuShortcut
-        ></DropdownMenuItem
-      >{/if}
-    {#if onhooks}<DropdownMenuItem
-        class={itemClass}
+        icon="bell-off-01"
+        label={props.t("Não tenho interesse")}
+        onSelect={props.ondismiss}
+      />{/if}
+    {#if props.onstatus}<ThreadMenuItem
+        data-thread-menu-status={props.epic.done ? "reopen" : "done"}
+        icon={props.epic.done ? "refresh-cw-01" : "check-circle"}
+        label={props.t(
+          props.epic.done ? "Reabrir thread" : "Marcar como feita",
+        )}
+        keys={threadDoneKeys()}
+        onSelect={props.onstatus}
+      />{/if}
+    {#if props.onhooks}<ThreadMenuItem
         data-thread-menu-hooks
-        onSelect={onhooks}><Icon icon="zap" />{t("Webhooks")}</DropdownMenuItem
-      >{/if}
-    {#if onkill}<DropdownMenuSeparator /><DropdownMenuItem
-        class={itemClass}
-        variant="destructive"
+        icon="zap"
+        label={props.t("Webhooks")}
+        onSelect={props.onhooks}
+      />{/if}
+    {#if props.onkill}<DropdownMenuSeparator /><ThreadMenuItem
         data-thread-menu-kill
-        onSelect={onkill}
-        ><Icon icon="trash-01" />{t("Deletar thread")}</DropdownMenuItem
-      >{/if}
+        variant="destructive"
+        icon="trash-01"
+        label={props.t("Deletar thread")}
+        onSelect={props.onkill}
+      />{/if}
   </DropdownMenuContent>
 </DropdownMenu>
