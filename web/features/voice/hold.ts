@@ -1,8 +1,8 @@
 /** Holding this long starts the recording; less is a tap, whose click starts one that goes on by itself. */
-export const HOLD_START_MS = 250;
+const HOLD_START_MS = 250;
 /** Dragged this far: to the side cancels, up locks. */
-export const CANCEL_DX = 110;
-export const LOCK_DY = 70;
+const CANCEL_DX = 110;
+const LOCK_DY = 70;
 /** The click of the finger that ended a hold comes within this time, and is not a press. */
 const AFTER_MS = 400;
 

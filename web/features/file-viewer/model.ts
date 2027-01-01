@@ -137,9 +137,6 @@ export function csvData(text: string, maxRows = 2000, maxColumns = 50) {
   }
   return { rows, truncated };
 }
-export function csvRows(text: string, maxRows = 2000, maxColumns = 50) {
-  return csvData(text, maxRows, maxColumns).rows;
-}
 export function externalFileURL(
   target: FileTarget,
   origin: string,
