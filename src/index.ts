@@ -209,6 +209,7 @@ export type Env = {
   FREESTYLE_API?: string; // local dev only: a mock of api.freestyle.sh
   DATAFLOW_WSME?: string; // src/flags.ts: replaces the ws-me data flow's email list (comma-separated), when set
   NATIVE_CALLS?: string; // src/flags.ts: who gets /api/me flags.calls (desktop calls): unset/off nobody, on, or emails
+  PHONE_BOTTOM_BAR?: string; // src/flags.ts: the phone's bottom bar: unset its list, off nobody, on everyone, or emails
   CF_ACCOUNT_ID?: string;
   CF_ANALYTICS_TOKEN?: string;
   MODEL_FAST: string;

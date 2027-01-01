@@ -1,11 +1,14 @@
 import type { Snippet } from "svelte";
 import type { Readable } from "svelte/store";
 import type { DocumentPane } from "../documents/types";
+import type { PhoneLayer } from "../phone-bar/layers";
 
 export type RoomSheet = "side" | "doc";
 export type RoomLayoutState = {
   pane: DocumentPane;
   sheet: RoomSheet | null;
+  /** Phone: the search opened over the room's threads list, so closing it shows that list again, not the chat. */
+  overThreads: boolean;
   documentVisible: boolean;
   /** Desktop: the threads bar is closed (B, ◧ or ⌘\): 0 px wide, the chat takes its place. Remembered per browser. */
   sidebarCollapsed: boolean;
@@ -39,6 +42,13 @@ export type RoomLayoutCells = {
 };
 export type RoomLayoutController = {
   readonly state: Readable<RoomLayoutState>;
+  /** The phone's bottom bar (web/features/phone-bar): its map, the map's actions or its composer, over the room. */
+  readonly layer: Readable<PhoneLayer | null>;
+  openLayer(layer: PhoneLayer): void;
+  /** Closes every layer, then runs `then`. */
+  closeLayer(then?: () => void): void;
+  /** Closes the one on top: the actions go back to the map. */
+  layerBack(): void;
   read(): RoomLayoutState;
   setPane(
     pane: DocumentPane,
@@ -106,6 +116,15 @@ export type RoomLayoutProps = {
   focusPeek?: Snippet;
   /** The phone's bottom tab bar, a row under the composer on phones only. */
   tabbar?: Snippet;
+  /** The phone's one bar (web/features/phone-bar), in place of the top bar and of `tabbar`. */
+  phoneBar?: {
+    /** The bar at rest, in the row of `tabbar`. */
+    row: Snippet;
+    /** The composer is open: it takes the bar's place. */
+    composing: boolean;
+    /** The composer stays on screen under an open pane, with what it has to say (its slot) and to write from there. */
+    writes: boolean;
+  };
   documentToolbar: Snippet;
   document: Snippet;
   /** Desktop, no pane open: a card beside the chat with every item of the right panel (wide screens only). */
@@ -142,6 +161,10 @@ export type RoomLayoutOptions = {
   sidebarCollapsed?: boolean;
   /** The side pane starts closed (a DM: no doc to show). */
   documentHidden?: boolean;
+  /** The person has the phone's bottom bar (web/features/phone-bar). */
+  phoneBar?(): boolean;
+  /** This page is on its way out (application/services.ts `leavingPage`): a phone opens nothing over it. */
+  leaving?(): boolean;
   browser?: RoomLayoutBrowser;
 };
 export type RoomLayoutBrowser = {

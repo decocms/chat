@@ -275,7 +275,6 @@
       {/each}
     {:else if isTextColumn(column)}
       <div class="p-2">
-        <!-- svelte-ignore a11y_autofocus -->
         <Input
           autofocus
           placeholder="Enter value..."

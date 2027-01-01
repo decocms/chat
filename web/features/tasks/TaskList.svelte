@@ -284,7 +284,7 @@
                   <span data-task-doing-line class="px-1.5 leading-6"
                     ><span class={cn("font-medium", AGENT_NAMES[provider])}
                       >{doingWho(task)}</span
-                    >{#if since}{" · "}{since}{/if}</span
+                    >{#if since}{` · ${since}`}{/if}</span
                   >
                 {:else}<Select
                     items={owners}

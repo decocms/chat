@@ -14,22 +14,21 @@
     onopen: (file: Attachment, trigger: HTMLElement) => void;
   } = $props();
   const files = $derived.by(() => {
-    const names = new Map<string, Map<string, Attachment>>();
+    const names = new Map<string, Attachment[]>();
     if (thread === "main" || !room.epics.some((epic) => epic.id === thread))
       return [];
     for (const message of [...room.messages, ...(room.origins || [])])
       if (message.thread === thread)
         for (const file of message.files || []) {
-          let versions = names.get(file.name);
-          if (!versions) {
-            versions = new Map();
-            names.set(file.name, versions);
-          }
-          versions.set(file.id, file);
+          const versions = names.get(file.name);
+          if (versions) versions.push(file);
+          else names.set(file.name, [file]);
         }
     return [...names.values()]
       .map((versions) => {
-        const list = [...versions.values()].sort((a, b) => b.ts - a.ts);
+        // One file can come on two messages: it is one version.
+        const byId = new Map(versions.map((file) => [file.id, file]));
+        const list = [...byId.values()].sort((a, b) => b.ts - a.ts);
         return { file: list[0]!, count: list.length };
       })
       .sort((a, b) => b.file.ts - a.file.ts)
