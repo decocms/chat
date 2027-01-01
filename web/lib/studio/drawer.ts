@@ -101,7 +101,7 @@ const DRAWER_GROW_MS = 260;
  *  such a short way is then still seen. */
 const GROW_STEP_MS = 32;
 /** Pixels a finger moves before it is a drag and not a tap. */
-export const DRAWER_DRAG_THRESHOLD = 6;
+const DRAWER_DRAG_THRESHOLD = 6;
 const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 

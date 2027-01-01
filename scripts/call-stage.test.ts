@@ -1,7 +1,7 @@
 /** The call's screens (web/features/call) without a browser: what the stage, the bar, the sidebar's panel and the hold
  *  music show in each state of a call. */
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readable } from "svelte/store";
+import { createCell } from "../web/lib/cell.svelte";
 import { recorderEmail } from "../shared/call";
 import type { CallPeer, Room } from "../shared/room";
 import type { HoldMusic, HoldMusicView } from "../web/features/call/holdMusic";
@@ -53,16 +53,16 @@ const view = (more: Partial<CallView> = {}): CallView => ({
 });
 const session = (state: CallView) =>
   ({
-    state: readable(state),
-    devices: readable<CallDevices>({
+    state: createCell(state),
+    devices: createCell<CallDevices>({
       inputs: [],
       outputs: [],
       mic: "",
       speaker: "",
       output: false,
     }),
-    micLevel: readable(0),
-    hearingMe: readable(false),
+    micLevel: createCell(0),
+    hearingMe: createCell(false),
   }) as unknown as CallSession;
 const song = {
   slug: "vai-com-deus-admin",
@@ -73,7 +73,7 @@ const song = {
 };
 const music = (more: Partial<HoldMusicView> = {}) =>
   ({
-    state: readable<HoldMusicView>({
+    state: createCell<HoldMusicView>({
       song: null,
       playing: false,
       waiting: false,
