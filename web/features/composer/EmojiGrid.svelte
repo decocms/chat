@@ -8,7 +8,7 @@
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import type { IconName } from "../../lib/studio/icons";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import {
     EMOJI_CATEGORIES,
     emojiRows,
@@ -217,7 +217,7 @@
           ><Icon icon={section.icon} size={16} /></IconButton
         >{/if}{/each}
   </div>{/if}
-<!-- svelte-ignore a11y_no_static_element_interactions: the arrows only move focus between the emoji buttons inside. -->
+<!-- svelte-ignore a11y_no_static_element_interactions (the arrows only move focus between the emoji buttons inside) -->
 <div
   bind:this={grid}
   data-emoji-grid

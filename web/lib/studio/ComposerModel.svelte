@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { HTMLButtonAttributes } from "svelte/elements";
   import Icon from "./Icon.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** The model or tier picker's trigger. Spread a Popover or DropdownMenu trigger's `child` props on it. */
   let {

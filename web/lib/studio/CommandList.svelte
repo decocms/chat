@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Command as CommandPrimitive } from "bits-ui";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** The viewport is cmdk's `cmdk-list-sizer`: the element the rows are sorted in. */
   let {

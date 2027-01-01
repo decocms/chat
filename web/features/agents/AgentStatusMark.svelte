@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { AgentMarkState } from "./model";
   /**
    * The agent's ✻ with its one badge, bottom right: a dot when nothing waits on

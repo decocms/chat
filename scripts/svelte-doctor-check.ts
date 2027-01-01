@@ -1,7 +1,7 @@
 // Svelte Doctor on web/, with every rule, as a ratchet (docs/workflow.md, "Svelte Doctor").
-// scripts/data/svelte-doctor/ records how many findings each file has for each rule. The check fails when a count is not
-// its record: a higher count is a new finding, a lower one asks for a lower record (`--lower`). With no records left,
-// each finding fails. A record never goes up: the check also compares the records with the base branch.
+// The check scans this tree and the base branch's tree with the same tool, and fails when a count goes up: for each file
+// and rule, or for the folder when the file is new. scripts/data/svelte-doctor/ records what is left. It never goes up,
+// and with no records left each finding fails.
 import {
   copyFileSync,
   existsSync,
@@ -133,7 +133,7 @@ export function compare(
   return { higher, lower };
 }
 
-/** The base branch's records after the branch's renames (old path → new path): a moved file keeps its counts. */
+/** The base branch's counts after the branch's renames (old path → new path): a moved file keeps its counts. */
 export function moveCounts(
   counts: Counts,
   renames: ReadonlyMap<string, string>,
@@ -144,17 +144,46 @@ export function moveCounts(
   return out;
 }
 
-/** A count above its record is new, except when the base branch allows it: then only the record is out of date. */
-export function splitHigher(
-  higher: readonly Difference[],
-  base: Counts | null,
-): { fresh: Difference[]; outdated: Difference[] } {
-  const allowed = ({ file, rule, count: n }: Difference) =>
-    n <= (base?.[file]?.[rule] ?? 0);
-  return {
-    fresh: higher.filter((difference) => !allowed(difference)),
-    outdated: higher.filter(allowed),
-  };
+const sum = (counts: Counts, key: (file: string, rule: string) => string) => {
+  const out = new Map<string, number>();
+  for (const [file, rules] of Object.entries(counts))
+    for (const [rule, n] of Object.entries(rules))
+      out.set(key(file, rule), (out.get(key(file, rule)) ?? 0) + n);
+  return out;
+};
+
+/**
+ * What a change adds to the base branch (`base`: its counts, after the renames).
+ * - A file of the base branch: no count goes up, also when another file goes down.
+ * - A new file: the folder's total for the rule does not go up. Code that moves to a new file in its folder (the folder
+ *   of one record file) keeps its findings. An old finding that is fixed in another folder pays for nothing.
+ */
+export function added(
+  counts: Counts,
+  base: Counts,
+  baseFiles: ReadonlySet<string>,
+): Difference[] {
+  const key = (file: string, rule: string) => `${recordOf(file)} ${rule}`;
+  const now = sum(counts, key);
+  const before = sum(base, key);
+  const wentUp = ({ file, rule }: Difference) =>
+    (now.get(key(file, rule)) ?? 0) > (before.get(key(file, rule)) ?? 0);
+  return compare(counts, base).higher.filter(
+    (difference) => baseFiles.has(difference.file) || wentUp(difference),
+  );
+}
+
+/** The rules with a higher total in `counts` than in `limits`. */
+export function higherTotals(
+  counts: Counts,
+  limits: Counts,
+): { rule: string; count: number; limit: number }[] {
+  const byRule = (_file: string, rule: string) => rule;
+  const max = sum(limits, byRule);
+  return [...sum(counts, byRule)]
+    .sort(byName)
+    .map(([rule, n]) => ({ rule, count: n, limit: max.get(rule) ?? 0 }))
+    .filter(({ count: n, limit }) => n > limit);
 }
 
 /** What turns a rule off or hides a finding. The owner chose every rule, so each of these fails the check. */
@@ -230,14 +259,16 @@ function git(...args: string[]): string {
   return r.stdout.toString();
 }
 
+const isFile = (path: string) =>
+  lstatSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+
+const lines = (text: string) => text.split("\0").filter(Boolean);
+
 /** The tracked and the new files, without the ignored ones, so that a local build does not change the result. */
 const listFiles = () =>
   [
-    ...new Set(git("ls-files", "-z", "-co", "--exclude-standard").split("\0")),
-  ].filter(
-    (file) =>
-      file && lstatSync(join(ROOT, file), { throwIfNoEntry: false })?.isFile(),
-  );
+    ...new Set(lines(git("ls-files", "-z", "-co", "--exclude-standard"))),
+  ].filter((file) => isFile(join(ROOT, file)));
 
 function copy(files: readonly string[], from: string, to: string) {
   for (const file of files) {
@@ -285,7 +316,11 @@ async function doctor(cwd: string, args: string[]): Promise<Finding[]> {
  * - The rules, on web/ alone.
  * - The dead code (knip), on the whole repository: the Worker and the tests use exports of web/ too.
  */
-async function scan(files: string[], jobs: number): Promise<Finding[]> {
+async function scan(
+  root: string,
+  files: readonly string[],
+  jobs: number,
+): Promise<Finding[]> {
   // Svelte Doctor says nothing when this optional dependency of it is missing.
   createRequire(join(ROOT, "node_modules/svelte-doctor/package.json")).resolve(
     "knip/session",
@@ -297,10 +332,10 @@ async function scan(files: string[], jobs: number): Promise<Finding[]> {
     const sources = files
       .filter((file) => file.startsWith("web/"))
       .map((file) => file.slice("web/".length));
-    copy(sources, join(ROOT, "web"), web);
-    copy(["package.json"], ROOT, web);
+    copy(sources, join(root, "web"), web);
+    copy(["package.json"], root, web);
     writeFileSync(join(web, CANARY), CANARY_TEXT);
-    copy(files, ROOT, repo);
+    copy(files, root, repo);
     symlinkSync(join(ROOT, "node_modules"), join(repo, "node_modules"));
     writeFileSync(join(repo, "web", CANARY), CANARY_TEXT);
     // knip starts at the main.ts of a package.
@@ -349,14 +384,12 @@ function writeRecords(counts: Counts) {
   }
 }
 
-/** The records of the base branch, after this branch's renames. null: the base branch does not have this check. */
+/** The records of the base branch. null: the base branch does not have this check. */
 function baseRecords(base: string): Counts | null {
   const list = (path: string) =>
-    git("ls-tree", "-r", "-z", "--name-only", base, "--", path)
-      .split("\0")
-      .filter(Boolean);
+    lines(git("ls-tree", "-r", "-z", "--name-only", base, "--", path));
   if (!list(SELF).length) return null;
-  const records = parseRecords(
+  return parseRecords(
     new Map(
       list(RECORDS).map((path) => [
         path.slice(RECORDS.length + 1),
@@ -364,28 +397,50 @@ function baseRecords(base: string): Counts | null {
       ]),
     ),
   );
-  const renamed = git(
-    ...["diff", "-z", "--name-status", "-M", "-l0", "--diff-filter=R"],
-    ...[base, "--", "web"],
-  ).split("\0");
-  const renames = new Map<string, string>();
-  for (let i = 0; i + 2 < renamed.length; i += 3)
-    renames.set(renamed[i + 1]!, renamed[i + 2]!);
-  return moveCounts(records, renames);
+}
+
+/** The base branch's files, and its counts after this branch's renames. The tool is this branch's. */
+async function scanBase(
+  base: string,
+  jobs: number,
+): Promise<{ files: Set<string>; counts: Counts }> {
+  const temp = mkdtempSync(join(tmpdir(), "svelte-doctor-base-"));
+  try {
+    const tree = join(temp, "tree");
+    mkdirSync(tree);
+    git("archive", "-o", join(temp, "tree.tar"), base);
+    const tar = Bun.spawnSync(["tar", "-xf", "../tree.tar"], {
+      cwd: tree,
+      stderr: "pipe",
+    });
+    if (tar.exitCode !== 0) throw new Error(`tar: ${tar.stderr.toString()}`);
+    const files = lines(git("ls-tree", "-r", "-z", "--name-only", base)).filter(
+      (file) => isFile(join(tree, file)),
+    );
+    const renamed = git(
+      ...["diff", "-z", "--name-status", "-M", "-l0", "--diff-filter=R"],
+      ...[base, "--", "web"],
+    ).split("\0");
+    const renames = new Map<string, string>();
+    for (let i = 0; i + 2 < renamed.length; i += 3)
+      renames.set(renamed[i + 1]!, renamed[i + 2]!);
+    return {
+      files: new Set(files),
+      counts: moveCounts(count(await scan(tree, files, jobs)), renames),
+    };
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 }
 
 const total = (counts: Counts) =>
   Object.values(counts)
     .flatMap((rules) => Object.values(rules))
-    .reduce((sum, n) => sum + n, 0);
+    .reduce((n, m) => n + m, 0);
 
-function printHigher(higher: Difference[], findings: Finding[], of: string) {
-  for (const { file, rule, count: n, limit } of higher) {
-    console.error(`\n${file}  ${rule}: ${n} (${of} ${limit})`);
-    for (const finding of findings)
-      if (finding.file === file && finding.rule === rule)
-        console.error(`  ${file}:${finding.line}  ${rule}  ${finding.message}`);
-  }
+function printTotals(totals: ReturnType<typeof higherTotals>, of: string) {
+  for (const { rule, count: n, limit } of totals)
+    console.error(`  ${rule}: ${n} (${of} ${limit})`);
 }
 
 function option(name: string): string | undefined {
@@ -412,23 +467,20 @@ async function main(): Promise<boolean> {
   const rev =
     option("--base") ??
     (process.env.GITHUB_ACTIONS === "true" ? "HEAD^1" : "origin/main");
-  const base = baseRecords(git("merge-base", rev, "HEAD").trim());
-  const lowering = process.argv.includes("--lower");
-  // Read first: a bad record must not cost a scan.
-  const records = lowering ? {} : readRecords();
+  const base = git("merge-base", rev, "HEAD").trim();
+  const old = baseRecords(base);
   const jobs = Number(
     option("--jobs") ?? Math.min(4, Math.max(2, availableParallelism())),
   );
-  const findings = await scan(files, jobs);
-  const counts = count(findings);
 
-  if (lowering) {
-    const { higher } = compare(counts, base ?? counts);
+  if (process.argv.includes("--lower")) {
+    const counts = count(await scan(ROOT, files, jobs));
+    const higher = old ? higherTotals(counts, old) : [];
     if (higher.length) {
       console.error(
-        `Not lowered: these counts are higher than on ${rev}. Fix the findings. If you moved a file, \`git add\` it first.`,
+        `Not lowered: there are more findings than in the record on ${rev}. Run ${COMMAND} to see the new ones, and fix them.`,
       );
-      printHigher(higher, findings, rev);
+      printTotals(higher, rev);
       return false;
     }
     writeRecords(counts);
@@ -438,38 +490,53 @@ async function main(): Promise<boolean> {
     return true;
   }
 
-  const { higher, lower } = compare(counts, records);
-  const { fresh, outdated } = splitHigher(higher, base);
-  const stale = [...outdated, ...lower];
-  // A stale record can be above the base branch too: lowering it is enough.
-  const raised = (base ? compare(records, base).higher : []).filter(
-    ({ file, rule }) => !lower.some((d) => d.file === file && d.rule === rule),
-  );
+  // Read first: a bad record must not cost a scan.
+  const records = readRecords();
+  const [findings, before] = await Promise.all([
+    scan(ROOT, files, jobs),
+    scanBase(base, jobs),
+  ]);
+  const counts = count(findings);
+  const fresh = added(counts, before.counts, before.files);
+  const over = higherTotals(counts, records);
+  const raised = old ? higherTotals(records, old) : [];
   if (fresh.length) {
     console.error("New Svelte Doctor findings. Fix them:");
-    printHigher(fresh, findings, "record");
+    for (const { file, rule, count: n, limit } of fresh) {
+      console.error(
+        before.files.has(file)
+          ? `\n${file}  ${rule}: ${n} (${rev} ${limit})`
+          : `\n${file}  ${rule}: ${n} (a new file, and ${recordOf(file).replace(/\.json$/, "")} has more of this rule than on ${rev})`,
+      );
+      for (const finding of findings)
+        if (finding.file === file && finding.rule === rule)
+          console.error(`  ${file}:${finding.line}  ${finding.message}`);
+    }
     console.error(
-      `\nThe record is a count, so an old finding of the same rule can be in the list. Run it locally: ${COMMAND}`,
+      `\nThe check compares counts, so an old finding of the same rule can be in the list. Run it locally: ${COMMAND}`,
     );
   }
-  if (stale.length) {
+  if (over.length) {
     console.error(
-      `\nThese records are not up to date: a finding is fixed, or a file moved. Write them again and commit them: ${COMMAND} --lower`,
+      `\nMore findings than in ${RECORDS}/. Fix them. If you edited the record, write it again: ${COMMAND} --lower`,
     );
-    for (const { file, rule, count: n, limit } of stale)
-      console.error(`  ${file}  ${rule}: ${n} (record ${limit})`);
+    printTotals(over, "record");
   }
   if (raised.length) {
     console.error(
-      `\nA record only goes down. These are higher than on ${rev}. Fix the findings, then run: ${COMMAND} --lower`,
+      `\nA record only goes down. This one is higher than on ${rev}. Write it again: ${COMMAND} --lower`,
     );
-    for (const { file, rule, count: n, limit } of raised)
-      console.error(`  ${file}  ${rule}: ${n} (${rev} ${limit})`);
+    printTotals(raised, rev);
   }
-  if (higher.length || lower.length || raised.length) return false;
+  if (fresh.length || over.length || raised.length) return false;
+  const left = total(counts);
   console.info(
-    `svelte-doctor: ok (${total(counts)} known findings left in ${RECORDS}/)`,
+    `svelte-doctor: ok. No count went up. ${left} known findings left (${rev} ${total(before.counts)}).`,
   );
+  if (left < total(records))
+    console.info(
+      `The record has ${total(records)}. That is fine: you do not have to change it. To lower it: ${COMMAND} --lower`,
+    );
   return true;
 }
 

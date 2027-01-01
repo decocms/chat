@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import type { Epic } from "../../../shared/room";
   import { epicStatus, epicStatusLook, threadDoneKeys } from "./model";
   import EpicStatusChoices from "./EpicStatusChoices.svelte";
@@ -14,7 +13,7 @@
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { buttonVariants } from "../../lib/studio/button";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   /**
    * The epic's status: a pill that opens the list of statuses (A fazer …
    * Feito). "Feito" marks the epic done, an open status
@@ -37,11 +36,7 @@
     /** "Feito" was picked here (beside the Home's list it moves the list on at once). */
     ondone?: () => void;
   } = $props();
-  const edits = untrack(() => owner.edits);
-  const drawn = $derived.by(() => {
-    void $edits;
-    return owner.drawn(epic);
-  });
+  const drawn = $derived(owner.drawn(epic));
   const current = $derived(epicStatus(drawn));
   const look = $derived(epicStatusLook(current));
   // RoomBarTitle resolves the top bar's query before its own size container.

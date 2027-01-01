@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { get, writable } from "svelte/store";
 import { decodeCursor, encodeCursor } from "../shared/inboxCursor";
 import type { InboxThread } from "../shared/schemas";
+import { fakePersonal } from "./fake-personal";
 import { createApplicationInbox } from "../web/features/application/inbox";
 
 const ME = "ana@example.com";
@@ -18,41 +19,37 @@ function inbox(total: number) {
   const reads: { limit: number; cursor?: string | null }[] = [],
     timers: { run: () => void; ms: number }[] = [];
   const me = { email: ME, waits: [] };
+  const account = fakePersonal(me, {
+    api: {
+      inboxThreads: async (
+        _signal: AbortSignal,
+        page: { limit: number; cursor?: string | null },
+      ) => {
+        reads.push(page);
+        const place = decodeCursor(page.cursor);
+        const rest = rows.filter((row) => !place || row.ts < place.ts);
+        const threads = rest.slice(0, page.limit),
+          last = threads.at(-1)!;
+        return {
+          threads,
+          next:
+            rest.length > page.limit
+              ? encodeCursor({
+                  ts: last.ts,
+                  book: last.book_id,
+                  thread: last.thread,
+                })
+              : null,
+        };
+      },
+    },
+  });
   const owner = createApplicationInbox(
     {
       active: () => true,
       state: writable({ route: { kind: "home" }, navigationGeneration: 1 }),
       stateModule: { setThreads() {} },
-      personal: {
-        state: writable({ me, identityRevision: 1 }),
-        server: writable(me),
-        followingProjected: writable(null),
-        peek: () => me,
-        invalidate() {},
-        api: {
-          inboxThreads: async (
-            _signal: AbortSignal,
-            page: { limit: number; cursor?: string | null },
-          ) => {
-            reads.push(page);
-            const place = decodeCursor(page.cursor);
-            const rest = rows.filter((row) => !place || row.ts < place.ts);
-            const threads = rest.slice(0, page.limit),
-              last = threads.at(-1)!;
-            return {
-              threads,
-              next:
-                rest.length > page.limit
-                  ? encodeCursor({
-                      ts: last.ts,
-                      book: last.book_id,
-                      thread: last.thread,
-                    })
-                  : null,
-            };
-          },
-        },
-      },
+      personal: account.personal,
       actions: { sessionLost() {} },
       rootRoom: { state: writable(null) },
       roomScope: () => null,

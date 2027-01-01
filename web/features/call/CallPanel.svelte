@@ -1,7 +1,7 @@
 <script lang="ts">
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { CallSession } from "./session";
   import { holdMusic, type HoldMusic } from "./holdMusic";
   /** The call I am in, at the foot of the sidebar (like Discord's "Voice Connected"): it stays while I read the

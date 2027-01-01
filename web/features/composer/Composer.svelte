@@ -27,6 +27,7 @@
   import { firstDone, reviewJumps, type DoneWait } from "../waits/doneAction";
   import { flatText } from "../../../shared/inline/flatten";
   import { roomHasThread } from "../../../shared/call";
+  import { dialogLayer } from "./restDialog.svelte";
   import ScheduleSheet from "../schedule/ScheduleSheet.svelte";
   import { createScheduleDesk } from "../schedule/desk";
   import { scheduledNeed } from "../schedule/rows";
@@ -94,9 +95,9 @@
     return () => active && scope === began;
   };
   // One client id per question until the room takes its answer: a retry after an unclear failure is the same send.
-  const sendIds = new Map<number, string>();
+  const sendIds: Record<number, string> = {};
   /** The failures of this composer, each with the questions that failed. They go with it, and with their questions. */
-  const results = new Map<number, readonly number[]>();
+  let results: readonly { id: number; ids: readonly number[] }[] = [];
   const stillWaiting = (ids: readonly number[]) =>
     ids.filter((id) => waiting.some((ask) => ask.id === id));
   /** "Tentar de novo" is for `ids`, those of them that still wait then, and never for a question that came later. */
@@ -111,15 +112,13 @@
       const left = stillWaiting(ids);
       if (left.length) retry(left);
     });
-    results.set(id, ids);
+    results = [...results.filter((result) => result.id !== id), { id, ids }];
   }
   $effect(() => {
     void waiting;
-    for (const [id, ids] of results)
-      if (!stillWaiting(ids).length) {
-        results.delete(id);
-        snackbar.dismiss({ id });
-      }
+    const over = results.filter(({ ids }) => !stillWaiting(ids).length);
+    results = results.filter((result) => !over.includes(result));
+    for (const { id } of over) snackbar.dismiss({ id });
   });
   const outcome = (run: Promise<CommandOutcome>) =>
     run.catch((error: unknown) => ({
@@ -143,8 +142,7 @@
       done: number[] = [];
     let error: string | null = null;
     for (const { ask, text } of list) {
-      const id = sendIds.get(ask.id) ?? crypto.randomUUID();
-      sendIds.set(ask.id, id);
+      const id = (sendIds[ask.id] ??= crypto.randomUUID());
       const result = await outcome(
         props.request({
           t: "msg",
@@ -303,6 +301,11 @@
     return () => mine.dispose();
   });
   const deskState = $derived(desk.state);
+  dialogLayer(
+    () => props.rest,
+    () => $deskState.sheet !== null,
+    () => desk.closeAll(),
+  );
   const all = scheduled.state;
   const waitingRoom = $derived(
     scheduledRoom($all, scheduledKey(props.room.me, props.room.id)),
@@ -384,8 +387,8 @@
     void scope;
     return () => {
       settleUndo();
-      for (const id of results.keys()) snackbar.dismiss({ id });
-      results.clear();
+      for (const { id } of results) snackbar.dismiss({ id });
+      results = [];
       sending = false;
     };
   });
@@ -521,6 +524,14 @@
       ...(scheduleNeed ? [scheduleNeed] : []),
     ];
   });
+  // The phone's bar says "Esperando você" while a row here waits for you, never longer. Your own message that waits for
+  // its time does not.
+  const waitsForYou = $derived(needs.length > (scheduleNeed ? 1 : 0));
+  $effect(() => {
+    const now = waitsForYou;
+    untrack(() => props.rest?.onwaiting?.(now));
+  });
+  onDestroy(() => props.rest?.onwaiting?.(false));
 </script>
 
 <svelte:window {onpagehide} />
@@ -538,7 +549,7 @@
     }}
     onfold={() => {
       fold();
-      entry.focus();
+      if (!props.rest?.on) entry.focus();
     }}
     onleft={left}
     onchanged={changed}
@@ -563,5 +574,7 @@
       {locale}
       show={showText}
       onschedule={(at) => sendAt?.(at) ?? Promise.resolve("")}
-      onclosed={() => entry.focus()}
+      onclosed={() => {
+        if (!props.rest?.on) entry.focus();
+      }}
     />{/key}{/if}

@@ -101,23 +101,29 @@ Each change that a person can see gets screens from local development before its
 
 ### Svelte Doctor
 
-`bun run check:svelte-doctor` runs [Svelte Doctor](https://github.com/Pimatis/svelte-doctor) on `web/` with every rule. It is part of `bun run check` and of `verify`, and takes about one minute.
+`bun run check:svelte-doctor` runs [Svelte Doctor](https://github.com/Pimatis/svelte-doctor) on `web/` with every rule. It is part of `bun run check` and of `verify`.
 
 The tool has known false positives. Gimenes knows this and chose to satisfy every rule. Do not turn a rule off, change its severity, add a configuration, or hide a finding with a comment. The check fails on each of these.
 
-The code had findings before the check. `scripts/data/svelte-doctor/` records how many, for each file and rule. There is one record for each folder in `web/features/` and `web/lib/`, and one for each other folder of `web/`.
+The code had findings before the check. The check scans your tree and the tree of the base branch, and compares the counts. It fails when your change adds a finding:
 
-- If a count is higher than its record, the check fails and shows the findings. Fix them. A file or a rule without a record has a limit of 0.
-- If a count is lower than its record, the check also fails. Run `bun run check:svelte-doctor --lower` and commit the records. Thus, a fixed finding cannot come back.
-- A record does not go up. `--lower` refuses a count that is higher than on `origin/main`, and the check compares the records with the base branch too.
-- If you rename a file, run `git add` on it, then `--lower`. The record moves to the new path. The check finds the rename as `git diff -M` does.
-- If you move code from a file that stays into a new file, the new file has no record. Fix the findings in the code that you move.
-- If a record has a merge conflict, merge `main`, resolve the conflicts in the code, then run `--lower`. It writes all the records again.
-- When a folder has no findings, its record goes away. When no record is left, the check fails on each finding.
+- **A file that is on the base branch:** its count for a rule must not go up, also when another file or another rule goes down.
+- **A new file:** the total of its folder for that rule must not go up. Thus you can split a file, and its old findings can move to the parts. A finding that you fix in another folder pays for nothing.
+- **A file that you rename** keeps its counts, also in another folder. The check finds the rename as `git diff -M` does. Run `git add` on the file first.
 
-To see all the findings of one file, set its record to `{}` and run the check. Do not commit that change.
+A folder here is one folder in `web/features/` or `web/lib/` with all its subfolders, or one other folder of `web/`. If you move only a part of a file to another folder, fix the findings in that part.
 
-The version of `svelte-doctor` is exact, because another version can find more. A pull request that changes it must fix each new finding.
+The check compares counts, not findings. In one folder, a new finding in a new file passes if the same change fixes one of the same rule there. In one file, it passes if the same change fixes one of the same rule in that file.
+
+`scripts/data/svelte-doctor/` records the findings that are left, for each file and rule, in one JSON file for each folder:
+
+- When you fix findings, you do not have to change the record. The check passes and shows the two totals. A fixed finding cannot come back, because the check compares with the base branch and not with the record.
+- To lower the record, run `bun run check:svelte-doctor --lower` and commit the files. It writes all the records again. Do this in a pull request of its own, or after the last fix of a folder. Two pull requests that lower the same record can conflict.
+- The total of each rule in the record does not go up, and the findings must not be more than the record. The check and `--lower` refuse both.
+- If a record has a merge conflict, merge `main`, resolve the conflicts in the code, then run `--lower`.
+- When no record is left, the check fails on each finding.
+
+The version of `svelte-doctor` is exact, because another version can find more. Before you change it, lower the record on `main`. Then the check shows the rules for which the new version finds more, and you fix those findings.
 
 ## CI
 

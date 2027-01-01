@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Switch as SwitchPrimitive } from "bits-ui";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `Switch`; `defaultChecked` is an initial `checked`. */
   let {

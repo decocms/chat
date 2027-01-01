@@ -13,7 +13,7 @@
     type DrawerSide,
   } from "./drawer";
   import { selectTextOnAutoFocus } from "./overlay";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /**
    * Every phone drawer (Gimenes #6174, #6221). One engine (createDrawerMotion) slides it and drags it, from the panel,
@@ -29,6 +29,7 @@
     side = "bottom",
     fill = false,
     closeLabel,
+    grow,
     overlayProps = {},
     onOpenAutoFocus,
     ref = $bindable(null),
@@ -38,6 +39,9 @@
     fill?: boolean;
     closeLabel: string;
     surfaceClass?: string;
+    /** A bottom drawer that grows from a bar 60px tall and shrinks back into it: the classes of its place (the bar's),
+     *  of its surface, and of what lifts it off the page (the shadow, which comes when it is open). */
+    grow?: { place: string; surface: string; lift: string };
     /** Test hooks and a name for the scrim (`data-room-scrim`, `aria-label`). */
     overlayProps?: Partial<Record<`data-${string}` | "aria-label", string>>;
     children?: Snippet;
@@ -47,6 +51,7 @@
   const panel = $derived(drawerPanel({ side, fill }));
   let overlay = $state<HTMLElement | null>(null),
     surface = $state<HTMLElement | null>(null),
+    lift = $state.raw<HTMLElement | null>(null),
     presented = $state(false),
     motion: DrawerMotion | null = null;
   // Mounted while open or still sliding out; the engine says when it is fully closed.
@@ -61,6 +66,7 @@
       side: () => side,
       panel: place,
       scrim,
+      growing: lift ? { surface: body, lift } : undefined,
       request: (open) => {
         if (!open) drawer.close();
       },
@@ -110,29 +116,45 @@
         onOpenAutoFocus?.(event);
         if (!event.defaultPrevented) selectTextOnAutoFocus(ref);
       }}
-      class={cn(
-        panel.place(),
-        "fixed z-50 outline-none",
-        DRAWER_ANIMATION[side],
-      )}
+      class={grow
+        ? cn("fixed inset-x-0 z-50 flex outline-none", grow.place)
+        : cn(panel.place(), "fixed z-50 outline-none", DRAWER_ANIMATION[side])}
       {...rest}
     >
-      <div
-        bind:this={surface}
-        data-drawer-surface
-        class={panel.surface({ class: surfaceClass })}
-      >
-        {#if side === "bottom"}<DrawerHandle
-            label={closeLabel}
-            onclick={() => drawer.close()}
-          />{/if}
-        <div class={cn("flex min-h-0 flex-1 flex-col", className)}>
-          {@render children?.()}
-        </div>
-        {#if side === "top"}<DrawerHandle
-            label={closeLabel}
-            onclick={() => drawer.close()}
-          />{/if}
-      </div>
+      {#if grow}<div
+          bind:this={lift}
+          aria-hidden="true"
+          class={cn(
+            "pointer-events-none absolute inset-0 animate-drawer-lift rounded-[inherit]",
+            grow.lift,
+          )}
+        ></div>
+        <div class="flex min-w-0 flex-1 overflow-clip rounded-[inherit]">
+          {@render body()}
+        </div>{:else}{@render body()}{/if}
     </DrawerPrimitive.Content>
   </DrawerPrimitive.Portal>{/if}
+
+{#snippet body()}<div
+    bind:this={surface}
+    data-drawer-surface
+    class={grow
+      ? cn(
+          "flex min-h-0 w-full flex-1 animate-drawer-grow flex-col",
+          grow.surface,
+          surfaceClass,
+        )
+      : panel.surface({ class: surfaceClass })}
+  >
+    {#if side === "bottom"}<DrawerHandle
+        label={closeLabel}
+        onclick={() => drawer.close()}
+      />{/if}
+    <div class={cn("flex min-h-0 flex-1 flex-col", className)}>
+      {@render children?.()}
+    </div>
+    {#if side === "top"}<DrawerHandle
+        label={closeLabel}
+        onclick={() => drawer.close()}
+      />{/if}
+  </div>{/snippet}

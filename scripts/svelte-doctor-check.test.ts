@@ -1,14 +1,16 @@
-// The ratchet of scripts/svelte-doctor-check.ts: a count above its record is new, a count below it is stale, a record
-// never goes above the base branch, and nothing can hide a finding.
+// The ratchet of scripts/svelte-doctor-check.ts: no count goes above the base branch, a fix needs no new record, a record
+// never goes up, and nothing can hide a finding.
 import { describe, expect, test } from "bun:test";
 import {
+  type Counts,
+  added,
   compare,
   count,
+  higherTotals,
   moveCounts,
   parseRecords,
   recordFiles,
   recordOf,
-  splitHigher,
   suppressions,
 } from "./svelte-doctor-check";
 
@@ -90,7 +92,7 @@ describe("compare", () => {
     expect(lower).toEqual([{ file: A, rule: "z", count: 0, limit: 9 }]);
   });
 
-  test("a deleted file leaves a stale record", () => {
+  test("a deleted file is lower", () => {
     expect(compare({}, { [A]: { x: 1 } }).lower).toHaveLength(1);
   });
 
@@ -100,31 +102,106 @@ describe("compare", () => {
   });
 });
 
-describe("a renamed file", () => {
-  const base = { [A]: { x: 2 } };
-  test("keeps its counts at the new path", () => {
-    const limits = moveCounts(base, new Map([[A, B]]));
-    expect(limits).toEqual({ [B]: { x: 2 } });
-    expect(compare({ [B]: { x: 2 } }, limits).higher).toEqual([]);
-    expect(compare({ [B]: { x: 3 } }, limits).higher).toHaveLength(1);
+describe("added", () => {
+  const HOME = "web/features/home/Home.svelte";
+  const PART = "web/features/chat/parts/Part.svelte";
+  const OTHER = "web/features/chat/parts/Other.svelte";
+  const base = { [A]: { x: 3, y: 1 }, [B]: { x: 2 }, [HOME]: { x: 5 } };
+  const files = new Set([A, B, HOME]);
+  const check = (counts: Counts) => added(counts, base, files);
+
+  test("the same counts and lower counts pass", () => {
+    expect(check(base)).toEqual([]);
+    expect(check({ ...base, [A]: { x: 1 } })).toEqual([]);
+    expect(check({})).toEqual([]);
   });
 
-  test("its record is out of date, not its findings new", () => {
-    const limits = moveCounts(base, new Map([[A, B]]));
-    const { higher } = compare({ [B]: { x: 2 } }, base);
-    expect(splitHigher(higher, limits)).toEqual({
-      fresh: [],
-      outdated: higher,
-    });
-    expect(splitHigher(higher, base).fresh).toEqual(higher);
-    expect(splitHigher(higher, null).fresh).toEqual(higher);
-  });
-
-  test("a copy is not a rename: the new file has no counts", () => {
-    const limits = moveCounts(base, new Map());
-    expect(compare({ [A]: { x: 2 }, [B]: { x: 2 } }, limits).higher).toEqual([
-      { file: B, rule: "x", count: 2, limit: 0 },
+  test("a file that goes up fails, also when another file or rule goes down", () => {
+    const up = [{ file: B, rule: "x", count: 3, limit: 2 }];
+    expect(check({ ...base, [B]: { x: 3 } })).toEqual(up);
+    expect(check({ [B]: { x: 3 } })).toEqual(up);
+    expect(check({ ...base, [A]: { x: 3, z: 1 } })).toEqual([
+      { file: A, rule: "z", count: 1, limit: 0 },
     ]);
+  });
+
+  test("findings that move to new files of the folder pass", () => {
+    const split = { [B]: { x: 2 }, [HOME]: { x: 5 } };
+    expect(
+      check({ ...split, [PART]: { x: 2 }, [OTHER]: { x: 1, y: 1 } }),
+    ).toEqual([]);
+    expect(check({ ...split, [A]: { x: 1 }, [PART]: { x: 2, y: 1 } })).toEqual(
+      [],
+    );
+  });
+
+  test("a new file fails when the folder goes up for the rule", () => {
+    expect(check({ ...base, [PART]: { x: 1 } })).toEqual([
+      { file: PART, rule: "x", count: 1, limit: 0 },
+    ]);
+    // One y less does not pay for one x more.
+    expect(check({ ...base, [A]: { x: 3 }, [PART]: { x: 1 } })).toHaveLength(1);
+  });
+
+  test("a fix in another folder pays for nothing", () => {
+    expect(check({ ...base, [HOME]: {}, [PART]: { x: 1 } })).toHaveLength(1);
+    expect(
+      check({ [A]: base[A]!, [B]: base[B]!, [PART]: { x: 5 } }),
+    ).toHaveLength(1);
+  });
+
+  test("a renamed file takes its counts with it, also to another folder", () => {
+    const moved = "web/features/chat/Home.svelte";
+    const limits = moveCounts(base, new Map([[HOME, moved]]));
+    const after = (x: number) => ({
+      [A]: base[A]!,
+      [B]: base[B]!,
+      [moved]: { x },
+    });
+    expect(added(after(5), limits, files)).toEqual([]);
+    expect(added(after(6), limits, files)).toHaveLength(1);
+  });
+
+  test("a fixed finding cannot come back, also when the record still has it", () => {
+    const record = { [A]: { x: 3 } };
+    const counts = { [A]: { x: 2 } };
+    expect(higherTotals(counts, record)).toEqual([]);
+    expect(added(counts, { [A]: { x: 1 } }, files)).toHaveLength(1);
+  });
+});
+
+describe("the record", () => {
+  const record = { [A]: { x: 3 }, [B]: { x: 2, y: 1 } };
+
+  test("two pull requests that fix findings do not change it, and both pass", () => {
+    const files = new Set([A, B]);
+    const first = { ...record, [A]: { x: 1 } };
+    const second = { ...record, [B]: { x: 2 } };
+    const merged = { [A]: { x: 1 }, [B]: { x: 2 } };
+    for (const [counts, base] of [
+      [first, record],
+      [second, record],
+      [merged, first],
+    ] as const) {
+      expect(added(counts, base, files)).toEqual([]);
+      expect(higherTotals(counts, record)).toEqual([]);
+    }
+  });
+
+  test("findings of a split file pass with the old record", () => {
+    const split = { "web/features/chat/C.svelte": { x: 5, y: 1 } };
+    expect(higherTotals(split, record)).toEqual([]);
+  });
+
+  test("more findings than the record fail, for each rule", () => {
+    expect(higherTotals({ [A]: { x: 1, y: 2 } }, record)).toEqual([
+      { rule: "y", count: 2, limit: 1 },
+    ]);
+  });
+
+  test("with no record, each finding fails", () => {
+    expect(higherTotals(count([finding(A, "x")]), {})).toHaveLength(1);
+    expect(higherTotals({}, {})).toEqual([]);
   });
 });
 

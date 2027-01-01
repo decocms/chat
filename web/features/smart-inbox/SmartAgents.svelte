@@ -9,7 +9,7 @@
   import TabsContent from "../../lib/studio/TabsContent.svelte";
   import TabsList from "../../lib/studio/TabsList.svelte";
   import TabsTrigger from "../../lib/studio/TabsTrigger.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import AgentFoot from "../agents/AgentFoot.svelte";
   import AgentLogo from "../agents/AgentLogo.svelte";
   import type { RoomAgentSession } from "../agents/room";

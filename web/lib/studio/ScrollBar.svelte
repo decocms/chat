@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ScrollArea as ScrollAreaPrimitive } from "bits-ui";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   let {
     class: className,

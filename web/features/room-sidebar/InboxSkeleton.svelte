@@ -2,7 +2,7 @@
   // The inbox while it loads (InboxList, and the room's skeleton RoomSkeleton): the real row's shape (InboxRow).
   // Same box, avatar, title with the time and the preview line, staggered widths, no dividers.
   import Skeleton from "../../lib/studio/Skeleton.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   let {
     rows = 7,
     chips,

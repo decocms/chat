@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn } from "../studio/utils";
+  import { cn } from "../studio/cn";
   /**
    * A person's online dot, at the bottom right of their avatar (the room's
    * People list and the DM list). The parent is `relative`; `class` gives the

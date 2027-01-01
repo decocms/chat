@@ -1,32 +1,28 @@
 <script lang="ts">
   import { client } from "../../lib/client/api";
-  import {
-    HandleTaken,
-    ProfileSettingsResult,
-    SetHandleResult,
-  } from "../../../shared/schemas";
+  import { ProfileSettingsResult } from "../../../shared/schemas";
   import { titleFor } from "../../../shared/titles";
   import Switch from "../../lib/studio/Switch.svelte";
   import Input from "../../lib/studio/Input.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import { fetchProfile, forgetProfile } from "./api";
   import { profileText, type ProfileLang } from "./copy";
+  import {
+    isRefusal,
+    saveHandle,
+    typedHandle,
+    type HandleNote,
+  } from "./handle";
 
   /** Settings → profile: your title, the public page switch (off by default) and its link. */
   let { email, lang }: { email: string; lang: ProfileLang } = $props();
+  const fieldId = "profile-handle";
   let handle = $state(""),
     on = $state(false),
     title = $state(""),
     busy = $state(false),
     draft = $state(""),
-    handleNote = $state<
-      | ""
-      | "handleTaken"
-      | "handleReserved"
-      | "handleInvalid"
-      | "handleFailed"
-      | "handleSaved"
-    >(""),
+    note = $state<HandleNote | "">(""),
     /** The @ the last refusal was for (the note names it). */
     refused = $state("");
   $effect(() => {
@@ -38,7 +34,10 @@
       title = titleFor(p.totals, lang).title;
     });
   });
-  async function set(wanted: boolean) {
+  const noteText = () =>
+    profileText(lang, note || "handleHelp", { handle: refused });
+  const clearNote = () => (note = "");
+  async function setPublic(wanted: boolean) {
     busy = true;
     try {
       const r = await client("/").api.me.profile.$post({
@@ -51,46 +50,26 @@
       busy = false;
     }
   }
-  async function saveHandle() {
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
     busy = true;
-    try {
-      const r = await client("/").api.me.handle.$post({
-        json: { handle: draft },
-      });
-      const body: unknown = await r.json().catch(() => null);
-      const v = SetHandleResult.safeParse(body);
-      if (r.ok && v.success) {
-        handle = draft = v.data.handle;
-        handleNote = "handleSaved";
-        forgetProfile(email);
-      } else if (r.status === 409) {
-        // 409 handle_taken: a person or a bot has it, or deco.chat reserves it (shared/mention.ts RESERVED_HANDLES).
-        const taken = HandleTaken.safeParse(body);
-        refused = draft.trim().replace(/^@/, "").toLowerCase();
-        handleNote =
-          taken.success && taken.data.taken_by === "reserved"
-            ? "handleReserved"
-            : "handleTaken";
-      } else
-        // A bad handle is a 400; anything else (a 5xx, a rate limit) is a failed save, not the person's input.
-        handleNote = r.status === 400 ? "handleInvalid" : "handleFailed";
-    } catch {
-      handleNote = "handleFailed";
-    } finally {
-      busy = false;
-    }
+    const saved = await saveHandle(draft);
+    if (saved.handle !== undefined) {
+      handle = draft = saved.handle;
+      forgetProfile(email);
+    } else if (saved.note === "handleTaken" || saved.note === "handleReserved")
+      refused = typedHandle(draft);
+    note = saved.note;
+    busy = false;
   }
 </script>
 
 <form
   data-handle-settings
   class="flex flex-col gap-1.5 px-4 py-3"
-  onsubmit={(event) => {
-    event.preventDefault();
-    void saveHandle();
-  }}
+  onsubmit={submit}
 >
-  <label for="profile-handle" class="text-sm font-medium"
+  <label for={fieldId} class="text-sm font-medium"
     >{profileText(lang, "handle")}</label
   >
   <div class="flex items-center gap-2">
@@ -100,9 +79,9 @@
         class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground"
         >@</span
       ><Input
-        id="profile-handle"
+        id={fieldId}
         bind:value={draft}
-        oninput={() => (handleNote = "")}
+        oninput={clearNote}
         autocomplete="off"
         autocapitalize="off"
         spellcheck={false}
@@ -119,15 +98,9 @@
   </div>
   <span
     role="status"
-    class={handleNote === "handleTaken" ||
-    handleNote === "handleReserved" ||
-    handleNote === "handleInvalid" ||
-    handleNote === "handleFailed"
+    class={isRefusal(note)
       ? "text-xs text-destructive-text"
-      : "text-xs text-muted-foreground"}
-    >{profileText(lang, handleNote || "handleHelp", {
-      handle: refused,
-    })}</span
+      : "text-xs text-muted-foreground"}>{noteText()}</span
   >
 </form>
 
@@ -152,7 +125,7 @@
   <Switch
     checked={on}
     disabled={busy || !handle}
-    onCheckedChange={(v) => void set(v)}
+    onCheckedChange={setPublic}
     aria-label={profileText(lang, "publicOn")}
   />
 </div>

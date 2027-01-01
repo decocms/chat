@@ -13,7 +13,7 @@
   import { localTimes } from "../chat/time";
   import { canKillThread } from "../../../shared/threadKill";
   import { broadcastCardState, doneLabel, dueLabel } from "../broadcasts/model";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import {
     roomMenuTrigger,
     type MenuPoint,
@@ -61,10 +61,8 @@
   // "Marcar como feito" (or "Ciente") on the card, for its recipient: the same command as the button in the thread
   // (BroadcastCard.svelte), drawn done at once in every list (the room's thread edit and the state module's `done`). A
   // refused one rolls back with an error.
-  const doneStore = $derived(actions.threadDone?.done);
-  const drawnDone = $derived(
-    ($doneStore ?? new Set<string>()) as ReadonlySet<string>,
-  );
+  const NONE: ReadonlySet<string> = new Set();
+  const drawnDone = $derived(actions.threadDone?.done.current ?? NONE);
   let failed = $state<string | null>(null);
   async function markDone(id: string) {
     if (drawnDone.has(id) || !actions.threadDone) return;

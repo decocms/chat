@@ -4,7 +4,7 @@
   import type { ChatBridge } from "../../app/chatTypes";
   import Button from "../../lib/studio/Button.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { hearVoice, heardVoices } from "./heard";
   import { browserVoices } from "./store";
   import VoicePlayer from "./VoicePlayer.svelte";

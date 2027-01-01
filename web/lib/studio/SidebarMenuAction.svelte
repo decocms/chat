@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLButtonAttributes } from "svelte/elements";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Hidden by default, as in React; `showOnHover` is accepted and unused there too. `asChild` became the `child` snippet: spread `props` on your own element. */
   let {

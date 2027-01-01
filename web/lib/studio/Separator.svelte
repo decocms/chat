@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Separator as SeparatorPrimitive } from "bits-ui";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `Separator`: a hairline between groups, decorative unless told otherwise. */
   let {

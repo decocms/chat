@@ -6,7 +6,7 @@
   import type { IconName } from "../../lib/studio/icons";
   import Icon from "../../lib/studio/Icon.svelte";
   import Avatar from "../../lib/components/Avatar.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import StateBadge from "../waits/StateBadge.svelte";
   import VibeCube from "../home/VibeCube.svelte";
   import RailPill from "./RailPill.svelte";
@@ -39,18 +39,9 @@
   } = $props();
 </script>
 
-<button
-  type="button"
-  aria-current={active ? "page" : undefined}
-  {...rest}
-  data-phone-bar-item={active ? "active" : ""}
-  class={cn(
-    "relative flex h-14 min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 border-0 bg-transparent font-sans text-[11px] leading-4 font-medium outline-offset-[-4px] focus-visible:outline-2 focus-visible:outline-ring",
-    active ? "text-foreground" : "text-muted-foreground",
-    className,
-  )}
-  ><!-- One 24px box for the cube and the icons, so each number sits at the same place; one badge for every number,
-    the sidebar's (StateBadge), so they have the same height and font (Gimenes, df22340d). --><span
+<!-- One 24px box for the cube and the icons, so each number sits at the same place; one badge for every number,
+    the sidebar's (StateBadge), so they have the same height and font (Gimenes, df22340d). -->
+{#snippet picture()}<span
     class="relative flex size-6 items-center justify-center"
     >{#if face}<Avatar
         subject={{ kind: "person", email: face.email, version: face.version }}
@@ -77,7 +68,20 @@
           tooltip={false}
         /></span
       >{/if}</span
-  ><span class="max-w-full truncate px-0.5">{label}</span><RailPill
+  >{/snippet}
+
+<button
+  type="button"
+  aria-current={active ? "page" : undefined}
+  {...rest}
+  data-phone-bar-item={active ? "active" : ""}
+  class={cn(
+    "relative flex h-14 min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 border-0 bg-transparent font-sans text-[11px] leading-4 font-medium outline-offset-[-4px] focus-visible:outline-2 focus-visible:outline-ring",
+    active ? "text-foreground" : "text-muted-foreground",
+    className,
+  )}
+  >{@render picture()}<span class="max-w-full truncate px-0.5">{label}</span
+  ><RailPill
     state={active ? "selected" : "idle"}
     class="bottom-0.5 rounded-full"
   /></button

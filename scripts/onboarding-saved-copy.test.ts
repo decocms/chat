@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { get, writable } from "svelte/store";
+import { fakePersonal } from "./fake-personal";
+import { createCell } from "../web/lib/cell.svelte";
 import { createOnboardingSession } from "../web/features/onboarding/session";
 
 // The first run's dialog ("Antes de começar") and the account's copy saved on the device: the copy can be from before
@@ -8,19 +10,11 @@ type Books = { id: string }[];
 const ROOM: Books = [{ id: "r1" }];
 
 function setup() {
-  const state = writable<{
-    me: { email: string; name: string; books: Books } | null;
-    identityRevision: number;
-    fromCopy: boolean;
-  }>({ me: null, identityRevision: 1, fromCopy: false });
+  const { personal, answer } = fakePersonal(null, {
+    draft: createCell({ create: "" }),
+  });
   const owner = createOnboardingSession(
-    {
-      state,
-      peek: () => get(state).me,
-      draft: writable({ create: "" }),
-      invalidate() {},
-      async refresh() {},
-    } as unknown as Parameters<typeof createOnboardingSession>[0],
+    personal,
     { state: writable({}), close() {} } as unknown as Parameters<
       typeof createOnboardingSession
     >[1],
@@ -33,11 +27,7 @@ function setup() {
   const seen: boolean[] = [];
   owner.state.subscribe((value) => seen.push(value.visible));
   const me = (books: Books, fromCopy: boolean) =>
-    state.set({
-      me: { email: "ana@example.test", name: "Ana", books },
-      identityRevision: 1,
-      fromCopy,
-    });
+    answer({ email: "ana@example.test", name: "Ana", books }, fromCopy);
   return {
     owner,
     seen,

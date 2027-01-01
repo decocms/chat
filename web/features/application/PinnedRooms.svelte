@@ -10,7 +10,7 @@
   // "vb:pins-open:<email>"; open when never set). Closed: only the star.
   import { untrack } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import RailButton from "../app-navigation/RailButton.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -45,8 +45,8 @@
   // room's row its name.
   const named = $derived($railNames);
   const lang = $derived(services.language === "en" ? "en" : "pt");
-  const rooms = $derived(favoriteRooms($personal.me?.books ?? []));
-  const pinsKey = $derived(`vb:pins-open:${$personal.me?.email ?? ""}`);
+  const rooms = $derived(favoriteRooms(personal.current.me?.books ?? []));
+  const pinsKey = $derived(`vb:pins-open:${personal.current.me?.email ?? ""}`);
   let folderOpen = $state(true);
   $effect(() => {
     const key = pinsKey;
@@ -82,10 +82,10 @@
   // The room's threads that the last read listed, as every list of threads draws them (one thread map).
   const rowsOf = (id: string) =>
     inboxThreadRows(
-      $facts,
+      facts.current,
       { room: id },
       $list.keys,
-      $personal.me?.notification_level,
+      personal.current.me?.notification_level,
     );
   function show(id: string, next: boolean) {
     // A click on the tile opened the room: no list over it. The page draws the room under a still pointer, which the
@@ -170,10 +170,10 @@
                       tip={false}
                       {named}
                       onBlock
-                      now={$personal.now}
+                      now={personal.current.now}
                       selected={!inInbox && here?.roomId === room.id}
-                      news={roomRow($facts, room.id)?.news ?? null}
-                      waiting={roomRow($facts, room.id)?.red ?? 0}
+                      news={roomRow(facts.current, room.id)?.news ?? null}
+                      waiting={roomRow(facts.current, room.id)?.red ?? 0}
                       onnavigate={services.navigation.callbacks.navigate}
                       onmenu={services.navigation.openMenu}
                     />
@@ -214,7 +214,7 @@
                       />
                     </div>{:else}<ThreadInbox
                       {rows}
-                      me={$personal.me?.email ?? ""}
+                      me={personal.current.me?.email ?? ""}
                       loading={!rows.length &&
                         ($list.phase === "loading" || $list.phase === "idle")}
                       {selected}
@@ -223,7 +223,7 @@
                       {lang}
                       name={(email) => email.split("@")[0] ?? email}
                       avatarVersion={(email) =>
-                        personVersion($personal.me ?? null, email)}
+                        personVersion(personal.current.me ?? null, email)}
                       roomIcon={() => roomIcon(room) || null}
                       onopen={(row) =>
                         leave({

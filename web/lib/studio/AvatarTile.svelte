@@ -1,11 +1,5 @@
 <script lang="ts" module>
   import { writable } from "svelte/store";
-  /** Pictures this page already showed. A tile drawn again (a sidebar remounted by a route change, a list rebuilt)
-   *  shows its picture in the first frame: the primitive hides every new image until its own load event, so each
-   *  remount blinked to empty (Gimenes: going from the Inbox to a DM "refreshes" the avatars). */
-  const shown = new Set<string>();
-  /** Tests: a picture this page has shown. */
-  export const markAvatarShown = (url: string) => void shown.add(url);
   /** Bumped when the page is back online: a picture that failed (a room icon while offline) is asked for once more.
    *  The primitive never retries an image by itself, so it kept the marble until a reload. */
   const retry = writable(0);
@@ -18,11 +12,13 @@
   import type { HTMLAttributes } from "svelte/elements";
   import {
     avatarImageVariants,
+    avatarShown,
     avatarVariants,
     FALLBACK_DELAY_MS,
     getColorFromString,
     getInitials,
     ICON_SIZES,
+    markAvatarShown,
     MUTED_COLOR,
     type AvatarSize,
     type AvatarTone,
@@ -31,7 +27,7 @@
   import AvatarImage from "./AvatarImage.svelte";
   import AvatarRoot from "./AvatarRoot.svelte";
   import Icon from "./Icon.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** The design system's avatar tile: the image, or the name's initials on its colour; circle for people, square
    *  otherwise. The app draws it only through `lib/components/Avatar.svelte`, which picks the picture and the fallback. */
@@ -89,7 +85,7 @@
     return () => clearTimeout(timer);
   });
   // Shown before on this page: the image is in the cache, so the tile starts as loaded (no empty frame, no fallback).
-  const known = $derived(!!url && shown.has(url));
+  const known = $derived(!!url && avatarShown(url));
   // Typed loosely on the way through: the primitive's prop union is too large for TypeScript to re-check after a spread.
   const passthrough = $derived<Record<string, unknown>>(rest);
   // A failed image is drawn again (a new request) when the page comes back online; one that loaded is left alone.
@@ -114,7 +110,7 @@
   {...passthrough}
   loadingStatus={known ? "loaded" : undefined}
   onLoadingStatusChange={(status) => {
-    if (status === "loaded" && url) shown.add(url);
+    if (status === "loaded" && url) markAvatarShown(url);
     if (status === "error") failed = true;
   }}
   class={cn(

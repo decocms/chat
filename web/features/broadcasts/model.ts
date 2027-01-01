@@ -10,6 +10,7 @@ import {
   type BroadcastExcluded,
   type BroadcastMode,
 } from "../../../shared/broadcast";
+import { matchContacts, type Contact } from "../app-navigation/contacts";
 import { closedRoom } from "../../../shared/dm";
 import type {
   BroadcastAudience,
@@ -67,7 +68,7 @@ export function audienceRooms(me: Pick<MeResult, "books"> | null) {
 const fold = (value: string) =>
   value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** Every word of `query` is in `text` (accents and case ignored). */
-export const matches = (text: string, query: string) => {
+const matches = (text: string, query: string) => {
   const hay = fold(text);
   return fold(query)
     .split(/\s+/)
@@ -77,7 +78,7 @@ export const matches = (text: string, query: string) => {
 
 /** The search's people: the ones the app already knows (people of your rooms and colleagues, from /api/me) and then
  *  the server's (past the 200 of /api/me), each once, without the ones already picked and without you. */
-export function mergePeople(
+function mergePeople(
   local: readonly BroadcastPerson[],
   server: readonly BroadcastPerson[],
   picked: readonly string[],
@@ -94,6 +95,47 @@ export function mergePeople(
   }
   return out;
 }
+
+/** The people "Para" offers for `typed`: none before a letter. */
+export const peopleToAdd = (
+  known: readonly Contact[],
+  found: readonly BroadcastPerson[],
+  audience: BroadcastDraftAudience,
+  me: string,
+  typed: string,
+) =>
+  typed
+    ? mergePeople(
+        matchContacts(known, typed).map(({ email, name, avatar }) => ({
+          email,
+          name,
+          avatar,
+        })),
+        found,
+        audience.people.map((person) => person.email),
+        me,
+      )
+    : [];
+export const roomsToAdd = (
+  rooms: readonly BroadcastRoom[],
+  audience: BroadcastDraftAudience,
+  typed: string,
+) =>
+  rooms
+    .filter(
+      (room) =>
+        !audience.rooms.some((r) => r.id === room.id) &&
+        (!typed || matches(room.title, typed)),
+    )
+    .slice(0, typed ? 4 : 3);
+export const domainsToAdd = (
+  domains: readonly string[],
+  audience: BroadcastDraftAudience,
+  typed: string,
+) =>
+  domains.filter(
+    (d) => !audience.domains.includes(d) && (!typed || matches(`@${d}`, typed)),
+  );
 
 /** Why a person is in the list, as a short label: "manual", "@domain" or the room's name. */
 export function viaLabel(
@@ -130,6 +172,10 @@ export function excludedLabel(reason: BroadcastExcluded, t: Copy) {
       return t("fora do seu alcance");
   }
 }
+
+/** The people left out, without you. */
+export const othersOut = (preview: Pick<BroadcastPreviewResult, "excluded">) =>
+  preview.excluded.filter((person) => person.reason !== "self");
 
 /** The excluded summary line: "Excluídos (4): você · 2 fora do seu alcance · 1 removido por você". */
 export function excludedSummary(
@@ -220,7 +266,7 @@ export const TRACK_FILTERS: readonly TrackFilter[] = [
 ];
 type TrackRow = Pick<BroadcastRecipient, "status" | "replied_at">;
 /** The row is in this filter. Pendentes has the people on the way too (queued). */
-export function inFilter(row: TrackRow, filter: TrackFilter) {
+function inFilter(row: TrackRow, filter: TrackFilter) {
   switch (filter) {
     case "pending":
       return row.status === "pending" || row.status === "queued";
@@ -241,11 +287,33 @@ export function filterCounts(rows: readonly TrackRow[]) {
     TRACK_FILTERS.map((f) => [f, rows.filter((r) => inFilter(r, f)).length]),
   ) as Record<TrackFilter, number>;
 }
+export const peopleIn = (
+  rows: readonly BroadcastRecipient[],
+  filter: TrackFilter,
+) => rows.filter((row) => inFilter(row, filter));
+/** The rows once one person was taken out of the count, or brought `back` to the state they had. */
+export const withStatus = (
+  rows: readonly BroadcastRecipient[],
+  email: string,
+  back: boolean,
+): BroadcastRecipient[] =>
+  rows.map((row) => {
+    if (row.email !== email) return row;
+    if (!back) return { ...row, status: "dismissed" };
+    return {
+      ...row,
+      status: row.done_at ? "done" : row.book_id ? "pending" : "queued",
+    };
+  });
 /** The filter "Ver todos" opens on: Pendentes while anyone is pending, else Feitos. */
-export const firstFilter = (
-  counts: Record<TrackFilter, number>,
-): TrackFilter =>
+const firstFilter = (counts: Record<TrackFilter, number>): TrackFilter =>
   counts.pending ? "pending" : counts.done ? "done" : "replied";
+
+/** The filter on screen: the one picked, else the one it opens on. */
+export const filterOn = (
+  rows: readonly TrackRow[],
+  picked: TrackFilter | null,
+) => picked ?? firstFilter(filterCounts(rows));
 
 /** A time as the panel shows it: "14:02" today, "ter. 15:10" this week, "12/12 15:10" before. */
 export function whenLabel(ts: number, lang: "pt" | "en", now = Date.now()) {

@@ -10,7 +10,13 @@
   import { isBot, lastEditable } from "../chat/model";
   import { startEditing } from "../chat/editing";
   import { roomHasThread } from "../../../shared/call";
-  import { COMPOSER_COVERS, COMPOSER_FRAME } from "./shape";
+  import {
+    COMPOSER_CLOSE,
+    COMPOSER_OPEN,
+    COMPOSER_COVERS,
+    COMPOSER_FRAME,
+    COMPOSER_REST,
+  } from "./shape";
   import ComposerSlot from "./ComposerSlot.svelte";
   import { foldHandle } from "../../../shared/mention";
   import { browserSpeech } from "./speech";
@@ -48,6 +54,7 @@
   import OrphanDrafts from "./OrphanDrafts.svelte";
   import ChatField from "./ChatField.svelte";
   import { linkResolver } from "../rich-text/linkResolver";
+  import { dialogLayer } from "./restDialog.svelte";
   import PollCreateDialog from "./PollCreateDialog.svelte";
   import ComposerMenuItems from "./ComposerMenuItems.svelte";
   import MentionOptions from "./MentionOptions.svelte";
@@ -83,6 +90,7 @@
     answering = false,
     covered = false,
     schedule,
+    rest,
   }: ComposerProps = $props();
   const entry = untrack(() =>
     drafts.entry({ account: room.me, roomId: room.id, thread }),
@@ -198,7 +206,7 @@
   const detachVoice = untrack(() =>
     ownedVoicePort?.beforeLeave(() => field?.cancel()),
   );
-  const previews = new Map<number, { file: File; url: string }>();
+  let previews: readonly { id: number; file: File; url: string }[] = [];
   const allowed = $derived(
     $draft.error !== "draft-limit" &&
       entry.available() &&
@@ -301,29 +309,45 @@
   $effect(() => {
     const items = $draft.attachments;
     untrack(() => {
-      for (const [id, preview] of previews)
-        if (
-          !items.some((item) => item.id === id && item.file === preview.file)
-        ) {
-          URL.revokeObjectURL(preview.url);
-          previews.delete(id);
-        }
+      const kept = previews.filter(({ id, file }) =>
+        items.some((item) => item.id === id && item.file === file),
+      );
+      for (const preview of previews)
+        if (!kept.includes(preview)) URL.revokeObjectURL(preview.url);
+      previews = kept;
     });
   });
   function preview(item: PendingAttachment) {
     if (item.meta && previewImage(item.type))
       return `/api/books/${encodeURIComponent(room.id)}/files/${encodeURIComponent(item.meta.id)}`;
     if (!item.file || !previewImage(item.type)) return undefined;
-    const previous = previews.get(item.id);
+    const previous = previews.find(({ id }) => id === item.id);
     if (previous?.file === item.file) return previous.url;
     if (previous) URL.revokeObjectURL(previous.url);
     const url = URL.createObjectURL(item.file);
-    previews.set(item.id, { file: item.file, url });
+    previews = [
+      ...previews.filter((other) => other !== previous),
+      { id: item.id, file: item.file, url },
+    ];
     return url;
   }
-  const detachFocus = entry.attachFocus(() => {
+  /** The field, from somewhere else: a phone's composer at rest opens first. */
+  const focusField = () => {
+    rest?.wake();
     void field?.focus();
+  };
+  const detachFocus = entry.attachFocus(focusField);
+  const resting = $derived(!!rest?.on);
+  // At rest nothing listens, and nothing said is lost: a dictation ends in the draft, one that you sent goes on, and a
+  // recording waits paused.
+  $effect(() => {
+    if (resting) untrack(() => field?.rest());
   });
+  dialogLayer(
+    () => rest,
+    () => poll,
+    () => (poll = false),
+  );
   let blurTimer: ReturnType<typeof setTimeout> | undefined;
   onDestroy(() => {
     active = false;
@@ -331,8 +355,8 @@
     detachVoice?.();
     clearTimeout(blurTimer);
     detachFocus();
-    for (const preview of previews.values()) URL.revokeObjectURL(preview.url);
-    previews.clear();
+    for (const { url } of previews) URL.revokeObjectURL(url);
+    previews = [];
   });
   function canInteract(event?: Event) {
     return (
@@ -373,7 +397,7 @@
     const pick = mentions?.items[index];
     if (!mentions || !pick) return;
     if (pick.invite)
-      invitePicks = new Map(invitePicks).set(pick.handle, pick.email);
+      invitePicks = new Map([...invitePicks, [pick.handle, pick.email]]);
     // Replace the typed "@par" (from its @ to the caret) with the mention: the link to who was picked, by id
     // (mentions-as-links plan, PR 2), which the field draws as the purple @name. Read before the caret moves: the open
     // @ list is derived from it.
@@ -494,7 +518,7 @@
       if (files.length) {
         event.preventDefault();
         entry.addFiles(files);
-        void field?.focus();
+        focusField();
       }
     };
     const drag = (event: DragEvent) => {
@@ -521,7 +545,7 @@
       if (files.length) {
         event.preventDefault();
         entry.addFiles(files);
-        void field?.focus();
+        focusField();
       }
       dragging = false;
     };
@@ -570,17 +594,34 @@
 <section
   bind:this={root}
   data-composer
+  data-composer-rest={resting ? "" : undefined}
   {hidden}
   class={hidden
     ? "hidden"
     : [
         // "panel": not positioned, so the suggestions hang from the host's box (Nova thread's dialog), not this one.
         suggestions !== "panel" && "relative",
-        "flex shrink-0 flex-col gap-2 bg-background font-sans text-sm text-foreground",
-        COMPOSER_FRAME,
-        COMPOSER_COVERS,
+        ...(rest
+          ? [
+              "flex shrink-0 flex-col gap-2 font-sans text-sm text-foreground",
+              ...(resting ? [COMPOSER_REST] : [COMPOSER_OPEN, COMPOSER_COVERS]),
+            ]
+          : [
+              "flex shrink-0 flex-col gap-2 bg-background font-sans text-sm text-foreground",
+              COMPOSER_FRAME,
+              COMPOSER_COVERS,
+            ]),
       ]}
 >
+  {#if rest && !resting && !hidden}<IconButton
+      label={vb.t("Fechar a caixa de mensagem")}
+      size="icon"
+      data-composer-close
+      class={COMPOSER_CLOSE}
+      onpointerdown={(event) => event.preventDefault()}
+      onclick={() => rest.close()}
+      ><Icon icon="chevron-down" size={22} /></IconButton
+    >{/if}
   {#if dragging}<div
       role="status"
       class="rounded-control border-2 border-dashed border-primary bg-primary/10 p-4 text-center"
@@ -603,7 +644,7 @@
           ? "absolute bottom-full left-3 z-20 mb-2 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
           : "absolute bottom-full left-3 z-20 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"}
     >
-      {#if emojis}{#each emojis.items as item, index}<button
+      {#if emojis}{#each emojis.items as item, index (item.emoji)}<button
             id={`${uid}-mention-${index}`}
             type="button"
             role="option"
@@ -620,7 +661,7 @@
             ><span aria-hidden="true" class="w-6 text-center text-lg"
               >{item.emoji}</span
             ><span class="text-muted-foreground">:{item.name}:</span></button
-          >{/each}{:else if places}{#each places.items as item, index}<button
+          >{/each}{:else if places}{#each places.items as item, index (item.url)}<button
             id={`${uid}-mention-${index}`}
             type="button"
             role="option"
@@ -689,6 +730,10 @@
     </p>{/if}
   <ChatField
     bind:this={field}
+    {resting}
+    settles={!!rest}
+    closes={!!rest}
+    onvoicestate={rest?.onvoice}
     account={room.me}
     bind:textarea
     bind:caret
@@ -787,7 +832,7 @@
   >
     {#snippet above()}
       <ComposerSlot t={vb.t} {needs} {card} {covered} />
-      {#if $draft.replyId && !answering}<div
+      {#if $draft.replyId && !answering && !resting}<div
           data-composer-reply
           class="flex items-center gap-2 border-b border-border py-1 pr-1.5 pl-3.5 text-xs text-muted-foreground transition-[opacity,translate] duration-150 ease-[var(--vb-ease-out-cubic)] starting:translate-y-1 starting:opacity-0"
         >
@@ -827,7 +872,7 @@
         </div>{/if}
       <!-- Passages an app quoted (the content-os reader): chips, like a reference in Notion. Each goes before the
            typed text when the message is sent. -->
-      {#if $draft.quotes.length}<div
+      {#if $draft.quotes.length && !resting}<div
           data-composer-quotes
           class="flex flex-wrap gap-1.5 px-2 pt-2"
         >
@@ -848,7 +893,7 @@
             >{/each}
         </div>{/if}
       <AttachmentCards
-        items={$draft.attachments}
+        items={resting ? [] : $draft.attachments}
         {preview}
         t={vb.t}
         onremove={(id, event) => {
@@ -904,7 +949,7 @@
       event.currentTarget.value = "";
     }}
   />
-  {#if asFile}<p
+  {#if asFile && !resting}<p
       data-composer-as-file
       role="status"
       class="m-0 flex items-center gap-1 text-xs text-muted-foreground"
@@ -914,7 +959,7 @@
       )}
     </p>{/if}
   <!-- A plain send needs no line under the chat (the message showing up says it): "Sent" is for screen readers only. -->
-  {#if $draft.notice}<p
+  {#if $draft.notice && !(resting && $draft.notice !== "sent")}<p
       role="status"
       class={$draft.notice === "sent"
         ? "sr-only"
@@ -933,6 +978,6 @@
     >
       {vb.t("Ouvindo… Escape para parar.")}
     </p>{/if}
-  <OrphanDrafts {room} {drafts} {vb} />
+  {#if !resting}<OrphanDrafts {room} {drafts} {vb} />{/if}
   <PollCreateDialog form={entry} t={vb.t} bind:open={poll} />
 </section>

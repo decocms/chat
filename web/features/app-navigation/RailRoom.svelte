@@ -2,8 +2,7 @@
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
-  import { cn } from "../../lib/studio/utils";
-  import type { HomeLanguage } from "../home/copy";
+  import { cn } from "../../lib/studio/cn";
   import {
     callText,
     roomIcon,
@@ -12,24 +11,14 @@
     type RoomSummary,
     type RoomTarget,
   } from "../home/model";
+  import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import { opensInPlace } from "./linkClick";
   import RailPill from "./RailPill.svelte";
   import type { RoomRow } from "../../../shared/state/select";
-  import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import type { HomeLanguage } from "../home/copy";
   import { roomMenuTrigger, type MenuPoint } from "./roomMenuTrigger";
   /** One room in the rail: its icon or marbled tile, the edge mark (the bar when current, a dot when new), and what waits there. */
-  let {
-    room,
-    lang,
-    now,
-    news = null,
-    waiting = 0,
-    selected = false,
-    tip = true,
-    named = false,
-    onBlock = false,
-    onnavigate,
-    onmenu,
-  }: {
+  const props: {
     room: RoomSummary;
     lang: HomeLanguage;
     now: number;
@@ -48,85 +37,85 @@
     /** Opens the room's menu (a right-click, a long press, Shift+F10). */
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
   } = $props();
-  // New messages are the rail's edge mark (like Discord), not a number: the open room shows its bar instead.
-  const pill = $derived(selected ? "selected" : (news ?? "idle"));
-  const title = $derived(room.title ?? "deco.chat");
-  const busy = $derived((room.busy_until ?? 0) > now);
-  const details = $derived(roomStatus(room, news, waiting, now, lang));
-  const icon = $derived(roomIcon(room));
-  const call = $derived(callText(room, lang) || null);
+  const title = $derived(props.room.title ?? "deco.chat");
+  const waiting = () => props.waiting ?? 0;
+  const details = $derived(
+    roomStatus(
+      props.room,
+      props.news ?? null,
+      waiting(),
+      props.now,
+      props.lang,
+    ),
+  );
+  const roomLabel = () => [title, ...details].join(" · ");
+  const target = () => ({ roomId: props.room.id });
+  const href = () => targetHref(target());
+  const openMenu = (trigger: HTMLElement, point?: MenuPoint) =>
+    props.onmenu?.(props.room.id, trigger, point);
+  const noDrag = (event: DragEvent) => event.preventDefault();
+  const open = (event: MouseEvent & { currentTarget: HTMLElement }) => {
+    if (opensInPlace(event)) props.onnavigate(target());
+  };
 </script>
+
+<!-- New messages are the rail's edge mark (like Discord), not a number: the open room shows its bar instead. -->
+{#snippet face()}<RailPill
+    state={props.selected ? "selected" : (props.news ?? "idle")}
+  /><RoomAvatar
+    {title}
+    icon={roomIcon(props.room)}
+    lang={props.lang}
+    busy={(props.room.busy_until ?? 0) > props.now}
+    waiting={waiting()}
+    call={callText(props.room, props.lang) || null}
+    rail
+  />{/snippet}
 
 <!-- Sorted by dnd-kit from the rail's list (AppNavigation); the browser's own drag of the link is off. -->
 <article
-  data-room-id={room.id}
+  data-room-id={props.room.id}
   class={cn(
     "relative flex touch-pan-y items-center select-none",
-    named ? "w-full justify-start" : "justify-center",
+    props.named ? "w-full justify-start" : "justify-center",
   )}
-  ondragstart={(event) => event.preventDefault()}
-  use:roomMenuTrigger={onmenu
-    ? (trigger, point) => onmenu(room.id, trigger, point)
-    : undefined}
+  ondragstart={noDrag}
+  use:roomMenuTrigger={props.onmenu ? openMenu : undefined}
 >
-  <Tooltip disabled={!tip}>
+  <Tooltip disabled={!(props.tip ?? true)}>
     <TooltipTrigger>
-      {#snippet child({ props })}
+      {#snippet child({ props: trigger })}
         <a
-          {...props}
-          href={targetHref({ roomId: room.id })}
+          {...trigger}
+          href={href()}
           draggable="false"
-          aria-label={[title, ...details].join(" · ")}
-          aria-current={selected ? "page" : undefined}
-          aria-keyshortcuts={onmenu ? "Shift+F10" : undefined}
-          data-room-tint={room.tint ?? undefined}
+          aria-label={roomLabel()}
+          aria-current={props.selected ? "page" : undefined}
+          aria-keyshortcuts={props.onmenu ? "Shift+F10" : undefined}
+          data-room-tint={props.room.tint ?? undefined}
           class={cn(
             "relative flex shrink-0 rounded-xl outline-offset-2 transition-[opacity,background-color] duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
-            named
-              ? [
-                  "h-9 w-full min-w-0 items-center gap-2.5 pr-2 pl-2 text-sm text-sidebar-foreground no-underline",
-                  onBlock
-                    ? "hover:bg-sidebar aria-[current=page]:bg-sidebar"
-                    : "hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent",
-                ]
+            props.named
+              ? "h-9 w-full min-w-0 items-center gap-2.5 pr-2 pl-2 text-sm text-sidebar-foreground no-underline"
               : "size-9",
+            props.named &&
+              (props.onBlock
+                ? "hover:bg-sidebar aria-[current=page]:bg-sidebar"
+                : "hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent"),
           )}
-          onclick={(event) => {
-            if (
-              !event.currentTarget.isConnected ||
-              event.ctrlKey ||
-              event.metaKey ||
-              event.shiftKey ||
-              event.altKey ||
-              event.button !== 0
-            )
-              return;
-            event.preventDefault();
-            onnavigate({ roomId: room.id });
-          }}
+          onclick={open}
         >
-          {#if named}<span class="relative flex size-9 shrink-0"
-              ><RailPill state={pill} /><RoomAvatar
-                {title}
-                {icon}
-                {lang}
-                {busy}
-                {waiting}
-                {call}
-                rail
-              /></span
+          {#if props.named}<span class="relative flex size-9 shrink-0"
+              >{@render face()}</span
             ><span
               data-rail-name
               class={cn(
                 "min-w-0 truncate",
-                news === "human" || waiting > 0
+                props.news === "human" || waiting() > 0
                   ? "font-semibold"
                   : "font-medium",
               )}>{title}</span
-            >{:else}
-            <RailPill state={pill} />
-            <RoomAvatar {title} {icon} {lang} {busy} {waiting} {call} rail />
-          {/if}
+            >{:else}{@render face()}{/if}
         </a>
       {/snippet}
     </TooltipTrigger>
@@ -136,8 +125,8 @@
       class="flex max-w-64 flex-col gap-0.5 py-1.5 text-left"
     >
       <span>{title}</span>
-      {#if room.summary}<span class="font-normal opacity-80"
-          >{room.summary}</span
+      {#if props.room.summary}<span class="font-normal opacity-80"
+          >{props.room.summary}</span
         >{/if}
       {#if details.length}<span class="font-normal opacity-60"
           >{details.join(" · ")}</span

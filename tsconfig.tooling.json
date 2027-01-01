@@ -64,6 +64,9 @@
     "scripts/composer-paste-browser.ts",
     "scripts/voice-message-browser.ts",
     "scripts/voice-message.test.ts",
+    "scripts/svelte-modules.ts",
+    "scripts/cell.test.ts",
+    "scripts/logger.test.ts",
     "scripts/schedule-browser.ts",
     "scripts/schedule-times.test.ts",
     "scripts/documents-browser.ts",
@@ -93,6 +96,8 @@
     "scripts/guidelines-check.ts",
     "scripts/versions.ts",
     "scripts/release-gate.ts",
+    "scripts/bare-rune-rule.ts",
+    "scripts/bare-rune-rule.test.ts",
     "scripts/svelte-doctor-check.ts",
     "scripts/svelte-doctor-check.test.ts"
   ]

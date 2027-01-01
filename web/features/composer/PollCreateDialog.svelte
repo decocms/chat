@@ -153,7 +153,7 @@
       >
         <legend class="float-left p-0 text-sm font-medium">{t("Opções")}</legend
         >
-        {#each $draft.poll.options as value, index}<div
+        {#each $draft.poll.options as value, index (index)}<div
             data-poll-option
             class="flex items-center gap-1.5"
           >

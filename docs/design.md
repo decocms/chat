@@ -65,6 +65,7 @@ Gui decided this (#6295). Being obvious is more important than being clean.
 1. Do not put all the actions of a screen in a ⋮ menu. A person must see the main actions without a click.
 2. The main actions of a room are the Doc and Equipe (Team). They are always visible buttons with their names. On a phone they are in the top bar of a room's main thread; in a room's main and its threads, Doc is in the bottom bar and Equipe is in ⋮'s panes and in Mais ("The thread's bar on phones", Gimenes msgs 3065, 5130, 5160: Gimenes moved Equipe to ⋮). On a computer they are on the side panel's card (no pane open) or chips in the panel column's header: a pane from the card opens with Equipe as the second chip (see "The side panel").
 3. ⋮ is only for the secondary actions. If ⋮ holds every action of the screen, the design is wrong.
+   - One exception, for the people of the flag `phone_bar` only: "The phone's bottom bar" has the Doc and Equipe in its map, one tap away, and not in a bar. Gimenes approved it for that flag. Ask Gui before the flag is on for other people.
 4. Before you move an action into ⋮, ask: "Can a new person find it in five seconds?" If not, keep it visible.
 5. A request to make a bar "clean" does not cancel this rule. Ask Gui first.
 
@@ -290,6 +291,34 @@ The phone layout is B: one line, like WhatsApp (Gimenes #6016, #6030, #6032, #60
 3. At the end of the bar: the Doc and Equipe icons (Gui #6295), the search icon (it turns the bar into the search field), then ⋮. The ⋮ menu has "Copiar link da thread" in an epic, then "Renomear thread" in an epic that you can rename (it opens a dialog with the title; the phone's title is not a field), then "Iniciar chamada" ("Ligar para <name>" in a DM) while the room has no call, then the other panes of the room: Arquivos, Apps and Lembretes (`phoneMenuPanes`, Gimenes #6117). Decisões is in the doc bar's ⋯, as on desktop. A DM has no Doc and no Equipe. A group conversation has a DM's bar (its people's faces, its title, and the members' names under it), with no Doc and no Equipe (no room document column, as in a DM). A button or an item opens that pane in the doc sheet. The button or item of the open pane has the accent background. A press on it closes the pane and goes back to the chat, in the same thread and at the same place (Gui #11950). Back does the same.
 4. When a pane is open in the doc sheet, the bar shows the name of the pane, with the room's name under it (the search: its field). ← closes the sheet and goes back to the chat. There is no strip of pane tabs under the bar: use the Doc and Equipe buttons or ⋮ to go to a different pane.
 
+### The phone's bottom bar
+
+A test, only for the people of the flag `phone_bar` (`src/flags.ts`; [architecture.md](architecture.md)). Everybody else has "The top bar on phones" and "The thread's bar on phones". The home (Inbox, Salas, DMs, Você) and the smart Inbox's main do not change.
+
+In a room's main chat, its threads list, a thread, a DM, a group and each pane, a phone has one bar, at the bottom, and no top bar (`web/features/phone-bar`). `RoomHeader` stays mounted with nothing drawn (`bare`): it keeps the page's title, the icon's dot and ⌘⇧E.
+
+The bar is a pill that floats over the conversation, as the site editor's bar (the owner's decision, 2027-01-01). Its look is in one file (`web/features/phone-bar/look.ts`), for the bar, the open composer and the room that still loads:
+
+- It is 60 px tall, with a radius of 30 px, 16 px from the sides (14 px on a screen of 320 px) and at most 480 px wide. It is 12 px from the foot, or the home-bar inset less 6 px when that is more.
+- Its surface is the page's background at 93%, so the messages show a little through it. What you read or write in is opaque: the composer, and a card over the bar.
+- The chat and the threads list go on behind it. `--phone-bar` is the height of the bar with the card over it. The end of a scroll keeps that room free, and so does a jump to a message, so nothing that you can read or press stays under the bar. A pane ends above the bar.
+- Open, the composer is the same pill in the same place, 8 px over the keyboard. What takes the composer's place (an archived room, a forward selection) is a card over the bar.
+- The bar does not hide when you scroll.
+- The map grows from the bar and goes back into it, in the same place, in 260 ms (`DrawerContent` `grow`). You can close it while it still opens. Its main places are two to a row, with one line each, also on a screen of 320 px. From 360 px all of it fits, as before. Where it does not (a small phone, large text), its foot fades until you are at the end.
+- The composer comes up from the bar's 60 px when it has more lines, and its surface goes back to them when it closes. With `prefers-reduced-motion` all of these are there at once.
+
+1. **Voltar** (`arrow-left`) is the history's back: a pane closes to where it opened, a thread goes to the page before it. With a direct link, which has no page before, it goes to the parent.
+2. **The middle** is the name of what is on screen, and it always opens the map. It has no other job. A second line says one thing (`barLine`): "Esperando você" when a question or a wait of this thread waits for you (the same value as the card over the bar), else why a file of the draft did not go, else "Rascunho: …", else where you are (the room and the thread's progress, or who is online).
+3. **The pencil** opens the composer in the bar's place, with the focus in the same tap. Over the threads list it opens "Nova thread" (the list's floating + is hidden). A dot says that there is a draft. There is no pencil where you can't write: an archived room, a receive-only one, a room that you are not in, a thread that does not exist, a suggestion, the Doc while you edit it, a forward selection, and "Ligue seu agent". What takes the composer's place today still takes it, over the bar.
+
+The composer is the same one, always mounted (`ComposerProps.rest`). At rest it has only its slot (questions, errors, "Sem conexão", results), as a card over the bar. It stays open after you send. The button at its left, Escape and the system's Back close it, and the draft stays. Closed with the keyboard, the composer and the search leave the focus on the pencil and on the middle. A dictation goes on after it closes: its words go to the draft, or are sent if you had tapped send. "Responder" in the same thread keeps an open composer open. For 600 ms after a send, the place of the send button takes no press, so a double tap does not start a recording. Voice stays on the composer's mic. Over a pane, the field says where the message goes ("Mensagem em …").
+
+The map (`PhoneRoomMap`, a `Drawer`) is only for places: the open thread, then Threads, Chat da sala, Doc and Equipe large, the other panes and "Seus agents" smaller, the other rooms, and the search. The search is the room's one search ("The room's search", item 6): its field is at the top of the page and the results are under it; Voltar in the bar closes it. The one you are in has a check. ⋯ opens a second level with what you do to the thread or the room: status, link, rename, call and, last and in red, delete. They are ⋮'s own handlers, with the same conditions.
+
+The map, its actions, the composer and a dialog of the composer (a poll, a time to send) each have one history entry (`layers.ts`), so the system's Back closes them one at a time before it leaves the page. A navigation from inside waits until their entries are gone. A pane that opens over the threads list closes to the list, after a reload too. While Back waits for its slide, the page opens nothing.
+
+`scripts/phone-bottom-bar.test.ts` and `scripts/phone-bottom-bar-browser.ts` are its tests. The browser one also opens the same room for a person without the flag.
+
 ### The thread's bar on phones
 
 In a room's thread (from a room or from the smart Inbox) and in a room's main chat (Gimenes, df22340d msg 3328), the foot bar is the thread's bar, not the tabs (A, Gimenes, deco.chat df22340d msg 2985). In the main chat Chat is the open item. The smart Inbox's main, a DM and a group keep the bar of items 3 and 4 above:
@@ -506,5 +535,5 @@ A list of items to act on follows these rules. The Inbox is not one of them: it 
    - "Reconectando…" shows after 2 seconds without the realtime socket. "Sem conexão", with "Tentar de novo", shows after 15 seconds, or after 2 seconds when the browser is offline. An answer that did not go: "Resposta não enviada." for 8 seconds. Too many calls (429): "Muitas tentativas. Aguarde um pouco." for 4 seconds, with no button. Another background action that failed says its action ("Não deu para renomear a thread.") for 8 seconds.
    - Write a failure as a sentence with a period, and a state without one ("Copiado"). The icon comes from that (`noticeTone`).
    - A send that failed stays in the thread as "Não enviada · Tentar de novo · Apagar". There is no red line under the composer for a send; the composer does not move.
-   - Never show the server's or the exception's text (`e.message`, `429`, `internal error`). Map the reason to the catalogue; the reason goes to the console only.
+   - Never show the server's or the exception's text (`e.message`, `429`, `internal error`). Map the reason to the catalogue; only its code goes to the console (`failureDetails`), because the text can have emails.
    - A refusal the room gives for a known reason has its own short sentence (`web/features/snackbar/refusals.ts`: "Você só pode apagar suas mensagens e as dos seus agents."). Only an unknown reason is the action's own line.

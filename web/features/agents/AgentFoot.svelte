@@ -19,7 +19,7 @@
   import PopoverContent from "../../lib/studio/PopoverContent.svelte";
   import Drawer from "../../lib/studio/Drawer.svelte";
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { RoomAgentSession } from "./room";
   import {
     agentMark,

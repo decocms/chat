@@ -25,12 +25,12 @@ type Scope = Pick<
   ApplicationRoomScope,
   "roomId" | "account" | "roomGeneration" | "identityRevision"
 >;
-export type RichFileView = Readonly<{
+type RichFileView = Readonly<{
   files: readonly Attachment[];
   fingerprint: string;
 }>;
 export type RichFileReader = { read(room: Room): RichFileView | null };
-export type RichFileIndex = RichFileReader & { dispose(): void };
+type RichFileIndex = RichFileReader & { dispose(): void };
 const sameScope = (a: Scope, b: Scope) =>
   a.roomId === b.roomId &&
   a.account === b.account &&

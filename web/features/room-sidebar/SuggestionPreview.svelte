@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy } from "svelte";
   import type { Suggestion } from "../../../shared/room";
   import type { SuggestionPreviewProps } from "./types";
   import { suggestionIdentity } from "./model";
@@ -7,15 +7,11 @@
   import Button from "../../lib/studio/Button.svelte";
   import MutationStatus from "./MutationStatus.svelte";
   let { room, index, owner, vb }: SuggestionPreviewProps = $props();
-  const edits = untrack(() => owner.edits);
   const suggestion = $derived(room.suggestions[index]);
   /** Accepted or dismissed: drawn as answered until the room drops it (optimistic). */
-  const busy = $derived.by(() => {
-    void $edits;
-    return (
-      !!suggestion && !!owner.suggestionIntent(suggestionIdentity(suggestion))
-    );
-  });
+  const busy = $derived(
+    !!suggestion && !!owner.suggestionIntent(suggestionIdentity(suggestion)),
+  );
   let active = true;
   function act(accept: boolean, shown: Suggestion) {
     if (!active || busy || !suggestion || !room.members.includes(room.me))
@@ -52,7 +48,9 @@
               {vb.t("Tarefas propostas")}
             </h4>
             <ul class="m-0 list-disc space-y-1 pl-5">
-              {#each suggestion.tasks as task}<li>{task}</li>{/each}
+              {#each suggestion.tasks as task, index (index)}<li>
+                  {task}
+                </li>{/each}
             </ul>{/if}
           <div class="flex flex-wrap gap-2">
             <Button

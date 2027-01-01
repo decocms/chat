@@ -10783,6 +10783,25 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-31 · feat/phone-bottom-bar · The phone's one bottom bar, for one person
+
+- Agent: claude-opus-5-6
+- Context: Gimenes approved a mock of one bar at the bottom of a phone's room, asked for it only on their account, and decided what the bar, the map and the composer do. The mock did not choose how the app builds it.
+- Decision:
+  - The Doc and Equipe are in the map, not in a bar (AGENTS.md rule 14). Gimenes approved this exception for the flag `phone_bar` only. Gui must be asked before the flag is on for other people.
+  - The flag's list has the hash of the email, as the repository is public. The secret `PHONE_BOTTOM_BAR` with the value `off` turns it off without a code deploy (a plain variable of the dashboard goes away at the next deploy). In local development it is on for `DEV_EMAIL` only, so one Worker shows both phones.
+  - The bar is in the smart Inbox's threads too, because they are threads of a room. The smart Inbox's main keeps the home's tabs until the home has its own change.
+  - The map, its actions and the composer have a history entry each. A reload with one open opens it again. Forward does not.
+  - The composer over a pane says in its field where the message goes, in place of a line over it.
+  - The room switcher in the map has the 12 newest conversations and the Inbox. The Inbox and Salas have the full lists.
+  - The floating + of the threads list is hidden with CSS, so that list does not change for the others.
+  - A dictation goes on when the composer closes. If you had tapped send, it is sent; if not, its words go to the draft. Without the flag, leaving the field still cancels it.
+  - While Back waits for its slide, the page opens no layer or pane.
+- Other options: A second composer in a sheet (two drafts and two slots). One history entry for all the layers (Back would close the actions and the map together).
+- Risk: medium for the people of the flag, low for the others: the composer and the room's layout have new conditions, which are off without the flag.
+- Undo: Set the secret `PHONE_BOTTOM_BAR` to `off`, or revert the pull request.
+- Status: open
+
 ### 2026-12-31 · feat/phone-one-search · One search in a phone's room, in the bar
 
 - Agent: claude-opus-5-6
@@ -10798,20 +10817,155 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-31 · fix/svelte-doctor-pilot · A state cell for sessions, and `cn` in its own file
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor` 0.4.4 and to mute none. This pilot does two folders, `reminders` and `profile`. The request does not choose the shape of the code.
+- Decision:
+  - `createCell` (`web/lib/cell.svelte.ts`) holds the state of a session in place of a Svelte store. It has `current`, `peek()`, `set` and `update`. It has no `subscribe`: a session that other code subscribes to keeps its store until its own change.
+  - The sessions stay plain `.ts` files and only the cell is a `.svelte.ts` file. ESLint's `prefer-svelte-reactivity` flags each `Map` and `Set` in a `.svelte.ts` file.
+  - `cn` is in `web/lib/studio/cn.ts`. `web/lib/studio/utils.ts` only exports it again, until the other folders import the new file. Then delete `utils.ts`.
+  - `AgentCard`, `CardPopover`, `AgentUsage` and `RemindersPanel` are now small components in the same folder. Their pure helpers are in `.ts` files.
+  - The button that opens a reminder takes its name from its label with `aria-labelledby`. The name is the same as before.
+- Other options: Write runes in each session (ESLint flags its maps). Hide the store behind a new export (the same store with a new name). Rename `cn` in all the files now (about 290 files, in conflict with the open work).
+- Risk: low. A read of `current` in an effect makes the effect run again, and `get(store)` did not. Use `peek()` there.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · ci/svelte-lint · How the Svelte linter's findings were fixed
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked to add the Svelte team's linter and to fix all its findings. The request does not choose the packages, the keys or the shape of each fix.
+- Decision:
+  - The new dev dependencies are `eslint`, `eslint-plugin-svelte` and `@typescript-eslint/parser`, with exact versions. `ajv` 8.20.0 is a dev dependency too, only to keep it at the top of `node_modules`. Without it, `eslint` puts its `ajv` 6 there, and the browser gets two copies of `ajv` 8 (28 kB more, gzip). The check is one more gate of `check:ci` (`check:svelte-lint`). It uses the recommended rules and has no baseline.
+  - A list gets its key from its data when the data is unique (a card's element id, an email, a method, a URL). A list whose entries can repeat gets its position as the key: table cells, chart marks, pieces of a text, choices, document notes. A repeated key breaks the list in Svelte 5.
+  - The rows of the @ list have the agent's tag or the person's email as the key.
+  - No collection became a `SvelteMap` or a `SvelteSet`. None of the 29 is a value that must draw the screen again when it changes in place. A state that is drawn is now replaced by a new collection. A note that only code reads is a plain object or list, or is in a plain TypeScript module (`web/features/chat/clippedControls.ts`, `web/lib/studio/avatar.ts`).
+  - Nine `svelte-ignore` comments changed. The parts that the Svelte compiler does not need are gone. The reasons are now in parentheses.
+- Other options: `SvelteMap` and `SvelteSet` at each finding (an effect that reads and writes one runs again, and can loop). The position as the key in every list (it hides the identity of a row). The `typescript-eslint` package (only its parser is necessary). A cache of ESLint in CI (it needs a change of the workflow).
+- Risk: low. A keyed row moves with its data, where before its element stayed and its content changed.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · ci/bare-rune-check · An ESLint rule for a bare rune name
+
+- Agent: claude-opus-5-6
+- Context: A review found a component that throws a ReferenceError only when it is drawn: `$derived($state)`, where `state` comes from `$derived`. Svelte compiles it, and no check saw it. The request was a check, as a rule of the ESLint setup if possible.
+- Decision:
+  - The rule is in `scripts/bare-rune-rule.ts`, and `eslint.config.js` loads it. It has no new dependency and no new command: `check:svelte-lint` runs it.
+  - It fails on each rune name that is not called, except where Svelte reads the name as a store. Svelte itself refuses most of these, but not an argument of a call.
+  - It uses the same conditions as the compiler for a store. The test also compiles each case, so that the rule and Svelte give the same answer.
+  - A store with the name of a rune that works (`import { state }`, then `$state`) passes.
+- Other options: Compile each component and look for the name in the built code (a second compile of the app, and the line is lost). Forbid each variable with the name of a rune (fails on code that works).
+- Risk: low. A new rune in a later version of Svelte must be added to the list in the rule.
+- Undo: Remove the rule from `eslint.config.js` and its two files.
+- Status: open
+
+### 2026-12-31 · refactor/svelte-doctor-stores · The personal session without stores: values are read, occurrences are told
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to remove all the Svelte stores of the web app (`svelte-doctor` `prefer-runes`), with no change for a person. Some stores had subscribers outside components that must run at once and in order. A rune effect runs later, in a batch. The request does not choose the design. This change does the hardest case: the personal session, the waits overlay, the state module and the code that reads them.
+- Decision:
+  - `personal.state.me` is a computed value. Before, three subscriptions copied the overlay, the intents and the rooms into it, one after the other. Now a read makes it from its sources, so no order is necessary.
+  - `identified`, `answered` and `followed` are events with no value. The state module gets the server's copy by a call (`onServer`) before the events.
+  - The room's presentation and the read of the company's rooms use `watch`: they need only the latest value.
+  - A `watch` can run after a render is in the page and before its callback. The chat's `capture` then puts the chat in its place first (`chat-viewport/presentation.ts`). Without this, the unread line moved by 28 px when the faces of the readers came over it. The room also records which `me` and facts it drew, so one room event draws one time.
+  - `createOverlay` has a `changed` callback, only for `root-room/session.ts`, which still copies its overlay into a store.
+  - `bun test` compiles our own `.svelte.ts` files with the browser build of Svelte. With the server build a `$derived` has no memory and an effect does not run. The libraries keep the server build.
+  - The `media-has-caption` finding of `CameraDialog` stays, known and visible in the gate's record. The preview shows your own camera with no sound: it is muted and the page asks only for video, so nothing exists to caption. An empty track is false. A canvas or an element made in code hides the same video from the tool.
+  - The finding of `VoicePlayer` stays also. The sound could move to an `Audio` object of the voice session, but that is not a better design with today's behaviour: each player stops when its message goes, the pause of the other players must also see the `<audio controls>` of attached files, and the element would only leave the template. The transcript is text under the player, with no times.
+- Other options: Copy the code of a store into the repository, or use a cell with a `subscribe` (a store with a new name). Use effects for all subscribers (an account change would be late by one flush). Keep a store next to each cell until all readers move (two sources of the same value).
+- Risk: medium. The tests in `scripts/personal-overlay.test.ts`, `scripts/account-order.test.ts` and `scripts/archived-page.test.ts` ran on the old code first.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · refactor/svelte-doctor-lot0 · A logger, and runes in the unit tests
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`, in lots by folder. The lots need a shared base first. The request does not choose its shape.
+- Decision:
+  - `cn` comes only from `web/lib/studio/cn.ts`. The old `utils.ts` is gone.
+  - `createLogger("call")` (`web/lib/logger.ts`) gives `info`, `warn` and `error`: each line has the scope, a fixed message and named details. The scope is bound to the console's own functions, so the console still shows the line that called. It sends nothing to the server.
+  - A log never has the server's text. A refusal can name people ("owner must be a member email: …" has the emails of the room). `failureDetails` keeps the code, the status and the browser's own error.
+  - Six logs are gone. The error translator (`snackbar/errors.ts`) logs the same failure, or the person reads its reason on the screen.
+  - `bunfig.toml` loads `scripts/svelte-modules.ts` before `bun test`, so a test can import a session that uses `createCell`. A script that Bun runs without `test` does not get it.
+- Other options: The console under another name (it only hides the call from the rule). A logger with its own functions (the console then shows the logger's line for each message). The Svelte plugin in each test file (each test that imports a session, also through other files, needs it).
+- Risk: low. A test that compiles `.svelte.ts` files another way must do it in its own process.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · feat/phone-bar-floating · The phone's bottom bar floats over the conversation
+
+- Agent: claude-opus-5-6
+- Context: The owner said that the live bar felt strange, because the site editor's bar floats. The bar was a row at the foot of the room, from edge to edge. The request gives the editor as the model. It does not choose the chat's tokens, or how the chat knows what the bar covers. Only the people of the flag `phone_bar` see it.
+- Decision:
+  - The place, the height, the corners and the surface are the editor's: 60 px, radius 30 px, 16 px from the sides, 93% of the background with a 24 px blur. The colors, the shadow and the edge are the chat's tokens. The edge is a 1 px outline, because a shadow alone does not show in the dark theme.
+  - The chat and the threads list go to the foot of the screen, behind the bar. `--phone-bar` is the height of the bar with the card over it. It is the padding of the scroll's end and its `scroll-padding-bottom`. The viewport reads the second one, as it reads `scroll-padding-top` for the glass bar of a computer.
+  - `web/features/phone-bar/barStyle.ts` writes that one custom property, and `scripts/style-policy.ts` lets it, as it lets six other files. A height in the classes is not possible: the card over the bar has any height.
+  - A pane (the Doc, Arquivos) still ends above the bar. Its own bars and buttons are at its foot.
+  - The blur stays. In Chrome with a phone's screen and a processor 6 times slower, a scroll has the same frame times with it and without it. The graphics chip of a cheap phone was not measured.
+- Other options: A copy of the editor's colors (two palettes in one app). An empty block at the end of the chat in place of the padding (the viewport then counts it as content). A bar that hides on scroll (the editor's does not).
+- Risk: low. Without the flag, the room has the same page as before.
+- Undo: Revert the pull request.
+
+### 2026-12-31 · refactor/svelte-doctor-nav-rows · The navigation in parts, one controller for each subject
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`. In `web/features/app-navigation`, the large components held many subjects each. The request does not choose how to cut them. This entry is for the five pull requests of the navigation.
+- Decision:
+  - The components that other folders use keep their path and their props. Their parts are in subfolders: `rail`, `dialogs`, `search`, `menus`, `company`, `message`, `launcher`, `dms` and `requests`.
+  - A controller (`createX(() => props)`) has one subject, such as the room that Nova thread goes to or the message that you start. It does not give its props back. A small part takes values and functions, not a controller.
+  - What can be a pure function is one, in a `.ts` file with a unit test: what the rail draws, what a drop does, who a message is for, the rows of Pedidos.
+  - `RoomLink` and `RoomRow` lost the props that no caller gave. `flatRooms`, `altShortcut` and the call of `registerDialog` in the search dialog are gone: nothing read them.
+- Other options: One controller for the full bar (each part then depends on all of it). The large files with the findings ignored (Gimenes said no).
+- Risk: medium. The focus, the drag on the rail and the time of the effects can change with a new component. The browser evidence of each pull request compares them.
+- Undo: Revert the pull requests, the last one first.
+- Status: open
+
+### 2026-12-31 · refactor/svelte-doctor-documents · Lot 3: the places where the tool's advice was not enough
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`, in lots by folder. Lot 3 is sign-in, onboarding, welcome, files, the file viewer, rich text, documents, schedule, sandboxes, decisions and download. The request does not choose the new shape of each screen.
+- Decision:
+  - A big screen becomes one component per thing that a person sees, and one controller per subject (the zoom, a removal, the copy of a doc). No controller serves a whole screen.
+  - Onboarding gives the focus to a step only when the step opens, or when the button that had it is gone or disabled. Before, each change of the state gave it again, and the field you typed in lost it.
+  - The tour follows its area without an effect that reads and writes the same state. Before, that effect stopped with an error.
+  - One finding stays: the sound of a file has no captions. The picture beside the chat has no known size before it loads, so its largest place waits for it.
+- Other options: One controller per screen (each part then depends on all of it). A made-up size for a picture (the page then moves when the real one comes). The old focus in onboarding (it is a bug).
+- Risk: medium. The code of many screens moved. A mistake shows as a control that does nothing or a focus in the wrong place.
+- Undo: Revert the pull request of the folder. `documents` needs the change of `rich-text`.
+- Status: open
+
+### 2027-01-01 · feat/phone-bar-growth · The map and the composer grow from the phone's bottom bar
+
+- Agent: claude-opus-5-6
+- Context: The coordinator asked that the map and the composer grow from the bar and go back into it, as in the site editor, with no lost frames. The editor changes the height of one element at each frame. Only the people of the flag `phone_bar` see it.
+- Decision:
+  - The map stays a `Drawer`, with its focus, its drag and its Back. Its surface moves (`transform`) inside a panel that has the bar's corners and cuts it, from 60 px up. The height does not change, so a frame has no layout.
+  - The map covers the bar. It is not the bar itself: a dialog must be out of the page to keep the focus in it. Its shadow comes at the end of the way.
+  - One frame moves the map on by at most 32 ms. The frame that draws it is long on a slow phone, and the start of the way was lost in it. The other drawers keep their timing.
+  - The composer is cut from 60 px up (`clip-path`) when it opens. When it closes, a surface behind the bar shrinks from the composer's height (`--phone-bar-from`, in the same file and the same exception of the style policy as `--phone-bar`).
+- Other options: The height at each frame (layout and paint of the shadow). `document.startViewTransition` (it holds the page for a moment, and iOS then does not open the keyboard with the tap). A spring as the editor's (the drawers of the chat have one curve).
+- Risk: low. Every drawer uses `DrawerContent`, but without `grow` its page and its timing are the same.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-31 · ci/svelte-doctor · Svelte Doctor blocks a pull request, with every rule
 
 - Agent: claude-opus-5-6
 - Context: Gimenes chose to make Svelte Doctor a blocking check with all of its rules, and to fix the old findings in later pull requests. Gimenes made this choice after seeing that the tool has many false positives. We satisfy each rule anyway, also where the code is correct. Gimenes did not say how the check lets the old findings pass until then.
 - Decision:
   - A new development dependency: `svelte-doctor` 0.4.4, exact version, with its optional dependency knip. Its `check` command makes no network request and starts no process with the options that we use. It writes a history next to what it scans, so the check scans a copy in a temporary folder and gives it no token.
-  - The version goes up to 1.10.230. The CLI does not change, but the release gate counts `bun.lock` as a file that ships.
+  - The version goes up to 1.10.231. The CLI does not change, but the release gate counts `bun.lock` as a file that ships.
   - The record is a count for each file and rule, in one JSON file for each feature or lib folder, so that two fixes in different folders do not conflict. The tool's own baseline has the line in each fingerprint, so an edit above an old finding makes it new.
-  - A count below its record also fails, as in the guidelines check. A person who removes a finding must also commit the lower record.
-  - A record cannot go up: the check compares the records with the base branch. A renamed file keeps its counts. Code moved into a new file does not.
+  - The check scans two trees with the same tool: the pull request and its base branch. A count that goes up for a file and a rule fails. A pull request that fixes findings does not change the record. Thus, the open pull requests of the lots pass and do not conflict in the record files.
+  - The second scan is necessary because nobody has to lower the record. With the record as the limit, a folder that a lot made clean could go back to its old count, and no one would see it.
+  - A new file passes when the total of its folder for the rule does not go up, because the lots split large files into parts. The folder is the folder of one record file. A fix in another folder pays for nothing.
+  - A record cannot go up: for each rule, its total is at most the total on the base branch, and the findings are at most the record. This also catches a new version of the tool, which the comparison of two trees does not see. A renamed file keeps its counts.
   - The rules run on `web/` alone. The dead code phase runs on the whole repository and keeps only the findings in `web/`: on `web/` alone it reports 48 more exports, which the Worker, the scripts or the tests use.
   - Without `node_modules` next to the scanned folder, the tool leaves the dead code phase out and does not say so. That is how the first measure had 3,660 findings. With the phase, the same commit (56d2d689) has 4,029.
   - A file with two known findings is in each scan. If the tool does not report them, the check fails, because the tool does not stop when one of its phases fails.
-- Other options: Require a clean scan now (each open pull request fails until the last fix). Record only the total (one fix pays for a new finding). Let a low count pass with a message (the old finding can come back). Leave the dead code phase out (not every rule).
-- Risk: medium. The rules can ask for a change that makes good code worse, and only a person can see that. A count does not see a finding that replaces another one of the same rule in the same file. The tool ignores folders with the name `build`, so its rules do not read `web/build/`.
+- Other options: Require a clean scan now (each open pull request fails until the last fix). Make each fix lower the record (a check that fails for a pull request that only improves, and conflicts between the lots). Use the record as the only limit (one scan, but a fixed finding can come back). No allowance for a new file (most splits fail). One total for all of `web/` (a fix far away pays for a new finding). Leave the dead code phase out (not every rule).
+- Risk: medium. In one folder, a new finding in a new file can take the place of one that the same pull request fixed. The rules can ask for a change that makes good code worse, and only a person can see that. A count does not see a finding that replaces another one of the same rule in the same file. The tool ignores folders with the name `build`, so its rules do not read `web/build/`.
 - Undo: Remove `check:svelte-doctor` from `check:ci`, the script, `scripts/data/svelte-doctor/` and the dependency.
 - Status: open

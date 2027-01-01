@@ -2,7 +2,7 @@
   import { Select as SelectPrimitive } from "bits-ui";
   import SelectScrollDownButton from "./SelectScrollDownButton.svelte";
   import SelectScrollUpButton from "./SelectScrollUpButton.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Always positioned as a popper under its trigger: Bits UI has no item-aligned mode. */
   let {

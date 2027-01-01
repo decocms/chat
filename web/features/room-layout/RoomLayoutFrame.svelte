@@ -7,6 +7,8 @@
   import { tick, untrack } from "svelte";
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
+  import { barStyle } from "../phone-bar/barStyle";
+  import { PILL_CARD, PILL_CLEAR, PILL_FOOT } from "../phone-bar/look";
   import { paneFocus } from "./focus";
   import { holdNotice } from "../snackbar/store";
   import type { RoomLayoutProps, RoomLayoutCells } from "./types";
@@ -110,7 +112,16 @@
     owner.unpeekSidebar("now");
   }
   // The phone room's bottom bar: a sixth grid row, absent on desktop.
-  const tabs = $derived($view.mobile && !!props.tabbar);
+  const tabs = $derived($view.mobile && (!!props.tabbar || !!props.phoneBar));
+  // The phone's bottom bar (web/features/phone-bar) is in that row, and it takes the place of the top bar too. It floats:
+  // the chat and the threads go on behind it, and `--phone-bar` is the room that their end keeps free for it, with the
+  // composer's row (what waits for you, or the open composer). A pane ends above it. Where you can write, an open pane
+  // leaves the composer's row free: its slot shows there, and you write from the pane.
+  const phoneBar = $derived($view.mobile ? props.phoneBar : undefined);
+  const composing = $derived(!!phoneBar?.composing);
+  const underPane = $derived(!!phoneBar?.writes && $view.sheet === "doc");
+  let composerHeight = $state.raw(0),
+    barHeight = $state.raw(0);
   // Phone: the doc leaves the composer's row free, so the same message box stays under it (Gui #11950).
   const overComposer = $derived($view.mobile && $view.pane === "doc" && !tabs);
   // A phone keeps the threads panel under the thread it opened, so Back finds its rows, its scroll and its pill.
@@ -187,7 +198,10 @@
   const paneClass = $derived(
     tabs
       ? // A tab, not a floor: it fills the space between the header and the bar.
-        "col-start-2 row-start-3 row-end-6 z-20 h-full w-full animate-room-pane"
+        [
+          "col-start-2 row-start-3 z-20 h-full w-full animate-room-pane",
+          phoneBar?.writes ? "row-end-5" : "row-end-6",
+        ]
       : $view.mobile
         ? // Phones: the pane takes the chat's place (under the top bar and the files strip), not a drawer.
           [
@@ -271,6 +285,7 @@
         : "grid-cols-[auto_minmax(0,1fr)_auto]",
       $view.resizing && "cursor-col-resize select-none",
     ]}
+    use:barStyle={phoneBar ? composerHeight + barHeight : undefined}
   >
     {#if $view.mobile}
       <!-- Phones: the room's threads are a panel, as the doc and the other panes (Gimenes, df22340d msg 3364): it takes
@@ -286,12 +301,21 @@
           class={[
             "z-20 col-start-2 row-start-3 flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background",
             !threadsShown && "invisible",
-            tabs ? "row-end-6" : "row-end-6 pb-[env(safe-area-inset-bottom)]",
+            phoneBar
+              ? "row-end-7"
+              : tabs
+                ? "row-end-6"
+                : "row-end-6 pb-[env(safe-area-inset-bottom)]",
+            // The bar's pencil is this list's "Nova thread".
+            phoneBar && "[&_[data-room-fab]]:hidden",
           ]}
         >
           <!-- The rows sit 16 px in from the edges, as the home's Threads list (HomePanel). -->
           <div
-            class="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-4"
+            class={[
+              "flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-4",
+              phoneBar && PILL_CLEAR,
+            ]}
           >
             {@render props.sidebar()}
           </div>
@@ -391,28 +415,30 @@
           : $view.mobile
             ? "col-start-2"
             : "col-start-2 in-data-list-beside:col-start-1",
-        $view.mobile
-          ? "max-h-[20cqh] overflow-y-auto overscroll-contain border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3"
-          : [
-              "mt-2 flex h-room-header items-center border-b border-border pr-3",
-              // Glass, and solid where the browser has no blur. It clips the place's glow (PlacePill). The blur is on this
-              // cell: on a layer inside it, Chrome did not blur the chat.
-              "overflow-clip bg-background backdrop-blur-[18px] backdrop-saturate-180 supports-backdrop-filter:bg-background/62",
-              // A room switch: a layer of its own, or the chat's layer would be drawn over it. Solid and with no blur: the
-              // browser puts the blur on the layer, and it would blur the next room's bar.
-              "vt-room:bg-background vt-room:backdrop-filter-none vt-room:[view-transition-name:room-bar]",
-              // Inside the surface's edge (`ml-px`, data-room-surface); the content starts 20px from the frame.
-              threadsBar
-                ? "ml-px rounded-tl-surface pl-4.75"
-                : "pl-5 in-data-list-beside:ml-px in-data-list-beside:rounded-tl-surface in-data-list-beside:pl-4.75",
-              // With the panel open the bar ends at the panel's column, its bottom border meeting the column's
-              // divider (Valls, msg 444). Only one margin class at a time: two would leave it to the CSS order.
-              props.overlayOpen || (carded && !split)
-                ? "col-end-4"
-                : "col-end-3",
-              columned ? "mr-0" : "mr-2 rounded-tr-surface",
-              (focus || (staged && props.stageFull)) && "hidden!",
-            ],
+        phoneBar
+          ? "bg-background pt-[env(safe-area-inset-top)]"
+          : $view.mobile
+            ? "max-h-[20cqh] overflow-y-auto overscroll-contain border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3"
+            : [
+                "mt-2 flex h-room-header items-center border-b border-border pr-3",
+                // Glass, and solid where the browser has no blur. It clips the place's glow (PlacePill). The blur is on this
+                // cell: on a layer inside it, Chrome did not blur the chat.
+                "overflow-clip bg-background backdrop-blur-[18px] backdrop-saturate-180 supports-backdrop-filter:bg-background/62",
+                // A room switch: a layer of its own, or the chat's layer would be drawn over it. Solid and with no blur: the
+                // browser puts the blur on the layer, and it would blur the next room's bar.
+                "vt-room:bg-background vt-room:backdrop-filter-none vt-room:[view-transition-name:room-bar]",
+                // Inside the surface's edge (`ml-px`, data-room-surface); the content starts 20px from the frame.
+                threadsBar
+                  ? "ml-px rounded-tl-surface pl-4.75"
+                  : "pl-5 in-data-list-beside:ml-px in-data-list-beside:rounded-tl-surface in-data-list-beside:pl-4.75",
+                // With the panel open the bar ends at the panel's column, its bottom border meeting the column's
+                // divider (Valls, msg 444). Only one margin class at a time: two would leave it to the CSS order.
+                props.overlayOpen || (carded && !split)
+                  ? "col-end-4"
+                  : "col-end-3",
+                columned ? "mr-0" : "mr-2 rounded-tr-surface",
+                (focus || (staged && props.stageFull)) && "hidden!",
+              ],
       ]}
     >
       {@render props.header()}
@@ -422,7 +448,7 @@
       bind:this={peek}
       inert={props.overlayOpen || ($view.mobile && $view.sheet === "side")}
       data-room-peek
-      class={"hidden"}
+      class="hidden"
     >
       {@render props.peek()}
     </div>
@@ -468,7 +494,10 @@
             // Under the bar: scroll-padding is how far the bar covers it (chat-viewport/surface.ts `coveredTop`).
             under
               ? "row-start-1 row-end-5 mt-2 scroll-pt-room-header pt-room-header"
-              : "row-start-4",
+              : phoneBar
+                ? // Its layers (the ↓ button, the day) stay under the composer's row and the bar.
+                  ["isolate row-start-4 row-end-7", PILL_CLEAR]
+                : "row-start-4",
             under && !columned && !carded && "rounded-tr-surface",
             // Its own layer in a room switch, so the conversation lifts in (browser.viewTransition).
             "vt-room:[view-transition-name:room-chat]",
@@ -481,10 +510,12 @@
     </div>
     <div
       bind:this={composer}
+      bind:offsetHeight={composerHeight}
       inert={props.overlayOpen ||
         ($view.mobile &&
           !!$view.sheet &&
-          !(overComposer && $view.sheet === "doc"))}
+          !(overComposer && $view.sheet === "doc") &&
+          !underPane)}
       data-room-composer
       class={props.overlayOpen
         ? "hidden"
@@ -493,23 +524,32 @@
             "pointer-events-none absolute inset-x-0 bottom-4 z-40 flex flex-col items-center gap-2 px-6 [&>[data-composer]]:pointer-events-auto [&>[data-composer]]:w-full [&>[data-composer]]:max-w-[720px] [&>[data-composer]]:bg-transparent [&>[data-composer]]:p-0 [&_[data-composer-field]]:shadow-[0_4px_16px_-6px_rgb(0_0_0/0.14)] [&_[data-composer-field]:focus-within]:shadow-[inset_0_0_0_1px_var(--vb-input),0_4px_16px_-6px_rgb(0_0_0/0.14)]"
           : [
               "col-start-2 row-start-5 min-w-0",
-              tabs
-                ? "" // The bar under it carries the home-bar inset.
-                : $view.mobile
-                  ? [
-                      "pb-[env(safe-area-inset-bottom)]",
-                      // Over the doc, so the @ list that opens upwards shows.
-                      overComposer && "relative z-30",
-                    ]
-                  : // No overflow-hidden: it clipped the @ mention list, which opens above the composer. The composer itself takes the rounded corners.
-                    [
-                      "mb-2 rounded-br-surface [&>[data-composer]]:rounded-br-surface",
-                      COMPOSER_SLOT,
-                      beside,
-                    ],
+              phoneBar
+                ? // Over a pane, so the @ list that opens upwards shows. Open, it carries the home-bar inset.
+                  [
+                    underPane && "relative z-30 bg-background",
+                    // Around what floats here, the conversation is to touch.
+                    "pointer-events-none [&>*]:pointer-events-auto",
+                    !phoneBar.writes && PILL_CARD,
+                    composing && [PILL_FOOT, "[:root[data-keyboard]_&]:pb-2"],
+                  ]
+                : tabs
+                  ? "" // The bar under it carries the home-bar inset.
+                  : $view.mobile
+                    ? [
+                        "pb-[env(safe-area-inset-bottom)]",
+                        // Over the doc, so the @ list that opens upwards shows.
+                        overComposer && "relative z-30",
+                      ]
+                    : // No overflow-hidden: it clipped the @ mention list, which opens above the composer. The composer itself takes the rounded corners.
+                      [
+                        "mb-2 rounded-br-surface [&>[data-composer]]:rounded-br-surface",
+                        COMPOSER_SLOT,
+                        beside,
+                      ],
             ]}
     >
-      {#if focus}{@render props.focusPeek?.()}{:else if overComposer && $view.sheet === "doc"}<div
+      {#if focus}{@render props.focusPeek?.()}{:else if (overComposer && $view.sheet === "doc") || (underPane && composing)}<div
           class="flex justify-center px-3 py-1 empty:hidden"
         >
           {@render props.focusPeek?.()}
@@ -585,10 +625,14 @@
       </div>
     </section>
     {#if tabs}<div
+        bind:offsetHeight={barHeight}
         data-room-tabbar
-        class="pointer-events-none z-30 col-start-2 row-start-6 min-w-0 [:root[data-keyboard]_&]:hidden"
+        class={[
+          "pointer-events-none z-30 col-start-2 row-start-6 min-w-0 [:root[data-keyboard]_&]:hidden",
+          composing && "hidden",
+        ]}
       >
-        {@render props.tabbar?.()}
+        {#if phoneBar}{@render phoneBar.row()}{:else}{@render props.tabbar?.()}{/if}
       </div>{/if}
     {#if props.overlayOpen}<div
         data-room-inbox-surface

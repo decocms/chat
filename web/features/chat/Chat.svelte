@@ -138,7 +138,6 @@
         room.me,
       ),
       room.me,
-      $optimisticReactions.pending,
     ),
   );
   $effect(() => {
@@ -153,7 +152,6 @@
         room.id,
         withOutbox(list, $unsent, room.me),
         room.me,
-        $optimisticReactions.pending,
       ),
       room.me,
     ),
@@ -281,14 +279,12 @@
   // the thread is on the last one.
   const presenceLines = createPresenceLines();
   const presence = $derived.by(() => {
-    const footers = new Map(
-      messageFooters(
-        room,
-        thread,
-        now,
-        statuses,
-        rows.filter((row) => row.outgoing),
-      ),
+    const footers = messageFooters(
+      room,
+      thread,
+      now,
+      statuses,
+      rows.filter((row) => row.outgoing),
     );
     const drawn = rows.flatMap((row, i) =>
       isMessage(row) ? [{ row, key: rowKey(row, room.me), i }] : [],

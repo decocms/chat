@@ -1,12 +1,11 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import type { Epic, EpicStatus } from "../../../shared/room";
   import { epicStatus, epicStatusChoices } from "./model";
   import type { RoomMutations } from "./session";
   import Button from "../../lib/studio/Button.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   /**
    * The four statuses of an epic (A fazer … Feito), the current one checked. One write path for the desktop pill's
    * menu (EpicActions, `menu`) and the phone thread's ⋮ → Status sheet (RoomHeader, `sheet`; Gimenes df22340d msgs
@@ -33,11 +32,7 @@
     /** Menu items (in a DropdownMenuContent) or a sheet's rows (in a DrawerContent). */
     look?: "menu" | "sheet";
   } = $props();
-  const edits = untrack(() => owner.edits);
-  const current = $derived.by(() => {
-    void $edits;
-    return epicStatus(owner.drawn(epic));
-  });
+  const current = $derived(epicStatus(owner.drawn(epic)));
   function choose(status: EpicStatus) {
     onpicked?.();
     if (status === current) return;

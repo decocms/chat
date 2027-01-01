@@ -75,7 +75,8 @@
       data-card-chart-legend
       class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground"
     >
-      {#each chart.series as s}<span class="inline-flex items-center gap-1.5"
+      {#each chart.series as s, i (i)}<span
+          class="inline-flex items-center gap-1.5"
           ><svg viewBox="0 0 12 12" aria-hidden="true" class="size-3"
             >{#if kind === "bar"}<rect
                 x="1"
@@ -110,7 +111,7 @@
         onpointerleave={() => (hover = null)}
       >
         {#if plot}
-          {#each plot.ticks as t}<line
+          {#each plot.ticks as t, i (i)}<line
               x1={plot.plot.x}
               x2={plot.plot.x + plot.plot.w}
               y1={t.y}
@@ -124,7 +125,7 @@
               dominant-baseline="middle"
               class="fill-muted-foreground text-[11px]">{t.label}</text
             >{/each}
-          {#each plot.xLabels as l}<text
+          {#each plot.xLabels as l, i (i)}<text
               x={l.x}
               y={plot.plot.y + plot.plot.h + 16}
               text-anchor={l.anchor}
@@ -138,18 +139,18 @@
               rx="4"
               class="fill-muted"
             />{/if}
-          {#each plot.areas as a}<path
+          {#each plot.areas as a, i (i)}<path
               d={a.d}
               class={[
                 seriesFill[a.slot],
                 chart.stack ? "opacity-20" : "opacity-10",
               ]}
             />{/each}
-          {#each plot.bars as b}<path
+          {#each plot.bars as b, i (i)}<path
               d={b.d}
               class={seriesFill[b.slot]}
             />{/each}
-          {#each plot.lines as l}<path
+          {#each plot.lines as l, i (i)}<path
               d={l.d}
               fill="none"
               stroke-width="2"
@@ -157,7 +158,7 @@
               stroke-linecap="round"
               class={seriesStroke[l.slot]}
             />{/each}
-          {#each plot.ends as e}<circle
+          {#each plot.ends as e, i (i)}<circle
               cx={e.x}
               cy={e.y}
               r="4"
@@ -176,7 +177,7 @@
               y2={plot.plot.y + plot.plot.h}
               stroke-width="1"
               class="stroke-muted-foreground/50"
-            />{#each plot.points(hover) as p}<circle
+            />{#each plot.points(hover) as p, i (i)}<circle
                 cx={plot.xOf(hover)}
                 cy={p.y}
                 r="4"
@@ -184,7 +185,7 @@
                 class={[seriesFill[p.slot], "stroke-card"]}
               />{/each}{/if}
         {:else if hbar}
-          {#each hbar.rows as r, i}
+          {#each hbar.rows as r, i (i)}
             {#if hover === i}<rect
                 x="0"
                 y={r.y}
@@ -200,11 +201,11 @@
               class="fill-foreground text-xs"
               ><title>{r.full}</title>{r.label}</text
             >
-            {#each r.bars as b}<path
+            {#each r.bars as b, k (k)}<path
                 d={b.d}
                 class={seriesFill[b.slot]}
               />{/each}
-            {#each r.values as v}<text
+            {#each r.values as v, k (k)}<text
                 x={v.x}
                 y={v.y}
                 dominant-baseline="middle"
@@ -235,7 +236,7 @@
               y={tip.y + 18}
               class="fill-foreground text-xs font-semibold">{tip.head}</text
             >
-            {#each tip.rows as r, k}<rect
+            {#each tip.rows as r, k (k)}<rect
                 x={tip.x + 11}
                 y={tip.y + 32 + k * 18}
                 width="8"

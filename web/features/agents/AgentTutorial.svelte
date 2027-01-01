@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { roomAgentText } from "./roomCopy";
   import { tutorialFrame, tutorialLength } from "./tutorial";
   /**

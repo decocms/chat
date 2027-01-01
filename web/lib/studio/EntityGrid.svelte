@@ -77,7 +77,7 @@
 
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `EntityGrid`: columns follow the width of the nearest container. */
   let {

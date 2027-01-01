@@ -1,6 +1,8 @@
 <script lang="ts" module>
   import { writable } from "svelte/store";
   import type { Blur } from "./blur";
+  import { asError, createLogger } from "../../lib/logger";
+  const log = createLogger("call");
   // The level the person chose last, for the next time they turn the camera on in this tab.
   let lastLevel: Blur = "none";
   const MIRROR_KEY = "vb-call-mirror";
@@ -119,7 +121,7 @@
       if (open && raw) blurred = made;
       else made.stop();
     } catch (error) {
-      console.error("camera blur", error);
+      log.error("camera blur failed", { error: asError(error) });
       onproblem(t("Desfoque indisponível neste navegador."));
       level = "none";
     }
