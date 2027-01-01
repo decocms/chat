@@ -575,7 +575,8 @@ export async function record(options: {
         detailed: true,
       });
     }
-    // V8 forgets the scripts of a page that is gone, so what ran is read before each new page and at the end.
+    // V8 forgets the scripts of a page that is gone, so what ran is read before each new page and at the end. The
+    // page can also leave on its own (a sign-out, a reload): the route below holds it until this is done.
     const collect = async () => {
       if (!options.withCoverage) return;
       const { result } = await cdp.send("Profiler.takePreciseCoverage");
@@ -586,6 +587,21 @@ export async function record(options: {
             ranges: functions.flatMap((fn) => fn.ranges),
           });
     };
+
+    await context.route(
+      (url) => url.origin === ORIGIN,
+      async (route) => {
+        const request = route.request();
+        if (
+          request.isNavigationRequest() &&
+          request.frame() === page.mainFrame()
+        )
+          await collect().catch((error: unknown) =>
+            messages.push(`coverage: not read before a new page: ${error}`),
+          );
+        await route.fallback();
+      },
+    );
 
     let quiet = REST_MS;
     const rest = async (dayPill: boolean) => {
@@ -680,7 +696,6 @@ export async function record(options: {
       open: (path, name = `open ${clean(path)}`) =>
         step(name, async () => {
           if (server) quiet = LONG_REST_MS;
-          await collect();
           await page.goto(ORIGIN + path);
         }),
       press: async (target) => {
