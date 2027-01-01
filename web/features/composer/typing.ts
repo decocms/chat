@@ -7,7 +7,7 @@ export type TypingCommand = Extract<
 >;
 
 /** While you type, typing.start goes again at most this often: before the others' TYPING_TTL_MS ends. */
-export const TYPING_REFRESH_MS = 3000;
+const TYPING_REFRESH_MS = 3000;
 
 /** The composer's typing.start / typing.end for one thread. `edit` on each change of the text, `stop` on a send, a
  *  blur or when the composer leaves. An empty text is a stop. A start within TYPING_QUIET_MS of a typing.end waits

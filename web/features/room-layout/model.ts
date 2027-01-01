@@ -1,10 +1,7 @@
-import { DRAWER_DRAG_THRESHOLD } from "../../lib/studio/drawer";
-export const TIMELINE_MS = 1000,
-  DOCUMENT_MIN = 260,
-  DOCUMENT_DEFAULT = 380,
+export const DOCUMENT_MIN = 260;
+const DOCUMENT_DEFAULT = 380,
   CHAT_MIN = 320,
-  SIDEBAR_WIDTH = 272,
-  DRAG_THRESHOLD = DRAWER_DRAG_THRESHOLD;
+  SIDEBAR_WIDTH = 272;
 export const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 /** `collapsed`: the threads bar is closed (B), 0 px wide; it only shows over the chat (a peek). */
@@ -38,7 +35,7 @@ export function documentProgress(
 }
 /** The doc width someone dragged, per browser. */
 export const DOCUMENT_WIDTH_KEY = "vb.docW";
-export function storedDocumentWidth(value: string | null) {
+function storedDocumentWidth(value: string | null) {
   const parsed = Number(value);
   return value !== null && value.trim() && parsed && Number.isFinite(parsed)
     ? Math.round(parsed)

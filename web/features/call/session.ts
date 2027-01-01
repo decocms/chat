@@ -1,7 +1,6 @@
 // The room's call in this tab: one RTCPeerConnection to the Cloudflare Realtime SFU. It publishes the microphone
 // (and the screen), and receives every track that the others in the call publish. The room says who is in the call
 // (room.call, src/calls.ts); the Worker passes the WebRTC negotiation on to the SFU (callApi.ts).
-import { get, writable } from "svelte/store";
 import type { CallPeer } from "../../../shared/room";
 import type { SendRoomCommand } from "../../../shared/commands";
 import type { CallApi } from "./callApi";
@@ -19,6 +18,8 @@ import {
   systemDeviceKey,
   type AudioDevice,
 } from "./devices";
+import { createCell, type Reading } from "../../lib/cell.svelte";
+import { createEvent, type Occurrence } from "../../lib/event";
 import { asError, createLogger } from "../../lib/logger";
 
 const log = createLogger("call");
@@ -33,7 +34,7 @@ const denoiseStored = () => {
   }
 };
 /** Is the noise suppression on? It stays between calls, on this device. */
-export const denoiseOn = writable(
+export const denoiseOn = createCell(
   typeof localStorage === "undefined" ? true : denoiseStored(),
 );
 
@@ -153,7 +154,7 @@ function cleanupStored(raw: string | null): MicCleanup {
   return out;
 }
 /** What the browser does to the microphone. It stays between calls, on this device. */
-export const micCleanup = writable<MicCleanup>(
+export const micCleanup = createCell<MicCleanup>(
   cleanupStored(
     typeof localStorage === "undefined"
       ? null
@@ -183,7 +184,7 @@ function volumesStored(raw: string | null): Record<string, number> {
   }
   return out;
 }
-export const callVolumes = writable<Record<string, number>>(
+export const callVolumes = createCell<Record<string, number>>(
   volumesStored(
     typeof localStorage === "undefined"
       ? null
@@ -274,8 +275,14 @@ export function createCallSession(
   /** The thread that the person has open now. */
   thread: () => string,
 ) {
-  const state = writable<CallView>(IDLE);
-  const devices = writable<CallDevices>({
+  const state = createCell<CallView>(IDLE),
+    changed = createEvent<CallView>();
+  /** Every change of the call: the value first, then those who act on it at once (hub.ts, holdMusic.ts). */
+  const put = (next: CallView) => {
+    state.set(next);
+    changed.tell(next);
+  };
+  const devices = createCell<CallDevices>({
     inputs: [],
     outputs: [],
     mic: SYSTEM_DEVICE,
@@ -329,7 +336,7 @@ export function createCallSession(
   function loudness(mid: string) {
     const player = players.get(mid);
     if (!player) return;
-    const volume = get(callVolumes)[owners.get(mid)?.email ?? ""] ?? 1;
+    const volume = callVolumes.peek()[owners.get(mid)?.email ?? ""] ?? 1;
     let boost = boosts.get(mid);
     player.volume = Math.min(volume, 1);
     if (volume <= 1 || typeof AudioContext === "undefined") {
@@ -382,9 +389,9 @@ export function createCallSession(
     heard = new Map<string, number>();
   /** How loud my microphone is now, 0 to 100 (a meter in "Mais opções": the person sees that it hears them).
    *  It is in dB from -50 (silence) to 0, so a normal voice fills about half. */
-  const micLevel = writable(0);
+  const micLevel = createCell(0);
   // "Ouvir meu microfone": my microphone as the call sends it (after the cleanups), played to me, as a sound test.
-  const hearingMe = writable(false);
+  const hearingMe = createCell(false);
   let echo: HTMLAudioElement | null = null;
   function refreshEcho() {
     if (!echo) return;
@@ -434,15 +441,14 @@ export function createCallSession(
     const speaking = [...heard]
       .filter(([, at]) => now - at < SPEAK_HOLD_MS)
       .map(([email]) => email);
-    const before = get(state).speaking;
+    const before = state.peek().speaking;
     if (
       speaking.length !== before.length ||
       speaking.some((email) => !before.includes(email))
     )
       patch({ speaking });
   }
-  const patch = (next: Partial<CallView>) =>
-    state.update((value) => ({ ...value, ...next }));
+  const patch = (next: Partial<CallView>) => put({ ...state.peek(), ...next });
   // The SFU takes one change to a session at a time: every negotiation waits for the one before it.
   const enqueue = (job: () => Promise<void>) => {
     const at = epoch;
@@ -509,7 +515,7 @@ export function createCallSession(
     pulled.clear();
     owners.clear();
     players.clear();
-    state.set({ ...IDLE, error });
+    put({ ...IDLE, error });
   }
   async function push(track: MediaStreamTrack, name: string) {
     // The connection of this call: a hang-up while the SFU answers closes it, and the steps after fail on it.
@@ -559,7 +565,7 @@ export function createCallSession(
     const sharers = peers.filter(
         (peer) => peer.session !== session && peer.tracks.includes("screen"),
       ),
-      watching = get(state).watching,
+      watching = state.peek().watching,
       none =
         document.visibilityState === "hidden" ||
         (watching === self && !!screen),
@@ -582,20 +588,18 @@ export function createCallSession(
         boosts.delete(mid);
         unlisten(mid);
         const owner = owners.get(mid);
-        if (owner?.key.endsWith("/screen"))
-          state.update((value) => {
-            const { [owner.email]: _gone, ...screens } = value.screens;
-            return {
-              ...value,
-              screens,
-              watching: value.watching === owner.email ? "" : value.watching,
-            };
+        if (owner?.key.endsWith("/screen")) {
+          const { screens: all, watching } = state.peek();
+          const { [owner.email]: _gone, ...screens } = all;
+          patch({
+            screens,
+            watching: watching === owner.email ? "" : watching,
           });
-        if (owner?.key.endsWith("/cam"))
-          state.update((value) => {
-            const { [owner.email]: _gone, ...cams } = value.cams;
-            return { ...value, cams };
-          });
+        }
+        if (owner?.key.endsWith("/cam")) {
+          const { [owner.email]: _gone, ...cams } = state.peek().cams;
+          patch({ cams });
+        }
         owners.delete(mid);
       }
       // The SFU refuses to close a track that its publisher already stopped: nothing is left to do.
@@ -635,16 +639,13 @@ export function createCallSession(
     const email = owners.get(mid)?.email ?? "";
     if (event.track.kind === "video") {
       const kind = owners.get(mid)?.key.endsWith("/cam") ? "cams" : "screens";
-      state.update((value) => ({
-        ...value,
-        [kind]: { ...value[kind], [email]: stream },
-      }));
+      patch({ [kind]: { ...state.peek()[kind], [email]: stream } });
       return;
     }
     const player = new Audio();
     player.srcObject = stream;
-    player.muted = get(state).silenced.includes(email);
-    void sink(player, get(devices).speaker);
+    player.muted = state.peek().silenced.includes(email);
+    void sink(player, devices.peek().speaker);
     void player.play().catch(() => {});
     players.set(mid, player);
     loudness(mid);
@@ -675,7 +676,7 @@ export function createCallSession(
     reported = total;
     // My screen did not change for a long time: stop it, the others see a still picture for nothing.
     idleReports =
-      get(state).sharing && sent - screenSent < SCREEN_IDLE_BYTES
+      state.peek().sharing && sent - screenSent < SCREEN_IDLE_BYTES
         ? idleReports + 1
         : 0;
     screenSent = sent;
@@ -719,7 +720,7 @@ export function createCallSession(
       stopTracks(stream);
       if (asked === mine) asked = null;
       // Out of every call there is no share to speak of, and the notice would wait for the next time the room opens.
-      if (get(state).phase !== "idle") say(why);
+      if (state.peek().phase !== "idle") say(why);
     };
     // The call of this share is over. It never passes to a later one.
     if (asked !== mine) return refuse("failed");
@@ -778,7 +779,7 @@ export function createCallSession(
   }
   const say = (why: ShareNotice) => patch({ notice: { why } });
   function stopShare(why?: ShareNotice) {
-    if (!get(state).sharing) return;
+    if (!state.peek().sharing) return;
     const mids = [screenMid, screenAudioMid].filter(Boolean);
     stopTracks(screen);
     screen = null;
@@ -827,7 +828,7 @@ export function createCallSession(
       let stream: MediaStream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          audio: micConstraints(get(micCleanup), id, true),
+          audio: micConstraints(micCleanup.peek(), id, true),
         });
       } catch {
         return false;
@@ -840,7 +841,7 @@ export function createCallSession(
         stream.getTracks().forEach((one) => one.stop());
         return false;
       }
-      track.enabled = !get(state).muted;
+      track.enabled = !state.peek().muted;
       try {
         await sender.replaceTrack(next?.track ?? track);
       } catch {
@@ -884,7 +885,7 @@ export function createCallSession(
         ? chosenDevice(outputs, storedDevice("audiooutput"))
         : SYSTEM_DEVICE,
       system = systemDeviceKey(list, "audioinput"),
-      now = get(devices);
+      now = devices.peek();
     const newSystem =
       wantMic === SYSTEM_DEVICE &&
       !!systemMic &&
@@ -892,7 +893,7 @@ export function createCallSession(
       system !== systemMic;
     systemMic = system;
     devices.update((value) => ({ ...value, inputs, outputs, output }));
-    if (get(state).phase !== "in") return;
+    if (state.peek().phase !== "in") return;
     if (ended || newSystem || wantMic !== now.mic)
       void useMic(wantMic).then((done) => {
         // The chosen one did not open after the old one stopped: the system's, so the call still hears me.
@@ -904,7 +905,9 @@ export function createCallSession(
   const onDeviceChange = () => void refreshDevices();
 
   return {
-    state: { subscribe: state.subscribe },
+    state: state as Reading<CallView>,
+    /** The call changed (each change, also who speaks): for what must happen at once. The app's hub hears it first. */
+    changed: changed as Occurrence<CallView>,
     /** The room's word on who is in the call. Missing from it while in the call = this tab was dropped. */
     /** `me`: who I am (my own mark in the list). Hearing that a call is on never joins this tab: only a click
      *  (Entrar na call, Iniciar call, Atender) does. A room that joined by itself kept every visitor in its call once
@@ -918,9 +921,8 @@ export function createCallSession(
       const others = new Set(
         peers.map((peer) => peer.email).filter((email) => email !== self),
       ).size;
-      if (get(state).others !== others)
-        state.update((value) => ({ ...value, others }));
-      if (get(state).phase !== "in") return;
+      if (state.peek().others !== others) patch({ others });
+      if (state.peek().phase !== "in") return;
       if (!all.some((peer) => peer.session === session)) teardown("dropped");
       else {
         // Nobody is left to see my screen.
@@ -936,18 +938,18 @@ export function createCallSession(
     },
     /** `record: false`: a call without recording (a casual chat); it counts only for the call that this join starts. */
     join(muted = false, record = true) {
-      if (get(state).phase !== "idle") return;
-      state.set({
+      if (state.peek().phase !== "idle") return;
+      put({
         ...IDLE,
         phase: "joining",
         muted,
-        others: get(state).others,
+        others: state.peek().others,
       });
       // Asked for inside the click, before any await: browsers want the gesture.
       // The microphone chosen on this device, if it is there; else the browser's own.
       const wanted = storedDevice("audioinput");
       const media = navigator.mediaDevices.getUserMedia({
-        audio: micConstraints(get(micCleanup), wanted, false),
+        audio: micConstraints(micCleanup.peek(), wanted, false),
       });
       const at = epoch;
       let joined = "";
@@ -976,7 +978,7 @@ export function createCallSession(
           const [track] = mic.getAudioTracks();
           // The mute now, not the one of the click that joined: the stage shows its mute button while the call
           // starts, and a click there must hold (else the person is heard while the button says muted).
-          if (track) track.enabled = !get(state).muted;
+          if (track) track.enabled = !state.peek().muted;
           if (track) watchMic(track);
           // The browser can give another microphone than the one asked for (it is not plugged in): the system's.
           devices.update((value) => ({
@@ -990,7 +992,7 @@ export function createCallSession(
           }));
           // The call gets the cleaned microphone; the raw one stays for mute and for the speaking mark. If the
           // cleaning does not start (an old browser), the raw microphone goes.
-          const clean = track && get(denoiseOn) ? await cleaned(mic) : null;
+          const clean = track && denoiseOn.peek() ? await cleaned(mic) : null;
           if (at !== epoch) {
             clean?.stop();
             return leaveServer(joined);
@@ -1010,7 +1012,7 @@ export function createCallSession(
           patch({ phase: "in" });
           // Now with the labels (the microphone is allowed): the lists, and the output chosen on this device.
           void refreshDevices();
-          send({ t: "call.mute", muted: get(state).muted });
+          send({ t: "call.mute", muted: state.peek().muted });
           send({ t: "call.beat" });
           void enqueue(sync);
         } catch (error) {
@@ -1024,14 +1026,14 @@ export function createCallSession(
       })();
     },
     leave() {
-      if (get(state).phase === "idle") return;
+      if (state.peek().phase === "idle") return;
       // Still joining with no session yet: the join, when the room answers, leaves that session (join).
       if (session) leaveServer(session);
       teardown();
     },
     /** Noise suppression on or off: in the call now, and in the next calls on this device. */
     async toggleDenoise() {
-      const on = !get(denoiseOn);
+      const on = !denoiseOn.peek();
       denoiseOn.set(on);
       try {
         localStorage.setItem(DENOISE_KEY, on ? "1" : "0");
@@ -1060,10 +1062,10 @@ export function createCallSession(
     /** One of the browser's cleanups on or off: in the call now (the microphone opens again with it), and in the
      *  next calls on this device. false: the microphone did not open again, and the cleanup stays as it was. */
     async toggleCleanup(key: keyof MicCleanup) {
-      const before = get(micCleanup);
+      const before = micCleanup.peek();
       const next = { ...before, [key]: !before[key] };
       micCleanup.set(next);
-      if (get(state).phase === "in" && !(await useMic(get(devices).mic))) {
+      if (state.peek().phase === "in" && !(await useMic(devices.peek().mic))) {
         micCleanup.set(before);
         return false;
       }
@@ -1071,20 +1073,20 @@ export function createCallSession(
       return true;
     },
     /** Am I hearing my own microphone ("Ouvir meu microfone")? */
-    hearingMe: { subscribe: hearingMe.subscribe },
+    hearingMe: hearingMe as Reading<boolean>,
     /** Hear my own microphone as the others get it, or stop. Only in a call. */
     toggleHearMe() {
       if (echo) return stopEcho();
-      if (get(state).phase !== "in") return;
+      if (state.peek().phase !== "in") return;
       echo = new Audio();
-      void sink(echo, get(devices).speaker);
+      void sink(echo, devices.peek().speaker);
       refreshEcho();
       hearingMe.set(true);
     },
     /** How loud my microphone is now, 0 to 100. */
-    micLevel: { subscribe: micLevel.subscribe },
+    micLevel: micLevel as Reading<number>,
     /** The devices of this machine and the ones in use (the stage's menu). */
-    devices: { subscribe: devices.subscribe },
+    devices: devices as Reading<CallDevices>,
     /** Reads the devices again (the menu opens: a device may be new). */
     refreshDevices() {
       void refreshDevices();
@@ -1092,7 +1094,7 @@ export function createCallSession(
     /** Another microphone, in the call now and in the next calls on this device. false: it did not open. */
     async chooseMic(id: string) {
       storeDevice("audioinput", id);
-      if (get(state).phase !== "in") {
+      if (state.peek().phase !== "in") {
         devices.update((value) => ({ ...value, mic: id }));
         return true;
       }
@@ -1108,8 +1110,8 @@ export function createCallSession(
     /** Silence a person for me only ("Silenciar pra mim"), or hear them again. Their microphone stays on for the
      *  others: only this tab stops playing their voice. */
     toggleSilence(email: string) {
-      if (get(state).phase === "idle") return;
-      const now = get(state).silenced,
+      if (state.peek().phase === "idle") return;
+      const now = state.peek().silenced,
         on = !now.includes(email);
       for (const [mid, player] of players)
         if (owners.get(mid)?.email === email) player.muted = on;
@@ -1120,7 +1122,7 @@ export function createCallSession(
     /** How loud I hear a person, 0 to MAX_VOLUME (1 is as sent): now, and in the next calls on this device. */
     setVolume(email: string, volume: number) {
       const next = {
-        ...get(callVolumes),
+        ...callVolumes.peek(),
         [email]: Math.min(MAX_VOLUME, Math.max(0, volume)),
       };
       callVolumes.set(next);
@@ -1133,7 +1135,7 @@ export function createCallSession(
         if ((owners.get(mid)?.email ?? "") === email) loudness(mid);
     },
     toggleMute() {
-      const muted = !get(state).muted;
+      const muted = !state.peek().muted;
       const [track] = mic?.getAudioTracks() ?? [];
       if (track) track.enabled = !muted;
       // Off = a track that is disabled. It gives silence, and silence is not sent (withDtx). The sender keeps its
@@ -1143,7 +1145,7 @@ export function createCallSession(
     },
     share() {
       // One at a time: a second press with the picker open, or while the SFU answers, does nothing.
-      if (get(state).phase !== "in" || get(state).sharing || asked) return;
+      if (state.peek().phase !== "in" || state.peek().sharing || asked) return;
       // A screen is for someone to see: alone in the call, there is no share.
       if (peers.length < 2) return say("alone");
       patch({ notice: null });
@@ -1155,7 +1157,7 @@ export function createCallSession(
     /** My camera, as the person confirmed it (CameraDialog): the stream to send, and what stops it. */
     startCamera(stream: MediaStream, stop: () => void) {
       // `camStop` is there from the start: a hang-up while the SFU answers turns the camera off too.
-      if (get(state).phase !== "in" || camStop) return stop();
+      if (state.peek().phase !== "in" || camStop) return stop();
       camStop = stop;
       void enqueue(async () => {
         const [track] = stream.getVideoTracks();
@@ -1172,7 +1174,7 @@ export function createCallSession(
       });
     },
     stopCamera() {
-      if (!get(state).camera) return;
+      if (!state.peek().camera) return;
       const mid = camMid;
       camStop?.();
       cam = null;
