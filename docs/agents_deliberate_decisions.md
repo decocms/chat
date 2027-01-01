@@ -10861,6 +10861,24 @@ an image somewhere else.
 - Undo: Remove the rule from `eslint.config.js` and its two files.
 - Status: open
 
+### 2026-12-31 · refactor/svelte-doctor-stores · The personal session without stores: values are read, occurrences are told
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to remove all the Svelte stores of the web app (`svelte-doctor` `prefer-runes`), with no change for a person. Some stores had subscribers outside components that must run at once and in order. A rune effect runs later, in a batch. The request does not choose the design. This change does the hardest case: the personal session, the waits overlay, the state module and the code that reads them.
+- Decision:
+  - `personal.state.me` is a computed value. Before, three subscriptions copied the overlay, the intents and the rooms into it, one after the other. Now a read makes it from its sources, so no order is necessary.
+  - `identified`, `answered` and `followed` are events with no value. The state module gets the server's copy by a call (`onServer`) before the events.
+  - The room's presentation and the read of the company's rooms use `watch`: they need only the latest value.
+  - A `watch` can run after a render is in the page and before its callback. The chat's `capture` then puts the chat in its place first (`chat-viewport/presentation.ts`). Without this, the unread line moved by 28 px when the faces of the readers came over it. The room also records which `me` and facts it drew, so one room event draws one time.
+  - `createOverlay` has a `changed` callback, only for `root-room/session.ts`, which still copies its overlay into a store.
+  - `bun test` compiles our own `.svelte.ts` files with the browser build of Svelte. With the server build a `$derived` has no memory and an effect does not run. The libraries keep the server build.
+  - The `media-has-caption` finding of `CameraDialog` stays, known and visible in the gate's record. The preview shows your own camera with no sound: it is muted and the page asks only for video, so nothing exists to caption. An empty track is false. A canvas or an element made in code hides the same video from the tool.
+  - The finding of `VoicePlayer` stays also. The sound could move to an `Audio` object of the voice session, but that is not a better design with today's behaviour: each player stops when its message goes, the pause of the other players must also see the `<audio controls>` of attached files, and the element would only leave the template. The transcript is text under the player, with no times.
+- Other options: Copy the code of a store into the repository, or use a cell with a `subscribe` (a store with a new name). Use effects for all subscribers (an account change would be late by one flush). Keep a store next to each cell until all readers move (two sources of the same value).
+- Risk: medium. The tests in `scripts/personal-overlay.test.ts`, `scripts/account-order.test.ts` and `scripts/archived-page.test.ts` ran on the old code first.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-31 · refactor/svelte-doctor-lot0 · A logger, and runes in the unit tests
 
 - Agent: claude-opus-5-6
