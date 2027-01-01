@@ -4,3 +4,6 @@ export interface ComboboxOption {
   label: string;
   [key: string]: unknown;
 }
+
+export const optionOf = (options: ComboboxOption[], value: string) =>
+  options.find((option) => option.value === value);

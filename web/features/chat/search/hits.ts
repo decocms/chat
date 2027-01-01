@@ -19,6 +19,10 @@ export type Hit = {
   deleted?: number | null;
   files?: readonly { name: string }[] | null;
 };
+/** The room's roster by agent id: each agent's own picture (its version). */
+export type AgentPictures = Readonly<
+  Record<string, { avatar?: number | null }>
+>;
 /** A thread of the room, found by its title. */
 export type SearchThread = { id: string; title: string; at: number };
 export type SearchWords = {
