@@ -1,4 +1,4 @@
-import { get, writable } from "svelte/store";
+import { computed, createCell } from "../../lib/cell.svelte";
 import type {
   LoginsResult,
   MeResult,
@@ -27,28 +27,38 @@ export type AccountState = {
 };
 type Change =
   { kind: "name"; name: string } | { kind: "avatar"; avatar: number };
+const CLOSED: Omit<AccountState, "me"> & {
+  /** Whose page it is, also after it closed (its last picture slides out). */
+  owner: string;
+} = {
+  owner: "",
+  binding: null,
+  open: false,
+  presentation: "page",
+  phase: "idle",
+  error: "",
+  logins: null,
+  loginsLoading: false,
+  loginsError: "",
+};
 export function createAccountSession(
   personal: PersonalSession,
   api: AccountApi,
   clock: AuthClock = authClock,
 ) {
-  const state = writable<AccountState>({
-    binding: null,
-    open: false,
-    presentation: "page",
-    me: null,
-    phase: "idle",
-    error: "",
-    logins: null,
-    loginsLoading: false,
-    loginsError: "",
+  const own = createCell(CLOSED);
+  /** `me` is the personal session's, as it is now, while it is the account of this page. */
+  const state = computed<AccountState>(() => {
+    const { owner, ...view } = own.current,
+      { me } = personal.state.current;
+    return { ...view, me: owner && me?.email === owner ? me : null };
   });
   const reads = createAuthOwner(clock),
     writes = createAuthOwner(clock),
     preferences = createAuthOwner(clock);
   let active = true,
     account = "",
-    identity = get(personal.state).identityRevision,
+    identity = personal.state.peek().identityRevision,
     sequence = 0,
     pageEpoch = 0,
     timer: unknown | null = null;
@@ -64,9 +74,9 @@ export function createAccountSession(
   };
   const owns = (ticket: number) =>
     active &&
-    get(state).binding !== null &&
+    state.peek().binding !== null &&
     ticket === sequence &&
-    get(personal.state).identityRevision === identity &&
+    personal.state.peek().identityRevision === identity &&
     personal.peek()?.email === account;
   function matches(change: Change, me: MeResult) {
     if (change.kind === "name") return me.name === change.name;
@@ -74,7 +84,7 @@ export function createAccountSession(
   }
   function settle() {
     const current = operation,
-      me = get(state).me;
+      me = state.peek().me;
     if (
       !current?.ack ||
       !current.change ||
@@ -84,59 +94,45 @@ export function createAccountSession(
     )
       return;
     cancel();
-    state.update((s) => ({ ...s, phase: "idle", error: "" }));
+    own.update((s) => ({ ...s, phase: "idle", error: "" }));
   }
-  const unsubscribe = personal.state.subscribe((next) => {
+  /** The account that this page was opened for left. */
+  const stopIdentity = personal.identified.on((now) => {
     if (!active) return;
-    if (
-      next.identityRevision !== identity ||
-      (account && next.me && next.me.email !== account)
-    ) {
-      pageEpoch++;
-      cancel();
-      reads.cancel();
-      preferences.cancel();
-      notificationWrite = undefined;
-      account = "";
-      identity = next.identityRevision;
-      state.set({
-        binding: null,
-        open: false,
-        presentation: "page",
-        me: null,
-        phase: "idle",
-        error: "",
-        logins: null,
-        loginsLoading: false,
-        loginsError: "",
-      });
+    if (now.revision === identity && (!account || now.account === account))
       return;
-    }
-    if (next.me && next.me.email === account) {
-      state.update((s) => ({ ...s, me: next.me }));
-      settle();
-    }
+    pageEpoch++;
+    cancel();
+    reads.cancel();
+    preferences.cancel();
+    notificationWrite = undefined;
+    account = "";
+    identity = now.revision;
+    own.set(CLOSED);
+  });
+  const stopAnswers = personal.answered.on(() => {
+    if (active) settle();
   });
   function logins() {
-    if (!active || !get(state).open) return;
+    if (!active || !state.peek().open) return;
     reads.cancel();
     const page = pageEpoch;
     const current = () =>
       active &&
-      get(state).open &&
+      state.peek().open &&
       pageEpoch === page &&
-      get(personal.state).identityRevision === identity &&
+      personal.state.peek().identityRevision === identity &&
       personal.peek()?.email === account;
-    state.update((s) => ({ ...s, loginsLoading: true, loginsError: "" }));
+    own.update((s) => ({ ...s, loginsLoading: true, loginsError: "" }));
     void reads.run(
       (signal) => api.logins(signal),
       (value) => {
         if (current())
-          state.update((s) => ({ ...s, logins: value, loginsLoading: false }));
+          own.update((s) => ({ ...s, logins: value, loginsLoading: false }));
       },
       (error) => {
         if (current())
-          state.update((s) => ({
+          own.update((s) => ({
             ...s,
             loginsLoading: false,
             loginsError: error instanceof Error ? error.message : "failed",
@@ -150,7 +146,7 @@ export function createAccountSession(
   ) {
     if (
       !active ||
-      !get(state).binding ||
+      !state.peek().binding ||
       operation ||
       !account ||
       personal.peek()?.email !== account
@@ -158,19 +154,19 @@ export function createAccountSession(
       return;
     const ticket = ++sequence;
     operation = { ticket, ack: false };
-    state.update((s) => ({ ...s, phase: "pending", error: "" }));
+    own.update((s) => ({ ...s, phase: "pending", error: "" }));
     void writes.run(
       (signal) => run(signal, () => owns(ticket)),
       (value) => {
         if (!owns(ticket) || !operation) return;
         operation.ack = true;
         operation.change = canonical(value);
-        state.update((s) => ({ ...s, phase: "confirming", error: "" }));
+        own.update((s) => ({ ...s, phase: "confirming", error: "" }));
         settle();
         if (!operation) return;
         timer = clock.schedule(() => {
           if (owns(ticket))
-            state.update((s) => ({
+            own.update((s) => ({
               ...s,
               phase: "unconfirmed",
               error: "unconfirmed",
@@ -186,7 +182,7 @@ export function createAccountSession(
           error instanceof AccountFailure &&
           [400, 401, 403, 413, 415, 429].includes(error.status);
         if (rejected) operation = null;
-        state.update((s) => ({
+        own.update((s) => ({
           ...s,
           phase: rejected ? "error" : "unconfirmed",
           error: error instanceof Error ? error.message : "failed",
@@ -206,12 +202,12 @@ export function createAccountSession(
     cancel();
     reads.cancel();
     account = me.email;
-    identity = get(personal.state).identityRevision;
-    state.set({
+    identity = personal.state.peek().identityRevision;
+    own.set({
       binding: { account, revision: identity, generation: pageEpoch },
       open: presentation === "page",
       presentation,
-      me,
+      owner: account,
       phase: "idle",
       notificationLevelPending: notificationWrite,
       error: "",
@@ -220,7 +216,7 @@ export function createAccountSession(
       loginsError: "",
     });
     if (presentation === "page") logins();
-    return get(state).binding;
+    return state.peek().binding;
   }
   return {
     state,
@@ -229,15 +225,15 @@ export function createAccountSession(
       activate("page");
     },
     openInline() {
-      if (get(state).open) return null;
+      if (state.peek().open) return null;
       return activate("inline") ?? null;
     },
     close(expected?: AccountBinding) {
-      if (expected && get(state).binding !== expected) return;
+      if (expected && state.peek().binding !== expected) return;
       pageEpoch++;
       cancel();
       reads.cancel();
-      state.update((s) => ({
+      own.update((s) => ({
         ...s,
         binding: null,
         open: false,
@@ -248,33 +244,33 @@ export function createAccountSession(
     },
     owns: (binding: AccountBinding) =>
       active &&
-      get(state).binding !== null &&
-      get(state).binding === binding &&
+      state.peek().binding !== null &&
+      state.peek().binding === binding &&
       binding.account === account &&
       binding.revision === identity &&
       binding.generation === pageEpoch &&
-      get(personal.state).identityRevision === identity &&
+      personal.state.peek().identityRevision === identity &&
       personal.peek()?.email === account,
     current: () =>
       active &&
-      get(state).binding !== null &&
-      get(personal.state).identityRevision === identity &&
+      state.peek().binding !== null &&
+      personal.state.peek().identityRevision === identity &&
       personal.peek()?.email === account,
     setNotificationLevel(binding: AccountBinding, level: NotificationLevel) {
       const sameAccount = () =>
         active &&
-        get(personal.state).identityRevision === binding.revision &&
+        personal.state.peek().identityRevision === binding.revision &&
         personal.peek()?.email === binding.account;
       if (
         !sameAccount() ||
-        get(state).binding !== binding ||
+        state.peek().binding !== binding ||
         notificationWrite ||
         personal.peek()?.notification_level === level
       )
         return;
       // Keep the write owned by the account when it closes and reopens Settings.
       notificationWrite = level;
-      state.update((s) => ({
+      own.update((s) => ({
         ...s,
         notificationLevelPending: level,
         notificationLevelError: false,
@@ -285,7 +281,7 @@ export function createAccountSession(
           if (!sameAccount()) return;
           notificationWrite = undefined;
           personal.savedNotificationLevel(result.level);
-          state.update((s) => ({
+          own.update((s) => ({
             ...s,
             notificationLevelPending: undefined,
           }));
@@ -293,7 +289,7 @@ export function createAccountSession(
         (error) => {
           if (!sameAccount()) return;
           notificationWrite = undefined;
-          state.update((s) => ({
+          own.update((s) => ({
             ...s,
             notificationLevelPending: undefined,
             notificationLevelError: true,
@@ -318,16 +314,16 @@ export function createAccountSession(
         (value) => ({ kind: "avatar", avatar: value.avatar }),
       ),
     refresh() {
-      if (!active || !get(state).binding) return;
+      if (!active || !state.peek().binding) return;
       personal.invalidate();
       void personal.refresh();
-      if (!get(state).loginsLoading) logins();
+      if (!state.peek().loginsLoading) logins();
     },
     logins,
     review() {
-      if (get(state).phase !== "unconfirmed") return;
+      if (state.peek().phase !== "unconfirmed") return;
       cancel();
-      state.update((s) => ({ ...s, phase: "idle", error: "" }));
+      own.update((s) => ({ ...s, phase: "idle", error: "" }));
     },
     dispose() {
       active = false;
@@ -335,19 +331,10 @@ export function createAccountSession(
       reads.dispose();
       writes.dispose();
       preferences.dispose();
-      unsubscribe();
+      stopIdentity();
+      stopAnswers();
       account = "";
-      state.set({
-        binding: null,
-        open: false,
-        presentation: "page",
-        me: null,
-        phase: "idle",
-        error: "",
-        logins: null,
-        loginsLoading: false,
-        loginsError: "",
-      });
+      own.set(CLOSED);
     },
   };
 }

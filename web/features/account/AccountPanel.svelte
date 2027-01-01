@@ -95,8 +95,8 @@
   $effect(() => {
     const id = hash.slice(1);
     if (
-      $view.open &&
-      $view.me &&
+      view.current.open &&
+      view.current.me &&
       SETTINGS_SECTIONS.includes(id as (typeof SETTINGS_SECTIONS)[number])
     )
       void tick().then(() =>
@@ -212,9 +212,9 @@
     };
   }
   const busy = $derived(
-    $view.phase === "pending" ||
-      $view.phase === "confirming" ||
-      $view.phase === "unconfirmed",
+    view.current.phase === "pending" ||
+      view.current.phase === "confirming" ||
+      view.current.phase === "unconfirmed",
   );
   let name = $state(""),
     draftAccount = $state(""),
@@ -224,7 +224,7 @@
     binding: AccountBinding;
   } | null>(null);
   $effect(() => {
-    const me = $view.me;
+    const me = view.current.me;
     if (me?.email !== draftAccount) {
       draftAccount = me?.email ?? "";
       name = lastName = me?.name ?? "";
@@ -235,7 +235,7 @@
     }
   });
   const used = (method: string) =>
-    !!$view.logins?.logins.some((row) => row.method === method);
+    !!view.current.logins?.logins.some((row) => row.method === method);
   const loginRows = $derived(
     [
       {
@@ -271,10 +271,10 @@
   const hint = "m-0 text-xs leading-4 text-muted-foreground";
 </script>
 
-{#if $view.binding && $view.open}{#key $view.binding}<Snapshot
-      value={$view.binding}
+{#if view.current.binding && view.current.open}{#key view.current.binding}<Snapshot
+      value={view.current.binding}
       >{#snippet children(rendered: AccountBinding)}
-        {#if $view.me}<div
+        {#if view.current.me}<div
             data-account
             use:trackUsage={rendered}
             class="mx-auto w-full max-w-2xl flex flex-col gap-10 px-4 py-8 font-sans text-sm text-foreground md:px-8 md:py-12"
@@ -305,17 +305,17 @@
                       ><Avatar
                         subject={{
                           kind: "person",
-                          email: $view.me.email,
-                          version: $view.me.avatar,
+                          email: view.current.me.email,
+                          version: view.current.me.avatar,
                         }}
                         size="lg"
                       /></ImagePicker
                     >
                     <div class="min-w-0 break-words">
                       <p class="m-0 font-medium">
-                        {$view.me.name || $view.me.email}
+                        {view.current.me.name || view.current.me.email}
                       </p>
-                      <p class={hint}>{$view.me.email}</p>
+                      <p class={hint}>{view.current.me.email}</p>
                     </div>
                   </div>
                 </div>
@@ -357,10 +357,10 @@
                   </div>
                 </form>
                 <ProfileSettings
-                  email={$view.me.email}
+                  email={view.current.me.email}
                   lang={en ? "en" : "pt"}
                 />
-                {#if $view.phase === "pending" || $view.phase === "confirming"}<p
+                {#if view.current.phase === "pending" || view.current.phase === "confirming"}<p
                     role="status"
                     class="m-0 px-4 py-3 text-sm text-muted-foreground"
                   >
@@ -368,13 +368,13 @@
                       ? "Waiting for confirmation…"
                       : "Esperando confirmação…"}
                   </p>{/if}
-                {#if $view.phase === "error"}<p
+                {#if view.current.phase === "error"}<p
                     role="alert"
                     class="m-0 px-4 py-3 text-sm text-destructive-text"
                   >
                     {text("saveFailed")}
                   </p>{/if}
-                {#if $view.phase === "unconfirmed"}<div
+                {#if view.current.phase === "unconfirmed"}<div
                     role="alert"
                     class="flex flex-col gap-2 px-4 py-3 text-sm"
                   >
@@ -409,12 +409,12 @@
                 >
               </div>
               <div class={card}>
-                {#if $view.loginsLoading}<p
+                {#if view.current.loginsLoading}<p
                     role="status"
                     class="m-0 px-4 py-3 text-muted-foreground"
                   >
                     {en ? "Loading…" : "Carregando…"}
-                  </p>{:else if $view.loginsError}<div class={rowClass}>
+                  </p>{:else if view.current.loginsError}<div class={rowClass}>
                     <p role="alert" class="m-0">
                       {text("loadFailed")}
                     </p>
@@ -425,11 +425,11 @@
                         if (live(event, rendered)) owner.logins();
                       }}>{text("retry")}</Button
                     >
-                  </div>{:else if $view.logins}<ul
+                  </div>{:else if view.current.logins}<ul
                     class="m-0 list-none divide-y divide-border p-0"
                   >
                     {#each loginRows as row (row.method)}{@const used =
-                        $view.logins.logins.find(
+                        view.current.logins.logins.find(
                           (item) => item.method === row.method,
                         )}
                       <li class={rowClass}>
@@ -525,7 +525,7 @@
                     bind:checked={
                       () => $lock.enabled,
                       (wanted) => {
-                        const account = $view.me?.email;
+                        const account = view.current.me?.email;
                         if (
                           active &&
                           owner.owns(rendered) &&
@@ -570,18 +570,18 @@
             <section class={section} aria-label={en ? "Account" : "Conta"}>
               {@render head(en ? "Account" : "Conta")}
               <div class={card}>
-                {#key $view.me.email}<AutoApproveSetting
-                    on={$view.me.auto_approve !== false}
+                {#key view.current.me.email}<AutoApproveSetting
+                    on={view.current.me.auto_approve !== false}
                     lang={en ? "en" : "pt"}
                   />{/key}
                 <NotificationLevelSetting
-                  value={$view.notificationLevelPending ??
-                    $view.me.notification_level ??
+                  value={view.current.notificationLevelPending ??
+                    view.current.me.notification_level ??
                     "mentions"}
-                  legacyStale={$view.me.notification_level === undefined &&
-                    $view.me.vibe_stale_alerts === true}
-                  busy={!!$view.notificationLevelPending}
-                  failed={$view.notificationLevelError ?? false}
+                  legacyStale={view.current.me.notification_level ===
+                    undefined && view.current.me.vibe_stale_alerts === true}
+                  busy={!!view.current.notificationLevelPending}
+                  failed={view.current.notificationLevelError ?? false}
                   lang={en ? "en" : "pt"}
                   onchange={(level) =>
                     owner.setNotificationLevel(rendered, level)}
@@ -623,9 +623,9 @@
                     size="sm"
                     class="border-destructive/40 text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
                     onclick={(event) => {
-                      if (live(event, rendered) && $view.me)
+                      if (live(event, rendered) && view.current.me)
                         logoutAll = {
-                          account: $view.me.email,
+                          account: view.current.me.email,
                           binding: rendered,
                         };
                     }}>{en ? "Sign out everywhere" : "Sair de tudo"}</Button
@@ -654,7 +654,7 @@
                     if (
                       logoutAll === intent &&
                       owner.owns(intent.binding) &&
-                      $view.me?.email === intent.account
+                      view.current.me?.email === intent.account
                     ) {
                       logoutAll = null;
                       onLogout(true);
