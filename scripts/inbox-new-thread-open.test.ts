@@ -348,6 +348,9 @@ async function app(
     rich: () => get(scene!.state)!.viewer.actions!,
     /** What the room gives to its view. */
     view: () => get(scene!.state)!,
+    /** Calls `hear` at each draw of the room. */
+    drawing: (hear: () => void) => scene!.state.subscribe(hear),
+    attachChat: (element: HTMLElement) => scene!.attachChat(element),
     /** A live event of the open room (/realtime). */
     async live(event: unknown) {
       live(ROOM, event);
@@ -895,8 +898,8 @@ test("a room app's question names the server's host, and says when its text was 
   }
 });
 
-test("the layout of the open room: the room draws it in the same tick, and a pane goes to the services", async () => {
-  const layout = createRoomLayout({
+const roomLayout = () =>
+  createRoomLayout({
     scopeKey: ROOM,
     current: () => true,
     onDocumentClosed() {},
@@ -910,6 +913,8 @@ test("the layout of the open room: the room draws it in the same tick, and a pan
       enqueue: (callback) => callback(),
     },
   });
+test("the layout of the open room: the room draws it in the same tick, and a pane goes to the services", async () => {
+  const layout = roomLayout();
   const a = await app({ scope: true, layout });
   await a.go({ roomId: ROOM, thread: "main" });
   const shown = () => [
@@ -964,4 +969,105 @@ test("the layout of the open room: the room draws it in the same tick, and a pan
   const ended = layout.read().pane;
   layout.setPane("apps", { open: true });
   expect(ended).toBe("people");
+});
+
+test("a thread with no message yet opens its Doc while the room takes the news in: the thread is drawn, then the layout", async () => {
+  const layout = roomLayout();
+  const a = await app({ scope: true, layout });
+  a.server.messages = [message(1, "main")];
+  await a.go({ roomId: ROOM, thread: "main" });
+  // You close the Doc for this room only: what is kept says open.
+  layout.concealDocument();
+  const log: unknown[] = [];
+  const stop = a.drawing(() =>
+    log.push([a.view().header.thread, layout.read().documentVisible]),
+  );
+  log.length = 0;
+  await a.go({ roomId: ROOM, thread: OLD });
+  stop();
+  a.end();
+  expect(log).toMatchInlineSnapshot(`
+    [
+      [
+        "old",
+        true,
+      ],
+      [
+        "old",
+        true,
+      ],
+      [
+        "old",
+        true,
+      ],
+      [
+        "old",
+        true,
+      ],
+    ]
+  `);
+});
+
+test("a change of the layout: the room measures the chat before the next line, so before the page moves", async () => {
+  const real = {
+    ResizeObserver: globalThis.ResizeObserver,
+    MutationObserver: globalThis.MutationObserver,
+  };
+  class Observer {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  Object.assign(globalThis, {
+    ResizeObserver: Observer,
+    MutationObserver: Observer,
+  });
+  const layout = roomLayout();
+  const a = await app({ scope: true, layout });
+  await a.go({ roomId: ROOM, thread: "main" });
+  const log: string[] = [];
+  const chat = {
+    isConnected: true,
+    clientHeight: 600,
+    scrollTop: 0,
+    get scrollHeight() {
+      log.push("measured");
+      return 2000;
+    },
+    children: [],
+    firstElementChild: null,
+    getClientRects: () => [{}],
+    getBoundingClientRect: () => ({ top: 0, bottom: 600 }),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+    removeEventListener() {},
+    scrollTo() {},
+    ownerDocument: { defaultView: null },
+  };
+  const detach = a.attachChat(chat as unknown as HTMLElement);
+  const stop = a.drawing(() => log.push("drawn"));
+  /** What the room does in the tick of `change`, each thing once, and what it does after. */
+  const during = async (change: () => void) => {
+    log.length = 0;
+    change();
+    const now = [...new Set(log)];
+    log.length = 0;
+    await settle();
+    return { now, later: [...new Set(log)] };
+  };
+  try {
+    const once = { now: ["measured", "drawn"], later: [] };
+    expect(await during(() => layout.toggleDocument())).toEqual(once);
+    expect(await during(() => layout.toggleSidebar())).toEqual(once);
+    layout.setPane("doc", { open: true });
+    expect(await during(() => paneFocus.set(true))).toEqual(once);
+    expect(await during(() => paneFocus.set(false))).toEqual(once);
+  } finally {
+    paneFocus.set(false);
+    stop();
+    detach();
+    a.end();
+    Object.assign(globalThis, real);
+  }
 });
