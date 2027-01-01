@@ -205,6 +205,31 @@ async function phone(
     { name: "vb_lang", value: look.lang ?? "pt", url: base },
   ]);
   const page = await context.newPage();
+  // A phone's keyboard: it covers the foot of the visual viewport only.
+  await page.addInitScript(() => {
+    const real = window.visualViewport!,
+      fake = new EventTarget();
+    let covered = 0;
+    for (const key of [
+      "width",
+      "offsetLeft",
+      "offsetTop",
+      "pageLeft",
+      "pageTop",
+      "scale",
+    ] as const)
+      Object.defineProperty(fake, key, { get: () => real[key] });
+    Object.defineProperty(fake, "height", {
+      get: () => real.height - covered,
+    });
+    for (const type of ["resize", "scroll"])
+      real.addEventListener(type, () => fake.dispatchEvent(new Event(type)));
+    Object.defineProperty(window, "visualViewport", { get: () => fake });
+    Reflect.set(window, "fakeKeyboard", (px: number) => {
+      covered = px;
+      fake.dispatchEvent(new Event("resize"));
+    });
+  });
   // setOffline leaves the open sockets open: the drop closes them too.
   let down = false;
   const sockets = new Set<WebSocketRoute>();
@@ -617,15 +642,29 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(back);
     await at("/");
     await expect(tabs).toBeVisible();
-    // The keyboard takes its place (keyboard.ts sets the mark; Chromium has no keyboard here).
-    await page.evaluate(() =>
-      document.documentElement.toggleAttribute("data-keyboard", true),
-    );
-    await expect(tabs).toBeHidden();
-    await page.evaluate(() =>
-      document.documentElement.toggleAttribute("data-keyboard", false),
-    );
-    await expect(tabs).toBeVisible();
+    // Focus alone leaves the bar visible. The app owns data-keyboard and measures the visual viewport.
+    const keyboardField = "input[data-test-home-keyboard]";
+    await page.evaluate(() => {
+      const input = document.createElement("input");
+      input.setAttribute("data-test-home-keyboard", "");
+      input.style.cssText = "position:fixed;top:0;left:0;width:1px;opacity:0";
+      document.body.append(input);
+      input.focus({ preventScroll: true });
+    });
+    const keyboard = (covered: number) =>
+      page.evaluate((px) => Reflect.get(window, "fakeKeyboard")(px), covered);
+    try {
+      await expect(page.locator(keyboardField)).toBeFocused();
+      await expect(tabs).toBeVisible();
+      await keyboard(300);
+      await expect(tabs).toBeHidden();
+      await keyboard(0);
+      await expect(page.locator(keyboardField)).toBeFocused();
+      await expect(tabs).toBeVisible();
+    } finally {
+      await keyboard(0);
+      await page.locator(keyboardField).evaluate((input) => input.remove());
+    }
     // The + grows from the bar, and Back closes it and stays here.
     await plus.tap();
     await expect(sheet).toBeVisible();
