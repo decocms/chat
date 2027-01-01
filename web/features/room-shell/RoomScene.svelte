@@ -2,7 +2,7 @@
   import { errorText } from "../snackbar/errors";
   import FocusPeek from "./FocusPeek.svelte";
   import { PHONE_THREAD_BAR_SPACE } from "./shape";
-  import { onDestroy, tick, untrack } from "svelte";
+  import { flushSync, onDestroy, tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import { provideRichFileIndex } from "../rich-text/fileContext";
   import { agentLive, provideAgentRoom } from "../profile/agentLive";
@@ -65,6 +65,9 @@
   import { isRecorder, roomHasThread } from "../../../shared/call";
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
   import RoomHeader from "./RoomHeader.svelte";
+  import PhoneRoomBar from "../phone-bar/PhoneRoomBar.svelte";
+  import type { ComposerRest } from "../composer/types";
+  import { openNewThread } from "../app-navigation/newThreadLauncher";
   import { holdNotice } from "../snackbar/store";
   import SidePanelCard from "./SidePanelCard.svelte";
   import SidePanelHeader from "./SidePanelHeader.svelte";
@@ -170,6 +173,8 @@
           opened(get(services.state).route),
       ),
       onDocumentClosed: () => scoped?.actions.closeDocument(),
+      phoneBar: () => get(services.phoneBar) && !smartRoom,
+      leaving: () => get(services.phoneBar) && services.leavingPage(),
       onPane: (pane) => {
         if (current() && get(services.state).pane !== pane)
           services.actions.selectPane(pane);
@@ -540,6 +545,10 @@
   function back(expectedThread: string) {
     const value = get(owner.state);
     if (!current() || !value || value.header.thread !== expectedThread) return;
+    if (get(layout.layer)) {
+      layout.layerBack();
+      return;
+    }
     // Phones have no bottom bar (#3738): Back first leaves the doc sheet, back to the chat.
     const state = layout.read();
     if (state.mobile && state.sheet === "doc") {
@@ -567,7 +576,110 @@
     if (thread !== value.header.thread) owner.actions.setThread(thread);
     else if (layout.read().mobile) layout.closeSheet();
   }
+  // The phone's one bar at the bottom (web/features/phone-bar), for the people who have it (src/flags.ts `phoneBarOn`):
+  // it takes the place of the top bar and of the foot bar. The smart Inbox's main keeps the home's tabs (AppShell).
+  const phoneBarFlag = untrack(() => services.phoneBar);
+  const barOn = $derived(
+    $phoneBarFlag &&
+      $geometry.mobile &&
+      !!$view &&
+      !(smartRoom && $view.header.thread === "main"),
+  );
+  let smartWrites = $state(false),
+    recording = $state(false),
+    waitsForYou = $state(false);
+  /** The composer can open: nothing has its place, and what you write would go. */
+  const writes = $derived.by(() => {
+    const composer = $view?.composer;
+    return (
+      barOn &&
+      !!composer &&
+      !composer.hidden &&
+      !forwarding &&
+      !archived &&
+      !channelRoom &&
+      (!smartRoom || !$view?.trigger || smartWrites) &&
+      composer.room.members.includes(composer.room.me) &&
+      roomHasThread(composer.room, composer.thread)
+    );
+  });
+  const layer = layout.layer;
+  const composing = $derived(
+    writes &&
+      ($layer === "compose" || $layer === "dialog") &&
+      $geometry.sheet !== "side",
+  );
+  // What took the composer's place (a forward, an archived room) ends its layer too.
+  $effect(() => {
+    if ($view && ($layer === "compose" || $layer === "dialog") && !writes)
+      untrack(() => layout.closeLayer());
+  });
+  let composerNode: HTMLElement | null = null;
+  // Closed, the field is not on screen: it does not keep the focus, or a phone's keyboard.
+  $effect(() => {
+    if (!barOn || composing) return;
+    const focused = document.activeElement;
+    if (
+      focused instanceof HTMLTextAreaElement &&
+      composerNode?.contains(focused)
+    )
+      focused.blur();
+  });
+  /** The pencil: the field takes the focus in the tap itself, or an iPhone opens no keyboard. */
+  function compose() {
+    if (!current()) return;
+    flushSync(() => layout.openLayer("compose"));
+    composerNode
+      ?.querySelector<HTMLTextAreaElement>("[data-composer-field] textarea")
+      ?.focus();
+  }
+  const rest = $derived<ComposerRest | undefined>(
+    barOn
+      ? {
+          on: !composing,
+          wake: () => {
+            if (current() && writes) layout.openLayer("compose");
+          },
+          close: () => {
+            if (current()) layout.closeLayer();
+          },
+          onvoice: (waiting) => (recording = waiting),
+          onwaiting: (waiting) => (waitsForYou = waiting),
+          dialog: $layer === "dialog",
+          ondialog: (open) => {
+            if (!current()) return;
+            if (open) layout.openLayer("dialog");
+            else if (get(layout.layer) === "dialog") layout.layerBack();
+          },
+        }
+      : undefined,
+  );
+  /** Over a pane the conversation is not on screen: the field says where the message goes. */
+  const paneTarget = $derived.by(() => {
+    if (!composing || $geometry.sheet !== "doc" || !$view?.composer) return;
+    const { room, thread } = $view.composer;
+    const epic = room.epics.find((item) => item.id === thread);
+    const name = epic
+      ? $view.header.owner.drawn(epic).title
+      : thread === "main"
+        ? room.book.title
+        : threadTitle(room, thread);
+    return name ? services.t("Mensagem em {name}…", { name }) : undefined;
+  });
+  function newThread() {
+    const sidebar = get(owner.state)?.sidebar;
+    if (!current() || !sidebar) return;
+    openNewThread({
+      mode: "room",
+      room: sidebar.room.id,
+      title: sidebar.room.book.title,
+      known: sidebar.room,
+      run: sidebar.request,
+      onopen: sidebar.onopen,
+    });
+  }
   function edgeBack(cells: RoomLayoutCells) {
+    composerNode = cells.composer;
     const win = cells.root.ownerDocument.defaultView;
     return attachRoomEdgeBack(cells.root, {
       current,
@@ -676,7 +788,9 @@
   const viewerWaiting = $derived($viewerState.open && !FileViewer);
   // A phone's sheet covers the composer; the doc's leaves it on screen when there is no foot bar (RoomLayoutFrame).
   const composerCovered = $derived(
-    !!$geometry.sheet && ($geometry.sheet !== "doc" || threadBarSpace),
+    barOn
+      ? $geometry.sheet === "side" || ($geometry.sheet === "doc" && !writes)
+      : !!$geometry.sheet && ($geometry.sheet !== "doc" || threadBarSpace),
   );
   // FileViewer not loaded yet: the room says "O arquivo não fechou." (catalogue C22) until it is solved.
   $effect(() => {
@@ -1082,6 +1196,42 @@
     data-phone-thread-bar-space
     class={PHONE_THREAD_BAR_SPACE}
   ></div>{/snippet}
+{#snippet phoneBarRow()}{#if $view}<PhoneRoomBar
+      {presentation}
+      header={$view.header}
+      {layout}
+      {current}
+      {back}
+      panes={panelItems}
+      composer={$view.composer}
+      {writes}
+      {composing}
+      {recording}
+      waits={waitsForYou}
+      solo={smartRoom}
+      agentsOnline={$view.sidebar.presence?.agents.filter(
+        (agent) => agent.listening,
+      ).length ?? 0}
+      oncompose={compose}
+      onnewthread={$view.sidebar.room.members.includes($view.sidebar.room.me)
+        ? newThread
+        : undefined}
+      onPane={(pane) => {
+        if (current()) owner.actions.setPane(pane, { open: true });
+      }}
+      onagents={!$view.trigger || conversation
+        ? undefined
+        : smartRoom
+          ? () => openAgents("agents")
+          : () => {
+              owner.actions.setPane("people", { open: true });
+              selfOpen = true;
+            }}
+      onstartcall={callIdle ? () => call.join() : undefined}
+      onstartcallplain={callIdle && $view.header.room.callRecorded
+        ? () => call.join(false, false)
+        : undefined}
+    />{/if}{/snippet}
 <RoomLayout
   controller={layout}
   stage={staged ? callBeside : undefined}
@@ -1093,7 +1243,8 @@
   launcher={$view && showLauncher ? launcher : undefined}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
-  tabbar={threadBarSpace ? threadBarRow : undefined}
+  tabbar={threadBarSpace && !barOn ? threadBarRow : undefined}
+  phoneBar={barOn ? { row: phoneBarRow, composing, writes } : undefined}
 >
   {#snippet sidebar()}{#if $view}<Sidebar
         {...$view.sidebar}
@@ -1148,7 +1299,11 @@
               />
             </div>{:else}{@render rows?.()}{/if}{/snippet}
       </Sidebar>{/if}{/snippet}
-  {#snippet header()}{#if $view}<RoomHeader
+  {#snippet header()}{#if barOn && inCall && !stageOpen}<!-- Over everything, an open pane too: the way back to the call. -->
+      <div class="px-4 py-2">
+        {@render callPanel()}
+      </div>{/if}{#if $view}<RoomHeader
+        bare={barOn}
         {presentation}
         header={$view.header}
         appNavigation={$view.sidebar.appNavigation}
@@ -1197,7 +1352,9 @@
   {#snippet attention()}{#if $view}
       <div>
         <!-- Phones in the call with the stage closed: the call's panel, to open it again (the drawer has no foot). -->
-        {#if $geometry.mobile && inCall && !stageOpen}<div class="px-4 pt-2">
+        {#if $geometry.mobile && inCall && !stageOpen && !barOn}<div
+            class="px-4 pt-2"
+          >
             {@render callPanel()}
           </div>{/if}
         <!-- Desktop, on the stage: it is at the left of the chat (RoomLayout's `stage`), not here. Closed: only its
@@ -1337,9 +1494,11 @@
           ago={$view.sidebar.vb.ago}
           t={services.t}
           covered={composerCovered}
+          onwrites={(value) => (smartWrites = value)}
           >{#snippet composer(placeholder)}{#if $view?.composer}<Composer
                 {...$view.composer}
                 {placeholder}
+                {rest}
                 covered={composerCovered}
                 hidden={$view.composer.hidden || forwarding}
                 onsend={() => services.pwa.offerOnSend()}
@@ -1347,6 +1506,8 @@
               />{/if}{/snippet}</SmartComposer
         >{:else}<Composer
           {...$view.composer}
+          placeholder={paneTarget}
+          {rest}
           covered={composerCovered}
           hidden={$view.composer.hidden || forwarding}
           onsend={() => services.pwa.offerOnSend()}

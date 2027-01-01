@@ -10783,6 +10783,25 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-31 · feat/phone-bottom-bar · The phone's one bottom bar, for one person
+
+- Agent: claude-opus-5-6
+- Context: Gimenes approved a mock of one bar at the bottom of a phone's room, asked for it only on their account, and decided what the bar, the map and the composer do. The mock did not choose how the app builds it.
+- Decision:
+  - The Doc and Equipe are in the map, not in a bar (AGENTS.md rule 14). Gimenes approved this exception for the flag `phone_bar` only. Gui must be asked before the flag is on for other people.
+  - The flag's list has the hash of the email, as the repository is public. The secret `PHONE_BOTTOM_BAR` with the value `off` turns it off without a code deploy (a plain variable of the dashboard goes away at the next deploy). In local development it is on for `DEV_EMAIL` only, so one Worker shows both phones.
+  - The bar is in the smart Inbox's threads too, because they are threads of a room. The smart Inbox's main keeps the home's tabs until the home has its own change.
+  - The map, its actions and the composer have a history entry each. A reload with one open opens it again. Forward does not.
+  - The composer over a pane says in its field where the message goes, in place of a line over it.
+  - The room switcher in the map has the 12 newest conversations and the Inbox. The Inbox and Salas have the full lists.
+  - The floating + of the threads list is hidden with CSS, so that list does not change for the others.
+  - A dictation goes on when the composer closes. If you had tapped send, it is sent; if not, its words go to the draft. Without the flag, leaving the field still cancels it.
+  - While Back waits for its slide, the page opens no layer or pane.
+- Other options: A second composer in a sheet (two drafts and two slots). One history entry for all the layers (Back would close the actions and the map together).
+- Risk: medium for the people of the flag, low for the others: the composer and the room's layout have new conditions, which are off without the flag.
+- Undo: Set the secret `PHONE_BOTTOM_BAR` to `off`, or revert the pull request.
+- Status: open
+
 ### 2026-12-31 · feat/phone-one-search · One search in a phone's room, in the bar
 
 - Agent: claude-opus-5-6
@@ -10795,6 +10814,8 @@ an image somewhere else.
   - `overThreads` in the room layout remembers that the search opened over the list. Other panes opened from the list still close to the chat, as before.
 - Other options: The search only in the threads list (the magnifier would then do two things). A new results screen (a second copy of the pane).
 - Risk: low to medium. The list's search was visible without a tap; now it is one tap away.
+- Undo: Revert the pull request.
+- Status: open
 
 ### 2026-12-31 · fix/svelte-doctor-pilot · A state cell for sessions, and `cn` in its own file
 
@@ -10811,6 +10832,21 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-31 · ci/svelte-lint · How the Svelte linter's findings were fixed
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked to add the Svelte team's linter and to fix all its findings. The request does not choose the packages, the keys or the shape of each fix.
+- Decision:
+  - The new dev dependencies are `eslint`, `eslint-plugin-svelte` and `@typescript-eslint/parser`, with exact versions. `ajv` 8.20.0 is a dev dependency too, only to keep it at the top of `node_modules`. Without it, `eslint` puts its `ajv` 6 there, and the browser gets two copies of `ajv` 8 (28 kB more, gzip). The check is one more gate of `check:ci` (`check:svelte-lint`). It uses the recommended rules and has no baseline.
+  - A list gets its key from its data when the data is unique (a card's element id, an email, a method, a URL). A list whose entries can repeat gets its position as the key: table cells, chart marks, pieces of a text, choices, document notes. A repeated key breaks the list in Svelte 5.
+  - The rows of the @ list have the agent's tag or the person's email as the key.
+  - No collection became a `SvelteMap` or a `SvelteSet`. None of the 29 is a value that must draw the screen again when it changes in place. A state that is drawn is now replaced by a new collection. A note that only code reads is a plain object or list, or is in a plain TypeScript module (`web/features/chat/clippedControls.ts`, `web/lib/studio/avatar.ts`).
+  - Nine `svelte-ignore` comments changed. The parts that the Svelte compiler does not need are gone. The reasons are now in parentheses.
+- Other options: `SvelteMap` and `SvelteSet` at each finding (an effect that reads and writes one runs again, and can loop). The position as the key in every list (it hides the identity of a row). The `typescript-eslint` package (only its parser is necessary). A cache of ESLint in CI (it needs a change of the workflow).
+- Risk: low. A keyed row moves with its data, where before its element stayed and its content changed.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-31 · refactor/svelte-doctor-lot0 · A logger, and runes in the unit tests
 
 - Agent: claude-opus-5-6
@@ -10821,20 +10857,5 @@ an image somewhere else.
   - `bunfig.toml` loads `scripts/svelte-modules.ts` before `bun test`, so a test can import a session that uses `createCell`. A script that Bun runs without `test` does not get it.
 - Other options: A logger with its own functions (the console then shows the logger's line for each message). The Svelte plugin in each test file (each test that imports a session, also through other files, needs it).
 - Risk: low. A test that compiles `.svelte.ts` files another way must do it in its own process.
-- Undo: Revert the pull request.
-- Status: open
-
-### 2026-12-31 · ci/svelte-lint · How the Svelte linter's findings were fixed
-
-- Agent: claude-opus-5-6
-- Context: Gimenes asked to add the Svelte team's linter and to fix all its findings. The request does not choose the packages, the keys or the shape of each fix.
-- Decision:
-  - The new dev dependencies are `eslint`, `eslint-plugin-svelte` and `@typescript-eslint/parser`, with exact versions. `ajv` 8.20.0 is a dev dependency too, only to keep it at the top of `node_modules`. Without it, `eslint` puts its `ajv` 6 there, and the browser gets two copies of `ajv` 8 (28 kB more, gzip). The check is one more gate of `check:ci` (`check:svelte-lint`). It uses the recommended rules and has no baseline.
-  - A list gets its key from its data when the data is unique (a card's element id, an email, a method, a URL). A list whose entries can repeat gets its position as the key: table cells, chart marks, pieces of a text, choices, document notes. A repeated key breaks the list in Svelte 5.
-  - The rows of the @ list have the agent's tag or the person's email as the key.
-  - No collection became a `SvelteMap` or a `SvelteSet`. None of the 29 is a value that must draw the screen again when it changes in place. A state that is drawn is now replaced by a new collection. A note that only code reads is a plain object or list, or is in a plain TypeScript module (`web/features/chat/clippedControls.ts`, `web/lib/studio/avatar.ts`).
-  - Eight `svelte-ignore` comments changed. The parts that the Svelte compiler does not need are gone. The reasons are now in parentheses.
-- Other options: `SvelteMap` and `SvelteSet` at each finding (an effect that reads and writes one runs again, and can loop). The position as the key in every list (it hides the identity of a row). The `typescript-eslint` package (only its parser is necessary). A cache of ESLint in CI (it needs a change of the workflow).
-- Risk: low. A keyed row moves with its data, where before its element stayed and its content changed.
 - Undo: Revert the pull request.
 - Status: open
