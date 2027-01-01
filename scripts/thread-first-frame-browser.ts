@@ -306,7 +306,8 @@ try {
       newborn?: boolean;
       /** Ana goes in before this device could read the messages. */
       soon?: boolean;
-      /** The account's answer comes after the thread is open: the line comes then, and no message moves. */
+      /** The account's answer comes after the press, and before the room's. If the thread is on screen, the line comes
+       *  then and no message moves. After the room's answer, /api/me is asked again and counts this open as read. */
       lateAccount?: boolean;
     }[] = [];
     const row = (id: string) =>
@@ -372,9 +373,11 @@ try {
       },
       enter: async (id) => {
         await press(row(id));
-        await chatted();
+        // A computer draws the saved messages at once. A phone without the account draws nothing before the room's answer.
+        if (!phone) await chatted();
         letAccount();
         accountComes = null;
+        await chatted();
       },
     });
     cases.push({
@@ -609,13 +612,10 @@ try {
             `the page's first drawing ends ${newest - (shown?.last ?? 0)} messages before the newest`,
           );
         // Without the account's answer nobody knows where the line goes.
-        if (one.lateAccount && start.unread !== null)
+        const lineLater = !!one.lateAccount && !phone;
+        if (lineLater && start.unread !== null)
           wrong.push(`a line with ${start.unread} unread before the account`);
-        if (
-          !one.lacks &&
-          !one.lateAccount &&
-          (start.unread ?? 0) !== one.unread
-        )
+        if (!one.lacks && !lineLater && (start.unread ?? 0) !== one.unread)
           wrong.push(
             `the first drawing says ${start.unread ?? 0} unread, not ${one.unread}`,
           );
@@ -662,13 +662,13 @@ try {
             };
           }, oldest);
         // A line that comes late does not take the chat to it: the chat stays at its end.
-        if (one.unread && !one.lacks && !one.lateAccount && !seen.oldest)
+        if (one.unread && !one.lacks && !lineLater && !seen.oldest)
           wrong.push("the oldest unread message is not in view");
         if (!one.unread && seen.below > 1)
           wrong.push(`a read thread is ${seen.below} px from its end`);
         if (
           !one.lacks &&
-          !one.lateAccount &&
+          !lineLater &&
           seen.below >= LINE &&
           end.line !== null &&
           end.line !== LINE
