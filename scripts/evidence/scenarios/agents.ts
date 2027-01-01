@@ -162,37 +162,21 @@ export default [
         await see(t, "[data-agent-picture-remove]").waitFor();
         await see(t, rowPicture).waitFor();
       });
-      // On main the mark in the phone's top bar can stay blank after its picture goes (AvatarTile): not compared.
-      const bar = t.phone
-        ? { mask: [t.page.locator('[data-agent-foot="faces"]')] }
-        : undefined;
-      await t.step(
-        "no picture",
-        async () => {
-          await t.press(see(t, "[data-agent-picture-remove]"));
-          await gone(t, "[data-agent-picture-remove]");
-          await gone(t, rowPicture);
-        },
-        bar,
-      );
-      await t.step(
-        "a name that is not good",
-        async () => {
-          await see(t, "[data-agent-edit-name]").fill("a b!");
-          await save();
-          await see(t, `${form} [role=alert]`).waitFor();
-        },
-        bar,
-      );
-      await t.step(
-        "another name",
-        async () => {
-          await see(t, "[data-agent-edit-name]").fill("ajudante");
-          await t.page.keyboard.press("Enter");
-          await gone(t, form);
-        },
-        bar,
-      );
+      await t.step("no picture", async () => {
+        await t.press(see(t, "[data-agent-picture-remove]"));
+        await gone(t, "[data-agent-picture-remove]");
+        await gone(t, rowPicture);
+      });
+      await t.step("a name that is not good", async () => {
+        await see(t, "[data-agent-edit-name]").fill("a b!");
+        await save();
+        await see(t, `${form} [role=alert]`).waitFor();
+      });
+      await t.step("another name", async () => {
+        await see(t, "[data-agent-edit-name]").fill("ajudante");
+        await t.page.keyboard.press("Enter");
+        await gone(t, form);
+      });
     },
   }),
   scenario({
