@@ -69,9 +69,6 @@ function picture(
   return canvas.captureStream(4);
 }
 
-export const t = (text: string, vars?: Record<string, string | number>) =>
-  text.replace(/\{(\w+)\}/g, (_, key) => String(vars?.[key] ?? ""));
-
 /** A call with no SFU, whose state comes from the page's URL. */
 export function callPage(params: URLSearchParams) {
   const timers: ReturnType<typeof setInterval>[] = [];
