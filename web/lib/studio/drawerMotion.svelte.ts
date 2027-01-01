@@ -18,6 +18,8 @@ export function followDrawer(
     panel: () => HTMLElement | null;
     scrim: () => HTMLElement | null;
     surface: () => HTMLElement | null;
+    /** The shadow of a drawer that grows from a bar; none for the others. */
+    lift: () => HTMLElement | null;
     presented: (shown: boolean) => void;
   },
 ) {
@@ -25,13 +27,15 @@ export function followDrawer(
   $effect(() => {
     const panel = parts.panel(),
       scrim = parts.scrim(),
-      surface = parts.surface();
+      surface = parts.surface(),
+      lift = parts.lift();
     if (!(panel && scrim && surface)) return;
     const engine = startDrawerMotion({
       side: parts.side,
       panel,
       scrim,
       surface,
+      growing: lift ? { surface, lift } : undefined,
       request: (open) => {
         if (!open) drawer.close();
       },

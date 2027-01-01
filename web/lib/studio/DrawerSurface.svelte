@@ -1,7 +1,11 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
-  import { drawerSurfaceClass, type DrawerSide } from "./drawer";
+  import {
+    drawerSurfaceClass,
+    type DrawerGrow,
+    type DrawerSide,
+  } from "./drawer";
   import DrawerHandle from "./DrawerHandle.svelte";
   import { cn } from "./cn";
 
@@ -10,6 +14,7 @@
     side,
     closeLabel,
     surfaceClass,
+    grow,
     class: className,
     onclose,
     ref = $bindable(null),
@@ -18,6 +23,7 @@
     side: DrawerSide;
     closeLabel: string;
     surfaceClass?: string;
+    grow?: DrawerGrow;
     class?: ClassValue | null;
     onclose: () => void;
     ref?: HTMLElement | null;
@@ -28,7 +34,7 @@
 <div
   bind:this={ref}
   data-drawer-surface
-  class={drawerSurfaceClass(side, surfaceClass)}
+  class={drawerSurfaceClass(side, surfaceClass, grow)}
 >
   {#if side === "bottom"}<DrawerHandle
       label={closeLabel}
