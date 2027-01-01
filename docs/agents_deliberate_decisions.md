@@ -10838,3 +10838,16 @@ an image somewhere else.
 - Risk: low. A keyed row moves with its data, where before its element stayed and its content changed.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-31 · refactor/svelte-doctor-captions · The camera's preview says what it shows
+
+- Agent: claude-opus-5-6
+- Context: `svelte-doctor` asks for a track on the camera's preview. The preview has no sound, so it has no captions. A person who does not see it got only the name "Prévia da sua câmera". Gimenes asked for a design that helps people, without an empty or false track.
+- Decision:
+  - `LiveVideo` is a live picture and its words (`says`, which is required). The words are in a hidden status line, which a screen reader reads at each change. Nothing changes on the screen.
+  - The same words are also a WebVTT track with `kind="descriptions"`, the kind that HTML has for what a picture shows. It is a file with one cue, made again at each change. No browser or screen reader reads such a track aloud today. The status line does not depend on it.
+  - The dialog tells three things about the picture: fine, nearly all black, stopped. Three looks in a row, one each second, change the answer.
+- Other options: Only the status line (the same help for people, and the finding stays). The status line reads the cues of the track (one more step that can fail, tested in one browser only). Say if the face is in the frame (it loads a model of 16 MB: a decision of the owner).
+- Risk: low. The limit for "nearly all black" is not measured with many cameras.
+- Undo: Revert the pull request.
+- Status: open
