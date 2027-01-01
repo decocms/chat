@@ -8,9 +8,9 @@
   const view = untrack(() => owner.state);
 </script>
 
-{#key $view.generation}<TerminalWindow
+{#key view.current.generation}<TerminalWindow
     {owner}
-    view={$view}
-    ticket={$view.generation}
+    view={view.current}
+    ticket={view.current.generation}
     {lang}
   />{/key}

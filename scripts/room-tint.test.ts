@@ -1,6 +1,5 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, mock, test } from "bun:test";
-import { get } from "svelte/store";
 import { nearestTint, nearestTintOfColors } from "../shared/roomTint";
 import type { Env } from "../src/index";
 import type { RoomTint } from "../web/features/home/api";
@@ -69,7 +68,7 @@ test("the mixed icons of the mock: the color with the most chroma wins", () => {
 
 describe("the color a room shows", () => {
   const shown = (known: RoomTint, room: { title: string; icon: null }) =>
-    get(shownRoomTint(known, room.title, { icon: room.icon }));
+    shownRoomTint(known, room.title, { icon: room.icon }).peek();
 
   test("the member's pick wins over the icon's color; an unknown value is no color", () => {
     expect(storedRoomTint("green", "purple")).toBe("green");
@@ -85,6 +84,49 @@ describe("the color a room shows", () => {
     expect(marbled).not.toBeNull();
     expect(shown(null, { title: "Loja", icon: null })).toBe(marbled);
   });
+});
+
+test("an icon with no stored color is read once: nothing until then, and then its color in each place that shows it", async () => {
+  const real = {
+    Image: globalThis.Image,
+    createImageBitmap: globalThis.createImageBitmap,
+    OffscreenCanvas: globalThis.OffscreenCanvas,
+  };
+  let loads = 0;
+  const pixels = new Uint8ClampedArray(48 * 48 * 4);
+  for (let i = 0; i < pixels.length; i += 4) pixels.set([37, 99, 235, 255], i);
+  Object.assign(globalThis, {
+    Image: class {
+      src = "";
+      async decode() {
+        loads++;
+        if (this.src.includes("broken")) throw new Error("no image");
+      }
+    },
+    createImageBitmap: async () => ({ close() {} }),
+    OffscreenCanvas: class {
+      getContext = () => ({
+        drawImage() {},
+        getImageData: () => ({ data: pixels }),
+      });
+    },
+  });
+  try {
+    const shown = (icon: string) => shownRoomTint(null, "Loja", { icon });
+    const pill = shown("/icon"),
+      broken = shown("/broken");
+    expect(pill.peek()).toBeNull();
+    // The room's header is a new object at each event of the room: the same icon is the same reading.
+    expect(shown("/icon")).toBe(pill);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(pill.peek()).toBe("blue");
+    expect(shown("/icon").peek()).toBe("blue");
+    expect(broken.peek()).toBeNull();
+    expect(shown("/broken").peek()).toBeNull();
+    expect(loads).toBe(2);
+  } finally {
+    Object.assign(globalThis, real);
+  }
 });
 
 describe("setRoomIcon keeps the icon's color", () => {
