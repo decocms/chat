@@ -10859,3 +10859,18 @@ an image somewhere else.
 - Risk: low. A test that compiles `.svelte.ts` files another way must do it in its own process.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-31 · refactor/svelte-doctor-call · How lot 2 of the `svelte-doctor` findings was rearranged
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`, in lots by folder. Lot 2 is pins, rooms, broadcasts, people, chat-interactive, voice and call. The request does not choose the shape of the new parts.
+- Decision:
+  - A screen is a component with small parts under it. What it knows and does is in `.svelte.ts` controllers, one for each subject (the call: who is on the stage, full screen, the Meet link, the recording mark). A part gets only the values and callbacks that it uses.
+  - A controller that must outlive a part is made by the parent. The Meet link that a person typed and the 45 s wait of the recording warning stay when the stage closes. An open voice transcript stays open when its text is edited.
+  - New files are in a folder for each screen (`people/invite`, `people/panel`, `chat-interactive/card`, `chart`, `choices`, `poll`, `call/stage`, `settings`, `camera`, `music`). Files that were on main keep their path.
+  - Your own row in the members pane has a real button under its other controls, in place of a click handler on the row. The invite field has a label under its chips, in place of a click handler on the box.
+  - `scripts/svelte-html.ts` draws components to HTML for a unit test, with the server build of Svelte.
+- Other options: One large controller for each screen (each part then depends on all of it). A click handler added from code (it hides the click from the accessibility checks). happy-dom as a new dependency for the tests.
+- Risk: medium. Real call media, a change of device in a call and a recording from start to end have no automatic test.
+- Undo: Revert the pull request of the folder.
+- Status: open
