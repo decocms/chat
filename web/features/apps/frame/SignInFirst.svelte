@@ -21,7 +21,13 @@
       "{conn} pede que você entre com a sua conta do {host}. Depois o app abre aqui.",
       { conn: signIn.conn, host: signIn.host },
     );
-  const button = $derived({ href: signIn.url, children: label, onclick: go });
+  const button = {
+    get href() {
+      return signIn.url;
+    },
+    children: label,
+    onclick: go,
+  };
 </script>
 
 {#snippet lock()}<Icon icon="lock-01" />{/snippet}
