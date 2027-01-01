@@ -6,7 +6,7 @@
   import DialogHeader from "../studio/DialogHeader.svelte";
   import DialogTitle from "../studio/DialogTitle.svelte";
   import { registerDialog } from "../studio/dialogController";
-  import { cn } from "../studio/utils";
+  import { cn } from "../studio/cn";
   import { studioType } from "./type";
 
   /** The Studio dialog with its title, optional description and a translated close button. */

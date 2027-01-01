@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   /**
    * The mark on the rail's left edge beside a tile (along the bottom on the
    * phone row, below 901px), like Discord: a 3×24px foreground bar on the

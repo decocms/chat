@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
-  import { cn } from "../studio/utils";
+  import { cn } from "../studio/cn";
   let {
     level = 2,
     children,

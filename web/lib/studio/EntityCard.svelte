@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ComponentProps } from "svelte";
   import Card from "./Card.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** One thing you open from a grid: a project, a connection, an app. */
   let {

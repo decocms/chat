@@ -43,6 +43,7 @@
     SYSTEM_DEVICE,
     type AudioDevice,
   } from "./devices";
+  import { logger } from "../../lib/logger";
   /** Before the camera goes to the call: the person sees the picture that the others will get, chooses how much
    * of the background is out of focus, and confirms. */
   let {
@@ -119,7 +120,7 @@
       if (open && raw) blurred = made;
       else made.stop();
     } catch (error) {
-      console.error("camera blur", error);
+      logger.error("camera blur", error);
       onproblem(t("Desfoque indisponível neste navegador."));
       level = "none";
     }

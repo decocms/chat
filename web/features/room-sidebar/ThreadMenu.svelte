@@ -7,7 +7,7 @@
   import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
   import DropdownMenuShortcut from "../../lib/studio/DropdownMenuShortcut.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
   import { threadDoneKeys } from "./model";
   /**

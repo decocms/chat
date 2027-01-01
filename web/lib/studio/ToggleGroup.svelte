@@ -2,7 +2,7 @@
   import { ToggleGroup as ToggleGroupPrimitive } from "bits-ui";
   import type { ToggleVariants } from "./toggle";
   import { setToggleGroupContext } from "./toggle-group";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `ToggleGroup`. `bind:value` replaces Radix's `defaultValue`/`value` pair. */
   let {

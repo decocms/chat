@@ -1,7 +1,7 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { FOOT_FACE } from "./footShape";
   import type { AgentKind } from "../../../shared/agentKinds";
   /** An agent's tile by its kind (the shared Avatar, so it matches the chat and the @ list), or a cloud or

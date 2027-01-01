@@ -7,7 +7,7 @@
   import TooltipContent from "./TooltipContent.svelte";
   import TooltipProvider from "./TooltipProvider.svelte";
   import TooltipTrigger from "./TooltipTrigger.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Collapses or expands the sidebar; on a phone it opens the sheet. */
   let {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { RadioGroup as RadioGroupPrimitive } from "bits-ui";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `RadioGroup`; `defaultValue` is an initial `value`. */
   let {

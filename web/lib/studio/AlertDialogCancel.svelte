@@ -2,7 +2,7 @@
   import { AlertDialog as AlertDialogPrimitive } from "bits-ui";
   import { buttonVariants } from "./button";
   import { withoutDataState } from "./overlay";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   let {
     class: className,

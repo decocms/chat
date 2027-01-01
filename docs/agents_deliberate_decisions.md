@@ -10861,6 +10861,17 @@ an image somewhere else.
 - Undo: Remove the rule from `eslint.config.js` and its two files.
 - Status: open
 
+### 2026-12-31 · refactor/svelte-doctor-lot0 · A logger, and runes in the unit tests
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`, in lots by folder. The lots need a shared base first. The request does not choose its shape.
+- Decision:
+  - `cn` comes only from `web/lib/studio/cn.ts`. The old `utils.ts` is gone.
+  - `web/lib/logger.ts` is the console itself, with only `info`, `warn` and `error`. The console thus still shows the line that called it. Five calls stay on `console` until the open pull requests on their files land.
+  - `bunfig.toml` loads `scripts/svelte-modules.ts` before `bun test`, so a test can import a session that uses `createCell`. A script that Bun runs without `test` does not get it.
+- Other options: A logger with its own functions (the console then shows the logger's line for each message). The Svelte plugin in each test file (each test that imports a session, also through other files, needs it).
+- Risk: low. A test that compiles `.svelte.ts` files another way must do it in its own process.
+
 ### 2027-01-01 · fix/phone-list-keeps-main-unread · A phone's threads list does not read the main chat
 
 - Agent: claude-opus-5-6

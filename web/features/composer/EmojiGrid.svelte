@@ -8,7 +8,7 @@
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import type { IconName } from "../../lib/studio/icons";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import {
     EMOJI_CATEGORIES,
     emojiRows,

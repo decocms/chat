@@ -2,7 +2,7 @@
   import { Command as CommandPrimitive } from "bits-ui";
   import { setContext } from "svelte";
   import { COMMAND_CONTEXT, type CommandContext } from "./command";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `Command` (cmdk), on Bits UI's `Command`. `defaultValue` is the initial `value`. */
   let {

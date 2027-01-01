@@ -6,7 +6,7 @@
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { homeText, type HomeLanguage } from "../home/copy";
   import { targetHref, type DmEntry, type RoomTarget } from "../home/model";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { RAIL_COUNT, RAIL_COUNT_AT } from "../rooms/railBadges";
   import { roomMenuTrigger, type MenuPoint } from "./roomMenuTrigger";
   import { badgeLabel } from "../waits/badge";
