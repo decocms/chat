@@ -8,7 +8,7 @@
  * In a component: `$effect.pre` (before the DOM changes) calls `measure`, `$effect` (after) calls `play`, both when
  * the order changes.
  */
-export const FLIP_MS = 220;
+const FLIP_MS = 220;
 const FLIP_ID = "flip-list";
 const reduced = () =>
   typeof matchMedia === "function" &&

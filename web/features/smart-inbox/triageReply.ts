@@ -4,9 +4,11 @@
 // "enviando…" (composer/outbox.ts), and the thread's copy from the server takes its place (Pamela, thread 2ab5c1c0,
 // m7815 and m7825).
 import type { CommandOutcome } from "../../../shared/commands";
+import type { ChatMessage } from "../../app/chatTypes";
 import type { RunRoomCommand } from "../app-navigation/newThread";
 import type { LauncherRoom } from "../app-navigation/newThreadRoom";
-import { createComposerDrafts } from "../composer/drafts";
+import { createComposerDrafts, type ComposerEntry } from "../composer/drafts";
+import type { OutboxItem } from "../composer/outbox";
 import type {
   ComposerColleague,
   ComposerRoom,
@@ -38,6 +40,38 @@ export const REPLY_BEAT_MS = 900;
 /** The triage's composer drafts: the room composer's own (composer/drafts.ts), one per thread, in memory while the
  *  tab lives. Not the app's: a draft here stays out of the room's lists until it is sent. */
 export const triageDrafts = createComposerDrafts();
+
+/** The client_ids of the replies sent while the triage is open: `sent`, and the ones now in the outbox. */
+export function sentReplies(
+  sent: readonly string[],
+  outbox: readonly OutboxItem[],
+): readonly string[] {
+  const fresh = outbox
+    .map((item) => item.clientId)
+    .filter((id) => !sent.includes(id));
+  return fresh.length ? [...sent, ...fresh] : sent;
+}
+/** A reply sent here has the line under it (Message `line`): "enviando…", or "Não enviada", "Tentar de novo" and
+ *  "Apagar". The thread's copy keeps the line, empty, so no row moves when the reply lands. */
+export const hasReplyLine = (
+  message: ChatMessage,
+  sent: readonly string[],
+): boolean => {
+  const id = message.outgoing?.clientId ?? message.client_id;
+  return !!id && sent.includes(id);
+};
+
+/** "Tentar de novo". On a phone the reply field closes on the send, and the draft leaves the room with it: it gets the
+ *  room again first, or the retry would do nothing. */
+export function retryReply(
+  entry: ComposerEntry,
+  bound: Pick<TriageRoom, "room" | "upload">,
+  request: RunRoomCommand,
+  clientId: string,
+) {
+  entry.sync(bound.room, request, bound.upload);
+  entry.retry(clientId);
+}
 
 /** The composer's commands for `thread`: a message there goes as the room sends it, and `sent` hears the answer (the
  *  item gets its stamp). Anything else (a poll, a file's own command) passes through. */

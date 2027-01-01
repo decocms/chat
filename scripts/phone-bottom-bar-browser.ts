@@ -58,7 +58,7 @@ const me = (await (await fetch(`${base}/api/me`)).json()) as {
 };
 assert.equal(me.flags?.phone_bar, true, "the flag is on for DEV_EMAIL");
 const seed = await seedPhoneBar(base, me.email);
-const { room, thread, other, group, dm, archived } = seed;
+const { room, thread, long, other, group, dm, archived } = seed;
 const channel = `ch${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
 if (state) {
   const now = Date.now();
@@ -76,15 +76,120 @@ const browser = await chromium.launch({
     "--use-fake-ui-for-media-stream",
   ],
 });
+/** The bar floats over the room: what of the room is under it, where it must be over it. Empty: nothing. */
+const under = (page: Page) =>
+  page.evaluate(() => {
+    const shown = (selector: string) =>
+      [...document.querySelectorAll<HTMLElement>(selector)].filter((node) =>
+        // A closed pane keeps its place and is `visibility: hidden`.
+        node.checkVisibility({ visibilityProperty: true }),
+      );
+    const bar = shown("[data-phone-room-bar]")[0];
+    if (!bar) return ["no bar"];
+    const foot = bar.getBoundingClientRect(),
+      found: string[] = [];
+    if (foot.left < 0 || foot.right > innerWidth || foot.bottom > innerHeight)
+      found.push("the bar is out of the screen");
+    for (const selector of [
+      "[data-chat-latest]",
+      "[data-chat-mention-next]",
+      "[data-typing-indicator]",
+      "[data-composer-slot]",
+      "[data-archived-composer]",
+      "[data-receive-only]",
+      "[data-forward-bar] [role=toolbar]",
+      "[data-room-document]",
+    ])
+      for (const node of shown(selector)) {
+        const box = node.getBoundingClientRect();
+        if (box.height && box.bottom > foot.top + 0.5)
+          found.push(`${selector} ends ${box.bottom - foot.top}px under it`);
+      }
+    // At the end of the conversation the last message is all over the bar and over the card on it.
+    const chat = shown("[data-room-chat]")[0];
+    if (chat && !chat.inert) {
+      if (chat.getBoundingClientRect().bottom < innerHeight - 1)
+        found.push("the conversation does not go on behind the bar");
+      const card = document.querySelector("[data-room-composer]")!,
+        top = Math.min(foot.top, card.getBoundingClientRect().top),
+        last = [...chat.querySelectorAll("[data-chat-message]")].at(-1);
+      if (chat.scrollHeight - chat.scrollTop - chat.clientHeight < 2 && last) {
+        const end = last.getBoundingClientRect().bottom;
+        if (end > top + 0.5)
+          found.push(`the last message ends ${end - top}px under it`);
+      }
+    }
+    return found;
+  });
 const broken: string[] = [],
   pictures: string[] = [];
+/** The open map: a place has one line, and the field at its foot is all in view. Where the screen is too small for all of
+ *  it, the foot fades until you are at the end. `whole`: it must fit, with the small places in two rows. */
+async function mapFits(page: Page, id: string, whole: boolean) {
+  const search = page.locator("[data-phone-map-search]"),
+    read = () =>
+      search.evaluate((field) => {
+        const scroller = field.closest<HTMLElement>(".overflow-y-auto")!,
+          places = [
+            ...document.querySelectorAll<HTMLElement>("[data-phone-map-place]"),
+          ].filter((node) => node.dataset.phoneMapPlace !== "thread"),
+          small = [
+            ...places.filter((node) => !node.querySelector(".break-words")),
+            ...document.querySelectorAll("[data-phone-map-agents]"),
+          ];
+        return {
+          folded: places
+            .filter(
+              (node) =>
+                (node.querySelector(".break-words")?.getBoundingClientRect()
+                  .height ?? 0) >
+                1.6 * parseFloat(getComputedStyle(node).lineHeight),
+            )
+            .map((node) => node.innerText),
+          rows: new Set(
+            small.map((node) => Math.round(node.getBoundingClientRect().top)),
+          ).size,
+          cut:
+            field.getBoundingClientRect().bottom >
+            scroller.getBoundingClientRect().bottom + 0.5,
+          fades: getComputedStyle(scroller).maskImage !== "none",
+        };
+      });
+  const first = await read();
+  assert.deepEqual(first.folded, [], `${id}: a place has two lines`);
+  if (whole)
+    assert.deepEqual(
+      [first.cut, first.rows],
+      [false, 2],
+      `${id}: the map does not fit`,
+    );
+  assert.equal(first.fades, first.cut, `${id}: the foot fades when it is cut`);
+  await search.evaluate((field) => {
+    const scroller = field.closest(".overflow-y-auto")!;
+    scroller.scrollTop = scroller.scrollHeight;
+  });
+  await expect
+    .poll(async () => {
+      const { cut, fades } = await read();
+      return { cut, fades };
+    })
+    .toEqual({ cut: false, fades: false });
+}
 
 async function phone(
   email: string,
-  look: { width: number; scheme: "light" | "dark"; lang?: "pt" | "en" },
+  look: {
+    width: number;
+    height?: number;
+    scheme: "light" | "dark";
+    lang?: "pt" | "en";
+  },
 ) {
   const context = await browser.newContext({
-    viewport: { width: look.width, height: look.width === 360 ? 740 : 844 },
+    viewport: {
+      width: look.width,
+      height: look.height ?? (look.width === 360 ? 740 : 844),
+    },
     locale: "pt-BR",
     colorScheme: look.scheme,
     deviceScaleFactor: 2,
@@ -165,7 +270,7 @@ async function run(width: number, scheme: "light" | "dark") {
     const small = await page.evaluate(() =>
       [
         ...document.querySelectorAll<HTMLElement>(
-          "[data-phone-room-bar] button, [data-phone-map] button:not([data-drawer-handle])",
+          "[data-phone-room-bar] button, [data-phone-tabs] button, [data-phone-map] button:not([data-drawer-handle])",
         ),
       ]
         .filter((node) => node.checkVisibility())
@@ -176,6 +281,8 @@ async function run(width: number, scheme: "light" | "dark") {
         .filter((box) => box.w < 44 || box.h < 44),
     );
     assert.deepEqual(small, [], `${id}: under 44 px`);
+    if (await bar.isVisible())
+      assert.deepEqual(await under(page), [], `${id}: covered by the bar`);
     const file = `${id}-${tag}.png`;
     await page.screenshot({ path: `${output}/${file}` });
     pictures.push(file);
@@ -239,6 +346,170 @@ async function run(width: number, scheme: "light" | "dark") {
     );
   });
 
+  await trial("the bar floats and does not move", async () => {
+    // Where the bar is at each frame of a load: the room that still loads has it in the same place.
+    await page.addInitScript(() => {
+      const places = new Set<string>();
+      Reflect.set(window, "barPlaces", places);
+      const look = () => {
+        for (const node of document.querySelectorAll<HTMLElement>(
+          "[data-phone-room-bar]",
+        ))
+          if (node.checkVisibility()) {
+            const { x, y, width, height } = node.getBoundingClientRect();
+            places.add([x, y, width, height].map(Math.round).join(" "));
+          }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await open(`/b/${room}?t=${thread}`);
+    await page.waitForTimeout(1000);
+    const box = (await bar.boundingBox())!,
+      screen = page.viewportSize()!;
+    assert.deepEqual(
+      [box.x, screen.width - box.x - box.width, box.height],
+      [16, 16, 60],
+      "the sides and the height",
+    );
+    assert.equal(screen.height - box.y - box.height, 12, "the foot");
+    assert.equal(
+      await page.evaluate(
+        () => (Reflect.get(window, "barPlaces") as Set<string>).size,
+      ),
+      1,
+      "the bar moved while the room loaded",
+    );
+    // Open, the composer is in the same place, with the same size.
+    await press(pencil);
+    await composing();
+    assert.deepEqual(await composer.boundingBox(), box, "the composer's place");
+    await page.goBack();
+    await resting();
+    // Away from the end: ↓ is over the bar, it takes the tap, and the end is all in view again.
+    await open(`/b/${room}?t=${long}`);
+    for (let i = 0; i < 24; i++)
+      await seed.say(
+        room,
+        `Linha ${i + 1} da lista ${tag}, com um pouco mais de texto para ocupar outra linha.`,
+        i % 2 ? seed.bia : seed.caio,
+        long,
+      );
+    const chat = page.locator("[data-room-chat]");
+    await expect(chat).toContainText(`Linha 24 da lista ${tag}`);
+    const end = () =>
+      chat.evaluate((node) =>
+        Math.round(node.scrollHeight - node.scrollTop - node.clientHeight),
+      );
+    // The new rows open for 360 ms.
+    await expect(page.locator("[data-chat-arrive]")).toHaveCount(0);
+    await expect.poll(end).toBe(0);
+    await expect.poll(() => under(page)).toEqual([]);
+    // The older rows come as you scroll up, and ↓ comes when the end is more than one screen away.
+    const latest = page.locator("[data-chat-latest]");
+    await expect
+      .poll(async () => {
+        await chat.evaluate((node) => (node.scrollTop = 0));
+        return latest.isVisible();
+      })
+      .toBe(true);
+    await shot("21-away");
+    await latest.tap();
+    await expect.poll(end).toBe(0);
+    await shot("22-end");
+  });
+
+  await trial("the map and the composer grow from the bar", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    const box = (await bar.boundingBox())!,
+      panel = page.locator("[data-drawer-surface]"),
+      foot = box.y + box.height;
+    /** What the map's top edge was, at each frame since now. */
+    const watch = () =>
+      page.evaluate(() => {
+        const tops: number[] = [];
+        Reflect.set(window, "mapTops", tops);
+        const look = () => {
+          if (Reflect.get(window, "mapTops") !== tops) return;
+          const node = document.querySelector("[data-drawer-surface]");
+          if (node) tops.push(Math.round(node.getBoundingClientRect().top));
+          requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      });
+    const tops = () =>
+      page.evaluate(() => Reflect.get(window, "mapTops") as number[]);
+    await page.waitForTimeout(700);
+    await watch();
+    await place.tap();
+    await expect(map).toBeVisible();
+    await page.waitForTimeout(700);
+    const up = await tops(),
+      high = (await panel.boundingBox())!;
+    assert(
+      Math.abs(up[0]! - box.y) <= 24,
+      `the map starts at ${up[0]}, the bar is at ${box.y}`,
+    );
+    assert(
+      up.every((top, i) => !i || top <= up[i - 1]! + 1),
+      `the map goes only up: ${up}`,
+    );
+    assert.deepEqual(
+      [high.x, high.width, high.y + high.height],
+      [box.x, box.width, foot],
+      "the map has the bar's place",
+    );
+    await mapFits(page, tag, true);
+    await watch();
+    await page.goBack();
+    await expect(map).toHaveCount(0);
+    const down = await tops();
+    assert(
+      Math.abs(down.at(-1)! - box.y) <= 12,
+      `the map ends at ${down.at(-1)}, the bar is at ${box.y}`,
+    );
+    await resting();
+    // Closed while it still comes up, and opened again at once: no piece of it stays.
+    await page.waitForTimeout(700);
+    await place.tap();
+    await map.waitFor();
+    await page.evaluate(() => history.back());
+    await expect(map).toHaveCount(0);
+    await resting();
+    await at(`/b/${room}?t=${thread}`);
+    await press(place);
+    await expect(map).toBeVisible();
+    await page.goBack();
+    await expect(map).toHaveCount(0);
+    await press(pencil);
+    await composing();
+    await page.evaluate(() => history.back());
+    await resting();
+    await press(pencil);
+    await composing();
+    await page.goBack();
+    await resting();
+    // Less motion: both are there at once.
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: scheme });
+    await page.waitForTimeout(700);
+    await watch();
+    await place.tap();
+    await expect(map).toBeVisible();
+    await page.waitForTimeout(300);
+    assert.equal(new Set(await tops()).size, 1, "the map moved");
+    await page.goBack();
+    await expect(map).toHaveCount(0);
+    await press(pencil);
+    await composing();
+    assert.equal(
+      await composer.evaluate((node) => getComputedStyle(node).animationName),
+      "none",
+    );
+    await page.goBack();
+    await resting();
+    await page.emulateMedia({ reducedMotion: null, colorScheme: scheme });
+  });
+
   await trial("Inbox, thread, back", async () => {
     await page.goto(`${base}/`);
     await page.locator(`[data-thread-inbox-row="${room}/${thread}"]`).tap();
@@ -266,6 +537,187 @@ async function run(width: number, scheme: "light" | "dark") {
     await freshBack.tap();
     await expect.poll(() => new URL(fresh.url()).search).toBe("?threads=1");
     await fresh.close();
+  });
+
+  await trial("the home's bar", async () => {
+    const tabs = page.locator("[data-phone-tabs]"),
+      tab = (id: string) => tabs.locator(`[data-phone-tab="${id}"]`),
+      plus = page.locator("[data-home-new]"),
+      sheet = page.locator("[data-new-message-sheet]");
+    await seed.say(dm, `Viu a mensagem nova? ${tag}`, seed.bia);
+    await page.goto(`${base}/`);
+    await expect(tabs).toBeVisible();
+    await expect(plus).toBeVisible();
+    const box = (await tabs.boundingBox())!,
+      screen = page.viewportSize()!;
+    assert.deepEqual(
+      [
+        box.x,
+        screen.width - box.x - box.width,
+        box.height,
+        screen.height - box.y - box.height,
+      ],
+      [16, 16, 60, 12],
+      "the room's bar has the same place",
+    );
+    // What is unread, and where you are, for a screen reader too.
+    await expect(tab("dms").locator("[data-state-badge]")).toHaveAttribute(
+      "aria-label",
+      /\S/,
+    );
+    // The browser keeps the list of the trial before.
+    await tab("inbox").tap();
+    await expect(tab("inbox")).toHaveAttribute("aria-current", "page");
+    // The round button is where a room has its pencil, and nothing floats over the list.
+    await expect(tabs.locator("[data-home-new]")).toHaveCount(1);
+    await expect(page.locator("[data-home-fab]")).toHaveCount(0);
+    const round = (await plus.locator("span").boundingBox())!;
+    await shot("26-home-inbox");
+    await tab("dms").tap();
+    await expect(tab("dms")).toHaveAttribute("aria-current", "page");
+    await expect(tab("inbox")).not.toHaveAttribute("aria-current", "page");
+    await expect(page.locator("main[data-home-tab=dms]")).toBeVisible();
+    await shot("27-home-dms");
+    await tab("rooms").tap();
+    await expect(page.locator(`[data-home-chat="${room}"]`)).toBeVisible();
+    await shot("28-home-rooms");
+    // The end of the list is over the bar.
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    const last = (await page
+      .locator("[data-home-chat]:visible")
+      .last()
+      .boundingBox())!;
+    assert(last.y + last.height <= box.y, "the bar covers the last row");
+    // A room and back: the same list and the same bar.
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.locator(`[data-home-chat="${room}"]`).tap();
+    await at(`/b/${room}?threads=1`);
+    await expect(pencil).toBeVisible();
+    await page.waitForTimeout(700);
+    assert.deepEqual(
+      [
+        await bar.boundingBox(),
+        await pencil.locator("span").first().boundingBox(),
+      ],
+      [box, round],
+      "the room's bar is another object",
+    );
+    await press(back);
+    await at("/");
+    await expect(tab("rooms")).toHaveAttribute("aria-current", "page");
+    assert.deepEqual(await tabs.boundingBox(), box, "the bar moved");
+    // "chat", with the day's summary: the room's bar.
+    await tab("inbox").tap();
+    await page.locator("[data-chat-pinned] button:visible").first().tap();
+    await expect(place).toBeVisible();
+    await expect(tabs).toHaveCount(0);
+    await page.waitForTimeout(700);
+    assert.deepEqual(await bar.boundingBox(), box, "the bar of chat");
+    await shot("30-home-chat");
+    await press(back);
+    await at("/");
+    await expect(tabs).toBeVisible();
+    // The keyboard takes its place (keyboard.ts sets the mark; Chromium has no keyboard here).
+    await page.evaluate(() =>
+      document.documentElement.toggleAttribute("data-keyboard", true),
+    );
+    await expect(tabs).toBeHidden();
+    await page.evaluate(() =>
+      document.documentElement.toggleAttribute("data-keyboard", false),
+    );
+    await expect(tabs).toBeVisible();
+    // The + grows from the bar, and Back closes it and stays here.
+    await plus.tap();
+    await expect(sheet).toBeVisible();
+    await page.waitForTimeout(500);
+    const grown = (await sheet.boundingBox())!;
+    assert.deepEqual(
+      [grown.x, grown.width, Math.round(grown.y + grown.height)],
+      [box.x, box.width, box.y + box.height],
+      "the sheet's place",
+    );
+    await shot("29-home-new");
+    await page.goBack();
+    await expect(sheet).toHaveCount(0);
+    await at("/");
+    await expect(tabs).toBeVisible();
+    // Closed on the scrim, it leaves no entry: the page before is one Back away.
+    await plus.tap();
+    await expect(sheet).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.touchscreen.tap(screen.width / 2, 20);
+    await expect(sheet).toHaveCount(0);
+    // What each of its rows opens stays there. A page that it opens is one Back from the home, and Forward goes to it
+    // again: no entry of the sheet is between the two.
+    const field = sheet.getByRole("textbox"),
+      more = async (act: () => Promise<void>) => {
+        await page.waitForTimeout(700);
+        await plus.tap();
+        await expect(sheet).toBeVisible();
+        await page.waitForTimeout(400);
+        await act();
+        await expect(sheet).toHaveCount(0);
+      },
+      opens = async (title: string | null) => {
+        await expect
+          .poll(() => new URL(page.url()).pathname)
+          .toMatch(/^\/b\/./);
+        if (title) await expect(name).toHaveText(title);
+        await expect(back).toBeVisible();
+        const url = page.url();
+        await press(back);
+        await at("/");
+        await expect(tabs).toBeVisible();
+        await page.waitForTimeout(700);
+        await page.goForward();
+        await expect.poll(() => page.url()).toBe(url);
+        await page.waitForTimeout(700);
+        await page.goBack();
+        await at("/");
+        await expect(tabs).toBeVisible();
+        await expect(sheet).toHaveCount(0);
+      };
+    await more(async () => {
+      await field.fill(seed.bia);
+      await field.press("Enter");
+    });
+    await opens("Bia Ramos");
+    await more(async () => {
+      for (const person of [seed.bia, seed.caio]) {
+        await field.fill(person);
+        await sheet
+          .getByRole("button", { name: /^Adicionar .* ao grupo$/ })
+          .first()
+          .tap();
+      }
+      await sheet.locator("[data-new-message-confirm]").tap();
+    });
+    await opens(null);
+    // A dialog from it stays, with its words, and the page is still the home.
+    const dialog = (title: string) => page.getByRole("dialog", { name: title });
+    const stays = async (title: string) => {
+      await page.waitForTimeout(900);
+      await expect(dialog(title)).toBeVisible();
+      await at("/");
+    };
+    await more(() => sheet.locator("[data-new-room]").tap());
+    await stays("Nova sala");
+    await dialog("Nova sala").locator("#new-room").fill(`Sala nova ${tag}`);
+    await dialog("Nova sala").locator('[type="submit"]').tap();
+    await opens(null);
+    for (const [at, title] of [
+      ["[data-new-thread-row]", "Nova thread"],
+      ["[data-new-broadcast]", "Novo comunicado"],
+    ] as const) {
+      await more(() => sheet.locator(at).tap());
+      await stays(title);
+      await page.keyboard.press("Escape");
+      await expect(dialog(title)).toHaveCount(0);
+    }
+    // One Back from here is the page before the home.
+    await page.waitForTimeout(500);
+    await page.goBack();
+    await expect.poll(() => page.url()).toBe("about:blank");
   });
 
   await trial("the map goes places", async () => {
@@ -904,6 +1356,73 @@ async function run(width: number, scheme: "light" | "dark") {
   await context.close();
 }
 
+/** The narrowest phone, a phone on its side, and the largest text of the browser. */
+async function sizes() {
+  for (const [id, width, height, text] of [
+    ["320", 320, 568, 16],
+    ["landscape", 667, 375, 16],
+    ["large-text", 390, 844, 24],
+    ["430", 430, 932, 16],
+  ] as const) {
+    const { context, page } = await phone(me.email, {
+      width,
+      height,
+      scheme: "light",
+    });
+    try {
+      if (text !== 16)
+        await page.addInitScript((size) => {
+          new MutationObserver((_, watch) => {
+            if (!document.documentElement) return;
+            document.documentElement.style.fontSize = `${size}px`;
+            watch.disconnect();
+          }).observe(document, { childList: true });
+        }, text);
+      await page.goto(`${base}/b/${room}?t=${thread}`);
+      const title = page.locator("[data-phone-bar-title]:visible");
+      await expect(title).toHaveText("Lançamento de janeiro");
+      await page.waitForTimeout(1500);
+      await page.screenshot({ path: `${output}/23-${id}.png` });
+      pictures.push(`23-${id}.png`);
+      assert.deepEqual(await under(page), [], id);
+      const wide = await page.evaluate(
+        () => document.documentElement.scrollWidth - innerWidth,
+      );
+      assert(wide <= 0, `${id}: ${wide}px wider than the screen`);
+      assert(
+        (await title.boundingBox())!.width > 90,
+        `${id}: no room for the name`,
+      );
+      await page.waitForTimeout(700);
+      await page.locator("[data-phone-bar-write]:visible").tap();
+      const open = page.locator("[data-room-composer] [data-composer]");
+      await expect(open.locator("textarea").first()).toBeFocused();
+      const box = (await open.boundingBox())!;
+      assert(
+        box.x >= 0 &&
+          box.x + box.width <= width &&
+          box.y + box.height <= height,
+        `${id}: the composer is out of the screen`,
+      );
+      await page.screenshot({ path: `${output}/24-${id}-writing.png` });
+      pictures.push(`24-${id}-writing.png`);
+      await page.goBack();
+      await page.waitForTimeout(700);
+      await page.locator("[data-phone-bar-place]:visible").tap();
+      await expect(page.locator("[data-phone-map-search]")).toBeVisible();
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: `${output}/25-${id}-map.png` });
+      pictures.push(`25-${id}-map.png`);
+      await mapFits(page, id, id === "430");
+    } catch (error) {
+      broken.push(
+        `size ${id}: ${String(error).split("\n").slice(0, 8).join(" ")}`,
+      );
+    }
+    await context.close();
+  }
+}
+
 /** The same room for a person without the flag: today's bars, and nothing of this one in the page. */
 async function off() {
   const { context, page } = await phone(seed.bia, {
@@ -952,6 +1471,14 @@ async function off() {
         "[data-phone-room-bar], [data-phone-map], [data-composer-rest], [data-composer-close]",
       ),
     ).toHaveCount(0);
+    // Nothing floats: the room keeps no place for a bar, and the chat ends over the composer.
+    await expect(page.locator('[style*="--phone-bar"]')).toHaveCount(0);
+    assert.equal(
+      await page
+        .locator("[data-room-chat]")
+        .evaluate((node) => getComputedStyle(node).paddingBottom),
+      "0px",
+    );
     assert.deepEqual(
       await page.evaluate(() => Reflect.get(window, "seenBars")),
       [],
@@ -975,6 +1502,21 @@ async function off() {
       "doc",
     );
     await page.screenshot({ path: `${output}/18-flag-off.png` });
+    // Their home: the tabs on the screen's foot, from edge to edge, and Back does not know the sheet of the +.
+    await page.goto(`${base}/`);
+    const tabs = page.locator("[data-phone-tabs]");
+    await expect(tabs).toBeVisible();
+    await expect(page.locator("[data-home-new]")).toBeVisible();
+    const flat = (await tabs.boundingBox())!;
+    assert.deepEqual([flat.x, flat.width, flat.y + flat.height], [0, 390, 844]);
+    const entries = await page.evaluate(() => history.length);
+    await page.locator("[data-home-new]").tap();
+    const sheet = page.locator("[data-new-message-sheet]");
+    await expect(sheet).toBeVisible();
+    await page.waitForTimeout(600);
+    const drawer = (await sheet.boundingBox())!;
+    assert.deepEqual([drawer.x, drawer.width], [0, 390]);
+    assert.equal(await page.evaluate(() => history.length), entries);
   } catch (error) {
     broken.push(`flag off: ${String(error).split("\n").slice(0, 8).join(" ")}`);
     await page.screenshot({ path: `${output}/broken-off.png` }).catch(() => {});
@@ -984,6 +1526,7 @@ async function off() {
 
 try {
   await off();
+  await sizes();
   for (const [width, scheme] of [
     [390, "light"],
     [360, "dark"],

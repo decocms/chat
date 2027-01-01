@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { meFlags, phoneBarOn } from "../src/flags";
 import { accountHint } from "../shared/accountHint";
 import { createViewerHistory } from "../web/features/file-viewer/history";
+import { barStyle } from "../web/features/phone-bar/barStyle";
 import { deferPast } from "../web/features/phone-bar/deferPast";
 import {
   forgetPhoneBar,
@@ -18,6 +19,11 @@ import {
   failedFile,
   mapPlaces,
 } from "../web/features/phone-bar/model";
+import {
+  createSheetBack,
+  deferPastSheet,
+  sheetPop,
+} from "../web/features/phone-bar/sheetBack";
 import { createRoomLayout } from "../web/features/room-layout/controller";
 import type { RoomLayoutBrowser } from "../web/features/room-layout/types";
 import { sidePanelItems } from "../web/features/room-shell/sidePanel";
@@ -535,5 +541,163 @@ describe("a pane over the threads list", () => {
     const { history, layout } = open(false);
     history.back();
     expect(layout.read().sheet).toBeNull();
+  });
+});
+
+describe("the room that the bar takes", () => {
+  const frame = () => {
+    const set: [string, string][] = [];
+    const style = {
+      setProperty: (name: string, value: string) =>
+        void set.push([name, value]),
+    };
+    return { set, node: { style } as unknown as HTMLElement };
+  };
+  test("its height is on the room, and goes with the bar", () => {
+    const { set, node } = frame();
+    const bar = barStyle(node, 80);
+    bar.update(148);
+    bar.update(undefined);
+    bar.update(undefined);
+    expect(set).toEqual([
+      ["--phone-bar", "80px"],
+      ["--phone-bar", "148px"],
+      ["--phone-bar", ""],
+    ]);
+  });
+  test("a composer that closes leaves its height, for the way back to the bar", () => {
+    const { set, node } = frame();
+    const bar = barStyle(node, 80);
+    bar.update(168);
+    bar.update(80);
+    expect(set).toEqual([
+      ["--phone-bar", "80px"],
+      ["--phone-bar", "168px"],
+      ["--phone-bar-from", "168px"],
+      ["--phone-bar", "80px"],
+    ]);
+  });
+  test("without the bar nothing is written", () => {
+    const { set, node } = frame();
+    barStyle(node, undefined).update(undefined);
+    expect(set).toEqual([]);
+  });
+});
+
+describe("the sheet of the home's bar", () => {
+  /** A tab's history: Back comes later, as in a browser, and the app's one listener asks `sheetPop` first. */
+  function tab(first: unknown = null) {
+    const entries: { state: unknown; path: string }[] = [
+      { state: "before", path: "/before" },
+      { state: first, path: "/" },
+    ];
+    const pages: string[] = [];
+    let at = 1,
+      queued: number[] = [];
+    const page = {
+      location: {
+        get pathname() {
+          return entries[at]!.path;
+        },
+        search: "",
+        hash: "",
+      },
+      history: {
+        get state() {
+          return entries[at]!.state;
+        },
+        pushState(state: unknown, _: string, path: string) {
+          entries.splice(++at, Infinity, { state, path });
+        },
+        back: () => void queued.push(-1),
+      },
+    } as unknown as NonNullable<Parameters<typeof createSheetBack>[1]>;
+    return {
+      page,
+      pages,
+      at: () => at,
+      depth: () => entries.length,
+      go: (by: number) => void queued.push(by),
+      /** The browser makes the steps that wait. */
+      settle() {
+        while (queued.length) {
+          at += queued.shift()!;
+          if (!sheetPop()) pages.push(entries[at]!.path);
+        }
+      },
+      /** The app's navigation (application/services.ts `navigate`). */
+      navigate(path: string) {
+        const push = () => page.history.pushState({}, "", path);
+        if (!deferPastSheet(push)) push();
+      },
+    };
+  }
+  test("Back closes it, and the app sees no page change", () => {
+    const { page, at, go, settle, pages } = tab();
+    let open = true;
+    const back = createSheetBack(() => back.sync((open = false)), page);
+    back.sync(true);
+    expect(at()).toBe(2);
+    go(-1);
+    settle();
+    expect([open, at(), pages]).toEqual([false, 1, []]);
+    // The next Back is the app's.
+    go(-1);
+    settle();
+    expect([at(), pages]).toEqual([0, ["/before"]]);
+    back.dispose();
+    expect(sheetPop()).toBe(false);
+  });
+  test("closed by a dialog that it opens: its entry goes, and the app sees no page change", () => {
+    const { page, at, settle, pages } = tab();
+    const back = createSheetBack(() => {}, page);
+    back.sync(true);
+    back.sync(false);
+    settle();
+    expect([at(), pages]).toEqual([1, []]);
+  });
+  test("a page that it opens comes over the home, before or after the sheet closes", () => {
+    for (const closesFirst of [false, true]) {
+      const { page, at, depth, go, settle, navigate, pages } = tab();
+      let open = true;
+      const back = createSheetBack(() => back.sync((open = false)), page);
+      back.sync(true);
+      if (closesFirst) back.sync(false);
+      navigate("/b/dm");
+      if (!closesFirst) back.sync(false);
+      settle();
+      expect([at(), depth(), page.location.pathname]).toEqual([2, 3, "/b/dm"]);
+      expect(pages).toEqual([]);
+      go(-1);
+      settle();
+      expect([at(), pages]).toEqual([1, ["/"]]);
+      go(1);
+      settle();
+      expect(pages).toEqual(["/", "/b/dm"]);
+    }
+  });
+  test("Forward to the entry of a closed sheet goes back to the home", () => {
+    const { page, at, go, settle, pages } = tab();
+    const back = createSheetBack(() => {}, page);
+    back.sync(true);
+    back.sync(false);
+    settle();
+    go(1);
+    settle();
+    expect([at(), pages]).toEqual([1, []]);
+  });
+  test("a jump past the home is a page change", () => {
+    const { page, go, settle, pages } = tab();
+    const back = createSheetBack(() => back.sync(false), page);
+    back.sync(true);
+    go(-2);
+    settle();
+    expect(pages).toEqual(["/before"]);
+  });
+  test("a load on its entry goes to the page under it", () => {
+    const { page, at, settle } = tab({ vbPhoneSheet: true });
+    createSheetBack(() => {}, page);
+    settle();
+    expect(at()).toBe(0);
   });
 });

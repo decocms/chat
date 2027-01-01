@@ -5,9 +5,9 @@ import { threadKey } from "./threadInbox";
 
 /** Opening a pinned room's list again within this time shows what it has: at most one read per this time for all
  *  the pinned rooms together, failures included. */
-export const PINNED_FRESH_MS = 30_000;
+const PINNED_FRESH_MS = 30_000;
 
-export type PinnedThreadsSnapshot = {
+type PinnedThreadsSnapshot = {
   /** The threads that the last read listed (`${room}/${thread}`). Their heads are in the state module's one thread
    *  map, as every list's (threadInbox.ts `inboxThreadRows`). */
   keys: ReadonlySet<string>;
@@ -37,7 +37,7 @@ export function createPinnedThreads(
     /** A list opened (`again`: the person asked to try again; `via` "folder": the star opened the folder). */
     async read(again = false, via: "pins" | "folder" = "pins") {
       if (!services.active()) return;
-      const revision = get(services.personal.state).identityRevision;
+      const revision = services.personal.state.peek().identityRevision;
       if (revision !== account) {
         account = revision;
         at = -Infinity;
@@ -49,7 +49,7 @@ export function createPinnedThreads(
       const owns = () =>
         mine === ticket &&
         services.active() &&
-        get(services.personal.state).identityRevision === revision;
+        services.personal.state.peek().identityRevision === revision;
       state.update((value) => ({ ...value, phase: "loading" }));
       try {
         const { threads } = await services.personal.api.inboxThreads(

@@ -1,7 +1,7 @@
 import type { PageMotion } from "./motion";
 
 /** The slide's time and curve: the drawer's (`--ease-drawer` in web/styles/tailwind.css), a little shorter. */
-export const SLIDE_MS = 260;
+const SLIDE_MS = 260;
 const EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 /** How far the page under moves while the other one crosses the screen, and how much it fades. */
 const UNDER = { opacity: 0.7, transform: "translateX(-24%)" };
@@ -69,10 +69,14 @@ export function slidePages(
     for (const animation of held) animation.cancel();
   });
   void transition.ready.then(() => {
-    // The browser's own crossfade.
+    // The browser's own crossfade. The phone's floating bar keeps it: the bar stays, and its content changes.
     for (const animation of doc.getAnimations()) {
       const effect = animation.effect as KeyframeEffect | null;
-      if (effect?.pseudoElement?.startsWith("::view-transition"))
+      const pseudo = effect?.pseudoElement ?? "";
+      if (
+        pseudo.startsWith("::view-transition") &&
+        !pseudo.endsWith("(phone-bar)")
+      )
         animation.cancel();
     }
     const over = `::view-transition-${motion === "in" ? "new" : "old"}(root)`,

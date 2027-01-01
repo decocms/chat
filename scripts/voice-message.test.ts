@@ -470,6 +470,8 @@ async function messageHtml(props: Record<string, unknown>) {
     } as never,
   }).body;
 }
+// The first import compiles the component and its parts, which is most of a test's 5 s on a busy machine.
+beforeAll(() => import("../web/features/voice/VoiceMessage.svelte"), 60_000);
 test("the transcript is in the message's card, in each of its states", async () => {
   const card = /data-voice-message[\s\S]*data-voice-transcript/;
   const said = await messageHtml({ text: "oi, tudo bem?" });

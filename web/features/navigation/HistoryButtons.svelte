@@ -25,6 +25,8 @@
     nav.addEventListener("currententrychange", sync);
     return () => nav.removeEventListener("currententrychange", sync);
   });
+  const goBack = () => history.back();
+  const goForward = () => history.forward();
 </script>
 
 <div data-history-buttons class={["flex shrink-0 items-center", className]}>
@@ -35,8 +37,7 @@
     data-history-back
     class="text-muted-foreground"
     disabled={!canBack}
-    onclick={() => history.back()}
-    ><Icon icon="arrow-left" size={18} /></IconButton
+    onclick={goBack}><Icon icon="arrow-left" size={18} /></IconButton
   >
   <IconButton
     label={`${t("Avançar")} (${forwardShortcut})`}
@@ -45,7 +46,6 @@
     data-history-forward
     class="text-muted-foreground"
     disabled={!canForward}
-    onclick={() => history.forward()}
-    ><Icon icon="arrow-right" size={18} /></IconButton
+    onclick={goForward}><Icon icon="arrow-right" size={18} /></IconButton
   >
 </div>

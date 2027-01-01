@@ -18,6 +18,10 @@
     /** The close button's accessible name, for apps that are not in English. */
     closeLabel?: string;
   } = $props();
+  function focusOnOpen(event: Event) {
+    onOpenAutoFocus?.(event);
+    if (!event.defaultPrevented) selectTextOnAutoFocus(ref);
+  }
 </script>
 
 <DialogPrimitive.Portal>
@@ -25,10 +29,7 @@
   <DialogPrimitive.Content
     bind:ref
     data-slot="dialog-content"
-    onOpenAutoFocus={(event) => {
-      onOpenAutoFocus?.(event);
-      if (!event.defaultPrevented) selectTextOnAutoFocus(ref);
-    }}
+    onOpenAutoFocus={focusOnOpen}
     class={cn(
       "bg-glass backdrop-blur-[32px] shadow-glass-panel data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:[--tw-exit-opacity:0] data-[state=open]:[--tw-enter-opacity:0] data-[state=closed]:[--tw-exit-scale:0.96] data-[state=open]:[--tw-enter-scale:0.96] fixed top-[50%] left-[50%] z-50 grid w-full grid-cols-[minmax(0,1fr)] max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-5 rounded-2xl p-6 duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] md:max-w-lg",
       className,

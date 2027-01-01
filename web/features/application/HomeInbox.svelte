@@ -1,24 +1,18 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import { MOBILE_QUERY } from "../../lib/breakpoints";
-  import Snapshot from "../../lib/components/Snapshot.svelte";
-  import { inboxFoot, type ApplicationInbox, type InboxBinding } from "./inbox";
-  import type { BrowserApplicationServices } from "./browser";
-  import type { Snippet } from "svelte";
-  import type { ApplicationRoomList } from "./shellTypes";
-  import HomeDesk from "./HomeDesk.svelte";
-  import ThreadInbox from "./ThreadInbox.svelte";
-  import Requests from "../app-navigation/Requests.svelte";
-  import ErrorState from "../../lib/components/ErrorState.svelte";
-  import { personVersion, roomIconById } from "../home/model";
-  import { inboxTarget, inboxThreadRows, threadKey } from "./threadInbox";
-  import { rowAgo } from "../room-sidebar/inbox";
-  import { homeText } from "../home/copy";
-  import { mountCube } from "../home/cube";
-  import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
-  import { setFaviconBadge } from "../notifications/favicon";
   import { badge } from "../../../shared/state/select";
+  import { MOBILE_QUERY } from "../../lib/breakpoints";
+  import ErrorState from "../../lib/components/ErrorState.svelte";
+  import Snapshot from "../../lib/components/Snapshot.svelte";
+  import { homeText } from "../home/copy";
+  import { setFaviconBadge } from "../notifications/favicon";
+  import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
+  import type { BrowserApplicationServices } from "./browser";
+  import HomeDesk from "./HomeDesk.svelte";
+  import type { ApplicationInbox } from "./inbox";
+  import PhoneInboxPage from "./PhoneInboxPage.svelte";
+  import type { ApplicationRoomList } from "./shellTypes";
   /**
    * The home's page (`/` and `/?inbox` on a desktop, `/?inbox` on a phone): your Inbox for all rooms, the threads
    * that are for you (ThreadInbox: the room sidebar's rows, with the room's name). It has no room, so it has no
@@ -40,48 +34,25 @@
     /** On a computer, what is beside the list with no thread open (AppShell: the smart Inbox opening, or its error). */
     idle?: Snippet;
   } = $props();
-  const inbox = untrack(() => owner.state),
-    t = untrack(() => services.t),
-    personal = untrack(() => services.personal.state),
-    facts = untrack(() => services.personal.facts),
-    application = untrack(() => services.state);
-  const lang = $derived(services.language === "en" ? "en" : "pt");
+  const { inbox, personal, facts, application } = untrack(() => ({
+    inbox: owner.state,
+    personal: services.personal.state,
+    facts: services.personal.facts,
+    application: services.state,
+  }));
+  const lang = () => (services.language === "en" ? "en" : "pt");
   const mobile = new MediaQuery(MOBILE_QUERY);
   // The window's name and the tab's dot carry what waits for you, as on a room (RoomHeader) and the phone's Home.
   const installed = new MediaQuery(INSTALLED_QUERY, false);
-  const waiting = $derived(badge($facts, "all"));
+  const waiting = $derived(badge(facts.current, "all"));
   $effect(() => setFaviconBadge(waiting > 0));
-  onDestroy(() => setFaviconBadge(false));
-  // Zero: no thread for you and no invite or message request, once this
-  // binding has read it (a later refresh keeps the cube up), and nothing failed.
-  let loaded = $state.raw<InboxBinding | null>(null);
-  $effect(() => {
-    if ($inbox.phase === "ready" && $inbox.binding) loaded = $inbox.binding;
-  });
-  const rows = $derived(
-    inboxThreadRows(
-      $facts,
-      "threads",
-      new Set($inbox.threads.map((thread) => threadKey(thread))),
-      $personal.me?.notification_level,
-    ),
-  );
-  const invites = $derived($personal.me?.invites ?? []),
-    requests = $derived($personal.me?.requests ?? []);
-  const left = $derived(rows.length + invites.length + requests.length);
-  const nameOf = (email: string) => email.split("@")[0] ?? email;
-  const ago = (ts: number) => rowAgo(ts, Date.now(), t("agora"));
-  const zero = $derived(
-    !!$inbox.binding &&
-      loaded === $inbox.binding &&
-      !$inbox.error &&
-      left === 0,
-  );
-  const first = $derived($personal.me?.name?.split(" ")[0] ?? "");
-  let cube = $state<HTMLCanvasElement | null>(null);
-  $effect(() => {
-    if (cube) return mountCube(cube);
-  });
+  const clearBadge = () => setFaviconBadge(false);
+  $effect(() => clearBadge);
+  const loadFailed = () =>
+    $application.route.kind === "home" &&
+    !personal.current.me &&
+    !!personal.current.error;
+  const readAgain = () => void services.personal.refresh();
 </script>
 
 <!-- The room the list opened names the tab itself (RoomHeader). -->
@@ -106,79 +77,16 @@
               {idle}
             />{/snippet}</Snapshot
         >{/key}
-    {:else if $application.route.kind === "home" && !$personal.me}
+    {:else if loadFailed()}
       <!-- While your account loads, the shell draws the list's skeleton beside this page (AppShell `deskListLoading`):
            no spinner here. -->
-      {#if $personal.error}
-        <div class="m-auto max-w-md p-4">
-          <ErrorState
-            title={homeText(lang, "deskLoadFailed")}
-            onretry={() => void services.personal.refresh()}
-            retryLabel={homeText(lang, "retry")}
-          />
-        </div>
-      {/if}
-    {/if}
-  {:else if zero}<section
-      data-home-inbox-zero
-      class="flex min-h-0 flex-1 animate-in flex-col items-center justify-center overflow-auto px-8 pt-8 pb-[12vh] duration-500 ease-out [--tw-enter-opacity:0] [--tw-enter-scale:0.97] motion-reduce:animate-none"
-    >
-      <canvas
-        bind:this={cube}
-        width="512"
-        height="512"
-        aria-hidden="true"
-        class="size-[200px] shrink-0"
-      ></canvas>
-      <h1
-        class="m-0 mt-1 text-center text-4xl font-medium tracking-tight text-balance"
-      >
-        {first ? t("Tudo em dia, {name}.", { name: first }) : t("Tudo em dia.")}
-      </h1>
-      <p class="m-0 mt-3 max-w-80 text-center text-muted-foreground">
-        {t("Quando alguém precisar de você, aparece aqui.")}
-      </p>
-    </section>
-  {:else if $inbox.binding}<section
-      data-home-phone-inbox
-      aria-label={t("Caixa de entrada")}
-      class="h-full min-h-0 flex-1 overflow-auto bg-background px-2 pt-2 pb-16 font-sans text-foreground"
-    >
-      <div data-home-invites>
-        <Requests
-          {invites}
-          {requests}
-          title={homeText(lang, "invitesAndRequests")}
-          {lang}
-          variant="list"
-          onjoin={services.navigation.callbacks.answerInvite}
-          onanswer={services.navigation.callbacks.answerRequest}
+      <div class="m-auto max-w-md p-4">
+        <ErrorState
+          title={homeText(lang(), "deskLoadFailed")}
+          onretry={readAgain}
+          retryLabel={homeText(lang(), "retry")}
         />
       </div>
-      {#if $inbox.error}<ErrorState
-          title={t("Não deu para carregar a caixa de entrada.")}
-          compact
-          onretry={() => {
-            const binding = $inbox.binding;
-            if (binding && owner.owns(binding)) owner.retry(binding);
-          }}
-          retryLabel={t("Tentar de novo")}
-        />{/if}
-      {#if !$inbox.error || ($inbox.loaded && rows.length)}<ThreadInbox
-          {rows}
-          me={$personal.me?.email ?? ""}
-          loading={!$inbox.loaded}
-          holding={$inbox.phase === "loading"}
-          {t}
-          {ago}
-          name={nameOf}
-          avatarVersion={(email) => personVersion($personal.me ?? null, email)}
-          {lang}
-          roomIcon={roomIconById($personal.me)}
-          onopen={(row) => services.actions.navigate(inboxTarget(row))}
-          {...inboxFoot(owner, $inbox.error ? undefined : $inbox)}
-          empty={left ? "" : t("Nada pra você agora.")}
-          menuOwner={owner}
-        />{/if}
-    </section>{/if}
+    {/if}
+  {:else}<PhoneInboxPage {owner} {services} />{/if}
 </div>

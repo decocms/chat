@@ -535,7 +535,12 @@ describe("read points", () => {
     const state = createState({ clock });
     state.opened(A);
     expect(state.openedReadPoint(A)).toBeUndefined();
+    expect(state.accountKnown()).toBe(false);
+    state.setMe(fixture, true); // the saved copy: its read points can be old
+    expect(state.openedReadPoint(A)).toBeUndefined();
+    expect(state.accountKnown()).toBe(false);
     state.setMe(fixture);
+    expect(state.accountKnown()).toBe(true);
     void state.act(intents.read(A, "main", 20));
     expect(state.openedReadPoint(A)).toBe(10);
   });
@@ -646,11 +651,7 @@ function fakeClock() {
     },
   };
 }
-const last = <T>(store: { subscribe(run: (value: T) => void): () => void }) => {
-  let out!: T;
-  store.subscribe((value) => (out = value))();
-  return out;
-};
+const last = <T>(value: { peek(): T }) => value.peek();
 
 describe("act", () => {
   test("a refused intent goes at once", async () => {
@@ -766,9 +767,13 @@ describe("one read rule", () => {
     const state = createState({ clock });
     const personal = createPersonalSession(
       { me: async () => fixture } as unknown as HomeApi,
-      { clock, waits: createOptimisticWaits(clock), changes: state.changes },
+      {
+        clock,
+        waits: createOptimisticWaits(clock),
+        changes: state.changes,
+        onServer: state.setMe,
+      },
     );
-    const stop = personal.server.subscribe((value) => state.setMe(value));
     await personal.refresh();
     expect(last(personal.state).me?.counts?.[A]).toEqual({
       main: 1,
@@ -796,7 +801,6 @@ describe("one read rule", () => {
       red: 0,
       unread: false,
     });
-    stop();
     personal.dispose();
   });
 });
@@ -1111,11 +1115,7 @@ describe("one thread map: every list of threads draws its rows from it", () => {
     const state = createState();
     state.setMe(fixture);
     state.setThreads(inbox);
-    const read = () => {
-      let value: Facts | undefined;
-      state.drawn.subscribe((facts) => (value = facts))();
-      return value!;
-    };
+    const read = () => state.drawn.peek();
     expect(read().conversations.get(`${A}/tA2`)?.head?.title).toBe("tA2");
     // Another list (a room's page, the pinned rooms' read) has a newer head of the same thread.
     state.setThreads([thread(A, "tA2", 1200, { title: "novo título" })]);
@@ -1305,17 +1305,21 @@ describe("the other intents: each one refused, answered and lost (fake clock)", 
   test("hold: a newer intent of the same key draws before the older one goes (the composer's ✓ Feito, then its send)", () => {
     const { state } = setup();
     const seen: boolean[] = [];
-    const stop = state.drawn.subscribe((drawn) =>
-      seen.push(!drawn.conversations.get(`${A}/tA1`)?.mention),
-    );
+    // Nobody is told between two lines, so these are all the moments that a reader can see.
+    const look = () =>
+      seen.push(!last(state.drawn).conversations.get(`${A}/tA1`)?.mention);
     const resolveM7 = () =>
       intents.resolve(`${A}/m7`, (value) => value.ref === "m7");
     const held = state.hold(resolveM7());
-    state.hold(resolveM7()).settle("ok");
+    look();
+    const sent = state.hold(resolveM7());
+    look();
+    sent.settle("ok");
+    look();
     held.settle("refused");
-    stop();
+    look();
     // Hidden from the first hold on, never shown again in between.
-    expect(seen.slice(1)).not.toContain(false);
+    expect(seen).not.toContain(false);
     expect(seen.at(-1)).toBe(true);
   });
   test("the open room's done thread is done in the thread map, also once you leave the room", () => {
@@ -1349,8 +1353,8 @@ describe("the other intents: each one refused, answered and lost (fake clock)", 
     const personal = createPersonalSession(api, {
       changes: state.changes,
       facts: state.drawn,
+      onServer: state.setMe,
     });
-    personal.server.subscribe((value) => state.setMe(value));
     await personal.refresh();
     state.hold(intents.star(B, 77));
     expect(

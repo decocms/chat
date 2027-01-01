@@ -25,8 +25,10 @@
     note = $state<HandleNote | "">(""),
     /** The @ the last refusal was for (the note names it). */
     refused = $state("");
+  // One value: the account is a new object each time it is read, and that alone must not take the @ you type.
+  const person = $derived(email);
   $effect(() => {
-    void fetchProfile(email).then((p) => {
+    void fetchProfile(person).then((p) => {
       if (!p) return;
       handle = p.handle;
       draft = p.handle;

@@ -6,7 +6,6 @@ import {
   type ReplicaRow,
   type ReplicaStorage,
 } from "../../../shared/replica/storage";
-export { savedRoom } from "../../../shared/replica/storage";
 
 /** Rooms kept in IndexedDB (cache plan PR 3, Gimenes #4553): a room opened after a reload draws at once from here,
  *  and its socket resumes from it (since/at/eh, PR 2). It is a cache, never the truth: the server's answer replaces
