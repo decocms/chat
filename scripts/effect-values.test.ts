@@ -4,10 +4,15 @@
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { compile, compileModule, parse } from "svelte/compiler";
 
 const web = join(import.meta.dir, "../web");
+/** Where Svelte reads the document. `mount` does it in the app. */
+const operations = join(
+  dirname(Bun.resolveSync("svelte/internal/client", import.meta.dir)),
+  "dom/operations.js",
+);
 const ts = new Bun.Transpiler({ loader: "ts", deadCodeElimination: false });
 /** A component without its markup: its script runs as in the browser, and needs no page. */
 function scriptOf(source: string, filename: string) {
@@ -20,11 +25,36 @@ function scriptOf(source: string, filename: string) {
 type Running = { set(props: object): void; stop(): void };
 const out = await mkdtemp(join(tmpdir(), "effect-values-"));
 afterAll(() => rm(out, { recursive: true, force: true }));
-/** Runs the script of `web/<path>`. `set` gives it new props, each one read again, as a parent's new object does. */
+/** The few nodes that a component with only a block in its markup needs: a place, and what stands before it. */
+class Place {
+  parent: Place | null = null;
+  kids: Place[] = [];
+  data = "";
+  nodeType = 8;
+  get firstChild() {
+    return this.kids[0] ?? null;
+  }
+  get nextSibling() {
+    const beside = this.parent?.kids ?? [];
+    return beside[beside.indexOf(this) + 1] ?? null;
+  }
+  append(...nodes: Place[]) {
+    for (const node of nodes) node.parent = this;
+    this.kids.push(...nodes);
+  }
+  remove() {
+    this.parent?.kids.splice(this.parent.kids.indexOf(this), 1);
+    this.parent = null;
+  }
+}
+/** Runs the script of `web/<path>`. `set` gives it new props, each one read again, as a parent's new object does.
+ *  With `child`, the markup of `path` is drawn too, and the script of that child runs in it. */
 async function component(
   path: string,
+  child?: string,
 ): Promise<(props: object) => Running & { app: Record<string, unknown> }> {
-  const file = join(web, path);
+  const file = join(web, path),
+    inner = child && join(web, child);
   const built = await Bun.build({
     entrypoints: ["@entry"],
     target: "browser",
@@ -42,15 +72,21 @@ async function component(
           build.onLoad({ filter: /.*/, namespace: "entry" }, () => ({
             contents: `export { default } from ${JSON.stringify(file)};
               export { roomSearch } from "./features/chat/roomSearch";
-              export { effect_root, flush, get, set, state } from "svelte/internal/client";`,
+              export { effect_root, flush, get, set, state } from "svelte/internal/client";
+              export { init_operations } from ${JSON.stringify(operations)};`,
             resolveDir: web,
             loader: "ts",
           }));
           build.onLoad({ filter: /\.svelte$/ }, async (one) => ({
             contents:
-              one.path === file
-                ? scriptOf(await Bun.file(file).text(), file)
-                : "export default () => {};",
+              one.path === file && child
+                ? compile(await Bun.file(file).text(), {
+                    filename: file,
+                    generate: "client",
+                  }).js.code
+                : one.path === file || one.path === inner
+                  ? scriptOf(await Bun.file(one.path).text(), one.path)
+                  : "export default () => {};",
             loader: "ts",
           }));
           build.onLoad({ filter: /\.svelte\.ts$/ }, async (one) => ({
@@ -65,6 +101,7 @@ async function component(
     ],
   });
   const app = await import(built.outputs[0]!.path);
+  if (child) drawWith(app.init_operations);
   return (props) => {
     const now = app.state(props);
     const given = Object.defineProperties(
@@ -88,6 +125,28 @@ async function component(
     };
   };
 }
+/** Svelte keeps the document that it finds here, so the names are needed only at this moment and while a test draws. */
+const names = ["window", "document", "Node", "Element", "Text", "Comment"];
+const before = names.map((name) =>
+  Object.getOwnPropertyDescriptor(globalThis, name),
+);
+function drawWith(start: () => void) {
+  const make = () => new Place();
+  const page = {
+    createDocumentFragment: make,
+    createComment: make,
+    createTextNode: make,
+  };
+  const values = [globalThis, page, Place, class {}, class {}, Place];
+  names.forEach((name, at) =>
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
+      writable: true,
+      value: values[at],
+    }),
+  );
+  start();
+}
 /** Longer than the 300 ms that a search waits for the next letter. */
 const searched = () => Bun.sleep(340);
 const t = (text: string) => text;
@@ -99,6 +158,11 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.fetch = real.fetch;
   Date.now = real.now;
+  names.forEach((name, at) => {
+    const was = before[at];
+    if (was) Object.defineProperty(globalThis, name, was);
+    else Reflect.deleteProperty(globalThis, name);
+  });
 });
 
 test("the search of a room does not start again at an event of the room", async () => {
@@ -163,7 +227,10 @@ test("the @ that you type stays when the account is read again", async () => {
     asked.push(new URL(String(url), "https://room.test").pathname);
     return new Response(null, { status: 404 });
   }) as typeof fetch;
-  const draw = await component("features/profile/ProfileSettings.svelte");
+  const draw = await component(
+    "features/profile/ProfileSettings.svelte",
+    "features/profile/ProfileFields.svelte",
+  );
   const fields = draw({ email: "ana@example.test", lang: "pt" });
   // The profile is asked for once more after a minute: that request is the one that writes over the field.
   minutes = 2;
