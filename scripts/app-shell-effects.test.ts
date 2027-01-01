@@ -155,7 +155,8 @@ beforeAll(async () => {
    export { welcomeLanding } from "./features/welcome/landing";
    export { threadsBox } from "./features/room-layout/threadsBox";
    export { ListBox } from "./features/application/shell/listBox.svelte";
-   export { Arrival } from "./features/application/shell/arrival.svelte";`,
+   export { Arrival } from "./features/application/shell/arrival.svelte";
+   export { PhoneNav } from "./features/application/shell/phoneNav.svelte";`,
   );
   leavePage();
 }, 120_000);
@@ -247,7 +248,8 @@ async function shell(
       peek: () => personal.peek().me,
       identified: createEvent(),
       answered: createEvent(),
-      followed: events,
+      // The Inbox's list is the one that follows the account's events.
+      followed: { on: () => say("end the Inbox's list", () => {}) },
       invalidate() {},
       refresh: async () => {},
       api: {
@@ -393,6 +395,7 @@ test("a computer: the account arrives, and the home lands in the smart Inbox", a
     "unlisten links",
     "unlisten keydown",
     "unlisten keydown",
+    "end the Inbox's list",
     "end the services",
   ]);
 });
@@ -627,4 +630,30 @@ test("the app comes in around the room that the welcome made, in three steps", (
   ]);
   stop();
   expect(clock.waiting.size).toBe(0);
+});
+
+test("the phone's foot bar is not on a page whose session was denied", () => {
+  page({ phone: true });
+  const { app } = draw;
+  const denied = app.state(false);
+  let nav!: { shown: boolean };
+  const stop = app.effect_root(() => {
+    nav = new app.PhoneNav(
+      {
+        kind: "home",
+        smartMain: false,
+        get denied() {
+          return app.get(denied);
+        },
+      },
+      () => true,
+      () => false,
+      { current: () => true, home() {} },
+    );
+  });
+  expect(nav.shown).toBe(true);
+  app.set(denied, true);
+  app.flush();
+  expect(nav.shown).toBe(false);
+  stop();
 });
