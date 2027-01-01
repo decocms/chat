@@ -13,6 +13,7 @@
   import {
     avatarBox,
     avatarColor,
+    avatarFirstStatus,
     avatarImageClass,
     avatarShown,
     ICON_SIZES,
@@ -70,6 +71,7 @@
     );
   // Shown before on this page: the image is in the cache, so the tile starts as loaded (no empty frame, no fallback).
   const known = $derived(url ? avatarShown(url) : false);
+  const firstStatus = $derived(avatarFirstStatus(url, known));
   // Typed loosely on the way through: the primitive's prop union is too large for TypeScript to re-check after a spread.
   const passthrough = $derived<Record<string, unknown>>(rest);
   const picture = createPictureRetry();
@@ -89,7 +91,7 @@
 <AvatarRoot
   bind:ref
   {...passthrough}
-  loadingStatus={known ? "loaded" : undefined}
+  loadingStatus={firstStatus}
   onLoadingStatusChange={noteStatus}
   class={cn(
     avatarBox(shape, size),
