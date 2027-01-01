@@ -10,6 +10,7 @@
     type SandboxCopyKey,
     type SandboxLocale,
   } from "./copy";
+  import { watchFocusIntent } from "./focusIntent";
   import TerminalKeys from "./TerminalKeys.svelte";
   import { mountTerminalRenderer } from "./terminalRenderer";
   import type { TerminalSession, TerminalState } from "./terminalSession";
@@ -30,32 +31,15 @@
   let focusTarget: HTMLElement | null = null;
   function mount(node: HTMLElement, ticket: number) {
     focusTarget = node;
-    let focusAllowed = true;
-    const document = node.ownerDocument;
-    const intent = (event: Event) => {
-      if (event instanceof KeyboardEvent && event.key !== "Tab") return;
-      if (!(event.target instanceof Node) || !node.contains(event.target))
-        focusAllowed = false;
-    };
-    document.addEventListener("pointerdown", intent, true);
-    document.addEventListener("keydown", intent, true);
+    const focus = watchFocusIntent(node);
     void owner.mount(
       (callbacks, signal) => mountTerminalRenderer(node, callbacks, signal),
       ticket,
-      () => {
-        const dialog = node.closest('[role="dialog"]');
-        return (
-          focusAllowed &&
-          !!dialog &&
-          !!document.activeElement &&
-          dialog.contains(document.activeElement)
-        );
-      },
+      focus.allowed,
     );
     return {
       destroy() {
-        document.removeEventListener("pointerdown", intent, true);
-        document.removeEventListener("keydown", intent, true);
+        focus.stop();
         if (focusTarget === node) focusTarget = null;
         if (owner.current(ticket)) owner.close(ticket);
       },

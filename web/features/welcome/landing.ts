@@ -33,6 +33,11 @@ export type Landing = {
   closed: boolean;
 };
 export const welcomeLanding = writable<Landing | null>(null);
+/** You closed the card of `room`: its landing is over. */
+export const closeLanding = (room: string) =>
+  welcomeLanding.update((l) =>
+    l && l.room === room ? { ...l, closed: true } : l,
+  );
 
 /** How long the room waits for your agent's answer before it says your agent is reading the room. */
 export const READING_AFTER_MS = 20_000;

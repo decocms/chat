@@ -20,7 +20,9 @@ export function withUndo(
     (item) =>
       item.state !== "failed" && (undo.state === "failed" || item.at > undo.at),
   );
-  return at < 0 ? [...all, undo] : all.toSpliced(at, 0, undo);
+  return at < 0
+    ? [...all, undo]
+    : [...all.slice(0, at), undo, ...all.slice(at)];
 }
 
 /** The composer's slot row of your scheduled messages: "Cancelada · Desfazer" for a moment, else the ones that were not

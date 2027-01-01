@@ -388,7 +388,7 @@ function humanLinks(text: string, context: RichContext): RichNode[] {
   if (at < text.length) out.push(...references(text.slice(at), context));
   return out;
 }
-export const RICH_LIMITS = {
+const RICH_LIMITS = {
   source: 65536,
   nodes: 2048,
   /** A doc or a file is one tree on screen, not one of many messages, and its source budget is larger: a list of 45
@@ -399,7 +399,7 @@ export const RICH_LIMITS = {
 } as const;
 const nodeBudget = (policy?: RichPolicy) =>
   policy ? RICH_LIMITS.documentNodes : RICH_LIMITS.nodes;
-export type ParsedRichSource = {
+type ParsedRichSource = {
   text: string;
   mode: RichMode;
   literal?: boolean;
@@ -407,7 +407,7 @@ export type ParsedRichSource = {
 };
 /** Linear preflight avoids pathological Markdown work on a giant non-code line.
  * Full source remains visible. Fenced code can still use the selected profile's full budget. */
-export function markdownWorkAllowed(source: string): boolean {
+function markdownWorkAllowed(source: string): boolean {
   let start = 0,
     fence = "",
     fenceLength = 0;

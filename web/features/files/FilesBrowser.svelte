@@ -54,15 +54,7 @@
     class="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2"
   >
     {#each view.list as file (file.id)}
-      <FileTile
-        {file}
-        {room}
-        {view}
-        pending={$fileState.pending}
-        {vb}
-        onopen={open}
-        onpin={pin}
-      />
+      <FileTile {file} {room} {view} {pending} {vb} onopen={open} onpin={pin} />
     {/each}
   </div>{/if}
 {#if !view.list.length && !view.folders.length}<p>
