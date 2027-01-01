@@ -63,6 +63,27 @@ export function wordsAt(
   return [first, low];
 }
 
+type Edges = Pick<DOMRect, "left" | "right" | "top" | "bottom">;
+/** The boxes of words that follow each other, one for each line: the space between two words is in it. */
+export function lines(boxes: readonly Edges[]): Edges[] {
+  const out: Edges[] = [];
+  for (const { left, right, top, bottom } of boxes) {
+    const last = out.at(-1);
+    // The middle of a box is inside the box of its line, also when a link or a code is a little higher.
+    if (
+      last &&
+      (top + bottom) / 2 > last.top &&
+      (top + bottom) / 2 < last.bottom
+    ) {
+      last.left = Math.min(last.left, left);
+      last.right = Math.max(last.right, right);
+      last.top = Math.min(last.top, top);
+      last.bottom = Math.max(last.bottom, bottom);
+    } else out.push({ left, right, top, bottom });
+  }
+  return out;
+}
+
 /** The place in the text under a point. */
 function caretAt(x: number, y: number): [Node, number] | undefined {
   if ("caretPositionFromPoint" in document) {

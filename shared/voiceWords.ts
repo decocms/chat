@@ -12,7 +12,8 @@ export const VOICE_WORD_STEP = VOICE_MAX_MS / 10;
 export const voiceWords = (text: string): string[] =>
   flatText(text).split(/\s+/).filter(Boolean);
 
-/** The starts (in ms, in order) as they are stored: hundredths of a second, each one from the one before. */
+/** The starts (in ms, in order) as they are stored: hundredths of a second, each one from the one before. Words with the
+ *  same start are marked together: a phrase, when the model gave no time for each of its words. */
 export function packStarts(starts: readonly number[]): number[] {
   let last = 0;
   return starts.map((start) => {

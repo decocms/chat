@@ -1,5 +1,11 @@
 import type { Playback } from "./playback.svelte";
-import { wordPlaces, wordsAt, wordUnder, type WordPlace } from "./wordPlaces";
+import {
+  lines,
+  wordPlaces,
+  wordsAt,
+  wordUnder,
+  type WordPlace,
+} from "./wordPlaces";
 
 /** The name of the words that are still to come, for `::highlight()` (VoiceText). */
 const AHEAD = "voice-ahead";
@@ -34,16 +40,17 @@ export function createFollow(props: () => Follow) {
   const first = $derived(moment?.[0] ?? 0);
   const next = $derived(moment?.[1] ?? 0);
 
-  function boxes(ranges: readonly Range[]): Box[] {
+  /** A box for each line of these words, which are one after the other. */
+  function boxes(words: readonly WordPlace[]): Box[] {
     const from = box?.parentElement?.getBoundingClientRect();
     if (!from) return [];
-    return ranges.flatMap((range) =>
-      [...range.getClientRects()].map((rect) => ({
-        x: rect.left - from.left - ROOM,
-        y: rect.top - from.top - ROOM / 2,
-        width: rect.width + ROOM * 2,
-        height: rect.height + ROOM,
-      })),
+    return lines(words.flatMap(({ range }) => [...range.getClientRects()])).map(
+      (line) => ({
+        x: line.left - from.left - ROOM,
+        y: line.top - from.top - ROOM / 2,
+        width: line.right - line.left + ROOM * 2,
+        height: line.bottom - line.top + ROOM,
+      }),
     );
   }
   /** Closed, the text has two lines: the line of the word comes to the top when it is not one of them. */
@@ -57,8 +64,8 @@ export function createFollow(props: () => Follow) {
   /** An effect: the marks of the words of this moment. */
   function mark() {
     void layout;
-    const now = places.slice(first, next).map((one) => one.range);
-    if (following) showLine(now[0]);
+    const now = places.slice(first, next);
+    if (following) showLine(now[0]?.range);
     else if (box) box.scrollTop = 0;
     marks = boxes(now);
   }
@@ -93,7 +100,8 @@ export function createFollow(props: () => Follow) {
     },
     get hover() {
       void layout;
-      return hover ? boxes([hover.range]) : [];
+      // A click plays from the time of the word, so all the words of that time are one.
+      return hover ? boxes(places.slice(...wordsAt(places, hover.start))) : [];
     },
     /** The box of the text (its first element is the text). */
     text(node: HTMLElement) {

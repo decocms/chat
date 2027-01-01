@@ -99,6 +99,10 @@ const SAID =
   "I looked at the numbers this morning, and the second plan is better for us. Can you check the costs of the first month, and tell me before lunch if we can start on Monday? If not, we move the meeting to Wednesday and I tell the others.";
 /** Ten words in each second. */
 const TIMES = SAID.split(" ").map((_, index) => (index ? 10 : 0));
+/** The same with a time for each phrase only: its words have one time. */
+const PHRASE_TIMES = SAID.split(" ").map((_, index, all) =>
+  index && /[.?]$/.test(all[index - 1]!) ? 150 : 0,
+);
 /** What the transcription answers: a text and when each word starts, or a refusal. */
 let stt: { text?: string; words?: number[]; wait?: number } = {
   text: SAID,
@@ -772,6 +776,60 @@ try {
     await play(old);
     await expect(old.locator("[data-voice-time]")).toHaveText("0:01");
     await expect(old.locator("[data-voice-word]")).toHaveCount(0);
+
+    // Times for the phrases only: all the phrase is marked, one mark on each line, and a click plays from its start.
+    await say({ text: SAID, words: PHRASE_TIMES });
+    await expect(messages(bia)).toHaveCount(4);
+    const phrased = messages(bia).nth(3);
+    await phrased.locator("[data-voice-more]").click();
+    await phrased.scrollIntoViewIfNeeded();
+    await click(phrased, "costs");
+    const marked = () =>
+      phrased.evaluate((node) => {
+        const box = node.querySelector("[data-rich-content]")!,
+          marks = [...node.querySelectorAll("[data-voice-word]")].map((mark) =>
+            mark.getBoundingClientRect(),
+          ),
+          walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT),
+          range = document.createRange(),
+          words: string[] = [];
+        while (walk.nextNode()) {
+          const text = walk.currentNode as Text;
+          for (const word of text.data.matchAll(/\S+/g)) {
+            range.setStart(text, word.index);
+            range.setEnd(text, word.index + word[0].length);
+            const { x, y, width, height } = range.getBoundingClientRect();
+            if (
+              marks.some(
+                (mark) =>
+                  x + width / 2 > mark.left &&
+                  x + width / 2 < mark.right &&
+                  y + height / 2 > mark.top &&
+                  y + height / 2 < mark.bottom,
+              )
+            )
+              words.push(word[0]);
+          }
+        }
+        return {
+          said: words.join(" "),
+          marks: marks.length,
+          lines: new Set(marks.map((mark) => Math.round(mark.top))).size,
+          at: node.querySelector("audio")!.currentTime,
+        };
+      });
+    await expect
+      .poll(async () => (await marked()).said)
+      .toBe(
+        "Can you check the costs of the first month, and tell me before lunch if we can start on Monday?",
+      );
+    const phrase = await marked();
+    assert(phrase.at >= 1.49 && phrase.at < 3, `it plays at ${phrase.at}`);
+    assert(phrase.marks > 1);
+    assert.equal(phrase.marks, phrase.lines, "one mark on each line");
+    await bia.screenshot({ path: join(output, "l-phrases.png") });
+    await play(phrased);
+    stt = { text: SAID, words: TIMES };
 
     // An edit that keeps the words keeps their times; another text has none.
     const edit = async (from: string, to: string) => {

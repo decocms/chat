@@ -20,7 +20,14 @@ const WhisperOutput = z.object({
     z.optional(
       z.array(
         z.object({
-          words: z.array(z.object({ word: z.string(), start: z.number() })),
+          text: z.catch(z.optional(z.string()), undefined),
+          start: z.catch(z.optional(z.number()), undefined),
+          words: z.catch(
+            z.optional(
+              z.array(z.object({ word: z.string(), start: z.number() })),
+            ),
+            undefined,
+          ),
         }),
       ),
     ),
@@ -45,6 +52,19 @@ function wordStarts(
     starts.push(start * 1000);
   }
   return at === letters.length && starts.length ? starts : undefined;
+}
+type Segment = NonNullable<z.infer<typeof WhisperOutput>["segments"]>[number];
+/** What a phrase of the model says, in pieces with a time: its words, or the whole phrase when its words have no good
+ *  time. Then all its words have the time of the phrase, and the player marks them together. */
+function pieces({ text = "", start, words = [] }: Segment) {
+  const letters = (said: string) => said.replace(/\s+/g, "");
+  if (
+    words.length &&
+    words.every((one) => one.start >= 0) &&
+    (!text || letters(words.map((one) => one.word).join("")) === letters(text))
+  )
+    return words;
+  return start === undefined ? [] : [{ word: text, start }];
 }
 export class SpeechAudioError extends Error {
   constructor() {
@@ -88,10 +108,7 @@ export async function transcribeSpeech(
 ) {
   const output = WhisperOutput.parse(await run(whisperInput(audio, query)));
   const text = (output.text ?? "").trim(), // raw-text: a transcription, not a message
-    starts = wordStarts(
-      text,
-      output.segments?.flatMap((segment) => segment.words) ?? [],
-    );
+    starts = wordStarts(text, output.segments?.flatMap(pieces) ?? []);
   return SttResult.parse({
     ok: true,
     text,

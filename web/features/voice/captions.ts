@@ -27,9 +27,11 @@ export function voicePhrases(
     if (
       !now ||
       !last ||
-      ENDS.test(last.word) ||
-      length + one.word.length > PHRASE_LENGTH ||
-      one.start - last.start > PHRASE_GAP_MS
+      // Words with one time stay in one caption.
+      (one.start !== last.start &&
+        (ENDS.test(last.word) ||
+          length + one.word.length > PHRASE_LENGTH ||
+          one.start - last.start > PHRASE_GAP_MS))
     ) {
       if (now) now.end = one.start;
       out.push({ start: one.start, end: ms, words: [one] });
@@ -77,9 +79,9 @@ export function voiceCaptions(
     ? phrases.map(
         ({ start, end, words }) =>
           `${stamp(start)} --> ${stamp(end)}\n${words
-            .map((one) =>
-              // A time in a caption is after its start.
-              one.start > start && one.start < end
+            .map((one, index) =>
+              // A time in a caption is after its start, and after the one before.
+              one.start > (words[index - 1]?.start ?? start) && one.start < end
                 ? `<${stamp(one.start)}>${plain(one.word)}`
                 : plain(one.word),
             )

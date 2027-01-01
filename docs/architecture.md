@@ -352,6 +352,7 @@ The transcription model gives the time of each word with the text, for the same 
 
 - `words` has numbers only: for each word of the text, its start, as hundredths of a second after the start of the word before (`shared/voiceWords.ts`). A message of 15 seconds has about 120 bytes of them, and one of 5 minutes about 2.3 KB. The words themselves are never stored a second time, so an edit leaves no old word behind.
 - A word is what is between two spaces of the text as people read it (`flatText`). A language with no spaces has one "word" for each phrase.
+- When the model gives no good time for the words of a phrase (its `segments[].words`), all the words of that phrase have the start of the phrase (`segments[].start`). Words with the same time are one mark, so the reader needs no second format. With no time for a phrase either, the message has no `words`.
 - When the text changes (the limit, a mention that becomes a link, an edit), `moveWords` gives each word that stays its time, and a new word the time of what it replaces. When less than half of the words of the text were said, the times go.
 - `msgEdit` brings the new times in `words`; an empty list takes them away. A list with another length than the text says nothing: the reader ignores it.
 - An old client and the native apps do not know the field and ignore it. `read_room`, the MCP and the CLI do not give it to an agent: they have the text and the length of the sound (`seconds`). The raw messages of the content API and of the room's socket have it.

@@ -20,7 +20,7 @@ import {
   voiceCaptions,
   voicePhrases,
 } from "../web/features/voice/captions";
-import { wordsAt } from "../web/features/voice/wordPlaces";
+import { lines, wordsAt } from "../web/features/voice/wordPlaces";
 
 type Piece = [word: string, start: number, end: number];
 const PT: Piece[] = [
@@ -110,11 +110,95 @@ test("a word that the model cut in pieces has the time of its first one", async 
   expect(readStarts(said.words, 5)).toEqual([0, 400, 500, 1000, 1100]);
 });
 
+const segment = (
+  text: string,
+  start: number,
+  words?: unknown,
+): Record<string, unknown> => ({ text, start, end: start + 3, words });
+const PHRASES = [" Testei a gravação no celular.", " Depois a gente fala."];
+test.each([
+  ["no words", undefined],
+  ["an empty list", []],
+  ["strange words", "strange"],
+  ["words with no time", [{ word: " Testei" }]],
+  ["a time before the sound", [{ word: PHRASES[0], start: -1 }]],
+  ["other words", [{ word: " Olá", start: 0.4 }]],
+])("with phrase times only, the phrases are marked: %s", async (_, words) => {
+  const said = await hear({
+    text: PHRASES.join("").trim(),
+    segments: [segment(PHRASES[0]!, 0.4, words), segment(PHRASES[1]!, 3)],
+  });
+  const count = voiceWords(said.text).length,
+    starts = readStarts(said.words, count)!;
+  expect(starts).toEqual([...Array(5).fill(400), ...Array(4).fill(3000)]);
+  const at = starts.map((start) => ({ start }));
+  expect([0, 400, 2999, 3000].map((pos) => wordsAt(at, pos))).toEqual([
+    [0, 0],
+    [0, 5],
+    [0, 5],
+    [5, 9],
+  ]);
+  const phrases = voicePhrases(said.text, said.words, 5000);
+  expect(phraseAt(phrases, 2000)).toBe(PHRASES[0]!.trim());
+  expect(decodeURIComponent(voiceCaptions(said.text, phrases, 5000))).toEndWith(
+    `00:00:00.400 --> 00:00:03.000
+Testei a gravação no celular.
+
+00:00:03.000 --> 00:00:05.000
+Depois a gente fala.
+`,
+  );
+  // An edit keeps the phrase of each word.
+  const edited = "Testei o áudio no celular. Depois a gente fala.";
+  expect(readStarts(moveWords(said.words, said.text, edited), count)).toEqual(
+    starts,
+  );
+});
+test("one phrase with no word times does not take the times of the others", async () => {
+  const said = await hear({
+    text: PHRASES.join("").trim(),
+    segments: [
+      segment(PHRASES[0]!, 0),
+      segment(PHRASES[1]!, 3, [
+        { word: " Depois", start: 3 },
+        { word: " a", start: 3.3 },
+        { word: " gente", start: 3.4 },
+        { word: " fala.", start: 3.7 },
+      ]),
+    ],
+  });
+  expect(readStarts(said.words, 9)).toEqual([
+    0, 0, 0, 0, 0, 3000, 3300, 3400, 3700,
+  ]);
+});
+
+test("a phrase has one mark on each line", () => {
+  const box = (
+    left: number,
+    right: number,
+    top: number,
+    bottom = top + 18,
+  ) => ({
+    left,
+    right,
+    top,
+    bottom,
+  });
+  expect(
+    // The third word is a link that is a little higher; then another line.
+    lines([box(50, 80, 0), box(85, 99, 0), box(104, 140, -1), box(0, 30, 20)]),
+  ).toEqual([box(50, 140, -1, 18), box(0, 30, 20)]);
+  expect(lines([])).toEqual([]);
+});
+
 test("a text with no times when the model gives none, or not for all of it", async () => {
   for (const output of [
     { text: "oi, Ana" },
     { text: "oi, Ana", segments: [{ start: 0, end: 1 }] },
     { text: "oi, Ana", segments: "strange" },
+    // A phrase of another text, and a phrase with no time.
+    { text: "oi, Ana", segments: [segment(" olá, Ana", 0)] },
+    { text: "oi, Ana", segments: [{ text: " oi, Ana" }] },
     answer("oi, Ana", [[" oi,", 0, 1]]),
     answer("oi, Ana", [
       [" olá,", 0, 1],
