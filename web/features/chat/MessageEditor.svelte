@@ -18,7 +18,6 @@
   import type { Room } from "../../../shared/room";
   import { mentionPicks } from "../composer/model";
   import MentionOptions from "../composer/MentionOptions.svelte";
-  import { logger } from "../../lib/logger";
   let {
     message,
     actions,
@@ -122,7 +121,6 @@
     busy = false;
     // The room's reason in the person's words (snackbar/refusals.ts: "Você só pode editar…"), never its own text.
     if (!outcome.ok) {
-      logger.warn("msg.edit refused", outcome.error);
       error = vb.t(failureText(outcome, "Não deu para editar a mensagem."));
     } else cancel();
   }
