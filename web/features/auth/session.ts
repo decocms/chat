@@ -9,13 +9,33 @@ import { AuthFailure, type AuthApi } from "./api";
 import { authClock, createAuthOwner, type AuthClock } from "./owner";
 import { consentReturn } from "./navigation";
 const errorText = (error: unknown) => issueOf(error, "network");
+export type LoginView = {
+  context: LoginContext | null;
+  loading: boolean;
+  error: string;
+};
+export type AccessView = {
+  context: AccessContext | null;
+  loading: boolean;
+  busy: boolean;
+  error: string;
+  signedOut: boolean;
+  declined: boolean;
+};
+export type ConsentView = {
+  context: ConsentContext | null;
+  loading: boolean;
+  error: string;
+  returnTo: string | null;
+  signedOut: boolean;
+};
 export function createLoginSession(
   api: AuthApi,
   search: string,
   clock: AuthClock = authClock,
 ) {
-  const state = writable({
-    context: null as LoginContext | null,
+  const state = writable<LoginView>({
+    context: null,
     loading: false,
     error: "",
   });
@@ -55,8 +75,8 @@ export function createAccessSession(
   clock: AuthClock = authClock,
   continuation?: string,
 ) {
-  const state = writable({
-    context: null as AccessContext | null,
+  const state = writable<AccessView>({
+    context: null,
     loading: false,
     busy: false,
     error: "",
@@ -171,11 +191,11 @@ export function createConsentSession(
   clock: AuthClock = authClock,
   initialFailure = false,
 ) {
-  const state = writable({
-    context: null as ConsentContext | null,
+  const state = writable<ConsentView>({
+    context: null,
     loading: false,
     error: initialFailure ? "consent-failed" : "",
-    returnTo: null as string | null,
+    returnTo: null,
     signedOut: false,
   });
   const owner = createAuthOwner(clock);
