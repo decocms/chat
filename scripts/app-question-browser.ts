@@ -10,7 +10,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
-import { APP_QUESTION_DOCUMENT } from "./app-probe-documents";
+import { APP_QUESTION_DOCUMENTS } from "./app-probe-documents";
 import { connectTestAgent } from "./test-agent";
 
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -84,16 +84,16 @@ async function run(width: 390 | 1280) {
     await say(`Item ${i} da lista fechado: texto revisado e imagens no lugar.`);
   const agent = await connectTestAgent(base, ANA, "Claude Code");
   await agent.switchOn(room!);
-  const show = async (text: string) => {
+  const show = async (text: string, html: string) => {
     const out = (await agent("post", {
       room_id: room,
       text,
-      html: APP_QUESTION_DOCUMENT,
+      html,
       model: "Claude",
     })) as { id?: number };
     assert(out.id, `no app: ${JSON.stringify(out)}`);
   };
-  await show(FIRST);
+  await show(FIRST, APP_QUESTION_DOCUMENTS.tall);
   const context = await browser.newContext({
     viewport: { width, height: 844 },
     locale: "pt-BR",
@@ -110,8 +110,8 @@ async function run(width: 390 | 1280) {
   const press = (target: Locator) => (phone ? target.tap() : target.click());
   const question = (page: Page) =>
     page.locator("[data-chat-message] [role=group][aria-label=Confirmar]");
-  const inApp = (page: Page, id: "ask" | "later", nth = 0) =>
-    row(page)
+  const inApp = (page: Page, id: "ask" | "later", nth = 0, text = FIRST) =>
+    row(page, text)
       .locator("[data-chat-embed] iframe")
       .nth(nth)
       .contentFrame()
@@ -125,7 +125,7 @@ async function run(width: 390 | 1280) {
     return page;
   };
   /** Where the chat is, and whether the message is folded. */
-  const state = (page: Page) =>
+  const state = (page: Page, text = FIRST) =>
     page.evaluate((text) => {
       const rows = [
           ...document.querySelectorAll<HTMLElement>("[data-chat-message]"),
@@ -141,7 +141,7 @@ async function run(width: 390 | 1280) {
         folded: !!one.querySelector("[data-message-collapsed]"),
         focus: document.activeElement?.tagName ?? "",
       };
-    }, FIRST);
+    }, text);
   const picture = (page: Page, name: string) =>
     page.screenshot({ path: `${output}/${name}-${width}.png` });
   /** All of the question is on the screen, and nothing is over its buttons. */
@@ -156,6 +156,7 @@ async function run(width: 390 | 1280) {
   let page = await open();
   const before = await state(page);
   await picture(page, "1-before");
+  assert(before.folded, "the long message is not folded");
 
   // A press in the app: the question is there, the message stays as it was, and the focus stays in the app.
   await press(inApp(page, "ask"));
@@ -230,7 +231,16 @@ async function run(width: 390 | 1280) {
   await picture(page, "5-allowed");
 
   // Two apps in one message ask: each question is there and says whose it is, and each answer is for its own.
-  await show(SECOND);
+  await show(SECOND, APP_QUESTION_DOCUMENTS.short);
+  // First a short message alone: the question does not make it long enough to fold.
+  await inApp(page, "ask", 0, SECOND).waitFor();
+  await settle(page);
+  assert(!(await state(page, SECOND)).folded, "the short message is folded");
+  await press(inApp(page, "ask", 0, SECOND));
+  await inView(page);
+  await settle(page);
+  assert(!(await state(page, SECOND)).folded, "the question folded it");
+  await picture(page, "6-short-message");
   await page.close();
   await context.addInitScript(twoApps, [FIRST, SECOND] as const);
   page = await open();
@@ -248,7 +258,7 @@ async function run(width: 390 | 1280) {
     await inView(page, nth);
   }
   await settle(page);
-  await picture(page, "6-two-apps");
+  await picture(page, "7-two-apps");
   const names = row(page).locator("[data-app-question]");
   await expect(names.nth(0)).toContainText("embed.html");
   await expect(names.nth(1)).toContainText("outra.html");
@@ -258,7 +268,7 @@ async function run(width: 390 | 1280) {
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await question(page).last().scrollIntoViewIfNeeded();
   await inView(page, 1);
-  await picture(page, "7-two-apps-folded");
+  await picture(page, "8-two-apps-folded");
   await press(question(page).first().getByRole("button", { name: "Cancelar" }));
   await expect(question(page)).toHaveCount(1);
   await expect(names).toContainText("outra.html");
