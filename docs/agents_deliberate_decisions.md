@@ -10817,6 +10817,21 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-31 · test/before-after-evidence · Before-and-after check in GitHub CI
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for evidence that the large refactors for svelte-doctor harm no UX, UI or feature on phone and desktop.
+- Decision:
+  - A new reusable workflow, `evidence.yml`, that `ci.yml` calls. GitHub starts only a workflow that is on `main`, and `ci.yml` already is. With the input `evidence_head`, all the other jobs of `ci.yml` skip and no `ci-ok` is posted.
+  - Each scenario has its own Worker and browser on each side. The clock of the Worker and of the browser is in 2030, so no alarm fires in a run.
+  - A difference counts only if no repeat agrees. A step that does not agree with itself is "unstable", and the run is then red, not green.
+  - One full run goes at a time: a concurrency group with `queue: max`, so the next ones wait and none is cancelled. `evidence.yml` has no trigger of its own, so this has no way around it.
+  - The report says which changed lines ran on each device. A line that did not run has no evidence.
+- Other options: Screens saved in the repository (each visual change must update them). Only the existing browser suites (they check their own cases and cannot see an unexpected change). A paid service for visual tests.
+- Risk: low. No product code changes. A full run uses about 13 jobs of the shared runners.
+- Undo: Delete `scripts/evidence/`, `evidence.yml` and the `evidence_*` inputs of `ci.yml`.
+- Status: open
+
 ### 2026-12-31 · fix/svelte-doctor-pilot · A state cell for sessions, and `cn` in its own file
 
 - Agent: claude-opus-5-6
@@ -10893,6 +10908,20 @@ an image somewhere else.
 - Risk: low. A test that compiles `.svelte.ts` files another way must do it in its own process.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-31 · refactor/svelte-doctor-call · How lot 2 of the `svelte-doctor` findings was rearranged
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`, in lots by folder. Lot 2 is pins, rooms, broadcasts, people, chat-interactive, voice and call. The request does not choose the shape of the new parts.
+- Decision:
+  - A screen is a component with small parts under it. What it knows and does is in `.svelte.ts` controllers, one for each subject (the call: who is on the stage, full screen, the Meet link, the recording mark). A part gets only the values and callbacks that it uses.
+  - A controller that must outlive a part is made by the parent. The Meet link that a person typed and the 45 s wait of the recording warning stay when the stage closes. An open voice transcript stays open when its text is edited.
+  - New files are in a folder for each screen (`people/invite`, `people/panel`, `chat-interactive/card`, `chart`, `choices`, `poll`, `call/stage`, `settings`, `camera`, `music`). Files that were on main keep their path.
+  - Your own row in the members pane keeps its "Seus agents" button, hidden until the pointer or the focus is in the row. A plain surface under the row's other controls takes the press on the row, in place of a click handler on the row. The invite field has a label under its chips, in place of a click handler on the box.
+  - `scripts/svelte-html.ts` draws components to HTML for a unit test, with the server build of Svelte.
+- Other options: One large controller for each screen (each part then depends on all of it). A click handler added from code (it hides the click from the accessibility checks). happy-dom as a new dependency for the tests.
+- Risk: medium. Real call media, a change of device in a call and a recording from start to end have no automatic test.
+- Undo: Revert the pull request of the folder.
 
 ### 2027-01-01 · feat/phone-bar-floating · The phone's bottom bar floats over the conversation
 
@@ -11022,5 +11051,41 @@ an image somewhere else.
 - Other options: The + over the pill (the first version: two objects, and not the room's shape). "Você" out of the bar (your settings then have no place on the home). The room's `layers.ts` for the sheet (it belongs to a room's layout).
 - Risk: low. Without the flag, the home has the same page and the same history as before.
 - Undo: Revert the pull request.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · fix/reminder-delete-focus · Lembretes: the focus after a row leaves
+
+- Agent: claude-opus-5-6
+- Context: After a person deleted a reminder, the focus went to "Novo lembrete" or to nowhere, by chance: the answer to the delete and the room's new list come in any order. The request says that the focus goes to the next row's button, else the previous one's, else the panel's first control. It does not say which of the row's buttons.
+- Decision:
+  - It is the button that opens the reminder's text, the first of the row. Its name is the reminder's name, so a screen reader says where the person is. It is never disabled, and a second Enter does not ask to delete the next reminder.
+  - After the confirm, the focus goes there at once. It does not wait for the row to leave.
+  - When another device deletes the row that has the focus, the focus goes to the same place. If the focus is not in that row, nothing moves it.
+- Other options: The next row's "Apagar lembrete" (its name does not say which reminder, and it is disabled while a delete waits). "Novo lembrete" always (the person loses the place in the list).
+- Risk: low. Only the focus changes.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · fix/card-inline-chart-data · A stored chart is valid input for the card check
+
+- Agent: claude-opus-5-6
+- Context: The web showed "Sem dados" in a chart with `data` in the message. The server stores the checked card, and the web runs the same check on it again. The request does not say where to fix it.
+- Decision: The check (`shared/card.ts` `cardOf`) also reads its own output for `LineChart`, `AreaChart`, `BarChart` and `Sparkline`. The limits are the same. A test reads a stored card again for each component.
+- Other options: No check in the web for a stored card (the web then trusts old rows of the database). The given props in the stored card too (larger messages, and the cards that are already stored stay empty).
+- Risk: low. The stored form does not change, so the apps see the same cards.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · fix/phone-back-pending-tap · A page on its way out opens no pane
+
+- Agent: claude-opus-5-6
+- Context: On a phone, Back changes the address at once, and the page changes when its slide is ready (up to about 200 ms later). A tap on the Doc in that time wrote its history entry at the next page's address. The Back was then taken as the Doc's own, so the page never changed: the room's Doc showed at a thread's address.
+- Decision:
+  - While Back (or the browser's forward) waits for its slide, a tap opens no pane, sheet or file, for everyone on a phone, and no layer of the phone's bottom bar. The tap is not kept for later, because its page is gone by then.
+  - A tap that goes to a page stops nothing: the address moves with the slide, and a link to another thread's doc opens the doc right after it.
+  - This stops after 1 second, so a slide that never comes does not hold the page.
+- Other options: Change the route before the slide (the browser would take its picture of the wrong page). Keep the tap and run it on the next page (it is another conversation).
+- Risk: low. A tap in that time does nothing; before, the Doc's stopped the Back.
 - Undo: Revert the pull request.
 - Status: open

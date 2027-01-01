@@ -44,7 +44,7 @@ export function openRoom(props: RoomSceneProps, read: SceneRead) {
       fromList(read.app.route),
     onDocumentClosed: () => opened?.actions.closeDocument(),
     phoneBar: () => untrack(() => read.phoneBar) && !isSmartInboxId(id),
-    leaving: () => untrack(() => read.phoneBar) && services.leavingPage(),
+    leaving: () => services.leavingPage(),
     onPane: (pane) => {
       if (current() && untrack(() => read.app.pane) !== pane)
         services.actions.selectPane(pane);

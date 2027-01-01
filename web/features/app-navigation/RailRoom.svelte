@@ -72,7 +72,7 @@
     rail
   />{/snippet}
 
-<!-- Sorted by dnd-kit from the rail's list (AppNavigation); the browser's own drag of the link is off. -->
+<!-- Sorted by dnd-kit from the rail's list (rail/RailRooms); the browser's own drag of the link is off. -->
 <article
   data-room-id={props.room.id}
   class={cn(

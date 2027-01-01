@@ -78,6 +78,8 @@ async function app(
     persist?: false;
     scope?: true;
     phone?: true;
+    /** Takes each page's slide, and runs it when it is ready. */
+    slide?: (ready: () => void) => void;
     layout?: Partial<RoomLayoutController>;
     href?: string;
     fetcher?: (url: string, init: RequestInit) => Promise<Response>;
@@ -136,6 +138,12 @@ async function app(
       logoutWarning() {},
       logoutFailure() {},
       phone: () => !!more.phone,
+      ...(more.slide
+        ? {
+            slide: (_motion: unknown, _read: unknown, ready: () => void) =>
+              more.slide!(ready),
+          }
+        : {}),
       shellVersion: null,
       storage: null,
       clock: {
@@ -643,6 +651,30 @@ test("a phone, in a thread: Threads goes to the room over the thread, and Chat i
   expect(a.page()).toEqual({ path: `/b/${ROOM}?threads=1`, at: at + 1 });
   await a.pop(`/b/${ROOM}?t=${OLD}`);
   expect(a.room().thread).toBe(OLD);
+  a.end();
+});
+
+test("a file tapped while Back waits for its slide does not open, and the page changes", async () => {
+  let held = false;
+  const slides: (() => void)[] = [];
+  const a = await app({
+    scope: true,
+    phone: true,
+    slide: (ready) => (held ? void slides.push(ready) : ready()),
+  });
+  await a.go({ roomId: ROOM });
+  await a.go({ roomId: ROOM, thread: OLD });
+  const file = () => get(a.view().viewer.controller.state).open;
+  held = true;
+  await a.pop(`/b/${ROOM}?threads=1`);
+  a.rich().openFile("0f" as never);
+  expect(file()).toBe(false);
+  slides.pop()!();
+  await settle();
+  expect(a.room().thread).toBe("main");
+  // The page that came opens it.
+  a.rich().openFile("0f" as never);
+  expect(file()).toBe(true);
   a.end();
 });
 

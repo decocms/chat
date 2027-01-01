@@ -13,7 +13,7 @@ import {
   type BriefLocal,
   type SettleKind,
 } from "../brief";
-import type { FocusActions, FocusItem } from "../TriageFocus.svelte";
+import type { FocusActions, FocusItem } from "../triage/types";
 import { REPLY_BEAT_MS } from "../triageReply";
 import { TriageReads } from "./reads.svelte";
 import type { BriefSource } from "./source.svelte";
