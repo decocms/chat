@@ -6,6 +6,7 @@ import type { RoomNotice } from "../web/features/home/connection";
 import type { ApplicationRoomIntent } from "../web/features/application/types";
 import type { RoomTarget } from "../web/features/home/model";
 import type { Room } from "../shared/room";
+import { paneFocus } from "../web/features/room-layout/focus";
 import type { ContentRpcClient } from "../shared/contentRpc";
 import { STUDIO_SESSION_HEADER, type Connection } from "../shared/schemas";
 import type { RoomCache } from "../web/features/room-cache/store";
@@ -889,4 +890,29 @@ test("a room app's question names the server's host, and says when its text was 
     await done;
     expect(calls.splice(0)).toEqual([[BOARD, "move", args, true]]);
   }
+});
+
+test("the doc's mode and Expand draw the room again one time each, and the same again draws nothing", async () => {
+  const a = await app({ scope: true });
+  await a.go({ roomId: ROOM });
+  let drawn = a.view().chatRevision;
+  /** How many times the room was drawn in this step. */
+  const draws = async (step: () => void) => {
+    step();
+    await settle();
+    const times = a.view().chatRevision - drawn;
+    drawn = a.view().chatRevision;
+    return times;
+  };
+  const doc = a.view().document.owner;
+  const seen = [
+    await draws(() => doc.mode("edit")),
+    await draws(() => doc.mode("edit")),
+    await draws(() => paneFocus.set(true)),
+    await draws(() => paneFocus.set(true)),
+    await draws(() => doc.mode("preview")),
+    await draws(() => paneFocus.set(false)),
+  ];
+  a.end();
+  expect(seen).toEqual([1, 0, 1, 0, 1, 1]);
 });
