@@ -108,7 +108,7 @@ import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 
 /** The picture of a page that slides in on a phone (`pagePreview`, AppShell): a thread's chat or a threads list. */
-export type PagePreview = {
+type PagePreview = {
   roomId: string;
   thread: string;
   /** The thread's chat. */
