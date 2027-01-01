@@ -101,7 +101,9 @@
   /** The picture that slides in on a phone: nothing of the computer's frame is built for it. */
   const picture = $derived(!!kept || !!panel);
   // A DM's (or a group conversation's) sidebar is your DM list, already known: draw it for real, so it stays put.
-  const dm = $derived(!!roomId && isConversationRoom($personal.me, roomId));
+  const dm = $derived(
+    !!roomId && isConversationRoom(personal.current.me, roomId),
+  );
   // The chat channel is receive-only: no call and no composer, as the room will open.
   const channel = $derived(!!roomId && isChatChannelId(roomId));
   const solo = $derived(!!roomId && isSmartInboxId(roomId));
@@ -111,12 +113,14 @@
   const roomMain = $derived(thread === "main" && !dm);
   const barOn = $derived($phoneBar && !(solo && thread === "main"));
   const room = $derived(
-    roomId ? $personal.me?.books.find((book) => book.id === roomId) : undefined,
+    roomId
+      ? personal.current.me?.books.find((book) => book.id === roomId)
+      : undefined,
   );
   const icon = $derived(room ? roomIcon(room) : undefined);
   /** `icon` for PlacePill, whose own snippet has that name. */
   const pictureUrl = $derived(icon ?? null);
-  const me = $derived($personal.me);
+  const me = $derived(personal.current.me);
   const member = $derived(
     !!me && !!room?.members?.split(",").includes(me.email),
   );
