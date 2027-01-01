@@ -38,7 +38,7 @@
       application: props.services.state,
       t: props.services.t,
     }));
-  const open = $derived(openThread($application.route));
+  const open = $derived(openThread(application.current.route));
   const thread = deskActions(owner, opening, services, () => ({
     open,
     facts: facts.current,

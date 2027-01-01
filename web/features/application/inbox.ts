@@ -95,6 +95,7 @@ export function createApplicationInbox(
     | "stateModule"
     | "personal"
     | "actions"
+    | "changed"
     | "rootRoom"
     | "roomScope"
     | "ownsRoom"
@@ -140,7 +141,7 @@ export function createApplicationInbox(
   );
   const sameScope = (binding: InboxBinding) => {
     const account = services.personal.state.peek();
-    const route = get(services.state);
+    const route = services.state.peek();
     return (
       active &&
       services.active() &&
@@ -243,8 +244,8 @@ export function createApplicationInbox(
     if ((!room || book === room) && binding && owns(binding))
       refreshSoon(binding);
   });
-  let navigation = get(services.state).navigationGeneration;
-  const stopRoute = services.state.subscribe((value) => {
+  let navigation = services.state.peek().navigationGeneration;
+  const stopRoute = services.changed.on((value) => {
     const page = get(state).binding?.page;
     if (
       (navigation !== value.navigationGeneration && !page?.(value.route)) ||
@@ -254,7 +255,7 @@ export function createApplicationInbox(
       close();
     navigation = value.navigationGeneration;
   });
-  const stopRoom = services.rootRoom.state.subscribe(() => {
+  const stopRoom = services.rootRoom.published.on(() => {
     const binding = get(state).binding;
     if (binding?.roomScope && !services.ownsRoom(binding.roomScope))
       close(binding);
@@ -461,7 +462,7 @@ export function createApplicationInbox(
       const data = services.personal.state.peek();
       const person = data.me;
       if (!person) return;
-      const before = get(services.state);
+      const before = services.state.peek();
       const binding: InboxBinding = {
         account: person.email,
         revision: data.identityRevision,

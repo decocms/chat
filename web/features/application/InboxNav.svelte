@@ -53,7 +53,7 @@
       changes: props.drafts?.unsentChanges,
     }));
   const view = () => $inbox;
-  const route = () => $application.route;
+  const route = () => application.current.route;
   const me = () => personal.current.me ?? null;
   const lang = () => (services.language === "en" ? "en" : "pt");
   /** The row open beside the list. */

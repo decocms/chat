@@ -27,11 +27,9 @@
     ),
   );
   const authorized = $derived.by(() => {
-    $root.generation;
-    $root.room;
-    $root.connection;
-    $application.navigationGeneration;
-    $application.sessionDenied;
+    void root.current;
+    application.current.navigationGeneration;
+    application.current.sessionDenied;
     return presentation.services.roomScope();
   });
 </script>
@@ -45,6 +43,6 @@
       {layoutBrowser}
     />
   {/key}{:else}<RoomStatus
-    snapshot={$root}
+    snapshot={root.current}
     services={presentation.services}
   />{/if}
