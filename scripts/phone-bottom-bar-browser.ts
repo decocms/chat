@@ -1008,13 +1008,39 @@ async function run(width: number, scheme: "light" | "dark") {
       await resting();
       await at(here);
     };
+    /** How far the conversation is from its end. */
+    const scrolled = () =>
+      page.evaluate(() => {
+        const chat = document.querySelector("[data-room-chat]")!,
+          node = [chat, ...chat.querySelectorAll("*")].find((one) =>
+            /auto|scroll/.test(getComputedStyle(one).overflowY),
+          )!;
+        return {
+          left: Math.round(
+            node.scrollHeight - node.scrollTop - node.clientHeight,
+          ),
+          top: Math.round(node.scrollTop),
+          height: node.scrollHeight,
+          client: node.clientHeight,
+          unread: !!node.querySelector("[data-chat-unread]"),
+        };
+      });
     await open(`/b/${room}?threads=1`);
     await row.tap();
     await at(here);
+    await page.waitForTimeout(700);
+    const rest = await scrolled();
 
     // The keyboard: of another height, for a moment, and gone.
     await write();
     await field.fill(draft);
+    // The newest message stays over the field.
+    await page.waitForTimeout(500);
+    const typed = await scrolled();
+    assert(
+      typed.left <= 1,
+      `the field covers the newest message: ${JSON.stringify({ rest, typed })}`,
+    );
     await shot("31-field");
     await keyboard(240);
     await stays("a lower keyboard");
