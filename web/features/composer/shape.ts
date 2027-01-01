@@ -19,6 +19,16 @@ export const COMPOSER_LINE = "h-8 max-md:h-9";
 /** The box's row of controls: 56px tall with one line (12px + a 32px control + 12px). */
 export const COMPOSER_ROW = "min-h-14 px-1.5 py-3";
 
+/** The phone's bottom bar (web/features/phone-bar): the composer at rest has no height of its own, in place of
+ *  COMPOSER_FRAME and COMPOSER_COVERS. Its slot, when there is something in it, is a card over the bar: 60px (52px from
+ *  768px) and the 12px around it, which a short result covers. */
+export const COMPOSER_REST =
+  "has-[[data-composer-slot]]:px-3 has-[[data-composer-slot]]:pt-1 has-[[data-composer-slot]]:pb-2 [&_[data-composer-slot]]:border-b-0 has-[[data-slot-covers]]:z-20 has-[[data-slot-covers]]:-mt-18 md:has-[[data-slot-covers]]:-mt-16";
+/** Open: the room at the left of the field for the button that closes it (44px), and that button, on the field's line. */
+export const COMPOSER_CLOSE_SPACE = "pl-13 md:pl-13";
+export const COMPOSER_CLOSE =
+  "absolute bottom-4.5 left-1 z-10 size-11 rounded-full text-muted-foreground md:bottom-3.5";
+
 /** A short result alone in the slot ("Copiado") covers the end of the conversation instead of pushing it: the strip
  *  goes up by the row and its border (SlotRow: 60px, 52px on a computer). When something that lasts takes the row, the
  *  strip comes down once, and the conversation goes up. */
