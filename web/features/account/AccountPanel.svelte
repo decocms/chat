@@ -16,7 +16,8 @@
   import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
   import { homeText } from "../home/copy";
-  import { SETTINGS_SECTIONS, settingsText } from "./settings";
+  import { createSectionLanding } from "./sectionLanding";
+  import { settingsText } from "./settings";
   import type { AccountSession, AccountBinding } from "./session";
   import type { DeviceLock } from "./device";
   import { avatarImage } from "./image";
@@ -81,7 +82,7 @@
     active = false;
     device.cancel();
   });
-  // A link to a section (`/settings#cloud`) lands on it, once the sections are drawn.
+  // A link to a section (`/settings#cloud`) lands on it, once the sections are drawn (sectionLanding.ts says when).
   let hash = $state(location.hash);
   onMount(() => {
     const changed = () => (hash = location.hash);
@@ -92,13 +93,16 @@
       removeEventListener("popstate", changed);
     };
   });
+  const land = createSectionLanding();
+  const shown = $derived(
+    view.current.open && view.current.me ? view.current.binding : null,
+  );
+  const loginsRead = $derived(
+    !!view.current.logins || !!view.current.loginsError,
+  );
   $effect(() => {
-    const id = hash.slice(1);
-    if (
-      view.current.open &&
-      view.current.me &&
-      SETTINGS_SECTIONS.includes(id as (typeof SETTINGS_SECTIONS)[number])
-    )
+    const id = land({ page: shown, hash, loaded: loginsRead });
+    if (id)
       void tick().then(() =>
         document.getElementById(id)?.scrollIntoView({ block: "start" }),
       );
