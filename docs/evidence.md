@@ -13,14 +13,14 @@ The run is green only when all the scripts are complete, stable and equal. The b
 
 Only one full run goes at a time in the repository. The next ones wait in line, and GitHub cancels none of them. A run of a part does not wait.
 
-| Input                    | Use                                                                                                                                                     |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `evidence_base`          | Compare with the commit where the branch left this other branch or commit                                                                               |
-| `evidence_scope=changed` | Run only the scenarios that cover the folders that the branch changes, and a small common set. Use it while you work. The report says that it is a part |
-| `evidence_only`          | Run only the scenarios that have one of these texts in the name, with commas between them. The report says that it is a part                            |
-| `evidence_only=timing`   | Run only the timing part                                                                                                                                |
-| `evidence_pictures=all`  | Keep the picture of each step, not only of the differences                                                                                              |
-| `evidence_seed`          | Put a known fault in the head, to prove that the check can fail                                                                                         |
+| Input                    | Use                                                                                                                                                                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `evidence_base`          | Compare with the commit where the branch left this other branch or commit                                                                                                                                                                   |
+| `evidence_scope=changed` | Run only the scenarios that cover the folders that the branch changes, and a small common set. Use it while you work. The report says that it is a part                                                                                     |
+| `evidence_only`          | Run only the scenarios that have one of these texts in the name, with commas between them. The report says that it is a part                                                                                                                |
+| `evidence_only=timing`   | Run only the timing part. On a computer the head build loses about 5 ms in "open a thread and come back", whichever build it is (measured with two builds swapped, 160 pairs each way). Run both directions and count both as new minus old |
+| `evidence_pictures=all`  | Keep the picture of each step, not only of the differences                                                                                                                                                                                  |
+| `evidence_seed`          | Put a known fault in the head, to prove that the check can fail                                                                                                                                                                             |
 
 ## What it compares
 
