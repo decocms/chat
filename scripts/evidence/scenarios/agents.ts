@@ -85,7 +85,9 @@ export default [
       const form = "[data-agent-edit-form]",
         folder = `${form} [data-folder-field] input`,
         // The list behind the dialog gets the picture a moment later.
-        rowPicture = "[data-agent-row-wrap] img";
+        rowPicture = t.phone
+          ? '[data-agent-foot="faces"] img'
+          : "[data-agent-row-wrap] img";
       await t.open(`/b/${t.world.site}`);
       // On a phone the list is in a sheet of the person's own row.
       const list = async () => {
@@ -158,12 +160,12 @@ export default [
       await t.step("a picture", async () => {
         await choose("foto.png", "image/png");
         await see(t, "[data-agent-picture-remove]").waitFor();
-        if (!t.phone) await see(t, rowPicture).waitFor();
+        await see(t, rowPicture).waitFor();
       });
       await t.step("no picture", async () => {
         await t.press(see(t, "[data-agent-picture-remove]"));
         await gone(t, "[data-agent-picture-remove]");
-        if (!t.phone) await gone(t, rowPicture);
+        await gone(t, rowPicture);
       });
       await t.step("a name that is not good", async () => {
         await see(t, "[data-agent-edit-name]").fill("a b!");
@@ -191,8 +193,9 @@ export default [
         kinds: { claude: "2.1.0", codex: "0.9.0" },
         ...more,
       });
-      // The agent that the prompt connects: one more of the person's, when the list is read again.
-      let arrived = false;
+      // The agents that come: the one that the person adds, which is starting, so the app reads the list again every
+      // 10 s; then the one that the prompt connects.
+      const more: Row[] = [];
       await t.page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
         if (route.request().method() !== "GET") return route.fallback();
         const response = await t.forward(route);
@@ -202,9 +205,16 @@ export default [
           status: response.status,
           json: {
             ...answer,
-            mine: arrived
-              ? [...mine, { ...mine[0], id: "a_arrived", name: "claude-2" }]
-              : mine,
+            // By the server's clock they started now, in each read: a stage that does not end.
+            mine: [
+              ...mine,
+              ...more.map((row) => ({
+                ...mine[0],
+                switched_at: mine[0]?.server_now ?? NOW,
+                started_at: mine[0]?.server_now ?? NOW,
+                ...row,
+              })),
+            ],
             machines: [
               machine("m_off", "antigo", { online: false }),
               machine("m_none", "vazio", { kinds: {} }),
@@ -220,6 +230,22 @@ export default [
       await t.page.route(/\/api\/books\/[^/]+\/room-agents$/, (route) => {
         if (route.request().method() !== "POST") return route.fallback();
         const status = answers.shift() ?? 500;
+        if (status === 200)
+          more.push({
+            id: "a_new",
+            name: "codex-3",
+            kind: "codex",
+            machine: "m_two",
+            machine_name: "192.168.0.7",
+            managed: true,
+            online: true,
+            on: true,
+            ended: false,
+            ran: false,
+            listening: false,
+            working: false,
+            down_at: null,
+          });
         return route.fulfill({
           status,
           json: status === 200 ? { ok: true, id: "a_new" } : { error: "no" },
@@ -274,10 +300,13 @@ export default [
         await see(t, "[data-prompt-copy]").waitFor();
       });
       await t.step("an agent arrives and closes it", async () => {
-        arrived = true;
+        more.push({ id: "a_arrived", name: "claude-2" });
         const agent = await t.as("ana").agent();
         await agent("read_room", { room_id: t.world.site });
-        await gone(t, wizard);
+        // It comes with the next read of the list.
+        await t.page
+          .locator(`${wizard}:visible`)
+          .waitFor({ state: "hidden", timeout: 30_000 });
       });
     },
   }),
