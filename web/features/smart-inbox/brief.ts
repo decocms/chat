@@ -1,6 +1,6 @@
 // chat's summary of the day in the smart Inbox (shared/inboxBrief.ts), as the web draws it (SmartBrief): the groups
 // minus what you cleared here, the triage queue ("Triar agora", one at a time), its receipts and its end. Pure, so
-// scripts/smart-brief-dom.test.ts and the component read the same rules.
+// scripts/triage-continuous.test.ts and the component read the same rules.
 import type {
   BriefBack,
   BriefDismissed,
