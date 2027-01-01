@@ -381,15 +381,6 @@ export const messageTarget = (
 export const epicTarget = (
   epic: SearchResult["epics"][number],
 ): RoomTarget => ({ roomId: epic.room_id, thread: epic.id });
-const tintClasses = {
-  blue: "bg-primary/15 text-primary",
-  green: "bg-success/15 text-foreground",
-  yellow: "bg-warning/15 text-foreground",
-  orange: "bg-warning/25 text-foreground",
-  pink: "bg-destructive/15 text-foreground",
-  purple: "bg-secondary text-secondary-foreground",
-  none: "bg-muted text-foreground",
-} as const;
 // A room's tint shows as a backdrop around its rail tile (22% of the tint),
 // not on the tile itself.
 const roomRailTintClasses = {
@@ -404,12 +395,6 @@ export const roomRailTint = (room: RoomSummary) =>
   room.tint && Object.hasOwn(roomRailTintClasses, room.tint)
     ? roomRailTintClasses[room.tint as keyof typeof roomRailTintClasses]
     : undefined;
-export const roomTint = (room: RoomSummary) =>
-  tintClasses[
-    room.tint && Object.hasOwn(tintClasses, room.tint)
-      ? (room.tint as keyof typeof tintClasses)
-      : "none"
-  ];
 /** A wait where your own Claude is blocked on you (a permission ask or a question). */
 export const claudeWait = (wait: Wait) => /^[ab]/.test(wait.ref);
 /** The triage filters: your Claude's asks, people's asks (and chat's), your tasks in review. */

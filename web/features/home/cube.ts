@@ -163,7 +163,7 @@ export type RailCube = {
   stop(): void;
 };
 /** Frames in one turn of the rail cube's strip: 16 a second at one turn every 6 s. `RailCube.svelte` makes the strip this many tiles wide. */
-export const RAIL_FRAMES = 96;
+const RAIL_FRAMES = 96;
 /** One turn of the rail cube, in ms. */
 const RAIL_TURN_MS = 6000;
 
