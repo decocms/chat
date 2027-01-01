@@ -95,7 +95,7 @@ export function saveDeviceAlert(
 }
 
 /** Why the Notifications switch cannot turn on here, or "ready". */
-export function notificationAvailability(view: {
+function notificationAvailability(view: {
   permission: Permission;
   iosWeb: boolean;
   pushSupported: boolean;
