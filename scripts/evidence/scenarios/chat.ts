@@ -281,8 +281,14 @@ export default [
       );
       await t.step("its status", async () => {
         await t.press(see(t, "[data-thread-menu-status]"));
-        // The list beside gets the thread's tasks again, a moment later.
-        await t.page.waitForTimeout(2000);
+        // The list beside gets the thread's tasks again, a moment later. Its snackbar stays 7 seconds, so it is gone in
+        // some runs and not in others: "rows that leave" compares it.
+        const said = t.page
+          .getByText(/Thread (marcada como feita|marked as done)/)
+          .filter({ visible: true })
+          .first();
+        await said.waitFor();
+        await said.waitFor({ state: "hidden" });
       });
     },
   }),

@@ -14,6 +14,7 @@ import {
 } from "@playwright/test";
 import { person, type Who, PEOPLE } from "./people";
 import type { World } from "./seed";
+import { comparePixels } from "./image";
 import { ORIGIN, sessionCookie, type EvidenceServer } from "./server";
 import type { ScriptCoverage } from "./coverage";
 
@@ -113,13 +114,12 @@ export type Driver = {
 /** No change, request or frame for this long: the page rests. A new page and another person's action take longer,
  *  because the page and the server do more after the first answer (a read mark, a list that loads behind). */
 const REST_MS = 400;
-/** More than ME_GAP_MS (web/features/state/account.ts), after which the page can read the account again. */
-const LONG_REST_MS = 2000;
+const LONG_REST_MS = 1500;
 /** The server keeps the "seen" marks for 2 s and then sends them together (Book.pushReceiptsSoon). */
 const OTHERS_REST_MS = 2500;
 /** The app gets its other code one file after the other, for many seconds after it opens. A step waits for code only
  *  while something else happened this short ago. Code that the screen needs changes the page when it comes. */
-const CODE_MS = 2000;
+const CODE_MS = 1000;
 const REST_LIMIT_MS = 9000;
 const ACTION_MS = 12_000;
 /** Heartbeats and measurements (settings-usage: a section was on the screen for a second): their number depends on the
@@ -697,9 +697,8 @@ export async function record(options: {
             .split("\nCall log:")[0]!,
         ).slice(0, 600);
       }
-      // A read behind can start between the wait and the picture. Then the page is not what the tree says: once more.
-      for (let take = 1; take <= 3; take++) {
-        entry.restless = await rest(extra?.dayPill ?? false);
+      // A read behind can start, and end, around the picture. So the page is read two times, and both must be the same.
+      const look = async () => {
         entry.tree = await accessibleTree(cdp, clean);
         entry.picture = await page.screenshot({
           animations: "disabled",
@@ -707,8 +706,17 @@ export async function record(options: {
           scale: "css",
           ...(extra?.mask ? { mask: extra.mask } : {}),
         });
-        const after = await accessibleTree(cdp, clean);
-        if (after.join("\n") === entry.tree.join("\n")) break;
+        return { tree: entry.tree.join("\n"), picture: entry.picture };
+      };
+      for (let take = 1; take <= 3; take++) {
+        entry.restless = await rest(extra?.dayPill ?? false);
+        const first = await look(),
+          second = await look();
+        if (
+          first.tree === second.tree &&
+          comparePixels(first.picture, second.picture) === null
+        )
+          break;
       }
       entry.focus = clean(await page.evaluate(describeFocus));
       entry.shift = await page.evaluate(() => {
