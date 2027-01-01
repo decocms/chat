@@ -27,7 +27,7 @@ export const COMPOSER_ROW = "min-h-14 px-1.5 py-3";
 export const COMPOSER_REST = [
   PILL_WIDTH,
   "has-[[data-composer-slot]]:pt-1 [&_[data-composer-slot]]:border-b-0 has-[[data-slot-covers]]:z-20 has-[[data-slot-covers]]:-mt-16 md:has-[[data-slot-covers]]:-mt-14",
-  "has-[[data-composer-slot]]:*:data-chat-box:bg-background has-[[data-composer-slot]]:*:data-chat-box:shadow-[var(--vb-shadow-edge-raised),var(--vb-shadow-lg)]",
+  "has-[[data-composer-slot]]:*:data-chat-box:bg-background has-[[data-composer-slot]]:*:data-chat-box:outline-1 has-[[data-composer-slot]]:*:data-chat-box:outline-hairline has-[[data-composer-slot]]:*:data-chat-box:shadow-[var(--vb-glass-shadow),var(--vb-shadow-lg)]",
 ].join(" ");
 /** Open: the same surface as the bar, in its place, and as tall with one line. The button that closes it is at the left
  *  of the field's line, where the bar has Voltar (ChatField leaves it the room, COMPOSER_CLOSE_SPACE). */

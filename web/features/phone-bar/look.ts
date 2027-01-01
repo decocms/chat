@@ -3,7 +3,7 @@
 
 /** The surface: its corners (half of the bar's 60px) and a shadow that lifts it off the messages. */
 export const PILL =
-  "rounded-[1.875rem] text-foreground shadow-[var(--vb-shadow-edge-raised),var(--vb-shadow-lg)]";
+  "rounded-[1.875rem] text-foreground outline-1 outline-hairline shadow-[var(--vb-glass-shadow),var(--vb-shadow-lg)]";
 
 /** At rest the messages show a little through it. What you read or write in is opaque. */
 export const PILL_GLASS =
@@ -23,4 +23,4 @@ export const PILL_CLEAR = "pb-(--phone-bar) scroll-pb-(--phone-bar)";
 
 /** What takes the composer's place for good (an archived room, a forward, "Ligue seu agent"): a card over the bar. */
 export const PILL_CARD =
-  "[&>:not([data-composer],[aria-hidden])]:mx-auto [&>:not([data-composer],[aria-hidden])]:mt-1 [&>:not([data-composer],[aria-hidden])]:mb-0 [&>:not([data-composer],[aria-hidden])]:w-[min(30rem,calc(100%-2rem))] [&>:not([data-composer],[aria-hidden])]:rounded-3xl [&>:not([data-composer],[aria-hidden])]:border-0 [&>:not([data-composer],[aria-hidden])]:bg-background [&>:not([data-composer],[aria-hidden])]:shadow-[var(--vb-shadow-edge-raised),var(--vb-shadow-lg)]";
+  "[&>:not([data-composer],[aria-hidden])]:mx-auto [&>:not([data-composer],[aria-hidden])]:mt-1 [&>:not([data-composer],[aria-hidden])]:mb-0 [&>:not([data-composer],[aria-hidden])]:w-[min(30rem,calc(100%-2rem))] [&>:not([data-composer],[aria-hidden])]:rounded-3xl [&>:not([data-composer],[aria-hidden])]:border-0 [&>:not([data-composer],[aria-hidden])]:bg-background [&>:not([data-composer],[aria-hidden])]:shadow-[var(--vb-glass-shadow),var(--vb-shadow-lg)]";
