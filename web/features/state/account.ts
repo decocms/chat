@@ -1,6 +1,7 @@
 import { issueOf } from "../snackbar/errors";
 import { computed, createCell, type Reading } from "../../lib/cell.svelte";
 import { createEvent, type Occurrence } from "../../lib/event";
+import { keepEqual } from "../../lib/keep";
 import type { AgentGrantsResult, MeResult } from "../../../shared/schemas";
 import type { HomeApi } from "../home/api";
 import { HomeFailure } from "../home/api";
@@ -49,6 +50,16 @@ const NO_COUNTS: NeedsYouCounts = {};
 /** /api/me's own counts (shared/state/facts.ts); an answer from before them: counted from its waits. */
 const countsOf = (me: MeResult | null): NeedsYouCounts =>
   me ? (me.counts ?? needsYouCounts(me.waits)) : NO_COUNTS;
+/** What finds the same thing in the next /api/me: a room or a folder by its id, a wait by its room and its ref. */
+const partKey = (item: unknown) => {
+  if (typeof item !== "object" || item === null) return undefined;
+  const { id, book_id, ref } = item as Record<string, unknown>;
+  return ref !== undefined
+    ? `${String(book_id)}/${String(ref)}`
+    : id !== undefined
+      ? String(id)
+      : undefined;
+};
 /** Who is signed in on this page. `revision` moves when another account takes the page, and at sign-out. */
 export type PersonalIdentity = { account: string | null; revision: number };
 export type PersonalInvalidation =
@@ -120,14 +131,15 @@ export function createPersonalSession(
   const attention = computed(() => {
     const all = server.current?.waits ?? NO_WAITS,
       now = changed.current;
-    const waits = overlay
-      .apply(all)
-      .filter(
+    const shown = overlay.apply(all),
+      kept = shown.filter(
         (wait) =>
           now
             .get(conversationKey(wait.book_id, wait.thread))
             ?.asks.includes(wait) ?? true,
       );
+    // The server's own list while nothing of it is hidden.
+    const waits = kept.length === shown.length ? shown : kept;
     const counts = withoutHidden(countsOf(server.current), all, waits);
     return {
       waits,
@@ -361,8 +373,12 @@ export function createPersonalSession(
         completeCounts = !!next.counts && !next.cached;
         overlay.settleArrived(countsOf(next));
         overlay.sync(mark);
+        // What the answer did not change keeps its object, so what draws it does not run again. After the saved copy the
+        // whole is always new: the same facts are the server's now.
+        const was = server.peek(),
+          kept = keepEqual(was, next, partKey);
+        server.set(copy && kept === was ? { ...kept } : kept);
         copy = false;
-        server.set(next);
         saved.set(null);
         base.update((s) => ({
           ...s,
@@ -535,6 +551,8 @@ export function createPersonalSession(
       invalidated();
       saved.set({ notification_level: level });
     },
+    /** `me` as drawn. Its readers do not run again for the rest of `state` (a read that goes, the clock). */
+    me,
     /** `me` as drawn, for code that only looks. */
     peek: me.peek,
     /** The room's follow changed (the data flow or the person socket says so). */
