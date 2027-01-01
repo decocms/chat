@@ -768,6 +768,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       if (from.kind === "home" && to.kind !== "home")
         browser.listPlace?.leave();
       if (motion) {
+        // The browser moved the address first. A newer tap that takes its place does not move it back.
+        addressMoved =
+          kind === "back" ||
+          kind === "forward" ||
+          (leaving !== null && addressMoved);
         leaving = shown;
         leavingAt = now();
         const home = to.kind === "home",
@@ -984,12 +989,15 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   /** The page on screen until its slide starts. On Back, the address is already the next page's: without this, an
    *  event of the room in that moment draws the room as gone, and that is the picture that slides out. */
   let leaving: string | null = null,
-    leavingAt = 0;
+    leavingAt = 0,
+    addressMoved = false;
   const now = () => browser.clock?.now() ?? Date.now();
-  /** The page on screen is on its way out, and on Back the address is already the next page's. What opens now would
-   *  write its history entry there, and take the Back as its own. A slide that never comes stops nothing for longer
-   *  than LEAVING_MS. */
-  const leavingPage = () => leaving !== null && now() - leavingAt < LEAVING_MS;
+  /** Back (or the browser's forward) moved the address, and this page is still on screen until its slide starts. What
+   *  opens now would write its history entry at the next page's address, and take the Back as its own. A tap that goes
+   *  to a page moves the address only with its slide, so it stops nothing: a link to another thread's doc opens the
+   *  doc right after it. A slide that never comes stops nothing for longer than LEAVING_MS. */
+  const leavingPage = () =>
+    leaving !== null && addressMoved && now() - leavingAt < LEAVING_MS;
   function currentRoomId() {
     const href = leaving ?? browser.href();
     if (href !== lastHref) {
