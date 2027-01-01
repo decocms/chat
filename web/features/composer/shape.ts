@@ -3,6 +3,8 @@
 // room does not jump when it finishes loading (Gimenes #3905). A change here
 // changes both. Do not give either component its own copy of these classes.
 
+import { PILL, PILL_WIDTH } from "../phone-bar/look";
+
 /** Desktop: the room's composer cell, inset from the chat's edge (RoomLayoutFrame). */
 export const COMPOSER_SLOT = "mr-2 px-2";
 
@@ -20,14 +22,23 @@ export const COMPOSER_LINE = "h-8 max-md:h-9";
 export const COMPOSER_ROW = "min-h-14 px-1.5 py-3";
 
 /** The phone's bottom bar (web/features/phone-bar): the composer at rest has no height of its own, in place of
- *  COMPOSER_FRAME and COMPOSER_COVERS. Its slot, when there is something in it, is a card over the bar: 60px (52px from
- *  768px) and the 12px around it, which a short result covers. */
-export const COMPOSER_REST =
-  "has-[[data-composer-slot]]:px-3 has-[[data-composer-slot]]:pt-1 has-[[data-composer-slot]]:pb-2 [&_[data-composer-slot]]:border-b-0 has-[[data-slot-covers]]:z-20 has-[[data-slot-covers]]:-mt-18 md:has-[[data-slot-covers]]:-mt-16";
-/** Open: the room at the left of the field for the button that closes it (44px), and that button, on the field's line. */
-export const COMPOSER_CLOSE_SPACE = "pl-13 md:pl-13";
+ *  COMPOSER_FRAME and COMPOSER_COVERS. Its slot, when there is something in it, is a card that floats over the bar: 60px
+ *  (52px from 768px) and the 4px over it, which a short result covers. */
+export const COMPOSER_REST = [
+  PILL_WIDTH,
+  "has-[[data-composer-slot]]:pt-1 [&_[data-composer-slot]]:border-b-0 has-[[data-slot-covers]]:z-20 has-[[data-slot-covers]]:-mt-16 md:has-[[data-slot-covers]]:-mt-14",
+  "has-[[data-composer-slot]]:*:data-chat-box:bg-background has-[[data-composer-slot]]:*:data-chat-box:outline-1 has-[[data-composer-slot]]:*:data-chat-box:outline-hairline has-[[data-composer-slot]]:*:data-chat-box:shadow-[var(--vb-glass-shadow),var(--vb-shadow-lg)]",
+].join(" ");
+/** Open: the same surface as the bar, in its place, and as tall with one line. The button that closes it is at the left
+ *  of the field's line, where the bar has Voltar (ChatField leaves it the room, COMPOSER_CLOSE_SPACE). */
+export const COMPOSER_OPEN = [
+  PILL,
+  PILL_WIDTH,
+  "bg-background *:data-chat-box:bg-transparent *:data-chat-box:shadow-none *:data-composer-suggestions:left-0 *:data-composer-suggestions:mb-2 *:data-composer-suggestions:max-w-full",
+].join(" ");
+export const COMPOSER_CLOSE_SPACE = "pl-12!";
 export const COMPOSER_CLOSE =
-  "absolute bottom-4.5 left-1 z-10 size-11 rounded-full text-muted-foreground md:bottom-3.5";
+  "absolute bottom-1.5 left-1 z-10 size-11 rounded-full text-muted-foreground";
 
 /** A short result alone in the slot ("Copiado") covers the end of the conversation instead of pushing it: the strip
  *  goes up by the row and its border (SlotRow: 60px, 52px on a computer). When something that lasts takes the row, the
