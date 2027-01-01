@@ -14,3 +14,11 @@ export const agentAsks = (waits: readonly Wait[] | undefined) =>
     .filter((wait) => /^a\d+$/.test(wait.ref))
     .slice()
     .sort((a, b) => a.ts - b.ts);
+
+export const needYou = (
+  t: (text: string, values: { n: number }) => string,
+  n: number,
+) =>
+  n === 1
+    ? t("{n} precisa de você", { n: 1 })
+    : t("{n} precisam de você", { n });

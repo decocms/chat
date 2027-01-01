@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { HTMLInputAttributes } from "svelte/elements";
-  import { inputVariants, type InputVariants } from "./input";
-  import { cn } from "./cn";
+  import { inputClass, type InputVariants } from "./input";
 
   /** Ported from @decocms/ui `Input`. `defaultValue` is an initial `value`; both `value` and `files` bind. */
   let {
@@ -21,7 +20,7 @@
       files?: FileList | null;
       ref?: HTMLInputElement | null;
     } = $props();
-  const classes = $derived(cn(inputVariants({ size }), className));
+  const classes = $derived(inputClass(size, className));
 </script>
 
 {#if type === "file"}
