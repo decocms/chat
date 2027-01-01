@@ -1,7 +1,7 @@
 import type { ChatBridge, ChatMessage } from "../../../app/chatTypes";
 import { copyChatText } from "../clipboard";
 import { copiedText } from "../model";
-import type { Copied } from "./actions";
+import type { Copied } from "./messageActions";
 
 /** How long the button says "Copiado". */
 const COPIED_MS = 1500;

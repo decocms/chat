@@ -2,7 +2,7 @@
   import { cn } from "../../../lib/studio/cn";
   import Button from "../../../lib/studio/Button.svelte";
   import Icon from "../../../lib/studio/Icon.svelte";
-  import type { Action } from "./actions";
+  import type { Action } from "./messageActions";
   let { action, onact }: { action: Action; onact: (act: () => void) => void } =
     $props();
   const act = () => onact(action.run);

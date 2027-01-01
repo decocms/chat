@@ -2,7 +2,7 @@
   import DropdownMenuItem from "../../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuSeparator from "../../../lib/studio/DropdownMenuSeparator.svelte";
   import Icon from "../../../lib/studio/Icon.svelte";
-  import type { Action } from "./actions";
+  import type { Action } from "./messageActions";
   let { actions, divided }: { actions: readonly Action[]; divided: boolean } =
     $props();
 </script>

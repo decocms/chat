@@ -13,7 +13,7 @@ import {
   menuGroups,
   sheetActions,
   type ActionKey,
-} from "./actions";
+} from "./messageActions";
 import { createMessageCopy } from "./copy.svelte";
 import { createMessageRemoval } from "./remove.svelte";
 
