@@ -48,6 +48,7 @@
     label={homeText(props.lang, "loading")}
     lang={props.lang}
     chats
+    pill={props.pill}
   />
 {:else if mobile.current && account().me && roomRows(facts(), "all").length}
   <PhoneHome home={props} me={account().me!} inbox={threads} view={$inbox} />
