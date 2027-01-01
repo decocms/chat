@@ -151,7 +151,7 @@ export function createNavigationPresentation<T>(
     bindings,
     module,
     /** The dialogs' code is not here yet: the loading dialog is the one on screen. */
-    loading: () => get(module.state).phase !== "ready",
+    loading: () => module.state.peek().phase !== "ready",
     owns,
     close(intent: NavigationDialogIntent) {
       if (!owns(intent)) return;

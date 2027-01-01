@@ -732,7 +732,7 @@
     ),
   );
   const sideView = sideModule.state;
-  const SideFilePanel = $derived($sideView.component);
+  const SideFilePanel = $derived(sideView.current.component);
   const viewerModule = untrack(() =>
       createDeferredModule(
         () =>
@@ -743,11 +743,11 @@
       ),
     ),
     viewerView = viewerModule.state;
-  const Files = $derived($filesView.component),
-    Decisions = $derived($decisionsView.component),
-    Reminders = $derived($remindersView.component),
-    AppsPanel = $derived($appsView.component),
-    FileViewer = $derived($viewerView.component);
+  const Files = $derived(filesView.current.component),
+    Decisions = $derived(decisionsView.current.component),
+    Reminders = $derived(remindersView.current.component),
+    AppsPanel = $derived(appsView.current.component),
+    FileViewer = $derived(viewerView.current.component);
   const viewerState = owner.viewer.state;
   const documentShown = $derived(
     $geometry.mobile
@@ -1145,7 +1145,7 @@
 {#snippet decisionLog()}{#if $view}{#if Decisions}<Decisions
         {...$view.decisions}
       />{:else}<DeferredViewStatus
-        phase={$decisionsView.phase}
+        phase={decisionsView.current.phase}
         lang={services.language}
         label={services.language === "en" ? "Decisions" : "Decisões"}
         retry={() => {
@@ -1544,7 +1544,7 @@
         {#if SideFilePanel}<SideFilePanel
             {...$view.sideFile}
           />{:else}<DeferredViewStatus
-            phase={$sideView.phase}
+            phase={sideView.current.phase}
             lang={services.language}
             label={services.language === "en" ? "File" : "Arquivo"}
             retry={() => {
@@ -1561,7 +1561,7 @@
         hidden={$geometry.pane !== "files"}
       >
         {#if Files}<Files {...$view.files} />{:else}<DeferredViewStatus
-            phase={$filesView.phase}
+            phase={filesView.current.phase}
             lang={services.language}
             label={services.language === "en" ? "Files" : "Arquivos"}
             retry={() => {
@@ -1579,7 +1579,7 @@
         {#if AppsPanel}<AppsPanel
             props={$view.apps}
           />{:else}<DeferredViewStatus
-            phase={$appsView.phase}
+            phase={appsView.current.phase}
             lang={services.language}
             label={services.language === "en" ? "Apps" : "Apps"}
             retry={() => {
@@ -1595,7 +1595,7 @@
         {#if Reminders}<Reminders
             {...$view.reminders}
           />{:else}<DeferredViewStatus
-            phase={$remindersView.phase}
+            phase={remindersView.current.phase}
             lang={services.language}
             label={services.language === "en" ? "Reminders" : "Lembretes"}
             retry={() => {
@@ -1652,7 +1652,7 @@
 </RoomLayout>
 {#if $view}{#if FileViewer}<FileViewer
       {...$view.viewer}
-    />{:else if $viewerState.open && $viewerState.target && (viewerSlow || $viewerView.phase === "error")}{#key $viewerState.target}<Snapshot
+    />{:else if $viewerState.open && $viewerState.target && (viewerSlow || viewerView.current.phase === "error")}{#key $viewerState.target}<Snapshot
         value={$viewerState.target}
         >{#snippet children(target)}<Dialog
             open
@@ -1690,7 +1690,7 @@
                       : "Arquivo")}</DialogTitle
                 >
               </DialogHeader><DeferredViewStatus
-                phase={$viewerView.phase}
+                phase={viewerView.current.phase}
                 lang={services.language}
                 label={services.language === "en" ? "File" : "Arquivo"}
                 retry={() => {

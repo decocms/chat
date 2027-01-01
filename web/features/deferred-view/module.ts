@@ -1,4 +1,4 @@
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { isStaleChunk, reloadForNewBuild } from "./staleBuild";
 
@@ -22,7 +22,7 @@ export function createDeferredModule<T>(
   },
 ) {
   const onStale = options.onStale ?? (() => reloadForNewBuild());
-  const state = writable<DeferredModuleState<T>>(
+  const state = createCell<DeferredModuleState<T>>(
     options.ready !== undefined
       ? { phase: "ready", component: options.ready }
       : { phase: "idle", component: null },
@@ -43,9 +43,6 @@ export function createDeferredModule<T>(
     const ticket = ++generation;
     const owns = () => active && generation === ticket;
     state.set({ phase: "loading", component: null });
-    // Store subscribers may synchronously dispose this owner during publication.
-    // Do not allocate a fresh timer/import after that invalidation.
-    if (!owns() || !current()) return pending;
     timer = clock.schedule(() => {
       if (!owns()) return;
       timer = null;
@@ -81,10 +78,10 @@ export function createDeferredModule<T>(
   return {
     state,
     ensure() {
-      return get(state).phase === "idle" ? start() : pending;
+      return state.peek().phase === "idle" ? start() : pending;
     },
     retry() {
-      return get(state).phase === "error" ? start() : pending;
+      return state.peek().phase === "error" ? start() : pending;
     },
     dispose() {
       active = false;

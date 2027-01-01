@@ -3,7 +3,6 @@
 // order, passed on a Svelte store.
 //   bun test scripts/deferred-order.test.ts
 import { expect, test } from "bun:test";
-import { get } from "svelte/store";
 import { createDeferredModule } from "../web/features/deferred-view/module";
 
 const settle = async () => {
@@ -17,7 +16,7 @@ function deferred(options: { ready?: typeof View; reload?: boolean } = {}) {
   let here = true,
     id = 0;
   const now = () => {
-    const { phase, component } = get(module.state);
+    const { phase, component } = module.state.peek();
     return component ? `${phase} ${component.name}` : phase;
   };
   const module = createDeferredModule<typeof View>(
@@ -65,10 +64,10 @@ test("one import for many asks, and the view stays the same object", async () =>
   open[0]!.yes(View);
   await settle();
   say("here");
-  const state = get(module.state);
+  const state = module.state.peek();
   await module.ensure();
   await module.retry();
-  expect(get(module.state)).toBe(state);
+  expect(module.state.peek()).toBe(state);
   expect(log).toEqual([
     ["made", "idle"],
     ["wait", 20_000, "loading"],
