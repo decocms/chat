@@ -607,7 +607,8 @@
           }}
           ><Icon
             icon="arrow-left"
-            size={$geometry.mobile ? 20 : 18}
+            size={bare ? 22 : $geometry.mobile ? 20 : 18}
+            class={bare ? "size-5.5" : undefined}
           />{#if $geometry.mobile && centerCount && !searching}<Count
               value={centerCount}
               label={centerText}
@@ -624,7 +625,7 @@
       vb={header.vb}
       focus
       phone
-      class={["h-11 min-w-0 flex-1 pl-3 md:hidden", bare && "rounded-full"]
+      class={["h-11 min-w-0 flex-1 pl-3 md:hidden", bare && "rounded-full!"]
         .filter(Boolean)
         .join(" ")}
     />{/if}

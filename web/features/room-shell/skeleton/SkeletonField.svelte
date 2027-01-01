@@ -34,11 +34,15 @@
           <SlotRow row={view.waitingRow} />
         </div>{/if}
       <div class={["flex items-end gap-0.5", COMPOSER_PILL_ROW]}>
-        <span class={CONTROL}><Icon icon="plus" size={22} /></span><span
+        <span class={CONTROL}
+          ><Icon icon="plus" size={22} class="size-5.5" /></span
+        ><span
           class="block h-9 min-w-0 flex-1 truncate px-1.5 py-1.5 text-[17px] leading-6 text-subtle-foreground"
           >{view.t("Mensagem…")}</span
-        ><span class={CONTROL}><Icon icon="face-smile" size={22} /></span><span
-          class={CONTROL}><Icon icon="microphone-01" size={22} /></span
+        ><span class={CONTROL}
+          ><Icon icon="face-smile" size={22} class="size-5.5" /></span
+        ><span class={CONTROL}
+          ><Icon icon="microphone-01" size={22} class="size-5.5" /></span
         >
       </div>
     </div>{/if}

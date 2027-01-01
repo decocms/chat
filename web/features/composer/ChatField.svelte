@@ -811,6 +811,8 @@
   const SLOT =
     "transition-[opacity,scale,visibility] duration-150 ease-[var(--vb-ease-out-cubic)]";
   const GLYPH = $derived(dock ? 22 : 16);
+  /** A button draws a glyph with no size class at 16px. */
+  const GLYPH_CLASS = $derived(dock && settles ? "size-5.5" : undefined);
   const CONTROL = $derived(
     dock ? (settles ? COMPOSER_PILL_CONTROL : "size-10") : "",
   );
@@ -887,7 +889,7 @@
           if (!ok()) return;
           if (menuOpen) menuOpen = false;
           else void openMenu(event.detail === 0);
-        }}><Icon icon="plus" size={GLYPH} /></IconButton
+        }}><Icon icon="plus" size={GLYPH} class={GLYPH_CLASS} /></IconButton
       >
       {#if menuOpen && menu}<div
           bind:this={menuNode}
@@ -1075,7 +1077,12 @@
             "data-[state=open]:bg-accent data-[state=open]:text-foreground",
             dictating && "hidden",
           )}
-          disabled={off}><Icon icon="face-smile" size={GLYPH} /></IconButton
+          disabled={off}
+          ><Icon
+            icon="face-smile"
+            size={GLYPH}
+            class={GLYPH_CLASS}
+          /></IconButton
         >{/snippet}
     </EmojiPicker>
     <!-- Phones: the mic and send share one cell (#3821). While you dictate the mic is the stop button. -->
@@ -1107,6 +1114,7 @@
           >{#if refining}<Spinner size="xs" />{:else}<Icon
               icon="stop-square"
               size={GLYPH}
+              class={GLYPH_CLASS}
             />{/if}</IconButton
         >{:else if recorder}<IconButton
           bind:ref={mic}
@@ -1122,7 +1130,11 @@
           )}
           disabled={off || busy}
           onclick={() => record()}
-          ><Icon icon="microphone-01" size={GLYPH} /></IconButton
+          ><Icon
+            icon="microphone-01"
+            size={GLYPH}
+            class={GLYPH_CLASS}
+          /></IconButton
         >{/if}
       <IconButton
         type="submit"
@@ -1149,6 +1161,7 @@
         >{#if pending}<Spinner size="xs" />{:else}<Icon
             icon="arrow-up"
             size={GLYPH}
+            class={GLYPH_CLASS}
           />{/if}</IconButton
       >
     </div>
