@@ -174,10 +174,13 @@
 
   // Back in the composer's place, under the same finger: its second tap is not a press.
   let quietUntil = 0,
-    wasComposing = untrack(() => composing);
+    wasComposing = untrack(() => composing),
+    returns = $state.raw(false);
   $effect(() => {
-    if (wasComposing && !composing)
+    if (wasComposing && !composing) {
       quietUntil = performance.now() + BAR_GUARD_MS;
+      returns = true;
+    }
     wasComposing = composing;
   });
   // Closed with the keyboard, the composer and the search leave the focus on what opens them again.
@@ -274,6 +277,7 @@
       }
     : null}
   onwrite={pencil}
+  {returns}
 />
 <PhoneRoomMap
   {presentation}
