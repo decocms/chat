@@ -99,6 +99,7 @@
     "scripts/bare-rune-rule.ts",
     "scripts/bare-rune-rule.test.ts",
     "scripts/svelte-doctor-check.ts",
-    "scripts/svelte-doctor-check.test.ts"
+    "scripts/svelte-doctor-check.test.ts",
+    "scripts/svelte-doctor-branches.ts"
   ]
 }

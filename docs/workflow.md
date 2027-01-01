@@ -123,6 +123,8 @@ The check compares counts, not findings. In one folder, a new finding in a new f
 - If a record has a merge conflict, merge `main`, resolve the conflicts in the code, then run `--lower`.
 - When no record is left, the check fails on each finding.
 
+If you change the check, run `bun run test:svelte-doctor`. It runs the check on the branches of a small repository: a fix, a split file, a finding that comes back.
+
 The version of `svelte-doctor` is exact, because another version can find more. Before you change it, lower the record on `main`. Then the check shows the rules for which the new version finds more, and you fix those findings.
 
 ## CI

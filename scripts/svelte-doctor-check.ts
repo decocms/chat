@@ -439,20 +439,19 @@ async function scanBase(
     const files = lines(git("ls-tree", "-r", "-z", "--name-only", base)).filter(
       (file) => isFile(join(tree, file)),
     );
-    const same = new Set(
+    const skip = new Set(
       files.filter(
-        (file) =>
-          /^web\/.*\.(?:svelte|[jt]s)$/.test(file) && !changed.has(file),
+        (file) => /\.(?:svelte|[jt]s)$/.test(file) && !changed.has(file),
       ),
     );
-    const [old, now] = await Promise.all([scan(tree, files, jobs, same), head]);
+    const [old, now] = await Promise.all([scan(tree, files, jobs, skip), head]);
     const renamed = diff("--name-status", "-M", "-l0", "--diff-filter=R");
     const renames = new Map<string, string>();
     for (let i = 0; i + 2 < renamed.length; i += 3)
       renames.set(renamed[i + 1]!, renamed[i + 2]!);
     const findings = [
-      ...now.rules.filter(({ file }) => same.has(file)),
-      ...old.rules,
+      ...now.rules.filter(({ file }) => !changed.has(file)),
+      ...old.rules.filter(({ file }) => changed.has(file)),
       ...old.deadCode,
     ];
     return {
@@ -565,7 +564,7 @@ async function main(): Promise<boolean> {
   if (fresh.length || over.length || raised.length) return false;
   const left = total(counts);
   console.info(
-    `svelte-doctor: ok. No count went up. ${left} known findings left (${rev} ${total(before.counts)}).`,
+    `svelte-doctor: ok. No count went up. ${left} known findings left.`,
   );
   if (left < total(records))
     console.info(
