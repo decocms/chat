@@ -90,7 +90,7 @@ export default [
     name: "mention a person outside",
     covers: ["features/composer", "features/people"],
     async run(t) {
-      await t.open(`/b/${t.world.shop}`);
+      await t.open(`/b/${t.world.site}`);
       await t.step("@ and the name", () =>
         field(t).pressSequentially("Oi @dav", { delay: 30 }),
       );

@@ -11,7 +11,7 @@ on:
         type: string
         required: true
       base:
-        description: What to compare it with (empty = where the head left main)
+        description: Compare with the commit where the head left this branch (empty = main)
         type: string
         default: ""
       seed:
@@ -58,7 +58,8 @@ jobs:
         run: |
           commit() { git rev-parse --verify --quiet "origin/$1^{commit}" || git rev-parse --verify "$1^{commit}"; }
           head=$(commit "$HEAD_REF")
-          if [ -n "$BASE_REF" ]; then base=$(commit "$BASE_REF"); else base=$(git merge-base origin/main "$head"); fi
+          # Where the two parted: a newer base would show its own changes as differences of the head.
+          base=$(git merge-base "$(commit "${BASE_REF:-main}")" "$head")
           echo "head=$head" >> "$GITHUB_OUTPUT"
           echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "Base \`$base\`, head \`$head\`" >> "$GITHUB_STEP_SUMMARY"

@@ -2,6 +2,29 @@ import type { Driver } from "../driver";
 import { ORIGIN } from "../server";
 import { arrives, field, message, openPane, scenario, see } from "./tools";
 
+const BAR = {
+  variables: { PHONE_BOTTOM_BAR: "on" },
+  covers: [
+    "features/phone-bar",
+    "features/room-shell",
+    "features/room-layout",
+    "features/composer",
+  ],
+};
+function barOf(t: Driver) {
+  /** What just came up takes no press for a moment, so that a second tap does not hit it. */
+  const tap = async (selector: string) => {
+    await see(t, selector).waitFor();
+    await t.page.waitForTimeout(700);
+    await see(t, selector).tap();
+  };
+  return {
+    tap,
+    openMap: () => tap("[data-phone-bar-place]"),
+    place: (id: string) => tap(`[data-phone-map-place="${id}"]`),
+  };
+}
+
 const pills = async (t: Driver) => {
   const all = t.page.locator("[data-list-pill]:visible");
   const names = await all.evaluateAll((nodes) =>
@@ -112,23 +135,10 @@ export default [
   scenario({
     name: "phone bottom bar",
     only: "phone",
-    variables: { PHONE_BOTTOM_BAR: "on" },
-    covers: [
-      "features/phone-bar",
-      "features/room-shell",
-      "features/room-layout",
-      "features/composer",
-    ],
+    ...BAR,
     async run(t) {
-      const { site, shop, threads } = t.world;
-      /** What just came up takes no press for a moment, so that a second tap does not hit it. */
-      const tap = async (selector: string) => {
-        await see(t, selector).waitFor();
-        await t.page.waitForTimeout(700);
-        await see(t, selector).tap();
-      };
-      const openMap = () => tap("[data-phone-bar-place]");
-      const place = (id: string) => tap(`[data-phone-map-place="${id}"]`);
+      const { site, threads } = t.world,
+        { tap, openMap } = barOf(t);
       await t.open(`/b/${site}?threads=1`, "the threads");
       await t.step("open a thread", () =>
         see(t, `[data-inbox-row="${threads.prices}"]`).tap(),
@@ -144,7 +154,16 @@ export default [
       await t.step("send", () => tap("[data-composer-send]"));
       if (await t.page.locator("[data-composer-close]:visible").count())
         await t.step("close the composer", () => tap("[data-composer-close]"));
-      await t.step("the map again", openMap);
+    },
+  }),
+  scenario({
+    name: "phone bottom bar: places",
+    only: "phone",
+    ...BAR,
+    async run(t) {
+      const { tap, openMap, place } = barOf(t);
+      await t.open(`/b/${t.world.site}?t=${t.world.threads.prices}`);
+      await t.step("the map", openMap);
       await t.step("to the doc", () => place("doc"));
       await t.step("the bar's Back", () => tap("[data-phone-bar-back]"));
       await t.step("the map, to search", openMap);
@@ -157,11 +176,20 @@ export default [
       );
       await t.step("the map, to the room's chat", openMap);
       await t.step("the chat", () => place("chat"));
-      await t.step("the map, to the people", openMap);
-      await t.step("the people", () => place("people"));
+    },
+  }),
+  scenario({
+    name: "phone bottom bar: rooms",
+    only: "phone",
+    ...BAR,
+    async run(t) {
+      const { tap, openMap, place } = barOf(t);
+      await t.open(`/b/${t.world.site}`);
+      await t.step("the map, to the files", openMap);
+      await t.step("the files", () => place("files"));
       await t.step("the map, to another room", openMap);
       await t.step("another room", () =>
-        tap(`[data-phone-map-room="${shop}"]`),
+        tap(`[data-phone-map-room="${t.world.shop}"]`),
       );
       await t.open(`/b/${t.world.dm}`, "a DM");
       await t.step("the map of a DM", openMap);

@@ -470,6 +470,8 @@ export default [
       const { site, threads } = t.world;
       const agent = await t.as("ana").agent(),
         other = await t.as("bruno").agent();
+      // Else the server approves each permission by itself.
+      await t.as("ana").http("/api/me/auto-approve", { on: false });
       await agent("read_room", { room_id: site });
       const made = (await agent("add_task", {
         room_id: site,
@@ -565,14 +567,24 @@ export default [
           t.phone ? hold(t, row(text)) : row(text).click({ button: "right" }),
         );
         await t.step("done: its row leaves", async () => {
-          await t.press(see(t, "[data-thread-menu-status]"));
+          // The Inbox of a phone has no "done" there.
+          await t.press(
+            see(
+              t,
+              (await t.page
+                .locator("[data-thread-menu-status]:visible")
+                .count())
+                ? "[data-thread-menu-status]"
+                : "[data-thread-menu-dismiss]",
+            ),
+          );
           await row(text).waitFor({ state: "hidden" });
         });
       };
       await t.open("/");
       await finish(/Busca vazia/);
       await t.open(`/b/${t.world.site}?threads=1`, "the room's threads");
-      await finish(/Rodapé/);
+      await finish(/Página de preços/);
     },
   }),
 ];

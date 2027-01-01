@@ -500,8 +500,8 @@ export async function record(options: {
       });
     await context.addInitScript(preparePage, { at, seed: 7 });
     const page = await context.newPage();
-    let waiting = 0,
-      lastRequest = 0,
+    const waiting = new Set<Request>();
+    let lastRequest = 0,
       writes: string[] = [],
       messages: string[] = [];
     page.on("request", (request) => {
@@ -510,14 +510,15 @@ export async function record(options: {
         request.url().startsWith("blob:")
       )
         return;
-      waiting++;
+      waiting.add(request);
       lastRequest = performance.now();
       for (const { write, text } of describeRequest(request, clean))
         if (write) writes.push(text);
         else reads.add(text);
     });
-    const finished = () => {
-      waiting = Math.max(0, waiting - 1);
+    const finished = (request: Request) => {
+      // A data: or blob: address is not in the set.
+      if (!waiting.delete(request)) return;
       lastRequest = performance.now();
     };
     page.on("requestfinished", finished);
@@ -569,7 +570,7 @@ export async function record(options: {
       const until = performance.now() + REST_LIMIT_MS;
       while (performance.now() < until) {
         if (
-          waiting === 0 &&
+          waiting.size === 0 &&
           performance.now() - lastRequest > quiet &&
           (await page
             .evaluate(pageRests, { quiet, dayPill })

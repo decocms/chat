@@ -18,7 +18,7 @@ on:
         description: "Before and after evidence: the branch or commit to prove (empty = the normal CI)"
         default: ""
       evidence_base:
-        description: "Evidence: compare with (empty = where the head left main)"
+        description: "Evidence: compare with the commit where the head left this branch (empty = main)"
         default: ""
       evidence_seed:
         description: "Evidence: put this regression into the head on purpose"
