@@ -823,6 +823,8 @@ try {
       .toBe(
         "Can you check the costs of the first month, and tell me before lunch if we can start on Monday?",
       );
+    // The mark is there at once, and the sound when its file came.
+    await expect.poll(async () => (await marked()).at).toBeGreaterThan(0);
     const phrase = await marked();
     assert(phrase.at >= 1.49 && phrase.at < 3, `it plays at ${phrase.at}`);
     assert(phrase.marks > 1);
