@@ -15,7 +15,7 @@
   import { threadTitle } from "../room-sidebar/model";
   import type { ThreadHeaderProps } from "../room-sidebar/types";
   import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
-  import { BAR_GUARD_MS, barLine, draftText, failedFile } from "./model";
+  import { BAR_GUARD_MS, barLine, failedFile, unsentText } from "./model";
   import PhoneBarRow from "./PhoneBarRow.svelte";
   import PhoneRoomMap from "./PhoneRoomMap.svelte";
   /**
@@ -149,22 +149,16 @@
         }).state
       : null,
   );
-  const typed = $derived(draft?.current);
   const unsent = $derived(
-    typed && writes && here !== "threads"
-      ? draftText({
-          text: typed.text,
-          quotes: typed.quotes.length,
-          attachments: typed.attachments,
-          voice: recording,
-        })
+    draft && writes && here !== "threads"
+      ? unsentText(draft.current, recording)
       : null,
   );
   const line = $derived(
     barLine(
       {
         waiting: waits && here !== "threads",
-        failed: typed ? failedFile(typed.attachments, t) : null,
+        failed: draft ? failedFile(draft.current.attachments, t) : null,
         draft: unsent,
         normal,
       },
