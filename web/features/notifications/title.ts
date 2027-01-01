@@ -1,5 +1,5 @@
 /** The app's name, as `short_name` in `public/manifest.webmanifest` (a test keeps the two equal). */
-export const APP_NAME = "deco.chat";
+const APP_NAME = "deco.chat";
 
 /** The display modes of an installed app's own window. */
 export const INSTALLED_QUERY =
