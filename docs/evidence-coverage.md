@@ -7,22 +7,22 @@ This list has each feature that a person can see in `web/`. It says what covers 
 - A file name is a script that CI runs on each pull request. It checks its own cases, not the whole feature.
 - **none** means that no automatic check covers it. Check it by hand and say so in the pull request.
 
-Of 324 features, 234 have a check on a desktop, 214 on a phone, and 64 have none.
+Of 324 features, 235 have a check on a desktop, 217 on a phone, and 63 have none.
 
 ## `features/account`
 
-| Feature                                        | Desktop            | Phone              |
-| ---------------------------------------------- | ------------------ | ------------------ |
-| Settings page opens with its sections          | `settings`         | `settings`         |
-| Change your name and photo                     | `settings`         | `settings`         |
-| How you sign in: other emails and friends list | `settings` (seen)  | `settings` (seen)  |
-| Connected AI clients list, disconnect one      | `connected agents` | `connected agents` |
-| Approve everything switch                      | `settings` (seen)  | `settings` (seen)  |
-| Notification level                             | `settings` (seen)  | `settings` (seen)  |
-| Theme choice (system, light, dark)             | `settings` (seen)  | `settings` (seen)  |
-| Language choice                                | `settings` (seen)  | `settings` (seen)  |
-| Device lock with Face ID / passkey             | **none**           | **none**           |
-| Sign out                                       | `sign out`         | `sign out`         |
+| Feature                                        | Desktop                                       | Phone                                         |
+| ---------------------------------------------- | --------------------------------------------- | --------------------------------------------- |
+| Settings page opens with its sections          | `settings`                                    | `settings`                                    |
+| Change your name and photo                     | `settings`                                    | `settings`                                    |
+| How you sign in: other emails and friends list | `settings` (seen)                             | `settings` (seen)                             |
+| Connected AI clients list, disconnect one      | `connected agents`                            | `connected agents`                            |
+| Approve everything switch                      | `my account`                                  | `my account`                                  |
+| Notification level                             | `my account`                                  | `my account`                                  |
+| Theme choice (system, light, dark)             | `my account`                                  | `my account`                                  |
+| Language choice                                | `my account`                                  | `my account`                                  |
+| Device lock with Face ID / passkey             | `lock of this device`, `lock without Face ID` | `lock of this device`, `lock without Face ID` |
+| Sign out                                       | `sign out`                                    | `sign out`                                    |
 
 ## `features/agents`
 
@@ -279,10 +279,10 @@ Of 324 features, 234 have a check on a desktop, 214 on a phone, and 64 have none
 
 ## `features/forward`
 
-| Feature                          | Desktop                  | Phone    |
-| -------------------------------- | ------------------------ | -------- |
-| Pick messages to forward or copy | `message actions` (seen) | **none** |
-| Choose where to forward          | `message actions` (seen) | **none** |
+| Feature                          | Desktop            | Phone              |
+| -------------------------------- | ------------------ | ------------------ |
+| Pick messages to forward or copy | `forward messages` | `forward messages` |
+| Choose where to forward          | `forward messages` | `forward messages` |
 
 ## `features/home`
 
@@ -512,7 +512,7 @@ Of 324 features, 234 have a check on a desktop, 214 on a phone, and 64 have none
 
 | Feature                                       | Desktop                                   | Phone                                     |
 | --------------------------------------------- | ----------------------------------------- | ----------------------------------------- |
-| Tasks of a thread: add, check, rename, delete | `tasks and doc`                           | `tasks and doc`                           |
+| Tasks of a thread: add, check, rename, delete | `tasks and doc`, `edit the tasks`         | `tasks and doc`, `edit the tasks`         |
 | Owner and due day of a task                   | `tasks and doc`                           | `tasks and doc`                           |
 | Who is doing a task now                       | `a task in progress` (seen), `agent work` | `a task in progress` (seen), `agent work` |
 

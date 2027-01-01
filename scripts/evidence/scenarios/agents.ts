@@ -129,6 +129,11 @@ export default [
         await t.press(see(t, "[data-folder-restart]"));
         await gone(t, form);
       });
+      // A phone's top bar draws the agent when the list is read again, some seconds later.
+      if (t.phone)
+        await t.step("it is back in the bar", () =>
+          see(t, '[data-agent-foot="faces"] span').waitFor(),
+        );
       await t.step("edit it again", edit);
       const choose = async (name: string, mimeType: string) => {
         const wait = t.page.waitForEvent("filechooser");
@@ -363,24 +368,47 @@ export default [
         await see(t, '[data-room-app="enquete"]').waitFor();
       });
       await t.step("open it", async () => {
+        // The app's own page comes with a form, after its bar.
+        const page = t.page.waitForResponse(
+          (answer) =>
+            answer.request().method() === "POST" &&
+            /\/files\/[^/]+$/.test(new URL(answer.url()).pathname),
+        );
         await t.press(see(t, '[data-room-app="enquete"]'));
         await see(t, bar).waitFor();
+        await page;
       });
       const share = () => t.press(see(t, `${bar} [data-app-share]`));
       await t.step("share it", async () => {
         await share();
         await see(t, menu).waitFor();
       });
-      for (const to of ["public", "private"])
+      // Each answer has a notice, which leaves by itself.
+      const notice = (words: RegExp) =>
+        t.page.getByText(words).filter({ visible: true }).first();
+      const said = {
+        public: /^(Link copiado\. Qualquer|Link copied\. Anyone)/,
+        private: /^(Link desativado|Link turned off)$/,
+      };
+      for (const to of ["public", "private"] as const) {
         await t.step(`who sees it: ${to}`, async () => {
           const option = `[data-app-share-option="${to}"]`;
           await t.press(see(t, option));
           await see(t, `${option}[aria-checked=true]:enabled`).waitFor();
+          await notice(said[to]).waitFor();
         });
+        await t.step(`${to}: the notice left`, () =>
+          notice(said[to]).waitFor({ state: "hidden" }),
+        );
+      }
       await t.step("copy the link of the room", async () => {
         await t.press(see(t, '[data-app-share-copy="room"]'));
         await gone(t, menu);
+        await notice(/^(Link copiado|Link copied)$/).waitFor();
       });
+      await t.step("that notice left", () =>
+        notice(/^(Link copiado|Link copied)$/).waitFor({ state: "hidden" }),
+      );
       const pin = () =>
         t.page.locator(`${bar} button[aria-pressed]:visible`).first();
       for (const on of ["true", "false"])
