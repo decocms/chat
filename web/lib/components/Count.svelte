@@ -1,6 +1,6 @@
 <script lang="ts">
   import Badge from "../studio/Badge.svelte";
-  import { cn } from "../studio/utils";
+  import { cn } from "../studio/cn";
 
   /** How many things wait on you somewhere: the one notification count of the app, in red (Valls) so it reads as a notification. */
   let {

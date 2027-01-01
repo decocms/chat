@@ -1,6 +1,6 @@
 <script lang="ts">
   import { avatarVariants, type AvatarSize } from "./avatar";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** `Avatar.Skeleton` in React: Svelte components carry no static members. */
   let {

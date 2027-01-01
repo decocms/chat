@@ -3,7 +3,7 @@
   import { getContext } from "svelte";
   import { ACCORDION_LOCK, type AccordionLock } from "./Accordion.svelte";
   import Icon from "./Icon.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   let {
     ref = $bindable(null),

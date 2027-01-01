@@ -7,7 +7,7 @@
   import SheetHeader from "./SheetHeader.svelte";
   import SheetTitle from "./SheetTitle.svelte";
   import { useSidebar } from "./sidebar";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** The rail itself: a column that narrows to icons when collapsed, and a sheet on a phone. */
   let {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { FOOT_FACE } from "./footShape";
   import { roomAgentText } from "./roomCopy";
   /** "Adicionar agent", always the last row of "Seus agents" (Gimenes, thread 0d4fa0f9 msg 11141): the list and its

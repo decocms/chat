@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ComponentProps } from "svelte";
   import Input from "./Input.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Ported from @decocms/ui `SidebarInput`. */
   let {

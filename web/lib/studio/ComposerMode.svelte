@@ -3,7 +3,7 @@
   import type { HTMLButtonAttributes } from "svelte/elements";
   import { composerModeVariants, type ComposerModeVariants } from "./composer";
   import Icon from "./Icon.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** An active mode, e.g. Plan or Web search. Its icon turns into an × on hover. */
   let {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { ApplicationLanguage } from "../application/copy";
   import { welcomeText } from "./copy";
   import type { WelcomeRowState } from "./model";

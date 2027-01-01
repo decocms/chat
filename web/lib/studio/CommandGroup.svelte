@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Command as CommandPrimitive } from "bits-ui";
   import type { Snippet } from "svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** `heading` is cmdk's prop: the label above the rows, hidden from assistive tech because the rows' group is labelled by it. */
   let {

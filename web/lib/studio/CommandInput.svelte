@@ -2,7 +2,7 @@
   import { Command as CommandPrimitive } from "bits-ui";
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** `sm` is the input of a Command used as a MENU rather than a palette. `underline` is the palette's search row; `boxed` a standalone field above a separate list. */
   let {

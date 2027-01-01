@@ -4,7 +4,7 @@
   // and what is left at the week's end. Without it, the "Uso da semana" card at the top of the doc "Hoje": one line per
   // agent; a click opens the modal on Uso e ritmo (`onopen`). An agent with no reading says "sem dado".
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { homeText } from "../home/copy";
   import AgentLogo from "../agents/AgentLogo.svelte";
   import PaceMeter from "./PaceMeter.svelte";

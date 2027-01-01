@@ -65,6 +65,8 @@
     "scripts/composer-paste-browser.ts",
     "scripts/voice-message-browser.ts",
     "scripts/voice-message.test.ts",
+    "scripts/svelte-modules.ts",
+    "scripts/cell.test.ts",
     "scripts/schedule-browser.ts",
     "scripts/schedule-times.test.ts",
     "scripts/documents-browser.ts",

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Tabs as TabsPrimitive } from "bits-ui";
   import type { TabsVariant } from "./tabs";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Radix's `defaultValue` is the initial `value`. */
   let {

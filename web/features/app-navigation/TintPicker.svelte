@@ -1,6 +1,6 @@
 <script lang="ts">
   import { TINTS } from "../../../shared/schemas";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { createApplicationCopy } from "../application/copy";
   import type { RoomTint } from "../home/api";
   import type { HomeLanguage } from "../home/copy";

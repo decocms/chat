@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { HTMLAttributes } from "svelte/elements";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** The 6px status dot that leads a badge, in the badge's tone (`--badge-tone`), or its text colour outside a badge. */
   let {

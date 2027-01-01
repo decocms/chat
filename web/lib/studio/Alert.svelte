@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import { alertVariants, type AlertVariants } from "./alert";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   let {
     variant,

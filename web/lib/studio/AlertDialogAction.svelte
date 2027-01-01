@@ -3,7 +3,7 @@
   import { getContext } from "svelte";
   import { buttonVariants, type ButtonVariants } from "./button";
   import { ALERT_DIALOG_CLOSE, withoutDataState } from "./overlay";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   let {
     class: className,

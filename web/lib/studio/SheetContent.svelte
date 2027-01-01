@@ -13,7 +13,7 @@
   import { Dialog as SheetPrimitive } from "bits-ui";
   import Icon from "./Icon.svelte";
   import { selectTextOnAutoFocus } from "./overlay";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** `size` is the width of a left or right sheet. */
   let {

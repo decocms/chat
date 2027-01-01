@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import type { SlotRowView } from "./slotRows";
   /** One row of the composer's slot. Every state has this shape and this height (60 px on a phone, 52 px on a
    *  computer), so a swap moves nothing. With no `run`, it is the picture of the row (RoomSkeleton). */

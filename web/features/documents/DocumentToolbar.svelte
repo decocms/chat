@@ -5,7 +5,7 @@
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
-  import { cn } from "../../lib/studio/utils";
+  import { cn } from "../../lib/studio/cn";
   import { paneIcons, paneLabel } from "./paneIcons";
   import type { AgentMarkView } from "../agents/model";
   import type { Room } from "../../../shared/room";

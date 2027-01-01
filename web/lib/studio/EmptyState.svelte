@@ -6,7 +6,7 @@
     emptyStateVariants,
     type EmptyStateVariants,
   } from "./empty-state";
-  import { cn } from "./utils";
+  import { cn } from "./cn";
 
   /** Nothing here yet, nothing matched, or it failed: say why and offer the next step. */
   let {
