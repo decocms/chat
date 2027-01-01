@@ -154,8 +154,14 @@ export default [
           quiet = (await reading.count()) ? 0 : quiet + 1;
         }
       };
-      await t.step("a name", () => see(t, "#onboarding-name").fill("Eva Melo"));
-      await t.step("a handle with a space", () => handle.fill("eva melo!"));
+      await t.step("a name", async () => {
+        await see(t, "#onboarding-name").fill("Eva Melo");
+        await settled();
+      });
+      await t.step("a handle with a space", async () => {
+        await handle.fill("eva melo!");
+        await settled();
+      });
       await t.step("a handle that Bruno has", async () => {
         await handle.fill("bruno-reis");
         await t.press(button(t, /^(Continuar|Continue)$/));
