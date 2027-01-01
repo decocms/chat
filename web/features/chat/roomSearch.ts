@@ -59,7 +59,7 @@ type Searchable = {
  * posted in their name (kind "agent"). With text: every word in its text or in a file's name. With a person and no
  * text: each of their messages that has text or files.
  */
-export function matchesSearch(message: Searchable, filter: SearchFilter) {
+function matchesSearch(message: Searchable, filter: SearchFilter) {
   if (message.deleted) return false;
   if (
     filter.person &&
@@ -71,6 +71,15 @@ export function matchesSearch(message: Searchable, filter: SearchFilter) {
     return matchesQuery(`${message.text}\n${names}`, filter.text);
   return !!filter.person && !!(message.text || names);
 }
+
+/** The loaded messages that the search lists. */
+export const searchLoaded = <T extends Searchable>(
+  messages: readonly T[],
+  filter: SearchFilter,
+): T[] =>
+  searchActive(filter)
+    ? messages.filter((message) => matchesSearch(message, filter))
+    : [];
 
 /**
  * The list: the loaded matches and the server's pages, newest first, each message once. While the server has
