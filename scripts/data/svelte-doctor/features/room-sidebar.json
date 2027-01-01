@@ -1,24 +1,4 @@
 {
-  "web/features/room-sidebar/AgentMarks.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "no-repeated-derived-allocation": 1,
-    "no-unnecessary-derived-dependency": 1
-  },
-  "web/features/room-sidebar/AgentPresenceRows.svelte": {
-    "component-complexity-score": 1,
-    "no-inline-object": 1,
-    "no-unnecessary-derived-dependency": 1
-  },
-  "web/features/room-sidebar/EpicActions.svelte": {
-    "component-render-cost": 1,
-    "no-inline-object": 1,
-    "no-repeated-derived-allocation": 1
-  },
-  "web/features/room-sidebar/EpicStatusChoices.svelte": {
-    "component-complexity-score": 1,
-    "no-inline-event-handler": 2
-  },
   "web/features/room-sidebar/InboxList.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
@@ -35,31 +15,6 @@
     "performance-budget": 1,
     "prop-mutation": 1
   },
-  "web/features/room-sidebar/InboxRow.svelte": {
-    "component-complexity-score": 1,
-    "no-inline-event-handler": 2,
-    "no-repeated-derived-allocation": 1,
-    "performance-budget": 1
-  },
-  "web/features/room-sidebar/InboxSearchResults.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "no-deep-derived-chain": 2,
-    "no-expensive-derived": 1,
-    "no-inline-event-handler": 2,
-    "no-inline-object": 1,
-    "no-repeated-derived-allocation": 3,
-    "prop-mutation": 2
-  },
-  "web/features/room-sidebar/RoomActions.svelte": {
-    "no-inline-event-handler": 3,
-    "no-legacy-lifecycle": 1,
-    "no-unnecessary-derived-dependency": 1
-  },
-  "web/features/room-sidebar/RowEnd.svelte": {
-    "no-inline-object": 1,
-    "no-repeated-derived-allocation": 1
-  },
   "web/features/room-sidebar/Sidebar.svelte": {
     "component-complexity-score": 1,
     "component-render-cost": 1,
@@ -71,38 +26,6 @@
     "no-unnecessary-state": 1,
     "performance-budget": 1,
     "prop-mutation": 1
-  },
-  "web/features/room-sidebar/SuggestionPreview.svelte": {
-    "no-deep-nesting": 1,
-    "no-inline-event-handler": 2,
-    "no-legacy-lifecycle": 1
-  },
-  "web/features/room-sidebar/TeamAgentsCard.svelte": {
-    "no-unnecessary-derived-dependency": 1
-  },
-  "web/features/room-sidebar/ThreadCards.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "no-expensive-derived": 1,
-    "no-inline-event-handler": 6,
-    "no-inline-object": 6,
-    "no-repeated-derived-allocation": 1,
-    "performance-budget": 1
-  },
-  "web/features/room-sidebar/ThreadMenu.svelte": {
-    "component-complexity-score": 1,
-    "no-inline-event-handler": 3,
-    "no-inline-object": 1,
-    "no-repeated-derived-allocation": 1
-  },
-  "web/features/room-sidebar/ThreadRenameDialog.svelte": {
-    "no-inline-event-handler": 2
-  },
-  "web/features/room-sidebar/ThreadRow.svelte": {
-    "component-complexity-score": 1,
-    "component-render-cost": 1,
-    "no-inline-object": 2,
-    "no-unnecessary-derived-dependency": 1
   },
   "web/features/room-sidebar/session.ts": {
     "prefer-runes": 1

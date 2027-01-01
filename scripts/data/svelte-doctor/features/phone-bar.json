@@ -37,8 +37,5 @@
   },
   "web/features/phone-bar/layers.ts": {
     "types": 1
-  },
-  "web/features/phone-bar/look.ts": {
-    "exports": 1
   }
 }
