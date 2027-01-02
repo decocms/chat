@@ -134,6 +134,8 @@ export function libraryScenarios(stories: Stories): Scenario[] {
         });
         await t.step("try again", async () => {
           await t.press(retry);
+          // Else a row comes under the pointer, and its tip opens in some runs only.
+          if (!t.phone) await t.page.mouse.move(900, 400);
           await retry.waitFor({ state: "hidden" });
           await answered();
         });
