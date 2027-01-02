@@ -1,5 +1,5 @@
 import { issueOf } from "../snackbar/errors";
-import { get, writable } from "svelte/store";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 import type { OrgRoom } from "../../../shared/schemas";
 import { corporateDomain } from "../../../shared/dm";
 import type { PersonalSession } from "../home/personal";
@@ -85,7 +85,7 @@ export function createOnboardingSession(
     /** The @ field still holds what we filled in (the server's @ may replace it). */
     handleTouched = false,
     generation = 0;
-  const state = writable<OnboardingState>(blank());
+  const state = createCell<OnboardingState>(blank());
   const current = () =>
     active &&
     !!account &&
@@ -94,7 +94,7 @@ export function createOnboardingSession(
   /** Whether an answer that started at `ticket` still belongs to what is on screen. */
   const fresh = (ticket: number) => current() && ticket === generation;
   function releaseCreator() {
-    const binding = get(state).creatorBinding;
+    const binding = state.peek().creatorBinding;
     if (binding) creator.close(binding);
   }
   function reset() {
@@ -157,10 +157,10 @@ export function createOnboardingSession(
       if (
         me &&
         current() &&
-        !get(state).name &&
+        !state.peek().name &&
         !nameWas &&
         me.name &&
-        get(state).step === "welcome"
+        state.peek().step === "welcome"
       ) {
         nameWas = me.name;
         state.update((value) => ({ ...value, name: me.name ?? "" }));
@@ -175,12 +175,12 @@ export function createOnboardingSession(
   const stopPersonal = personal.answered.on(follow);
   /** Whether the rooms step has something: rooms to join (or on their way), or you have no room yet. */
   const roomsStep = () => {
-    const rooms = get(state).rooms;
+    const rooms = state.peek().rooms;
     return !personal.peek()?.books.length || rooms === null || !!rooms.length;
   };
   /** The dialog ends: kept as done on this browser, then the tour. */
   function finish(openJoined = true) {
-    const value = get(state);
+    const value = state.peek();
     dismissed = true;
     try {
       options.storage?.setItem(ONBOARDING_DONE, "1");
@@ -199,7 +199,7 @@ export function createOnboardingSession(
     options.onTour?.();
   }
   function go(action: OnboardingAction) {
-    const value = get(state);
+    const value = state.peek();
     const next = nextStep(value.step, action, roomsStep());
     if (next === null) return finish();
     if (next !== "rooms") releaseCreator();
@@ -213,7 +213,7 @@ export function createOnboardingSession(
   }
   /** Continuar on the welcome: the name and @ that changed are saved, then the next step. */
   async function saveWelcome() {
-    const value = get(state);
+    const value = state.peek();
     if (!current() || value.busy) return;
     const name = cleanName(value.name);
     const handle = checkHandle(value.handle);
@@ -258,7 +258,7 @@ export function createOnboardingSession(
   }
   /** Continuar on the rooms: the room in the field is created (if any), then the tour. */
   async function saveRooms() {
-    const value = get(state);
+    const value = state.peek();
     if (!current() || value.busy) return;
     const binding = value.creatorBinding;
     if (!binding || !personal.draft.peek().create.trim()) return go("continue");
@@ -276,7 +276,7 @@ export function createOnboardingSession(
       }));
   }
   const owner = {
-    state: { subscribe: state.subscribe },
+    state: state as Reading<OnboardingState>,
     personal,
     creator,
     current,
@@ -299,12 +299,12 @@ export function createOnboardingSession(
     },
     /** "Criar uma sala": the field opens (the creator's draft, kept across Voltar). */
     openCreate() {
-      if (!current() || get(state).step !== "rooms") return;
-      const binding = get(state).creatorBinding ?? creator.openInline();
+      if (!current() || state.peek().step !== "rooms") return;
+      const binding = state.peek().creatorBinding ?? creator.openInline();
       state.update((s) => ({ ...s, creating: true, creatorBinding: binding }));
     },
     editRoom(text: string) {
-      const binding = get(state).creatorBinding;
+      const binding = state.peek().creatorBinding;
       if (current() && binding) creator.edit(text, binding);
     },
     /** A row's Entrar: that room, now. */
@@ -326,7 +326,7 @@ export function createOnboardingSession(
       }
     },
     act(action: OnboardingAction) {
-      const value = get(state);
+      const value = state.peek();
       if (!current() || !value.visible || value.busy) return;
       switch (action) {
         case "continue":

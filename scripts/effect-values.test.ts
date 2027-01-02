@@ -2,7 +2,7 @@
 // account each time it is read. With the same value in it, a search or a field that you type in must not start again.
 //   bun test scripts/effect-values.test.ts
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { component } from "./component-script";
+import { component, endDrawing } from "./component-script";
 
 /** Each test builds a component first: seconds on a busy machine, and a test that is stopped runs on into the next. */
 const BUILDS = 60_000;
@@ -17,6 +17,7 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.fetch = real.fetch;
   Date.now = real.now;
+  endDrawing();
 });
 
 test(
@@ -94,7 +95,11 @@ test(
       asked.push(new URL(String(url), "https://room.test").pathname);
       return new Response(null, { status: 404 });
     }) as typeof fetch;
-    const draw = await component("features/profile/ProfileSettings.svelte");
+    const draw = await component(
+      "features/profile/ProfileSettings.svelte",
+      "",
+      "features/profile/ProfileFields.svelte",
+    );
     const fields = draw({ email: "ana@example.test", lang: "pt" });
     // The profile is asked for once more after a minute: that request is the one that writes over the field.
     minutes = 2;

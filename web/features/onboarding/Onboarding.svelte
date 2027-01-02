@@ -19,8 +19,7 @@
     owner: OnboardingSession;
     lang: "pt" | "en";
   } = $props();
-  const ownerState = untrack(() => owner.state);
-  const view = $derived($ownerState);
+  const view = $derived(owner.state.current);
   const t = $derived(createApplicationCopy(lang));
   const welcome = $derived(view.step === "welcome");
   let content = $state.raw<HTMLElement | null>(null);

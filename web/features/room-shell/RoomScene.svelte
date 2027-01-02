@@ -20,7 +20,7 @@
       return phoneBar.current;
     },
     get view() {
-      return $view;
+      return view.current;
     },
     get layout() {
       return room.layout.state.current;

@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { get, writable } from "svelte/store";
 import { fakePersonal } from "./fake-personal";
 import { createCell } from "../web/lib/cell.svelte";
 import { createOnboardingSession } from "../web/features/onboarding/session";
@@ -15,7 +14,7 @@ function setup() {
   });
   const owner = createOnboardingSession(
     personal,
-    { state: writable({}), close() {} } as unknown as Parameters<
+    { state: createCell({}), close() {} } as unknown as Parameters<
       typeof createOnboardingSession
     >[1],
     {
@@ -25,15 +24,16 @@ function setup() {
     { storage: null },
   );
   const seen: boolean[] = [];
-  owner.state.subscribe((value) => seen.push(value.visible));
-  const me = (books: Books, fromCopy: boolean) =>
+  const me = (books: Books, fromCopy: boolean) => {
     answer({ email: "ana@example.test", name: "Ana", books }, fromCopy);
+    seen.push(owner.state.peek().visible);
+  };
   return {
     owner,
     seen,
     copy: (books: Books) => me(books, true),
     answer: (books: Books) => me(books, false),
-    visible: () => get(owner.state).visible,
+    visible: () => owner.state.peek().visible,
   };
 }
 
