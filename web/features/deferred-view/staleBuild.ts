@@ -15,6 +15,9 @@ export const isStaleChunk = (error: unknown) =>
 
 /** sessionStorage key: when this tab last reloaded for a new build. */
 const KEY = "vb-stale-build-reload";
+/** The same for a chunk that the page needs to start. Its own key: a reload for a lazy chunk just before must not
+ *  block the one reload that lets the page start. */
+const BOOT_KEY = "vb-stale-boot-reload";
 /** Inside this window a second failure shows the error instead: no reload loop. */
 const GUARD_MS = 60_000;
 
@@ -30,18 +33,38 @@ export function reloadForNewBuild(
     ? undefined
     : window,
   now: number = Date.now(),
+  key: string = KEY,
 ): boolean {
   if (!win) return false;
   // Offline, the file did not come for that reason. A reload then shows the browser's offline page, not the app.
   if (win.navigator?.onLine === false) return false;
   try {
-    const last = Number(win.sessionStorage.getItem(KEY) ?? 0);
+    const last = Number(win.sessionStorage.getItem(key) ?? 0);
     if (now - last < GUARD_MS) return false;
-    win.sessionStorage.setItem(KEY, String(now));
+    win.sessionStorage.setItem(key, String(now));
   } catch {
     // No storage (private mode, blocked): no guard against a loop, so do not reload.
     return false;
   }
   win.location.reload();
   return true;
+}
+
+/**
+ * Loads a chunk that the page cannot start without (web/main.ts). It runs before mount.ts listens to
+ * `vite:preloadError`, so it handles a stale chunk itself. When the page reloads, the promise never settles: nothing
+ * mounts while the page goes away. When it cannot reload, the import error goes to the caller.
+ */
+export async function loadBootChunk<T>(
+  load: () => Promise<T>,
+  win?: StaleBuildWindow,
+  now?: number,
+): Promise<T> {
+  try {
+    return await load();
+  } catch (error) {
+    if (isStaleChunk(error) && reloadForNewBuild(win, now, BOOT_KEY))
+      return new Promise<never>(() => {});
+    throw error;
+  }
 }

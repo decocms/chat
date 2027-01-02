@@ -10401,6 +10401,16 @@ an image somewhere else.
   `agentPost` answers the second as a repeat of the first, and its file stays unattached. Rare (a client retrying before the first
   answer), and the cost is one stored file, so no lock.
 
+### 2026-12-28 · fix/stale-chunk-at-boot · A stale chunk at the start of the page also reloads it once
+
+- Agent: claude-opus-5-6
+- Context: A page that opened during a deploy asked for a `mount-*.js` file of the older build (404) and did not start. The reload of the entry 2026-11-19 · fix/stale-chunks did not run, because `mountApplication` adds the `vite:preloadError` listener, and that code was in the missing file.
+- Decision: `web/main.ts` loads its two required chunks (`application/mount` and `auth/mount`) through `loadBootChunk` (`web/features/deferred-view/staleBuild.ts`). When the import error is a stale chunk, it calls `reloadForNewBuild` with its own `sessionStorage` key, so a tab does this reload at most once in 60 seconds. A reload for a lazy chunk just before does not block it. While the page reloads, its promise does not settle, so nothing mounts. When there is no reload, the caller gets the import error. The optional imports (`desktopLink`, `HomePanel`, `HomeInbox`) do not use it.
+- Other options: Add the `vite:preloadError` listener in `web/main.ts`. It also gets the errors of the optional imports, and after `preventDefault` the import gives `undefined`. Show an error screen when the second load fails: more code, and not part of this fix.
+- Risk: low. A network failure on one of the two chunks also reloads the page once. With the two keys, a tab can reload two times in 60 seconds: once for a lazy chunk and once at the start. A missing entry chunk, or a missing static import of it, still stops the page, because `web/main.ts` does not run.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-29 · feat/phone-room-bar · The phone's room bar: open points
 
 - Agent: claude-opus-5-6
