@@ -19,6 +19,10 @@ export class RowGuard {
       was = now;
     });
   }
+  /** A pull is no second tap: one that was too short, and another at once. */
+  pull = (run: () => void) => () => {
+    if (this.#current()) run();
+  };
   press = (run: () => void) => () => {
     if (this.#current() && performance.now() >= this.#quietUntil) run();
   };

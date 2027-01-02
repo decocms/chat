@@ -142,6 +142,9 @@ test("the second tap of a finger does not press the bar that comes to the same p
   now += BAR_GUARD_MS - 1;
   press();
   expect(log).toEqual([]);
+  // A pull is no tap.
+  guard.pull(() => log.push("pull"))();
+  expect(log.splice(0)).toEqual(["pull"]);
   now += 1;
   press();
   expect(log.splice(0)).toEqual(["press"]);

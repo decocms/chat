@@ -56,6 +56,8 @@
     onback?: (event: MouseEvent) => void;
     /** Opens the drawer, or closes it; without it the name is only a name (the room still loads). */
     onplace?: () => void;
+    /** A pull up on it. */
+    onpull?: () => void;
     onwrite?: () => void;
     /** The name is not known yet: a line in its place. */
     loading?: Snippet<[width?: string]>;
@@ -65,7 +67,7 @@
     returns?: boolean;
   } = $props();
   const drawer = $derived(props.within === "drawer");
-  const pull = () => props.onplace ?? nothing;
+  const pull = () => props.onpull ?? nothing;
   const threads = () => props.onpick?.("threads");
   const chat = () => props.onpick?.("chat");
 </script>

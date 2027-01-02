@@ -69,11 +69,14 @@
     if (page) props.back(thread);
     else props.layout.closeSheet();
   });
-  const toggle = guard.press(() => {
-    if (drawer()) return props.layout.closeLayer();
+  const open = () => {
     recordSettingsUsage({ section: "phone_bar", kind: "map" });
     props.layout.openLayer("map");
-  });
+  };
+  const toggle = guard.press(() =>
+    drawer() ? props.layout.closeLayer() : open(),
+  );
+  const pull = guard.pull(open);
   const write = guard.press(() => {
     recordSettingsUsage({ section: "phone_bar", kind: "compose" });
     if (drawer()) props.layout.closeLayer(props.oncompose);
@@ -92,6 +95,7 @@
   pencil={props.writes && !listed() ? pencilLook(words.unsent, at.t) : null}
   onback={goBack}
   onplace={toggle}
+  onpull={pull}
   onwrite={write}
   returns={props.returns}
 />
