@@ -1,7 +1,9 @@
 import { fakePersonal } from "./fake-personal";
 import { createPageSearch } from "../web/features/application/pageSearch";
 import { describe, expect, test } from "bun:test";
-import { get, writable } from "svelte/store";
+import { get } from "svelte/store";
+import { createCell } from "../web/lib/cell.svelte";
+import { createEvent } from "../web/lib/event";
 import { cursorAfter, decodeCursor, encodeCursor } from "../shared/inboxCursor";
 import type { InboxThread } from "../shared/schemas";
 import {
@@ -77,11 +79,12 @@ function setup(total: number, room?: string, opaque = false) {
   const owner = createApplicationInbox(
     {
       active: () => true,
-      state: writable({ route: { kind: "home" }, navigationGeneration: 1 }),
+      state: createCell({ route: { kind: "home" }, navigationGeneration: 1 }),
+      changed: createEvent(),
       stateModule: { setThreads() {}, act: async () => ({ outcome: "ok" }) },
       personal: account.personal,
       actions: { sessionLost() {} },
-      rootRoom: { state: writable(null) },
+      rootRoom: { published: createEvent() },
       roomScope: () => null,
       ownsRoom: () => true,
     } as unknown as Parameters<typeof createApplicationInbox>[0],

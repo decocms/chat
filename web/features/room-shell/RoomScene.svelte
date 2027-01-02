@@ -14,10 +14,10 @@
   );
   const read: SceneRead = {
     get app() {
-      return $application;
+      return application.current;
     },
     get phoneBar() {
-      return $phoneBar;
+      return phoneBar.current;
     },
     get view() {
       return $view;

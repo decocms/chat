@@ -46,7 +46,7 @@
   const view = new RoomSkeletonView({
     props,
     get phoneBar() {
-      return $phoneBar;
+      return phoneBar.current;
     },
     get listClosed() {
       return $threadsBox;

@@ -28,8 +28,8 @@
   // The hold music follows the app's call from the start, like the call itself.
   holdMusic();
   const shell: Shell = new Shell(services, effects, callHub().setMe, {
-    app: () => $application,
-    room: () => $room.room,
+    app: () => application.current,
+    room: () => room.current.room,
     inbox: () => $inbox,
     pill: () => $phoneBar,
   });

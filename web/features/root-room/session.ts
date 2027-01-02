@@ -1,4 +1,3 @@
-import { get, writable } from "svelte/store";
 import type { Epic, Room, RoomEvent } from "../../../shared/room";
 import type { RoomCommand, CommandOutcome } from "../../../shared/commands";
 import type { MessagesPage } from "../../../shared/schemas";
@@ -9,6 +8,8 @@ import {
 } from "../../app/roomConnection";
 import { readThread, reduceRoom } from "../../app/roomStore";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
+import { createCell, type Reading } from "../../lib/cell.svelte";
+import { createEvent } from "../../lib/event";
 import type { RoomCache } from "../room-cache/store";
 import {
   checkKept,
@@ -141,7 +142,15 @@ export function createRootRoomSession(options: {
     typingNotes: new Map(),
     typers: new Map(),
   });
-  const state = writable<RootRoomSnapshot>(blank(0));
+  const state = createCell<RootRoomSnapshot>(blank(0));
+  /** Each snapshot, in the command that made it: a listener that skips one loses a page of the past or a new state. */
+  const published = createEvent<RootRoomSnapshot>();
+  function publish(next: RootRoomSnapshot) {
+    state.set(next);
+    published.tell(next);
+  }
+  const change = (patch: Partial<RootRoomSnapshot>) =>
+    publish({ ...read(), ...patch });
   const cache = new Map<string, Room>();
   // In request order, for this room generation. A timeout still permits a late answer.
   type HistoryRead = {
@@ -157,7 +166,7 @@ export function createRootRoomSession(options: {
   /** The room kept here, not drawn because it does not have the thread you asked for (lacksThread): the read resumes
    *  from it. */
   let held: Room | null = null;
-  const read = () => get(state);
+  const read = state.peek;
   const seen = () => options.seen?.() ?? true;
   /** The thread on screen is read: the state module's `read` (onRead). Nothing while the page is not seen. */
   function readShown() {
@@ -175,8 +184,7 @@ export function createRootRoomSession(options: {
     const { room, thread } = read();
     if (room) {
       const next = readThread(room, thread);
-      if (next !== room)
-        state.update((current) => ({ ...current, room: next }));
+      if (next !== room) change({ room: next });
     }
     readShown();
   });
@@ -192,8 +200,7 @@ export function createRootRoomSession(options: {
     changed: () => {
       const room = read().room,
         next = draw(room);
-      if (next !== room)
-        state.update((current) => ({ ...current, room: next }));
+      if (next !== room) change({ room: next });
     },
   });
   /** The creates not answered yet, by epic id: a command about that thread waits for its create. */
@@ -235,7 +242,7 @@ export function createRootRoomSession(options: {
     (options.schedule ?? setTimeout)(() => {
       if (!owns(ticket, connection)) return;
       const typers = typersAt(ticket, (all) => pruneTypers(all, Date.now()));
-      if (typers !== read().typers) state.set({ ...read(), typers });
+      if (typers !== read().typers) change({ typers });
     }, TYPING_TTL_MS + 50);
   }
   function leave() {
@@ -244,7 +251,7 @@ export function createRootRoomSession(options: {
     historyReads.clear();
     held = null;
     generation++;
-    state.set(blank(generation));
+    publish(blank(generation));
     // After the blank state: nothing is drawn over a room that is gone.
     if (pendingEpics.peek().length) pendingEpics.clear();
     connection?.dispose();
@@ -264,7 +271,7 @@ export function createRootRoomSession(options: {
     held = null;
     generation++;
     const next = { ...blank(generation), roomId: current.roomId, phase };
-    state.set(next);
+    publish(next);
     connection.dispose();
     if (active && generation === next.generation && read() === next)
       options.onTerminal(next);
@@ -288,7 +295,7 @@ export function createRootRoomSession(options: {
       const typers = typersAt(ticket, (all) =>
         typersAfter(all, event, Date.now()),
       );
-      if (typers !== before.typers) state.set({ ...before, typers });
+      if (typers !== before.typers) publish({ ...before, typers });
       if (event.t === "typingStart") pruneLater(ticket, connection);
       return;
     }
@@ -403,7 +410,7 @@ export function createRootRoomSession(options: {
       if (oldest.done) break;
       cache.delete(oldest.value);
     }
-    state.set(next);
+    publish(next);
     pendingEpics.sync();
     if (event.t === "state" || (event.t === "msg" && event.m.thread === shown))
       readShown();
@@ -504,7 +511,8 @@ export function createRootRoomSession(options: {
     return done;
   }
   return {
-    state,
+    state: state as Reading<RootRoomSnapshot>,
+    published: { on: published.on },
     read,
     /** Eviction-only compatibility surface for existing Viewer/Apps access adapters. */
     cache: {
@@ -622,11 +630,11 @@ export function createRootRoomSession(options: {
         held = value;
         schedule(() => {
           if (owns(ticket, connection) && !read().room)
-            state.update((current) => ({ ...current, phase: "stalled" }));
+            change({ phase: "stalled" });
         }, STALLED_MS);
       };
       if (kept && !room) hold(kept);
-      state.set(next);
+      publish(next);
       if (owns(ticket, connection)) options.onOpen(next);
       // The socket's open reads the thread it shows (src/book.ts, `t`): its news goes at once, as selectThread's, so
       // the list you go back to draws it read in its place on the first frame (Gimenes, df22340d msg 3922).
@@ -675,24 +683,22 @@ export function createRootRoomSession(options: {
           if (usable && !drawn) hold(saved!);
           if (readAt) roomRead(roomId, performance.now() - readAt, drawn);
           if (drawn)
-            state.update((current) => ({
-              ...current,
+            change({
               room: options.present ? options.present(saved!) : saved,
               phase: "cached",
-            }));
+            });
           start();
         });
     },
     selectThread(thread: string) {
       if (!active) return;
       const before = read();
-      state.update((current) => ({
-        ...current,
+      change({
         thread,
         room:
-          current.room &&
-          (seen() ? readThread(current.room, thread) : current.room),
-      }));
+          before.room &&
+          (seen() ? readThread(before.room, thread) : before.room),
+      });
       // The Book reads the thread for this tab, and what arrives in it while it shows.
       if (before.thread !== thread && !thread.startsWith("pre:")) {
         before.connection?.send({ t: "thread.open", thread });
@@ -801,8 +807,7 @@ export function createRootRoomSession(options: {
       const room = read().room;
       if (!active || !room || !options.present) return;
       const next = options.present(room);
-      if (next !== room)
-        state.update((current) => ({ ...current, room: next }));
+      if (next !== room) change({ room: next });
     },
     leave,
     resetAccount() {
