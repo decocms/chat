@@ -100,13 +100,15 @@ export class TriageReply {
       thread: row.thread,
     });
     this.#entry = entry;
-    return entry.outbox.subscribe((items) => {
+    const follow = (items: readonly OutboxItem[]) => {
       this.outbox = items;
       this.sent = sentReplies(
         untrack(() => this.sent),
         items,
       );
-    });
+    };
+    follow(entry.outbox.peek());
+    return entry.unsent.on(follow);
   }
   /** Your newest unsent row, in sight (a phone's sheet starts at the item's top). */
   async #show() {

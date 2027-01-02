@@ -2,7 +2,6 @@
 // made it ends. A page that goes in the same tick (a reload, a crash, the phone that ends the app) loses nothing. These
 // tests do not wait between the act and the reload: a copy written by an effect, a flush or a timer fails here.
 import { expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { Room } from "../shared/room";
 import type { RoomCommand } from "../shared/schemas";
 import { createComposerDrafts } from "../web/features/composer/drafts";
@@ -76,11 +75,11 @@ test("a send survives a reload in the same tick, and goes once more with the sam
   void before.entry.submit();
   // The reload, with no wait.
   const after = page(storage);
-  const [kept, ...more] = get(after.entry.outbox);
+  const [kept, ...more] = after.entry.outbox.peek();
   expect(more).toEqual([]);
   expect(kept).toMatchObject({ text: "oi, tudo bem?", status: "sending" });
   // The box is empty: the text is in the thread, not in both places.
-  expect(get(after.entry.state).text).toBe("");
+  expect(after.entry.state.peek().text).toBe("");
   after.connect();
   await settle();
   expect(before.commands).toHaveLength(1);
@@ -100,10 +99,11 @@ test("two sends in one tick are both kept, in order", () => {
   void before.entry.submit();
   before.entry.edit("dois");
   void before.entry.submit();
-  expect(get(page(storage).entry.outbox).map((item) => item.text)).toEqual([
-    "um",
-    "dois",
-  ]);
+  expect(
+    page(storage)
+      .entry.outbox.peek()
+      .map((item) => item.text),
+  ).toEqual(["um", "dois"]);
 });
 
 test("a second reload does not send again: the message asks for a retry by hand", () => {
@@ -114,7 +114,7 @@ test("a second reload does not send again: the message asks for a retry by hand"
   void first.entry.submit();
   page(storage).connect();
   const third = page(storage);
-  expect(get(third.entry.outbox)).toMatchObject([
+  expect(third.entry.outbox.peek()).toMatchObject([
     { text: "oi", status: "failed", error: "unconfirmed" },
   ]);
   third.connect();
@@ -128,10 +128,10 @@ test("a send that you deleted does not come back", async () => {
   before.entry.edit("oi");
   await before.entry.submit();
   await settle();
-  const [failed] = get(before.entry.outbox);
+  const [failed] = before.entry.outbox.peek();
   expect(failed).toMatchObject({ status: "failed", error: "forbidden" });
   before.entry.discard(failed!.clientId);
-  expect(get(page(storage).entry.outbox)).toEqual([]);
+  expect(page(storage).entry.outbox.peek()).toEqual([]);
 });
 
 test("a letter typed in the same tick is in the box after the reload", () => {
@@ -140,7 +140,7 @@ test("a letter typed in the same tick is in the box after the reload", () => {
   before.connect();
   before.entry.edit("o");
   before.entry.edit("oi");
-  expect(get(page(storage).entry.state).text).toBe("oi");
+  expect(page(storage).entry.state.peek().text).toBe("oi");
   before.entry.edit("");
-  expect(get(page(storage).entry.state).text).toBe("");
+  expect(page(storage).entry.state.peek().text).toBe("");
 });
