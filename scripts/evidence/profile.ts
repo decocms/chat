@@ -265,7 +265,7 @@ async function load(page: Page, cdp: CDPSession, path: string) {
 try {
   const pages = { home: "/", room: `/b/${world.site}` };
   for (let round = -1; round < 7; round++)
-    for (const [name, path] of Object.entries(pages))
+    for (const [name, path] of Object.entries(profile.phone ? {} : pages))
       for (const { name: side, browser } of round % 2
         ? [...sides].reverse()
         : sides) {
@@ -288,8 +288,33 @@ try {
           const one = await context(browser),
             { page } = await newPage(one, false);
           await page.goto(ORIGIN + "/", { waitUntil: "commit" });
-          const row = page.locator("[data-inbox-row]:visible").first();
-          await row.waitFor();
+          const row = page
+            .locator(
+              "main [data-inbox-row]:visible, [data-home-chat]:visible, main [data-room-id]:visible",
+            )
+            .first();
+          const there = await row.waitFor({ timeout: 15_000 }).then(
+            () => true,
+            () => false,
+          );
+          if (!there) {
+            console.log(
+              "no row",
+              page.url(),
+              await page.evaluate(() => [
+                innerWidth,
+                document.body.innerText.slice(0, 600),
+                [
+                  ...new Set(
+                    [...document.querySelectorAll("*")].flatMap((node) =>
+                      node.getAttributeNames().filter((n) => n.startsWith("data-")),
+                    ),
+                  ),
+                ].join(" "),
+              ]),
+            );
+            throw new Error("no row");
+          }
           await page.waitForTimeout(wait);
           const seen = () =>
             page.evaluate(
