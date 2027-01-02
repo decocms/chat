@@ -7,6 +7,7 @@ import type { RoomKind } from "../web/features/room-shell/scene/kind.svelte";
 import type { OpenedRoom } from "../web/features/room-shell/scene/openRoom";
 import { RoomPanel } from "../web/features/room-shell/scene/panel.svelte";
 import type { SceneRead } from "../web/features/room-shell/scene/types";
+import { attachScene } from "../web/features/room-shell/scene/scene.svelte";
 import { RoomWriting } from "../web/features/room-shell/scene/writing.svelte";
 import { createCell } from "../web/lib/cell.svelte";
 
@@ -315,4 +316,134 @@ test("the channel has no pencil, and the smart Inbox's waits for its field", () 
     },
     { smart: true },
   );
+});
+
+/** The two cells of a phone's page, with the field in one of them, and what a finger does there. */
+function cells() {
+  class FakeElement extends EventTarget {
+    dataset = {};
+    closest = () => null;
+    querySelectorAll = () => [];
+    contains(node: unknown) {
+      return node === this || (this === composer && node === field);
+    }
+  }
+  class Field extends FakeElement {
+    blurred = 0;
+    blur() {
+      this.blurred++;
+      doc.activeElement = null;
+    }
+  }
+  let time = 0;
+  const win = Object.assign(new EventTarget(), {
+    performance: { now: () => time },
+    innerWidth: 390,
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    Element: FakeElement,
+    HTMLTextAreaElement: Field,
+    setTimeout,
+    clearTimeout,
+  });
+  const doc = Object.assign(new EventTarget(), {
+    defaultView: win,
+    documentElement: { hasAttribute: () => false },
+    activeElement: null as unknown,
+    querySelectorAll: () => [],
+    getSelection: () => null,
+  });
+  const composer = Object.assign(new FakeElement(), { ownerDocument: doc }),
+    chat = new FakeElement(),
+    field = new Field();
+  return {
+    doc,
+    field,
+    Field,
+    both: { composer, chat } as never,
+    focus(node: unknown) {
+      doc.activeElement = node;
+      composer.dispatchEvent(new Event("focusin"));
+    },
+    tapChat() {
+      time += 1_000;
+      const down = Object.assign(new Event("pointerdown"), { isPrimary: true });
+      Object.defineProperty(down, "target", { value: chat });
+      doc.dispatchEvent(down);
+      chat.dispatchEvent(new Event("click"));
+    },
+  };
+}
+/** `withWriting` on a page that has the cells. */
+function withCells(
+  check: (
+    screen: ReturnType<typeof cells>,
+    ...of: Parameters<Parameters<typeof withWriting>[0]>
+  ) => void,
+  sheet: "doc" | null,
+) {
+  const screen = cells(),
+    page_ = globalThis as unknown as Record<string, unknown>,
+    { document: had, HTMLTextAreaElement: hadArea } = page_;
+  page_.document = screen.doc;
+  page_.HTMLTextAreaElement = screen.Field;
+  try {
+    withWriting(
+      (writing, at, now) => {
+        // The layout is up before the page's effects: here the field goes and comes back, with the cells there.
+        const way = { edge: () => () => {} } as never;
+        attachScene({ writing, way }, screen.both);
+        now.archive.on = true;
+        flush();
+        now.archive.on = false;
+        flush();
+        check(screen, writing, at, now);
+      },
+      {},
+      sheet,
+    );
+  } finally {
+    page_.document = had;
+    page_.HTMLTextAreaElement = hadArea;
+  }
+}
+
+test("a tap on the conversation leaves its field, which stays", () => {
+  withCells((screen, writing) => {
+    expect(writing.field).toBe("docked");
+    screen.focus(screen.field);
+    screen.tapChat();
+    expect([screen.field.blurred, writing.field]).toEqual([1, "docked"]);
+  }, null);
+});
+
+test("a tap on the conversation closes the field that is open over a pane", () => {
+  withCells((screen, writing, at) => {
+    at.layer.set("compose");
+    flush();
+    expect(writing.field).toBe("open");
+    screen.tapChat();
+    flush();
+    expect([at.layer.peek(), writing.field]).toEqual([null, null]);
+  }, "doc");
+});
+
+test("a field that closes drops its focus, and no other one", () => {
+  withCells((screen, writing, at) => {
+    const close = (focused: unknown) => {
+      at.layer.set("compose");
+      flush();
+      screen.focus(focused);
+      at.layer.set(null);
+      flush();
+      expect(writing.field).toBeNull();
+    };
+    const other = new screen.Field();
+    close(other);
+    expect(other.blurred).toBe(0);
+    close(screen.field);
+    expect(screen.field.blurred).toBe(1);
+  }, "doc");
 });

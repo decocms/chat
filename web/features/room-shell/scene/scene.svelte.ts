@@ -1,6 +1,7 @@
 import type { SidebarProps } from "../../../app/sidebar";
 import type { InboxSnapshot } from "../../application/inbox";
 import type { DocumentPane } from "../../documents/types";
+import type { RoomLayoutCells } from "../../room-layout/types";
 import { RoomArchive } from "./archive.svelte";
 import { RoomCall, type CallRead } from "./call.svelte";
 import { RoomDialogs } from "./dialogs.svelte";
@@ -22,6 +23,14 @@ export type PageRead = {
   readonly inbox: { readonly now: InboxSnapshot };
   readonly doc: { readonly decisions: boolean };
 };
+/** The cells go to where you write (its focus, its ways out) and to the edge swipe. */
+export function attachScene(
+  { writing, way }: Pick<Scene, "writing" | "way">,
+  cells: RoomLayoutCells,
+) {
+  writing.cells = cells;
+  return way.edge(cells);
+}
 /** An open room's page: one controller for each of its subjects, and no state of its own. */
 export class Scene {
   readonly props: RoomSceneProps;
@@ -62,6 +71,8 @@ export class Scene {
     reportChat(room, read);
     this.panel = new RoomPanel(room, this.kind, read);
   }
+  /** The layout is up. What it returns runs when the layout goes. */
+  attach = (cells: RoomLayoutCells) => attachScene(this, cells);
   get services() {
     return this.room.services;
   }

@@ -3,7 +3,6 @@
   import { showDmFoot } from "../../application/dmFoot";
   import { docDecisionsOpen } from "../../documents/decisionsInDoc";
   import { forwardSelection } from "../../forward/selection";
-  import type { RoomLayoutCells } from "../../room-layout/types";
   import RoomLayout from "../../room-layout/RoomLayout.svelte";
   import { PHONE_THREAD_BAR_SPACE } from "../shape";
   import SidePanelCard from "../SidePanelCard.svelte";
@@ -64,11 +63,6 @@
   const scene = untrack(() => new Scene(props, room, read, page));
   const { kind, call, writing, panel, way } = scene;
   const { t } = scene.services;
-  const oncells = (cells: RoomLayoutCells) => {
-    writing.cell = cells.composer;
-    writing.chat = cells.chat;
-    return way.edge(cells);
-  };
   const phoneBar = () => {
     const { bar, field, talk, writes } = writing;
     return bar
@@ -123,7 +117,7 @@
   panelHeader={panel.any ? panelHeader : undefined}
   launcher={read.view && panel.launcher ? launcher : undefined}
   onChatSurface={room.owner.attachChat}
-  onCells={oncells}
+  onCells={scene.attach}
   tabbar={kind.threadBarSpace && !writing.bar ? threadBarRow : undefined}
   phoneBar={phoneBar()}
   documentPane={panes}
