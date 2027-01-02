@@ -180,6 +180,7 @@ export function createRoomLayout(
     browser,
     current,
     enabled: () => !!options.phoneBar?.(),
+    takesViews: () => !!options.phoneBar?.() && view().mobile && !leaving(),
     deferSheet: history.deferNavigation,
     changed: (next) => {
       if (active) layer.set(next);
@@ -238,6 +239,8 @@ export function createRoomLayout(
     },
     closeLayer: layers.close,
     layerBack: layers.back,
+    openView: layers.openView,
+    hasView: layers.hasView,
     read: view,
     startAsPhone() {
       if (active && !geometry && !view().mobile) publish({ mobile: true });

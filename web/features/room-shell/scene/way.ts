@@ -22,7 +22,7 @@ export class RoomWay {
     const view = this.#view,
       { layout, services, current } = this.#room;
     if (!current() || !view || view.header.thread !== expectedThread) return;
-    if (untrack(() => this.#read.layer)) {
+    if (untrack(() => this.#read.layer) || layout.hasView()) {
       layout.layerBack();
       return;
     }
