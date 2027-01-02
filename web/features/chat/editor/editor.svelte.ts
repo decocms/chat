@@ -8,7 +8,7 @@ import type { Room } from "../../../../shared/room";
 import { flatText } from "../../../../shared/inline/flatten";
 import { markdownShortcut } from "../../composer/markdownShortcuts";
 import { failureText } from "../../snackbar/model";
-import { stopEditing } from "../editing";
+import { keepEdit, stopEditing, takeEdit } from "../editing";
 import { createEditorMentions } from "./mentions.svelte";
 
 export type EditorProps = {
@@ -32,7 +32,11 @@ export type MessageEditing = ReturnType<typeof createMessageEditor>;
 /** Your message, edited in place: its text, its @ list, and the same "msg.edit" the edit dialog sent. */
 export function createMessageEditor(props: () => EditorProps) {
   const shown = untrack(() => editable(props()));
-  let text = $state.raw(shown),
+  const edited = () => {
+    const { message, room } = props();
+    return { room: room.id, id: message.id, me: room.me };
+  };
+  let text = $state.raw(takeEdit(untrack(edited), shown) ?? shown),
     busy = $state.raw(false),
     error = $state.raw("");
   let active = true,
@@ -53,6 +57,11 @@ export function createMessageEditor(props: () => EditorProps) {
     put,
   });
   const cancel = () => stopEditing(props().message.id);
+  /** The phone's Back. Nobody said Cancelar, so the words wait for the next time. */
+  function leave() {
+    keepEdit(edited(), shown, text);
+    cancel();
+  }
   async function save() {
     // An empty text does not delete the message: that is the delete button, which asks first.
     if (busy || !text.trim()) return;
@@ -91,6 +100,7 @@ export function createMessageEditor(props: () => EditorProps) {
       return error;
     },
     cancel,
+    leave,
     save,
     emoji(value: string) {
       if (box) void put(box.selectionStart, box.selectionEnd, value);
