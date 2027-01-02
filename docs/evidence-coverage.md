@@ -567,17 +567,16 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `lib/components`
 
-| Feature                                                                   | Desktop                                          | Phone                                      |
-| ------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------ |
-| Avatar of a person, an agent or a room                                    | `gallery` (seen), refs-chips-browser.ts          | `gallery` (seen)                           |
-| A picture that changes, or that did not come and the page is online again | `a room's picture that changes or does not come` | **none**                                   |
-| Stack of faces with +N                                                    | `gallery` (seen)                                 | `gallery` (seen)                           |
-| Confirm dialog                                                            | **none**                                         | room-layout-browser.ts                     |
-| Empty, loading and error blocks                                           | `gallery` (seen), design-system-browser.ts       | `gallery` (seen), design-system-browser.ts |
-| Field with label, hint and error                                          | `gallery` (seen), design-system-browser.ts       | `gallery` (seen), design-system-browser.ts |
-| Hover card and tap tooltip                                                | `gallery` (seen)                                 | `gallery` (seen)                           |
-| Picture picker with drop                                                  | **none**                                         | **none**                                   |
-| List you sort by dragging                                                 | **none**                                         | **none**                                   |
+| Feature                                | Desktop                                    | Phone                                      |
+| -------------------------------------- | ------------------------------------------ | ------------------------------------------ |
+| Avatar of a person, an agent or a room | `gallery` (seen), refs-chips-browser.ts    | `gallery` (seen)                           |
+| Stack of faces with +N                 | `gallery` (seen)                           | `gallery` (seen)                           |
+| Confirm dialog                         | **none**                                   | room-layout-browser.ts                     |
+| Empty, loading and error blocks        | `gallery` (seen), design-system-browser.ts | `gallery` (seen), design-system-browser.ts |
+| Field with label, hint and error       | `gallery` (seen), design-system-browser.ts | `gallery` (seen), design-system-browser.ts |
+| Hover card and tap tooltip             | `gallery` (seen)                           | `gallery` (seen)                           |
+| Picture picker with drop               | **none**                                   | **none**                                   |
+| List you sort by dragging              | **none**                                   | **none**                                   |
 
 ## `lib/ui`
 

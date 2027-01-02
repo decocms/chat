@@ -7,13 +7,13 @@
   /** What a tile shows while it has no picture: the name's initials, or the caller's own drawing. */
   let {
     url,
-    here,
+    known,
     fallback,
     tile,
   }: {
     url: string | undefined;
-    /** The picture is here, or was shown before on this page (it is in the cache): there is nothing to wait for. */
-    here: boolean;
+    /** The picture was shown before on this page: it is in the cache, so there is nothing to wait for. */
+    known: boolean;
     fallback: string | Snippet;
     tile: string;
   } = $props();
@@ -33,7 +33,7 @@
   });
 </script>
 
-{#if !url || (waited && !here)}
+{#if !url || (waited && !known)}
   <AvatarFallback class={cn(tile, "rounded-none")}>
     {#if typeof fallback === "string"}{getInitials(
         fallback,
