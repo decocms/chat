@@ -72,7 +72,7 @@
         } catch (e) { /* expected SecurityError */ }
 
         var inner = document.createElement("iframe");
-        inner.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms");
+        inner.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox");
         inner.setAttribute("title", "MCP App");
         document.body.appendChild(inner);
 

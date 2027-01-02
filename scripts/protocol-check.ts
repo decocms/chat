@@ -14,6 +14,7 @@ import {
   parseRoomCommand,
   parseRoomEvent,
 } from "../shared/validation";
+import { SANDBOX_PROXY_ATTRS } from "../web/features/apps/sandboxProxy";
 import {
   createRoomApi,
   receiveRoomMessage,
@@ -358,3 +359,16 @@ assert.throws(
   () => parseRoomEvent(encodeCall({ t: "openApp", ref: null })),
   /Invalid room event/,
 );
+
+// A popup needs allow-popups on every sandboxed frame: the proxy frame and its inner app frame (decocms/chat#1771).
+// Without them a link with target="_blank" in an MCP app silently does nothing.
+const innerSandbox = /inner\.setAttribute\("sandbox", "([^"]+)"\)/.exec(
+  await Bun.file(new URL("../public/sandbox.html", import.meta.url)).text(),
+)?.[1];
+for (const flag of ["allow-popups", "allow-popups-to-escape-sandbox"]) {
+  assert.ok(
+    SANDBOX_PROXY_ATTRS.split(" ").includes(flag),
+    `proxy frame: ${flag}`,
+  );
+  assert.ok(innerSandbox?.split(" ").includes(flag), `inner frame: ${flag}`);
+}
