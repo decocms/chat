@@ -1580,14 +1580,21 @@ async function run(width: number, scheme: "light" | "dark") {
     await open(`/b/${room}?t=${thread}`);
     await press(field);
     await composing();
-    // Closed and opened again is a Back of the history: the field would take the focus after the tap ended.
+    // The sheet's own entry goes with one Back. The field must not wait for it: after the tap ended, an iPhone opens no
+    // keyboard.
+    const order = () =>
+      page.evaluate(() => Reflect.get(window, "order") as string[]);
     await page.evaluate(() => {
-      const native = history.back.bind(history);
-      Reflect.set(window, "backs", 0);
-      history.back = () => {
-        Reflect.set(window, "backs", Number(Reflect.get(window, "backs")) + 1);
-        native();
-      };
+      const seen: string[] = [];
+      Reflect.set(window, "order", seen);
+      addEventListener("popstate", () => seen.push("back"), true);
+      document.addEventListener("focusin", ({ target }) => {
+        if (
+          target instanceof HTMLTextAreaElement &&
+          target.closest("[data-room-composer]")
+        )
+          seen.push("field");
+      });
     });
     const said = page
       .locator("[data-chat-message]")
@@ -1607,11 +1614,14 @@ async function run(width: number, scheme: "light" | "dark") {
     });
     await press(page.locator("[data-sheet-reply]"));
     await composing();
-    assert.equal(
-      await page.evaluate(() => Reflect.get(window, "backs")),
-      0,
-      "the composer closed and opened again",
-    );
+    await expect
+      .poll(async () => (await order()).filter((one) => one === "back").length)
+      .toBe(1);
+    await page.waitForTimeout(500);
+    const seen = await order();
+    assert.equal(seen[0], "field", `the field waited: ${seen.join(", ")}`);
+    assert.equal(seen.filter((one) => one === "back").length, 1);
+    await expect(field).toBeFocused();
     await expect(composer).toContainText("Fechamos o que entra");
     await shot("34-reply");
     const answer = `Combinado (${tag})`;
