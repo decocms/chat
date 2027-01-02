@@ -46,10 +46,10 @@ export class MapLevel {
   end = (node: HTMLElement) => {
     const observer = new IntersectionObserver(
       ([entry]) => (this.more = !entry!.isIntersecting),
-      // The space under the last thing is not more.
+      // The 4px under the last row (MapRooms) are not more.
       {
         root: node.parentElement!.parentElement,
-        rootMargin: "0px 0px 12px 0px",
+        rootMargin: "0px 0px 4px 0px",
       },
     );
     observer.observe(node);

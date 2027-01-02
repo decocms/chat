@@ -822,6 +822,13 @@ async function run(width: number, scheme: "light" | "dark") {
       Math.abs(box.y + box.height - held.y - 300) <= 40,
       `the drawer does not follow the finger: ${held.y}`,
     );
+    await expect(
+      page.locator("[data-drawer-handle]:focus-visible"),
+    ).toHaveCount(0);
+    assert(
+      await map.evaluate((node) => node.contains(document.activeElement)),
+      "the drawer has no focus",
+    );
     await shot("44-pull");
     await send("touchEnd");
     await touch.detach();

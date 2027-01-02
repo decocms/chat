@@ -44,7 +44,12 @@
   });
   function focusOnOpen(event: Event) {
     onOpenAutoFocus?.(event);
-    if (!event.defaultPrevented) selectTextOnAutoFocus(ref);
+    if (event.defaultPrevented) return;
+    if (lift && ref) {
+      // It grows from a bar, and a finger can pull it up: on the grab bar the browser would draw a ring under the finger.
+      event.preventDefault();
+      ref.focus({ preventScroll: true });
+    } else selectTextOnAutoFocus(ref);
   }
 </script>
 
