@@ -10,11 +10,14 @@ import { paneFocus } from "../web/features/room-layout/focus";
 import type { ContentRpcClient } from "../shared/contentRpc";
 import { STUDIO_SESSION_HEADER, type Connection } from "../shared/schemas";
 import type { RoomCache } from "../web/features/room-cache/store";
-import { get, writable } from "svelte/store";
+import { get } from "svelte/store";
+import { createEvent } from "../web/lib/event";
 import { createApplicationServices } from "../web/features/application/services";
 import { createRoomResources } from "../web/features/application/roomResources";
 import { createRoomScope } from "../web/features/room-scope/controller";
 import type { RoomScope } from "../web/features/room-scope/types";
+import { createRoomLayout } from "../web/features/room-layout/controller";
+import { paneFocus } from "../web/features/room-layout/focus";
 import type { RoomLayoutController } from "../web/features/room-layout/types";
 import { entryPlace } from "../web/features/navigation/back";
 import { snackbar } from "../web/features/snackbar/store";
@@ -60,8 +63,9 @@ function layoutOf(panes: string[], more: Partial<RoomLayoutController> = {}) {
     sidebarCollapsed: false,
   };
   const known: Record<string, unknown> = {
-    state: writable(view),
-    layer: writable(null),
+    state: { current: view, peek: () => view },
+    layer: { current: null, peek: () => null },
+    changed: createEvent(),
     read: () => view,
     setPane: (pane: string, how?: { open?: boolean }) =>
       void (how?.open && panes.push(pane)),
@@ -347,6 +351,9 @@ async function app(
     scene: () => scene!,
     /** What the room gives to its view. */
     view: () => get(scene!.state)!,
+    /** Calls `hear` at each draw of the room. */
+    drawing: (hear: () => void) => scene!.state.subscribe(hear),
+    attachChat: (element: HTMLElement) => scene!.attachChat(element),
     /** A live event of the open room (/realtime). */
     async live(event: unknown) {
       live(ROOM, event);
@@ -934,15 +941,15 @@ test("news of the room that opens its Doc: first the news is drawn, then the lay
     active: true,
   };
   let view = geometry;
-  const state = writable(view);
+  const changed = createEvent<void>();
   const a = await app({
     scope: true,
     layout: {
-      state: state as never,
+      changed: changed as never,
       read: () => view as never,
       revealDocument() {
         view = { ...view, pane: "doc", documentVisible: true };
-        state.set(view);
+        changed.tell();
       },
     },
   });
@@ -1001,4 +1008,178 @@ test("a move is told in the click: the room before closes, the route, then the r
   for (const end of ends) end();
   a.end();
   expect(a.services.state.peek().lifecycle).toBe("disposed");
+});
+
+const roomLayout = () =>
+  createRoomLayout({
+    scopeKey: ROOM,
+    current: () => true,
+    onDocumentClosed() {},
+    browser: {
+      href: () => `http://x/b/${ROOM}`,
+      state: () => null,
+      history: { pushState() {}, replaceState() {}, back() {} },
+      storage: null,
+      schedule: () => 0,
+      cancel() {},
+      enqueue: (callback) => callback(),
+    },
+  });
+test("the layout of the open room: the room draws it in the same tick, and a pane goes to the services", async () => {
+  const layout = roomLayout();
+  const a = await app({ scope: true, layout });
+  await a.go({ roomId: ROOM, thread: "main" });
+  const shown = () => [
+    a.view().toolbar.pane,
+    !!a.view().sidebar.onpin,
+    a.services.state.peek().pane,
+  ];
+  const drawn: unknown[] = [];
+  const first = a.view();
+  layout.setPane("files", { open: true });
+  drawn.push(shown());
+  layout.toggleDocument();
+  layout.toggleSidebar();
+  drawn.push(shown());
+  // The same pane again draws nothing.
+  const last = a.view();
+  layout.setPane("files", { quiet: true });
+  drawn.push(a.view() === last, last === first);
+  // Expand: what you write goes to the chat or to the doc's thread, so the room draws at once too.
+  layout.setPane("doc", { open: true });
+  const beside = a.view();
+  paneFocus.set(true);
+  drawn.push(a.view() === beside);
+  paneFocus.set(false);
+  // The services choose a pane (a link): the layout follows at once.
+  a.services.actions.selectPane("people");
+  drawn.push(layout.read().pane, shown());
+  a.end();
+  expect(drawn).toMatchInlineSnapshot(`
+    [
+      [
+        "files",
+        false,
+        "files",
+      ],
+      [
+        "files",
+        true,
+        "files",
+      ],
+      true,
+      false,
+      false,
+      "people",
+      [
+        "people",
+        true,
+        "people",
+      ],
+    ]
+  `);
+  const ended = layout.read().pane;
+  layout.setPane("apps", { open: true });
+  expect(ended).toBe("people");
+});
+
+test("a thread with no message yet opens its Doc while the room takes the news in: the thread is drawn, then the layout", async () => {
+  const layout = roomLayout();
+  const a = await app({ scope: true, layout });
+  a.server.messages = [message(1, "main")];
+  await a.go({ roomId: ROOM, thread: "main" });
+  // You close the Doc for this room only: what is kept says open.
+  layout.concealDocument();
+  const log: unknown[] = [];
+  const stop = a.drawing(() =>
+    log.push([a.view().header.thread, layout.read().documentVisible]),
+  );
+  log.length = 0;
+  await a.go({ roomId: ROOM, thread: OLD });
+  stop();
+  a.end();
+  expect(log).toMatchInlineSnapshot(`
+    [
+      [
+        "old",
+        true,
+      ],
+      [
+        "old",
+        true,
+      ],
+      [
+        "old",
+        true,
+      ],
+      [
+        "old",
+        true,
+      ],
+    ]
+  `);
+});
+
+test("a change of the layout: the room measures the chat before the next line, so before the page moves", async () => {
+  const real = {
+    ResizeObserver: globalThis.ResizeObserver,
+    MutationObserver: globalThis.MutationObserver,
+  };
+  class Observer {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  Object.assign(globalThis, {
+    ResizeObserver: Observer,
+    MutationObserver: Observer,
+  });
+  const layout = roomLayout();
+  const a = await app({ scope: true, layout });
+  await a.go({ roomId: ROOM, thread: "main" });
+  const log: string[] = [];
+  const chat = {
+    isConnected: true,
+    clientHeight: 600,
+    scrollTop: 0,
+    get scrollHeight() {
+      log.push("measured");
+      return 2000;
+    },
+    children: [],
+    firstElementChild: null,
+    getClientRects: () => [{}],
+    getBoundingClientRect: () => ({ top: 0, bottom: 600 }),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+    removeEventListener() {},
+    scrollTo() {},
+    ownerDocument: { defaultView: null },
+  };
+  const detach = a.attachChat(chat as unknown as HTMLElement);
+  const stop = a.drawing(() => log.push("drawn"));
+  /** What the room does in the tick of `change`, each thing once, and what it does after. */
+  const during = async (change: () => void) => {
+    log.length = 0;
+    change();
+    const now = [...new Set(log)];
+    log.length = 0;
+    await settle();
+    return { now, later: [...new Set(log)] };
+  };
+  try {
+    const once = { now: ["measured", "drawn"], later: [] };
+    expect(await during(() => layout.toggleDocument())).toEqual(once);
+    expect(await during(() => layout.toggleSidebar())).toEqual(once);
+    layout.setPane("doc", { open: true });
+    expect(await during(() => paneFocus.set(true))).toEqual(once);
+    expect(await during(() => paneFocus.set(false))).toEqual(once);
+  } finally {
+    paneFocus.set(false);
+    stop();
+    detach();
+    a.end();
+    Object.assign(globalThis, real);
+  }
 });

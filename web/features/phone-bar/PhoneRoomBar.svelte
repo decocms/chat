@@ -91,7 +91,7 @@
         return agentsOnline;
       },
     },
-    () => $geometry,
+    () => geometry.current,
     () => docDecisionsOpen.current,
   );
   const t = at.t;
@@ -210,7 +210,7 @@
       event.defaultPrevented ||
       !composing ||
       // A dialog over the composer has its own Escape.
-      $layer === "dialog" ||
+      layer.current === "dialog" ||
       !current()
     )
       return;

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
-  import { get } from "svelte/store";
   import { paneFocus } from "../room-layout/focus";
   import type { BrowserApplicationServices } from "./browser";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
@@ -58,7 +57,7 @@
       return;
     // Esc: out of the full-screen thing first, then the open thread closes.
     if (event.key === "Escape") {
-      if (get(paneFocus)) {
+      if (paneFocus.peek()) {
         event.preventDefault();
         paneFocus.set(false);
       } else if (open) {

@@ -15,7 +15,7 @@ import type { TriageRoomPort } from "../smart-inbox/triageReply";
 import { loadLauncherRoom } from "../app-navigation/newThreadRoom";
 import { classify } from "../optimistic";
 import { untrack } from "svelte";
-import { derived, get, readonly, writable } from "svelte/store";
+import { get, readonly, writable } from "svelte/store";
 import { computed, watch } from "../../lib/cell.svelte";
 import type {
   Ack,
@@ -204,7 +204,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       view.pane === "doc" &&
       (view.mobile
         ? view.sheet === "doc"
-        : view.documentVisible && get(paneFocus))
+        : view.documentVisible && paneFocus.peek())
     );
   };
   /** The thread that the composer writes to: the chat on screen, or the doc's own thread while the doc hides the chat.
@@ -314,7 +314,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   let drawnDoc = "";
   const docAndExpand = () => {
     const { target, mode } = document.state.peek();
-    return [target?.epicId === null, mode, get(paneFocus)].join("|");
+    return [target?.epicId === null, mode, paneFocus.peek()].join("|");
   };
   // The room's notices are the app's one snackbar (features/snackbar/, proposta of warnings pass 2): those shown
   // here go away with the room, so no button of theirs is in another one.
@@ -499,13 +499,18 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     clock,
   );
   // The app showing in the right pane, for the sidebar's pinned-app highlight.
-  const activePinApp = derived([apps.state, layout.state], ([value, view]) =>
-    value.target &&
-    view.pane === "apps" &&
-    (view.mobile || view.documentVisible)
-      ? value.target
-      : null,
-  );
+  const activePinApp = writable<AppTarget | null>(null);
+  function markPinApp() {
+    const view = layout.read(),
+      { target } = get(apps.state);
+    const next =
+      target && view.pane === "apps" && (view.mobile || view.documentVisible)
+        ? target
+        : null;
+    if (next !== get(activePinApp)) activePinApp.set(next);
+  }
+  track(apps.state.subscribe(markPinApp));
+  track(layout.changed.on(markPinApp));
   track(
     authority.listen(() => {
       direct.dispose();
@@ -1190,14 +1195,12 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     }
     if (!room()?.filesAll) apps.loadFiles(request);
   }
-  /** What changed beside the room while it took its news in: it comes after the news is drawn, in its order. */
-  const afterNews: (() => void)[] = [];
-  const inTurn =
-    <T>(run: (value: T) => void) =>
-    (value: T) => {
-      if (synchronizing) afterNews.push(() => run(value));
-      else run(value);
-    };
+  /** What changed beside the room while it took its news in (a thread's Doc opens): first the news is drawn, then this. */
+  const afterNews = new Set<() => void>();
+  const inTurn = (follow: () => void) => () => {
+    if (synchronizing) afterNews.add(follow);
+    else follow();
+  };
   function sync(snapshot: RootRoomSnapshot) {
     if (!current() || !snapshot.room) {
       dispose();
@@ -1358,7 +1361,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           ? "anchor"
           : "stay",
     );
-    for (const run of afterNews.splice(0)) run();
+    for (const follow of [...afterNews]) {
+      afterNews.delete(follow);
+      follow();
+    }
   }
   function project(nextKeep?: KeepChat) {
     if (synchronizing) return;
@@ -1390,7 +1396,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           owned = () => forThread(thread),
           writesTo = composerThread(),
           waits = me()?.waits ?? [],
-          display = get(layout.state);
+          display = layout.read();
         if (nextKeep !== "stay" && nextKeep !== "anchor" && nextKeep !== true)
           viewport.followLatest();
         chatPresentation.capture(nextKeep, true);
@@ -2381,32 +2387,31 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   );
   let lastPane = layout.read().pane;
   let layoutProjection = "";
-  track(
-    layout.state.subscribe(
-      inTurn((value) => {
-        if (!current()) return;
-        const projected = [
-          value.pane,
-          value.sheet,
-          value.documentVisible,
-          value.sidebarCollapsed,
-          value.mobile,
-          value.active,
-        ].join("|");
-        if (projected === layoutProjection) return;
-        layoutProjection = projected;
-        if (value.pane !== lastPane) {
-          lastPane = value.pane;
-          if (services.state.peek().pane !== value.pane)
-            services.actions.selectPane(value.pane);
-          if (value.pane === "files") void files.load(request);
-          if (value.pane === "apps") activateApps();
-          syncAgent();
-        }
-        project("stay");
-      }),
-    ),
-  );
+  function followLayout() {
+    if (!current()) return;
+    const value = layout.read();
+    const projected = [
+      value.pane,
+      value.sheet,
+      value.documentVisible,
+      value.sidebarCollapsed,
+      value.mobile,
+      value.active,
+    ].join("|");
+    if (projected === layoutProjection) return;
+    layoutProjection = projected;
+    if (value.pane !== lastPane) {
+      lastPane = value.pane;
+      if (services.state.peek().pane !== value.pane)
+        services.actions.selectPane(value.pane);
+      if (value.pane === "files") void files.load(request);
+      if (value.pane === "apps") activateApps();
+      syncAgent();
+    }
+    project("stay");
+  }
+  followLayout();
+  track(layout.changed.on(inTurn(followLayout)));
   // What the composer reads of the doc: the room's or the thread's, its mode, and Expand.
   drawnDoc ||= docAndExpand();
   const followDoc = () => {
@@ -2415,7 +2420,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   // Late is right for the doc: what the click or the event changed draws in the same flush, and a draw of the room that
   // came first has it already.
   track(watch(() => document.state.current, followDoc));
-  track(paneFocus.subscribe(followDoc));
+  track(paneFocus.changed.on(inTurn(followDoc)));
   const followPane = () => {
     const { pane } = services.state.peek();
     if (current() && pane !== layout.read().pane) layout.setPane(pane);

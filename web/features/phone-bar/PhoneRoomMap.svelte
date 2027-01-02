@@ -105,11 +105,12 @@
   const group = $derived(!room.book.dm && isGroupBook(room.book));
   const conversation = $derived(!!room.book.dm || group);
   const peer = $derived(dmPeer(room));
-  const open = $derived($layer === "map" || $layer === "actions");
+  const open = $derived(layer.current === "map" || layer.current === "actions");
   // The level stays drawn while the drawer slides shut.
   let level = $state<"map" | "actions">("map");
   $effect.pre(() => {
-    if ($layer === "map" || $layer === "actions") level = $layer;
+    if (layer.current === "map" || layer.current === "actions")
+      level = layer.current;
   });
   // Some of it is under the foot: a small phone, or large text.
   let more = $state.raw(false);
@@ -146,7 +147,7 @@
   // A second tap of the finger that opened a level is not a press on what came up under it.
   let quietUntil = 0;
   $effect.pre(() => {
-    if ($layer === "map" || $layer === "actions")
+    if (layer.current === "map" || layer.current === "actions")
       quietUntil = performance.now() + BAR_GUARD_MS;
   });
   function guard(event: MouseEvent) {

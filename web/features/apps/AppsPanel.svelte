@@ -91,7 +91,7 @@
   const expand = (on: boolean) => (expandedFor = on ? identity : null);
   // The chat's app card asked for this app full screen: open it once that app is the target.
   $effect(() => {
-    const wanted = $appFocusRequest,
+    const wanted = appFocusRequest.current,
       opened = target;
     if (!wanted || !opened) return;
     appFocusRequest.set(null);

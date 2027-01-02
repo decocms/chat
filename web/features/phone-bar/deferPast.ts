@@ -18,11 +18,11 @@ export function deferPast(
   },
   run: () => void,
 ): boolean {
-  const open = get(layout.layer);
+  const open = layout.layer.peek();
   // A file over the composer: its entry is on top of the composer's, so it goes first, or the composer's stays behind.
   if (open && viewer.state.peek().open) viewer.closeUser();
   const past = (go: () => void) =>
-    !(options.keepComposer && get(layout.layer) === "compose") &&
+    !(options.keepComposer && layout.layer.peek() === "compose") &&
     layout.deferNavigation(go);
   if (
     viewer.deferNavigation(() => {

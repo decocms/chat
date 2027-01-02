@@ -204,7 +204,7 @@ for (const [name, bar, open] of taps)
     back();
     expect(services.leavingPage()).toBe(true);
     open(layout);
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect(layout.read().sheet).toBeNull();
     slide();
     expect(services.state.peek().route.kind).toBe("home");

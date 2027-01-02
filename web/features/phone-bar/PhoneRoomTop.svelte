@@ -19,7 +19,7 @@
   const geometry = untrack(() => props.layout.state);
   const at = new PhonePlace(
     props,
-    () => $geometry,
+    () => geometry.current,
     () => docDecisionsOpen.current,
   );
   const { t } = at;
