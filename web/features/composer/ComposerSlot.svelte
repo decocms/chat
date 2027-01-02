@@ -35,12 +35,11 @@
    * stage ("stage"). There it has only the results and the connection: the list on that screen has the requests.
    */
   const props: ComposerSlotProps = $props();
-  const snacks = snackbar.state;
   const host = new SlotHost(
     {
       props,
       get current() {
-        return $slotHost;
+        return slotHost.current;
       },
     },
     // The slot that draws the results next does not show the field's error again.
@@ -54,10 +53,10 @@
         return host.own;
       },
       get results() {
-        return $snacks;
+        return snackbar.state.current;
       },
       get link() {
-        return $connection;
+        return connection.current;
       },
     },
     hold,

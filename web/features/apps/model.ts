@@ -40,7 +40,7 @@ export function appRouteTarget(hash: string): AppRouteTarget | null {
   return appRouteHash(target) ? target : null;
 }
 export type RoomApp = { tool: string; title: string; file: Attachment };
-export function roomApps(room: Room): RoomApp[] {
+export function roomApps(room: Pick<Room, "files">): RoomApp[] {
   const seen = new Set<string>();
   return (room.files || [])
     .filter(

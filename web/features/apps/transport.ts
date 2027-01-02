@@ -5,43 +5,10 @@ import {
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { createAppDocumentHost } from "../../app-document/host";
 /** SDK envelope parsing leaves opaque tool argument values untouched; no invented payload budget. */
-export function decodeAppEnvelope(value: unknown): JSONRPCMessage | null {
+function decodeAppEnvelope(value: unknown): JSONRPCMessage | null {
   const parsed = JSONRPCMessageSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
-export function acceptsAppSource(
-  frame: { window: unknown; connected: boolean; opaque: boolean },
-  event: { origin: string; source: unknown },
-  current: boolean,
-) {
-  return (
-    current &&
-    !!frame.window &&
-    frame.connected &&
-    frame.opaque &&
-    event.origin === "null" &&
-    event.source === frame.window
-  );
-}
-export function acceptsFrameMessage(
-  frame: HTMLIFrameElement,
-  event: Pick<MessageEvent, "origin" | "source">,
-  current: () => boolean,
-) {
-  return acceptsAppSource(
-    {
-      window: frame.contentWindow,
-      connected: frame.isConnected,
-      opaque:
-        frame.sandbox.contains("allow-scripts") &&
-        !frame.sandbox.contains("allow-same-origin"),
-    },
-    event,
-    current(),
-  );
-}
-/** Context prefilters above are not document authorization. The document host
- * attests each proposal and carries private replies on its initial port. */
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const legacyRequests = new Set([
