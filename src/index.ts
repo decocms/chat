@@ -216,6 +216,8 @@ export type Env = {
   MODEL_CLASSIFY: string;
   /** Jev decision model for @vibe's grading (src/jev.ts); "off" disables it. */
   MODEL_JUDGE?: string;
+  /** Decision model that reads an ask's due day (src/waitDue.ts, extract_date); unset or "off" disables it. */
+  MODEL_EXTRACT?: string;
   /** Local CI provider-protocol fixture only: DEV_EMAIL + exact 127.0.0.1 HTTP endpoint. */
   DECISION_API?: string;
   /** Explicit local Fire SDK protocol fixture; strict DEV_EMAIL + loopback endpoint. */
@@ -495,6 +497,8 @@ const ALTERS = [
   // A u<thread> wait ("unread for you"): the id of the message that made it, as the room's thread_reads.ping_id. The
   // room deletes it only up to the id it read (DELETE … WHERE last_id <= ?), so a late delete never takes a newer one.
   `ALTER TABLE waits ADD COLUMN last_id INTEGER`,
+  // An ask's due day (YYYY-MM-DD, São Paulo), read from its message (src/waitDue.ts); NULL = none said.
+  `ALTER TABLE waits ADD COLUMN due TEXT`,
   // A person's opaque id (mentions-as-links plan): 26 hex, the /u/:uid in a mention link. Never their email.
   `ALTER TABLE users ADD COLUMN uid TEXT`,
   `ALTER TABLE members ADD COLUMN favorite_at INTEGER`,

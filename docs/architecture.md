@@ -577,7 +577,7 @@ Gui, 2026-12-28. `src/orgActivity.ts`. For a person with a company email: per ro
 
 ## AI models
 
-The models are Worker variables in `wrangler.jsonc`: `MODEL_ROUTE`, `MODEL_CLASSIFY`, `MODEL_FAST`, `MODEL_JUDGE`. The calls go through OpenRouter. Speech-to-text uses Workers AI. Each model call records its cost in an event. Ask a human before you change a model.
+The models are Worker variables in `wrangler.jsonc`: `MODEL_ROUTE`, `MODEL_CLASSIFY`, `MODEL_FAST`, `MODEL_JUDGE`. The calls go through OpenRouter. `MODEL_EXTRACT` is the decision model that reads the due day of an ask (`src/waitDue.ts`, an `extract_date` question, once per ask, at most `DUE_DAY_MAX` calls a day). When it is not set, or is `off`, no call occurs and no ask has a due day (`waits.due` stays NULL). Speech-to-text uses Workers AI. Each model call records its cost in an event. Ask a human before you change a model.
 
 ### Router actions
 

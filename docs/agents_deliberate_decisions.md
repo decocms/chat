@@ -11265,3 +11265,18 @@ an image somewhere else.
 - Risk: low. Only local development and the test fixtures use the fixture path.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-02 · feat/wait-deadlines · The due day of an ask comes from a decision model of its own, off until MODEL_EXTRACT is set
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for "até quando" on the asks that wait on a person (OpenRouter Decisions API v1, `extract_date`), in "esperando você" and in MCP `pending` and `my_work`. Jev answers only judgments, so the date needs another decision model.
+- Decision:
+  - A new module (`src/waitDue.ts`) calls the model once for each message that Jev reads as an ask (`Book.saveWaits`), after the rows exist, in `ctx.waitUntil`. The router and its bench do not change.
+  - The model is `MODEL_EXTRACT`. It is not in `wrangler.jsonc`: a human sets it (AGENTS.md: ask a human before a model or a cost). The tests used `cloudflare/clairic` (US$0.10 per million input tokens): it found "até sexta", "pro dia 15", "até amanhã", "by Monday" and gave null for "sem pressa". `liquid/d1.2` did not find "pro dia 15".
+  - The message goes with the day and the 7 next days by name, in São Paulo time: without them both models read "até sexta" as today.
+  - At most 2000 calls a UTC day for all rooms, counted in D1 `events` (`wait_due`). A failure counts and is not tried again. A Sala privada is not read.
+  - A null answer, a refusal, a day before the message or more than a year after it gives no due day.
+- Other options: A question in the Jev call of the router (changes the router and its bench). `liquid/d1.2` (5 times less money, but missed dates in the test). A per-room cap (no bound for all rooms).
+- Risk: low. Without `MODEL_EXTRACT` nothing changes.
+- Undo: Revert the pull request (the `waits.due` column can stay).
+- Status: open

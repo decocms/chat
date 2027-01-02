@@ -140,6 +140,8 @@ export async function myWork(env: Env, email: string, origin: string) {
             : b
               ? `${broadcastWaitLine(b, w.author_name || w.author, true)} (only your human marks it done)`
               : w.text)(threadWait(w), broadcastWait(w)), // raw-text: waits.text, flattened when written
+        // "Até quando" the asker wants it (YYYY-MM-DD, São Paulo); absent when the message said no date.
+        due: w.due ?? undefined,
         since: new Date(w.ts).toISOString(),
         url: link(origin, w.book_id, w.thread, w.ref.startsWith("t") ? waitMessage(w) : undefined),
       })),

@@ -2462,6 +2462,8 @@ async function call(
             threadWait(w),
             broadcastWait(w),
           ),
+          // "Até quando" the asker wants it (YYYY-MM-DD, São Paulo); absent when the message said no date.
+          due: w.due ?? undefined,
           since: new Date(w.ts).toISOString(),
           url: `${origin}/b/${w.book_id}${w.thread === "main" ? "" : `?t=${w.thread}`}`,
         })),

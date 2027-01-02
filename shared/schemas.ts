@@ -1398,6 +1398,8 @@ export const MeWait = z.object({
   about: z.optional(str),
   /** A wait from your agent (a<msg>, its hook question): its kind, for its tile. Null on other waits and older rows. */
   via: z.optional(str),
+  /** An ask's due day (m<msg>), YYYY-MM-DD in São Paulo, read from its message (src/waitDue.ts). Null: none said. */
+  due: z.optional(str),
   /** The person still has the wait, but the thread is hidden from their Inbox. */
   thread_dismissed: z.optional(z.nullable(z.literal(1))),
   /** The thread came back after you dismissed it (last 7 days): why (shared/inboxBrief.ts BriefBack). */

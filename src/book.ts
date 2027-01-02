@@ -134,6 +134,7 @@ import {
 } from "./bookMessages";
 import { loadText, storeText } from "./roomText";
 import { privateNotice } from "../shared/privateRoom";
+import { waitDue } from "./waitDue";
 import { cachedTools } from "./mcpTools";
 import {
   MESSAGE_TEXT_LIMIT,
@@ -8952,10 +8953,28 @@ export class Book extends DurableObject<Env> {
       );
       if (failed) throw failed;
       this.pokeMembers(false, { activity: true });
+      // "Até quando": one extract_date call per ask, after the rows exist; a failure leaves the ask without a due day.
+      if (!(await this.isPrivate()))
+        this.ctx.waitUntil(
+          this.saveDue(bookId, id, flatText(m.text), m.ts, asked).catch((e) =>
+            console.error("wait due", String(e)),
+          ),
+        );
     }
     // findWaits skips a person's message that this pass read (the newest 200 ids).
     const live: number[] = JSON.parse(this.get("waits_live") ?? "[]");
     this.set("waits_live", JSON.stringify([...live, id].slice(-200)));
+  }
+  /** The due day of an ask (src/waitDue.ts) on its m<id> rows. A row a read already deleted stays deleted. */
+  private async saveDue(bookId: string, id: number, text: string, ts: number, asked: string[]) {
+    const due = await waitDue(this.env, text, ts, bookId); // raw-text: flattened by saveWaits
+    if (!due) return;
+    await this.env.DB.prepare(
+      `UPDATE waits SET due = ? WHERE book_id = ? AND ref = ? AND email IN (SELECT value FROM json_each(?))`,
+    )
+      .bind(due, bookId, `m${id}`, JSON.stringify(asked))
+      .run();
+    this.pokeMembers(false, { activity: true });
   }
   /** A case for the router's bench (D1 router_feedback) about a router action or reading on a person's message, with
    *  what the bench needs to run it again: the text, the thread, the talk before it and the room's other people. A

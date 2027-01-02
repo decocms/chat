@@ -490,6 +490,7 @@ async function zoneId(env: Env) {
 export const COST_EVENTS: Record<string, "jev" | "llm"> = {
   grade: "jev",
   waits: "jev",
+  wait_due: "jev",
   embed_check: "jev",
   suggest_check: "jev",
   classify: "llm",

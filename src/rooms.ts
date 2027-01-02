@@ -644,7 +644,7 @@ const BACK_SHOWN_MS = 7 * 864e5;
  *  from the newest row and stops at 60 rows. */
 const waitsHalf = (news: boolean) =>
   // raw-text: waits.text, flattened when written
-  `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via,
+  `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via, w.due,
     (SELECT 1 FROM thread_dismissals d WHERE d.book_id = w.book_id AND d.thread = w.thread
       AND d.email = w.email AND d.dismissed = 1) AS thread_dismissed,
     (SELECT d.back FROM thread_dismissals d WHERE d.book_id = w.book_id AND d.thread = w.thread
@@ -682,6 +682,7 @@ export const waitsFor = async (
         ts: number;
         about: string | null;
         via: string | null;
+        due: string | null;
         thread_dismissed: 1 | null;
         thread_back: string | null;
       }>()
