@@ -59,9 +59,11 @@ export class FormSend {
     const { draft, entry, field, gate, invites, props } = this.#given;
     if (!gate.open() || this.#off) return this.#off ?? "";
     this.typing.stop();
+    // Read before the wait: you can leave the room while it lasts, and its props go with it.
+    const { t } = props.vb;
     const invite = invites.namedIn(draft.text, props.room);
     const refused = await entry.schedule(at, { invite });
-    if (refused) return composerError(refused, props.vb.t);
+    if (refused) return composerError(refused, t);
     if (!gate.active) return null;
     if (invite.length) invites.clear();
     props.schedule?.scheduled(at);
