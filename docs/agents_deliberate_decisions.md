@@ -11256,6 +11256,21 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2027-01-02 · feat/cli-local-mirror · The local mirror: node:sqlite, one file per account
+
+- Agent: claude-opus-5-5
+- Context: Gui approved a local mirror of the last 90 days (option B): one SQLite file for each account, synced by diffs in the CLI hub, read by `deco-chat sql`, local search and read_room, and later by the desktop app (docs/mirror.md).
+- Decision:
+  - Storage: Node's built-in `node:sqlite` (Node 22.5 or later, FTS5 included), and `bun:sqlite` under Bun for the tests. No native dependency (better-sqlite3 needs a compiled binary for each platform and Node version). An older Node has no mirror; the CLI keeps working.
+  - One file for each account (`mirror-<account>.sqlite`), not one file with an account column: sign-out deletes a file, and a reader can never mix two accounts.
+  - The fill reads messages by id ranges (`messages.getMany`, 2000 ids for each request) instead of `messages.list` pages for each thread: one membership read in D1 for each request, whatever the number of threads, and no opaque cursors to keep.
+  - After a gap that the server's resume cannot cover (6 hours, 200 rows), the room is read again whole (a refill) instead of reading only the new messages: an edit or a delete in the gap is in no other answer.
+  - Off by default (`deco-chat mirror on`). `read_room` and `search` answer locally only with `--local`; the agents' `read_room` stays the server's, with a shadow comparison in `mirror-shadow.log`.
+  - The room list comes from the `inbox` tool (50 rooms); other rooms come in with their first room event.
+- Other options: better-sqlite3; JSON files like the replica (no SQL, no FTS); one shared file; messages.list for each thread; a server change that lets a resume by `rev` pass the 6 hours (a protocol change, not in this CLI-only change).
+- Risk: low while it is off. On: each `room.get` reads about 8 rows in D1, so a round with no hub costs about as much as one analysis of today; with the hub, a change costs one small request.
+- Undo: Revert the pull request, and `deco-chat mirror off` (deletes the files).
+
 ### 2027-01-02 · feat/phone-strip · One strip for a thread's files and a room's apps
 
 - Agent: claude-opus-5-6
