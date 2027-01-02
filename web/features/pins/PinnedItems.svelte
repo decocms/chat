@@ -18,7 +18,6 @@
 
   /** The room's "Fixados": the pins, their menu, and the row that pins a link. */
   const props: PinnedItemsProps = $props();
-  const openApp = $derived(props.activeApp);
   const pinState = $derived(props.session.state.current);
   const live = $derived(
     props.session.active && props.session.roomId === props.room.id,
@@ -87,7 +86,7 @@
     room={props.room}
     view={pinState}
     {live}
-    openApp={$openApp ?? null}
+    openApp={props.activeApp?.current ?? null}
     isPressed={opening.isLiveOpen}
     {menu}
     {actions}

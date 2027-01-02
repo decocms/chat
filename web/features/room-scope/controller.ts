@@ -15,8 +15,7 @@ import type { TriageRoomPort } from "../smart-inbox/triageReply";
 import { loadLauncherRoom } from "../app-navigation/newThreadRoom";
 import { classify } from "../optimistic";
 import { untrack } from "svelte";
-import { get, readonly, writable } from "svelte/store";
-import { computed, watch } from "../../lib/cell.svelte";
+import { computed, createCell, watch } from "../../lib/cell.svelte";
 import type {
   Ack,
   Attachment,
@@ -171,7 +170,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   if (!initialScope)
     throw Error("RoomScope requires an authorized room snapshot");
   const scope: ApplicationRoomScope = initialScope;
-  const state = writable<RoomScopePresentation | null>(null);
+  const state = createCell<RoomScopePresentation | null>(null);
   let active = true,
     synchronizing = false,
     projecting = false,
@@ -332,7 +331,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   let detachApplication = () => {};
   const clock = browser.clock;
   // The ↓ button over the composer, the same on a phone and a computer (chat-viewport/controller.ts ChatBelow).
-  const below = writable<ChatBelow>({
+  const below = createCell<ChatBelow>({
     show: false,
     count: 0,
     mentions: 0,
@@ -499,7 +498,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     clock,
   );
   // The app showing in the right pane, for the sidebar's pinned-app highlight.
-  const activePinApp = writable<AppTarget | null>(null);
+  const activePinApp = createCell<AppTarget | null>(null);
   function markPinApp() {
     const view = layout.read(),
       { target } = apps.state.peek();
@@ -507,7 +506,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       target && view.pane === "apps" && (view.mobile || view.documentVisible)
         ? target
         : null;
-    if (next !== get(activePinApp)) activePinApp.set(next);
+    if (next !== activePinApp.peek()) activePinApp.set(next);
   }
   track(watch(() => apps.state.current, markPinApp));
   track(layout.changed.on(markPinApp));
@@ -2473,7 +2472,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     onTerminal: dispose,
   });
   return {
-    state: readonly(state),
+    state,
     viewer,
     richFiles,
     current,

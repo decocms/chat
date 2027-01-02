@@ -72,6 +72,7 @@ export function createNavigationPresentation<T>(
   };
   // An opening keeps its identity while it lasts: `values` are the openings as they were read last, and a read with
   // nothing new gives the same ones. No reader can see a dialog's owner changed and its opening not.
+  // A dialog that closes and opens again in one tick, with no read between, is the same opening.
   const bindings = computed((): NavigationDialogBindings => {
     if (!alive.current) return (values = empty());
     const person = controller.personal.state.current,
