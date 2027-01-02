@@ -63,12 +63,6 @@
   const scene = untrack(() => new Scene(props, room, read, page));
   const { kind, call, writing, panel, way } = scene;
   const { t } = scene.services;
-  const phoneBar = () => {
-    const { bar, field, talk, writes } = writing;
-    return bar
-      ? { row: phoneBarRow, composing: !!field, talk, writes }
-      : undefined;
-  };
   // A thread the Inbox opened beside its list (`?inbox=1`) has no room sidebar either: its room's agents go to the
   // shell's user center the same way, from this view's own connection (no second socket).
   $effect(() => (kind.noSidebar ? showDmFoot(dmAgents) : undefined));
@@ -119,7 +113,7 @@
   onChatSurface={room.owner.attachChat}
   onCells={scene.attach}
   tabbar={kind.threadBarSpace && !writing.bar ? threadBarRow : undefined}
-  phoneBar={phoneBar()}
+  phoneBar={writing.barRow(phoneBarRow)}
   documentPane={panes}
 >
   {#snippet sidebar()}{#if read.view}<SidebarHere

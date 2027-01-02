@@ -209,7 +209,7 @@ export function createPwaService() {
           },
           subscribe: async () => {
             await sync();
-            return get(push.state).status;
+            return push.state.peek().status;
           },
           wanted: () => live() && get(state).notifications,
           endpoint: async () => {

@@ -320,4 +320,3 @@ export function createDirectMcp(options: {
     },
   };
 }
-export type DirectMcp = ReturnType<typeof createDirectMcp>;

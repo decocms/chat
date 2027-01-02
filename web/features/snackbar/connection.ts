@@ -1,4 +1,4 @@
-import { readonly, writable } from "svelte/store";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { CONN_BACK_MS, CONN_DELAY_MS, CONN_OFFLINE_MS } from "./model";
 
@@ -16,15 +16,10 @@ export function createConnectionStatus(options: {
   clock?: ClientClock;
 }) {
   const clock = options.clock ?? clientClock;
-  const state = writable<ConnectionPhase>("hidden");
-  let phase: ConnectionPhase = "hidden",
-    down = false,
+  const state = createCell<ConnectionPhase>("hidden");
+  let down = false,
     offline = false,
     timer: unknown;
-  const set = (next: ConnectionPhase) => {
-    phase = next;
-    state.set(next);
-  };
   const stopTimer = () => {
     if (timer !== undefined) clock.cancel(timer);
     timer = undefined;
@@ -39,14 +34,14 @@ export function createConnectionStatus(options: {
   /** Down for CONN_DELAY_MS: "Reconectando…", or "Sem conexão" when the browser is offline. */
   const reconnecting = () => {
     if (!down) return;
-    if (offline) return set("offline");
-    set("reconnecting");
+    if (offline) return state.set("offline");
+    state.set("reconnecting");
     after(CONN_OFFLINE_MS - CONN_DELAY_MS, () => {
-      if (down) set("offline");
+      if (down) state.set("offline");
     });
   };
   return {
-    state: readonly(state),
+    state: state as Reading<ConnectionPhase>,
     update(nextDown: boolean, browserOffline = false) {
       const wasDown = down;
       down = nextDown;
@@ -57,31 +52,33 @@ export function createConnectionStatus(options: {
       }
       if (down) {
         // Still down: the browser went offline while "Reconectando…" showed.
-        if (offline && phase === "reconnecting") {
+        if (offline && state.peek() === "reconnecting") {
           stopTimer();
-          set("offline");
+          state.set("offline");
         }
         return;
       }
       if (!wasDown) return;
       stopTimer();
-      if (phase === "offline") {
-        set("back");
-        after(CONN_BACK_MS, () => set("hidden"));
-      } else set("hidden");
+      if (state.peek() === "offline") {
+        state.set("back");
+        after(CONN_BACK_MS, () => state.set("hidden"));
+      } else state.set("hidden");
     },
     /** "Tentar de novo": connects now; the slot says "Reconectando…" again while it tries. */
     retry() {
       options.reconnect();
       if (!down || offline) return;
-      set("reconnecting");
+      state.set("reconnecting");
       after(CONN_OFFLINE_MS - CONN_DELAY_MS, () => {
-        if (down) set("offline");
+        if (down) state.set("offline");
       });
     },
+    /** Nobody listens to the connection now. It can start again. */
     dispose() {
       stopTimer();
-      set("hidden");
+      down = offline = false;
+      state.set("hidden");
     },
   };
 }

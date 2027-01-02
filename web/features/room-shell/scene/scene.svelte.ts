@@ -1,3 +1,4 @@
+import { recordSettingsUsage } from "../../account/api";
 import type { SidebarProps } from "../../../app/sidebar";
 import type { InboxSnapshot } from "../../application/inbox";
 import type { DocumentPane } from "../../documents/types";
@@ -87,6 +88,14 @@ export class Scene {
       ).length ?? 0
     );
   }
+  pickRoomTab = (tab: "inbox" | "threads" | "chat") => {
+    const active = this.writing.tabsPage;
+    const header = this.read.view?.header;
+    if (!this.room.current() || !active || !header || tab === active) return;
+    recordSettingsUsage({ section: "phone_bar", kind: "tabs" });
+    if (tab === "inbox") this.props.presentation.oninbox?.();
+    else header.onopenside(tab === "threads");
+  };
   showPane = (pane: DocumentPane) => {
     if (this.room.current())
       this.room.owner.actions.setPane(pane, { open: true });

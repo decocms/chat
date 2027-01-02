@@ -63,3 +63,20 @@ const en: Record<keyof typeof pt, string> = {
 export type FeedbackCopy = Record<keyof typeof pt, string>;
 export const feedbackCopy = (lang: "pt" | "en"): FeedbackCopy =>
   lang === "en" ? en : pt;
+
+/** "Novidades" (NewsDialog.svelte). */
+const news = {
+  pt: {
+    title: "Novidades",
+    empty: "Sem novidades por enquanto.",
+    version: "Versão",
+    close: "Fechar",
+  },
+  en: {
+    title: "What's new",
+    empty: "No notes for now.",
+    version: "Version",
+    close: "Close",
+  },
+};
+export const newsCopy = (lang: "pt" | "en") => news[lang];
