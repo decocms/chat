@@ -1,10 +1,10 @@
 <script lang="ts" module>
-  import { writable } from "svelte/store";
-  /** Bumped when the page is back online: a picture that failed (a room icon while offline) is asked for once more.
-   *  The primitive never retries an image by itself, so it kept the marble until a reload. */
-  const retry = writable(0);
+  import { createEvent } from "../event";
+  /** The page is back online: a picture that failed (a room icon while offline) is asked for once more. The primitive
+   *  never retries an image by itself, so it kept the marble until a reload. */
+  const backOnline = createEvent<void>();
   if (typeof window !== "undefined")
-    window.addEventListener("online", () => retry.update((n) => n + 1));
+    window.addEventListener("online", () => backOnline.tell());
 </script>
 
 <script lang="ts">
@@ -55,13 +55,19 @@
   const tile = () => avatarTileClass(fallback, muted, tone, shape);
   // Typed loosely on the way through: the primitive's prop union is too large for TypeScript to re-check after a spread.
   const passthrough = $derived<Record<string, unknown>>(rest);
-  const picture = createTilePicture(() => url, retry.subscribe);
+  const picture = createTilePicture(() => url, backOnline.on);
+  // The image on the page. After its first picture the primitive does not follow the next ones, so they are heard here.
+  const arrived = () => {
+    picture.status = "loaded";
+  };
+  const missed = () => {
+    picture.status = "error";
+  };
 </script>
 
 <AvatarRoot
   {...passthrough}
-  loadingStatus={picture.firstStatus}
-  onLoadingStatusChange={picture.note}
+  bind:loadingStatus={picture.status}
   class={cn(
     avatarBox(shape, size),
     // A picture, not text: its initials or agent glyph (✻, ✦) never join a copied selection.
@@ -78,9 +84,21 @@
     </div>
   {:else if url}
     {#key picture.attempt}
-      <AvatarImage src={url} loading="lazy" alt="Avatar" class="object-cover" />
+      <AvatarImage
+        src={url}
+        loading="lazy"
+        alt="Avatar"
+        class="object-cover"
+        onload={arrived}
+        onerror={missed}
+      />
     {/key}
-    <AvatarTileFallback {url} here={picture.here} {fallback} tile={tile()} />
+    <AvatarTileFallback
+      {url}
+      here={picture.status === "loaded"}
+      {fallback}
+      tile={tile()}
+    />
   {:else}
     <AvatarTileFallback {url} here={false} {fallback} tile={tile()} />
   {/if}

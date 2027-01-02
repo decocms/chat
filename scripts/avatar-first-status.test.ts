@@ -7,19 +7,81 @@ import {
   createAvatarLook,
   type AvatarSubject,
 } from "../web/lib/components/avatar";
-import { avatarFirstStatus } from "../web/lib/studio/avatar";
+import { markAvatarShown } from "../web/lib/studio/avatar";
 import { createTilePicture } from "../web/lib/studio/avatarPicture.svelte";
 
+/** The picture of one tile, without a page. */
+function tile(start: string | undefined) {
+  const url = state(start),
+    backOnline = new Set<() => void>();
+  let picture!: ReturnType<typeof createTilePicture>;
+  const stop = effect_root(() => {
+    picture = createTilePicture(
+      () => get(url),
+      (again) => {
+        backOnline.add(again);
+        return () => backOnline.delete(again);
+      },
+    );
+  });
+  flush();
+  return {
+    picture,
+    stop,
+    backOnline,
+    show(next: string | undefined) {
+      set(url, next);
+      flush();
+    },
+    online: () => backOnline.forEach((again) => again()),
+  };
+}
+
 test("a tile without a picture never starts as loaded, so its fallback shows", () => {
-  expect(avatarFirstStatus(undefined, false)).toBe("loading");
-  expect(avatarFirstStatus("", false)).toBe("loading");
+  for (const none of [undefined, ""]) {
+    const { picture, show, stop } = tile(none);
+    expect(picture.status).toBe("loading");
+    show("/gone.png");
+    picture.status = "loaded";
+    show(none);
+    expect(picture.status).toBe("loading");
+    show("/new.png");
+    expect(picture.status).toBe("loading");
+    stop();
+  }
 });
 test("a picture that this page already showed starts as loaded", () => {
-  expect(avatarFirstStatus("/a.png", true)).toBe("loaded");
+  markAvatarShown("/known.png");
+  const { picture, stop } = tile("/known.png");
+  expect(picture.status).toBe("loaded");
+  stop();
 });
-test("another picture leaves the status to the image: no blink between the two", () => {
-  expect(avatarFirstStatus("/b.png", false)).toBeUndefined();
-});
+for (const first of ["loads now", "was shown before"])
+  test(`a picture that ${first} stays until the next one is here, and if that one fails it is asked for again`, () => {
+    const v1 = `/${first}.png?v=1`,
+      v2 = `/${first}.png?v=2`;
+    if (first === "was shown before") markAvatarShown(v1);
+    const { picture, show, online, stop } = tile(v1);
+    // The image on the page tells its load also when it came from the cache.
+    if (first === "loads now") picture.status = "loaded";
+    else picture.status = "loaded";
+    // The same photo of the same subject, in a new object.
+    show(v1);
+    show(v2);
+    expect(picture.status).toBe("loaded");
+    online();
+    expect(picture.attempt).toBe(0);
+    // The image on the page says it: the primitive does not ask after "loaded".
+    picture.status = "error";
+    expect(picture.status).toBe("error");
+    online();
+    expect(picture.attempt).toBe(1);
+    picture.status = "loading";
+    picture.status = "loaded";
+    online();
+    expect([picture.status, picture.attempt]).toEqual(["loaded", 1]);
+    stop();
+  });
 
 const subjects: Record<string, () => AvatarSubject> = {
   photo: () => ({ kind: "person", email: "ana@example.test", version: 3 }),
@@ -58,32 +120,18 @@ test("another subject, or a new version of the same photo, is another look", () 
   expect(new Set(seen).size).toBe(seen.length);
 });
 test("a picture that failed is asked for again when the page is back online, and one that loaded is not", () => {
-  const url = state("/a.png"),
-    backOnline = new Set<() => void>();
-  let picture!: ReturnType<typeof createTilePicture>;
-  const stop = effect_root(() => {
-    picture = createTilePicture(
-      () => get(url),
-      (again) => {
-        backOnline.add(again);
-        return () => backOnline.delete(again);
-      },
-    );
-  });
-  flush();
-  const online = () => backOnline.forEach((again) => again());
-  picture.note("loaded");
-  expect(picture.here).toBe(true);
+  const { picture, show, online, stop, backOnline } = tile("/a.png");
+  picture.status = "loaded";
+  expect(picture.status).toBe("loaded");
   online();
   expect(picture.attempt).toBe(0);
-  picture.note("error");
+  picture.status = "error";
   online();
   online();
   expect(picture.attempt).toBe(1);
-  picture.note("error");
+  picture.status = "error";
   // Another picture: the failure was the old one's.
-  set(url, "/c.png");
-  flush();
+  show("/c.png");
   online();
   expect(picture.attempt).toBe(1);
   stop();
