@@ -40,6 +40,7 @@ let stops: (() => void)[] = [],
   now = 0,
   focused: unknown = null;
 class FakeElement {
+  isConnected = true;
   constructor(
     readonly name: string,
     readonly inside: string[] = [],
@@ -122,12 +123,13 @@ function bar() {
   return { composing, here, turns, leave: () => (current = false) };
 }
 test("the second tap of a finger does not press the bar that comes to the same place", async () => {
-  const page = createCell("files");
+  const page = createCell("files"),
+    layout = createCell({});
   let current = true;
   const guard = start(
       () =>
         new RowGuard(
-          () => page.current,
+          () => (layout.current, page.current),
           () => current,
         ),
     ),
@@ -141,6 +143,11 @@ test("the second tap of a finger does not press the bar that comes to the same p
   press();
   expect(log).toEqual([]);
   now += 1;
+  press();
+  expect(log.splice(0)).toEqual(["press"]);
+  // The layout says something else, and the same row is there.
+  layout.set({});
+  await turn();
   press();
   expect(log.splice(0)).toEqual(["press"]);
   current = false;
@@ -208,6 +215,18 @@ test("the search leaves the focus on the name, with a ring only after a key; a p
   focused = body;
   await turn();
   expect(log.splice(0)).toEqual(["focus [data-phone-bar-back]"]);
+  here.set("chat");
+  await turn();
+  expect(log).toEqual([]);
+  // The field's pill took its row away before the bar that comes: the focus was on the name there.
+  const name = new FakeElement("name", ["[data-phone-bar-place]"]);
+  turns.noteFocus({ target: name } as unknown as FocusEvent);
+  name.isConnected = false;
+  here.set("doc");
+  await turn();
+  expect(log.splice(0)).toEqual(["focus [data-phone-bar-place]"]);
+  // Something else has it: it stays there.
+  focused = new FakeElement("field");
   here.set("chat");
   await turn();
   expect(log).toEqual([]);

@@ -48,6 +48,7 @@
 </script>
 
 <svelte:window
+  onfocusin={turns.noteFocus}
   onkeydowncapture={turns.noteKey}
   onpointerdowncapture={turns.notePointer}
   onclickcapture={turns.noteClose}

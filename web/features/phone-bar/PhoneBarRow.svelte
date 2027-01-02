@@ -14,7 +14,7 @@
 
   /** The name, as a button and while the room loads. */
   const PLACE =
-    "h-12 min-w-0 flex-1 shrink items-center justify-start gap-1 rounded-3xl px-1 text-left font-normal";
+    "@container h-12 min-w-0 flex-1 shrink items-center justify-start gap-1 rounded-3xl px-1 text-left font-normal";
   const PLACE_ONLY = cn(buttonVariants({ variant: "ghost" }), PLACE);
   const LINE = {
     waiting: "font-medium text-brand-purple-text",
@@ -93,7 +93,7 @@
   ><Icon
     icon={drawer ? "chevron-down" : "chevron-up"}
     size={16}
-    class="size-4 shrink-0 text-muted-foreground"
+    class="size-4 shrink-0 text-muted-foreground @max-[5rem]:hidden"
   />{/snippet}
 {#snippet row()}<Button
     variant="ghost"

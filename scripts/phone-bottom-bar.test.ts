@@ -237,6 +237,10 @@ describe("the places in the drawer of each page", () => {
     expect(ids(main)).toEqual(["search", "call", "files", "apps"]);
     expect(main[1]!.label).toBe("Ligar para Bia");
     expect(ids(rest)).toEqual(["reminders"]);
+    // No call here: another place has the room, so the four are full.
+    const quiet = at({ call: null }, true);
+    expect(ids(quiet.main)).toEqual(["search", "reminders", "files", "apps"]);
+    expect(quiet.rest).toEqual([]);
   });
   test("every place of a room is in the drawer of each of its pages, or in the bar under it", () => {
     const all = new Set([
