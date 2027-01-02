@@ -34,6 +34,7 @@ After each step the check compares:
 - The network requests and the socket messages.
 - The console errors.
 - The layout shift.
+- In the `scroll:` scenarios, the positions of the chat in pixels: the scroll, each row on the screen, the unread line and the number on the ↓ button.
 
 When a step is different, the check runs the scenario again: three times on each side. For requests that only read and for the layout shift, which depend on time, it runs up to seven times. A layout shift that changes between runs of the same build is not reported. The settings usage counter and the messages of the graphics driver are not compared.
 
@@ -60,14 +61,15 @@ A difference can be correct. If you want the change, say so in the pull request,
 
 `scripts/evidence/regressions.ts` has the known faults. Each run with `evidence_seed` must be red, except that `slow` must be red in the timing part:
 
-| `evidence_seed` | Fault                                       |
-| --------------- | ------------------------------------------- |
-| `shift`         | An element moves 2 px                       |
-| `label`         | An `aria-label` is lost                     |
-| `focus`         | The focus does not come back after a dialog |
-| `handler`       | An event handler does not run               |
-| `constant`      | A reactive value does not change            |
-| `slow`          | An interaction does more work               |
+| `evidence_seed` | Fault                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------ |
+| `shift`         | An element moves 2 px                                                                      |
+| `label`         | An `aria-label` is lost                                                                    |
+| `focus`         | The focus does not come back after a dialog                                                |
+| `handler`       | An event handler does not run                                                              |
+| `constant`      | A reactive value does not change                                                           |
+| `slow`          | An interaction does more work                                                              |
+| `scroll`        | Seven faults, each in its own `scroll:` scenario. Each scenario must be red at "Positions" |
 
 If you change the comparison, run `main` against `main` two times and run each fault again.
 
@@ -94,4 +96,5 @@ If you change the comparison, run `main` against `main` two times and run each f
 5. For a part behind a flag, give the Worker variable in `variables`. For code that runs only with animations, use `motion: true`.
 6. Keep it under a minute. A longer one can see a "5 min ago" change to "6 min ago".
 7. Update `docs/evidence-coverage.md`. If the scenario masks, holds or replaces something, add a row to its last part.
-8. To compare a state that shows only during a request, hold the request with `t.hold(address)`. Record the state, let the request go on, and record the page again.
+8. To compare a place on the page, give the step a `measure`. It returns lines of text, and each line must be the same. See `scripts/evidence/scenarios/scroll.ts`.
+9. To compare a state that shows only during a request, hold the request with `t.hold(address)`. Record the state, let the request go on, and record the page again.

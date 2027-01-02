@@ -7,6 +7,7 @@ export const CHANNELS = [
   "pixels",
   "tree",
   "focus",
+  "places",
   "writes",
   "console",
   "shift",
@@ -36,6 +37,7 @@ const outcome = (step: StepRecord) => step.error ?? "done";
 const text = (step: StepRecord, channel: Channel): string => {
   if (channel === "tree") return step.tree.join("\n");
   if (channel === "focus") return step.focus;
+  if (channel === "places") return step.places.join("\n");
   if (channel === "writes") return step.writes.join("\n");
   if (channel === "console") return step.console.join("\n");
   if (channel === "shift") return String(step.shift);

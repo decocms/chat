@@ -200,6 +200,7 @@ const words: Record<string, string> = {
   pixels: "Picture",
   tree: "Accessible tree",
   focus: "Focus",
+  places: "Positions",
   writes: "Requests that change data",
   reads: "Requests that read",
   console: "Console and failed requests",
@@ -244,7 +245,7 @@ const summary = [
         .join(" | ")} |`,
   ),
   "",
-  "Each step compares the picture, the accessible tree, the focus, the requests, the console and the layout shift. Light runs are in Portuguese, dark runs in English.",
+  "Each step compares the picture, the accessible tree, the focus, the requests, the console and the layout shift. The scroll scenarios compare measured positions too. Light runs are in Portuguese, dark runs in English.",
   "",
   ...(missing
     ? [
