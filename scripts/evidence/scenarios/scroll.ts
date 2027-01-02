@@ -442,18 +442,25 @@ export default [
           .locator("[data-chat-row]")
           .filter({ hasText: "Foto: acima" })
           .last();
+      const ends = () =>
+        over().evaluate(
+          (row, selector) =>
+            Math.round(
+              row.getBoundingClientRect().bottom -
+                document.querySelector(selector)!.getBoundingClientRect().top,
+            ),
+          CHAT,
+        );
       // A phone draws few rows: the one with the picture is there only after a scroll to the top of them.
       await step(t, "read above", async () => {
         await wheel(t, -250);
         await upUntil(t, async () => !!(await over().count()));
+        // Fully over the reader: a picture that is partly on the screen moves what is under it.
+        const end = await ends();
+        if (end > -20) await wheel(t, end + 20);
       });
       const where = async () => [
-        await over().evaluate((row, selector) => {
-          const from = document
-            .querySelector(selector)!
-            .getBoundingClientRect().top;
-          return `the row with the picture over the reader ends at ${Math.round(row.getBoundingClientRect().bottom - from)}`;
-        }, CHAT),
+        `the row with the picture over the reader ends at ${await ends()}`,
       ];
       await step(t, "the picture under the reader comes", () => under(), where);
       await step(t, "the picture over the reader comes", above, where);

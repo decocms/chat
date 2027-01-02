@@ -98,6 +98,40 @@ regressions.scroll = {
   ],
 };
 
+/** The reader above the end moves 40 px at each of these. Apart from `scroll`, whose faults would hide it. */
+regressions.reader = {
+  what: "The place where a person reads moves when a message comes below, an older page comes or a picture comes above",
+  edits: [
+    {
+      // The server's page of older messages came: the next render moves the reader.
+      file: VIEWPORT,
+      from: "      if (!event.more) done.add(event.thread);",
+      to: `      if (${during("scroll: older messages")}) Reflect.set(window, "__moves", true);
+      if (!event.more) done.add(event.thread);`,
+    },
+    {
+      file: VIEWPORT,
+      from: "      if (glideNext) glide(ownedSurface);",
+      to: `      if (${during("scroll: older messages", "scroll: new messages", "scroll: side panel")}) {
+        const last = messages().at(-1)?.id ?? 0,
+          was = Reflect.get(window, "__last") ?? last,
+          moves = Reflect.get(window, "__moves") || last > was;
+        Reflect.set(window, "__last", last);
+        Reflect.set(window, "__moves", false);
+        if (moves && !pinned) ownedSurface.top(ownedSurface.metrics().top + 40);
+      }
+      if (glideNext) glide(ownedSurface);`,
+    },
+    {
+      // The browser keeps the reader's place when something above grows (scroll anchoring). Here it does not.
+      file: "web/features/chat-viewport/surface.ts",
+      from: "export function createChatSurface(element: HTMLElement): ChatSurface {",
+      to: `export function createChatSurface(element: HTMLElement): ChatSurface {
+  if (${during("scroll: late pictures")}) element.style.setProperty("overflow-anchor", "none");`,
+    },
+  ],
+};
+
 export async function applySeed(checkout: string, name: string) {
   const seed = regressions[name];
   if (!seed)
