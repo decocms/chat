@@ -89,7 +89,7 @@ async function run(width: number, scheme: "light" | "dark") {
   const { id: room } = await post("/api/books", { title: "Site novo" });
   await post(`/api/books/${room}/members`, { email: CAIO });
   await post(`/api/books/${room}/invite`, { yes: true }, CAIO);
-  for (let i = 0; i < 12; i++)
+  for (let i = 0; i < 30; i++)
     await post(
       `/api/books/${room}/post`,
       {
@@ -399,7 +399,7 @@ async function run(width: number, scheme: "light" | "dark") {
         };
       });
     const passes = async () => { try { await check(); return "ok"; } catch (error) { return String(error).replace(/\s+/g, " ").slice(0, 400); } };
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 30; i++) {
       const rate = [1, 3, 6][i % 3]!;
       step = `repeat ${i}`;
       try {
@@ -424,7 +424,7 @@ async function run(width: number, scheme: "light" | "dark") {
         const viewer = page.getByRole("dialog").filter({ has: page.locator("[data-file-viewer]") });
         await expect(viewer).toBeVisible();
         await cdp.send("Emulation.setCPUThrottlingRate", { rate });
-        if (i < 6) {
+        if (i < 3) {
           const t0 = Date.now(); let n = 0;
           cdp.on("Page.screencastFrame", (frame) => {
             void cdp.send("Page.screencastFrameAck", { sessionId: frame.sessionId });
@@ -441,7 +441,7 @@ async function run(width: number, scheme: "light" | "dark") {
         const then = await now(), after = await passes();
         const frames = await page.evaluate(() => (window as any).slotFrames);
         all.push({ i, rate, at, before, then, after, frames });
-        if (i < 6) await cdp.send("Page.stopScreencast");
+        if (i < 3) await cdp.send("Page.stopScreencast");
       } catch (error) {
         all.push({ i, rate, error: String(error).slice(0, 300) });
       }
