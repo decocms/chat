@@ -461,10 +461,14 @@ export default [
     },
   }),
   // The app reads the news of a closed room behind, into the copy on the device. The chat draws other rows when the
-  // room opens before that read ends, so each order has its scenario.
-  ...[false, true].map((late) =>
+  // room opens before that read ends, so each order has its scenario: the copy has all the news, a part or none.
+  ...(["all", "part", "none"] as const).map((copy) =>
     scenario({
-      name: late ? "scroll: unread line, late copy" : "scroll: unread line",
+      name: {
+        all: "scroll: unread line",
+        part: "scroll: unread line, part of the copy",
+        none: "scroll: unread line, late copy",
+      }[copy],
       covers,
       async run(t) {
         const { site } = t.world;
@@ -474,11 +478,16 @@ export default [
         await step(t, "another room", () => toShop(t));
         let first = 0;
         await step(t, "back to what came", async () => {
-          const comes = late ? await holdNews(t) : async () => {};
+          let comes = copy === "none" ? await holdNews(t) : async () => {};
           first = await says(t, "Primeira de depois.");
-          for (let n = 2; n <= 25; n++) await says(t, line("Depois", n));
+          for (let n = 2; n <= 25; n++) {
+            await says(t, line("Depois", n));
+            if (copy !== "part" || n !== 14) continue;
+            await saved(t, site, line("Depois", n));
+            comes = await holdNews(t);
+          }
           await says(t, "A última de depois.");
-          if (!late) await saved(t, site, "A última de depois.");
+          if (copy === "all") await saved(t, site, "A última de depois.");
           await goTo(t, `/b/${site}`);
           await see(t, "[data-unread-divider]").waitFor();
           await arrives(t, "Primeira de depois.");
