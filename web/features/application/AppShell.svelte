@@ -1496,7 +1496,7 @@
       openThread={services.actions.openInboxThread}
     />{/if}
   {#if personal.current.me}<BroadcastComposer
-      bind:open={$broadcastComposerOpen}
+      bind:open={() => broadcastComposerOpen.current, broadcastComposerOpen.set}
       me={personal.current.me}
       lang={services.language === "en" ? "en" : "pt"}
       t={services.t}
