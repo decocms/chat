@@ -27,6 +27,8 @@
 //  q  on a phone the card is the drawer: as wide as it, on one surface with no edge where the card starts and ends
 //     (the pixels on both sides), no jump when the profile comes, and its button on a small screen; a person, an agent
 //     and a bot, light and dark
+//  r  a bot's card that stays open asks the server for the room's bots once: three new messages in the room, which give
+//     the page a new room each time, neither ask again nor make the card's "Criado por" line again
 //  i  a link to an agent ([@label](/a/<id>)) is a chip under its current full form, after a rename too
 //  j  hovering an author's name opens their card (the avatar's), with no layout shift; Escape closes it
 //  p  a rename (PATCH room-agents) reaches another member's open tab with no reload: their @ list has the new name
@@ -1028,6 +1030,55 @@ try {
       await page.context().close();
     }
     return seen;
+  });
+
+  await run("r-bot-card-asks-once", async () => {
+    const bia = await person("bia-chips@example.com");
+    const bot = JSON.parse(
+      await post(ana, `/api/books/${room}/bots`, {
+        name: "Once bot",
+        url: "https://bot.example.com/once",
+      }),
+    ) as { id: string; token: string };
+    const line = await fetch(`${base}/bot/${bot.id}/rooms/${room}/post`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${bot.token}`,
+      },
+      body: JSON.stringify({ text: "rcase bot" }),
+    });
+    assert(line.ok, `bot post: ${line.status}`);
+
+    const page = await person(email);
+    await open(page, room);
+    const row = (text: string) =>
+      page.locator("[data-message-row]").filter({ hasText: text }).last();
+    await row("rcase bot")
+      .locator("[data-message-avatar] [data-card-trigger]")
+      .click();
+    const made = page.locator("[data-card-content] [data-bot-created-at]");
+    await expect(made).toBeVisible();
+    const first = await made.elementHandle();
+    const asked: string[] = [];
+    page.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname === `/api/books/${room}/bots`) asked.push(request.method());
+    });
+    for (const n of [1, 2, 3]) {
+      await post(bia, `/api/books/${room}/post`, {
+        text: `rcase update ${n}`,
+        client_id: `chips-r${n}-${Date.now()}`,
+      });
+      await expect(row(`rcase update ${n}`)).toBeVisible();
+      await page.waitForTimeout(500);
+    }
+    await expect(made).toBeVisible();
+    assert.deepEqual(asked, [], "the open card asked for the bots again");
+    assert(
+      await first?.evaluate((node) => node.isConnected),
+      "the card's line was made again",
+    );
   });
 
   await run("i-link-chip-current-name", async () => {
