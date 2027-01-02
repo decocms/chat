@@ -71,7 +71,7 @@ function init({ offset }: { offset: number }) {
   const look = () => {
     for (const [name, selector] of [
       ["any", "#app *"],
-      ["roomLink", '#app a[href*="/b/"]'],
+      ["roomLink", '[data-home-chat], [data-room-id], #app a[href*="/b/"]'],
       ["composer", "[data-composer] textarea"],
       ["message", "[data-chat-message]"],
     ] as const)
@@ -189,11 +189,23 @@ async function load(page: Page, cdp: CDPSession, path: string) {
   const before = await metrics(cdp);
   await page.goto(ORIGIN + path, { waitUntil: "commit" });
   const wanted = path === "/" ? "roomLink" : "message";
-  await page.waitForFunction(
-    (key) =>
-      key in (window as unknown as { __seen: Record<string, number> }).__seen,
-    wanted,
-  );
+  await page
+    .waitForFunction(
+      (key) =>
+        key in (window as unknown as { __seen: Record<string, number> }).__seen,
+      wanted,
+      { timeout: 20_000 },
+    )
+    .catch(async (error) => {
+      console.log(
+        "not seen",
+        path,
+        String(error).slice(0, 100),
+        await page.evaluate(() =>
+          document.querySelector("#app")?.innerHTML.slice(0, 1500),
+        ),
+      );
+    });
   const atSeen = await metrics(cdp);
   await page.waitForTimeout(CPU > 1 ? 5000 : 2500);
   const inPage = await page.evaluate(() => {
@@ -282,9 +294,12 @@ try {
                     row.textContent?.includes(text) &&
                     row.getBoundingClientRect().height > 0,
                 )
-              : [...document.querySelectorAll('#app a[href*="/b/"]')].some(
-                  (row) => row.getBoundingClientRect().height > 0,
-                ) && !document.querySelector("[data-chat-message]");
+              : [
+                  ...document.querySelectorAll(
+                    '[data-home-chat], [data-room-id], #app a[href*="/b/"]',
+                  ),
+                ].some((row) => row.getBoundingClientRect().height > 0) &&
+                !document.querySelector("[data-chat-message]");
             if (wanted)
               requestAnimationFrame(() => done(performance.now() - from));
             else if (performance.now() - from > 20_000)
@@ -373,6 +388,9 @@ try {
   });
   await traced(page, "letters", () => letters("traced"));
   await one.close();
+} catch (error) {
+  console.log(String(error));
+  process.exitCode = 1;
 } finally {
   await writeFile(
     join(out, `profile-${profile.name}.json`),
