@@ -1,6 +1,7 @@
 // Rooms of made-up people for the phone's bottom bar: a room with threads, a Doc and an agent, a group, a DM and an
 // archived room (scripts/phone-bottom-bar-browser.ts).
 import assert from "node:assert/strict";
+import { startAppServer } from "./app-server-fixture";
 import { connectTestAgent } from "./test-agent";
 
 const post = async (
@@ -47,43 +48,11 @@ const upload = async (
     },
     body,
   });
-  assert(response.ok, `${name}: ${response.status}`);
+  assert(
+    response.ok,
+    `${name}: ${response.status} ${response.ok ? "" : await response.text()}`,
+  );
   return ((await response.json()) as { id: string }).id;
-};
-/** Pins over the room's socket, one after the other, as the app sends them. */
-const pin = async (
-  base: string,
-  room: string,
-  pins: { kind: string; ref: string; title: string }[],
-  email: string,
-) => {
-  const socket = new WebSocket(`${base.replace(/^http/, "ws")}/ws/${room}`, {
-    headers: { origin: base, cookie: `dev_as=${encodeURIComponent(email)}` },
-  } as unknown as string[]);
-  await new Promise((open, fail) => {
-    socket.onopen = open;
-    socket.onerror = () => fail(new Error("no socket for the pins"));
-  });
-  for (const [index, params] of pins.entries()) {
-    const id = `pin-${index}`;
-    await new Promise<void>((done, fail) => {
-      const listen = (event: MessageEvent) => {
-        const frame = JSON.parse(String(event.data)) as {
-          id?: string;
-          error?: { message: string };
-        };
-        if (frame.id !== id) return;
-        socket.removeEventListener("message", listen);
-        if (frame.error) fail(new Error(`pin: ${frame.error.message}`));
-        else done();
-      };
-      socket.addEventListener("message", listen);
-      socket.send(
-        JSON.stringify({ jsonrpc: "2.0", id, method: "pin.add", params }),
-      );
-    });
-  }
-  socket.close();
 };
 
 export async function seedPhoneBar(base: string, ana: string) {
@@ -162,11 +131,18 @@ export async function seedPhoneBar(base: string, ana: string) {
   // The strip at the top: a thread with files and an app, in a room with two pinned apps and a pinned link.
   await agent.switchOn(other);
   const files = await start("Página de preços", other);
-  const app = (title: string) =>
-    `<!doctype html><meta charset="utf-8"><title>${title}</title><h1>${title}</h1>`;
+  const { connection } = (await agent("connect_mcp", {
+    room_id: other,
+    url: startAppServer([
+      { name: "placar", title: "Placar" },
+      { name: "simulador", title: "Simulador de preços" },
+    ]),
+    scope: "room",
+    title: "Painéis",
+  })) as { connection: { id: string } };
+  for (const name of ["placar", "simulador"])
+    await say(other, `[[app:${connection.id}/${name}]]`, bia, files);
   for (const [name, type, body] of [
-    ["apps/placar.html", "text/html", app("Placar")],
-    ["apps/simulador.html", "text/html", app("Simulador")],
     ["textos-da-pagina-de-precos-revisados.md", "text/markdown", "# Textos"],
     ["tabela.csv", "text/csv", "plano,valor\nBase,10\n"],
   ] as const) {
@@ -178,16 +154,12 @@ export async function seedPhoneBar(base: string, ana: string) {
       bia,
     );
   }
-  await pin(
-    base,
-    other,
-    [
-      { kind: "app", ref: "room/placar", title: "Placar" },
-      { kind: "app", ref: "room/simulador", title: "Simulador de preços" },
-      { kind: "link", ref: "https://example.test/plano", title: "Plano" },
-    ],
-    ana,
-  );
+  for (const [kind, ref, title] of [
+    ["app", `${connection.id}/placar`, "Placar"],
+    ["app", `${connection.id}/simulador`, "Simulador de preços"],
+    ["link", "https://example.test/plano", "Plano"],
+  ])
+    await agent("pin", { room_id: other, kind, ref, title });
   await say(group, "Sexta às 12h30 no lugar de sempre?", caio);
   await say(dm, "Consegue olhar o texto antes das 15h?", bia);
   await say(archived, "Fechamos a campanha, obrigada!", bia);
