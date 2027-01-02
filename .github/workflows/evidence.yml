@@ -109,6 +109,7 @@ jobs:
           retention-days: 3
 
   compare:
+    if: ${{ inputs.only != 'timing' }}
     needs: build
     strategy:
       fail-fast: false
@@ -157,7 +158,7 @@ jobs:
       matrix:
         profile: [desktop-light, phone-light]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -185,7 +186,7 @@ jobs:
 
   # Red when something is different, or when a part proves nothing: a green run is the evidence.
   report:
-    if: ${{ always() && needs.build.result == 'success' }}
+    if: ${{ always() && needs.build.result == 'success' && inputs.only != 'timing' }}
     needs: [plan, build, compare, timing]
     runs-on: ubuntu-24.04
     timeout-minutes: 10

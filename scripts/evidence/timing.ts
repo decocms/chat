@@ -19,9 +19,11 @@ import {
 import { NOW, type World } from "./seed";
 import { ORIGIN, startServer } from "./server";
 
-const ROUNDS = 14;
+/** Throw-away (#1972 + #1982): open a thread and come back, in SESSIONS new pairs of browsers, ROUNDS pairs in each. */
+const ROUNDS = 12,
+  SESSIONS = 8;
 /** The first rounds fill caches and compile code. */
-const WARM = 2;
+const WARM = 3;
 const SLOWER_RATIO = 1.25;
 const SLOWER_MS = 8;
 
@@ -62,49 +64,24 @@ async function metrics(cdp: CDPSession) {
   return Object.fromEntries(list.map(({ name, value }) => [name, value]));
 }
 
-async function kept(cdp: CDPSession) {
-  await cdp.send("HeapProfiler.collectGarbage");
-  await cdp.send("HeapProfiler.collectGarbage");
-  const now = await metrics(cdp);
-  return { nodes: now.Nodes ?? 0, listeners: now.JSEventListeners ?? 0 };
-}
-
-const actions: Record<string, (page: Page, world: World) => Promise<void>> = {
-  "type 20 letters in the composer": async (page) => {
-    const box = page.locator("[data-composer] textarea:visible").first();
-    await box.focus();
-    await page.keyboard.type("vinte letras aqui ok");
-    await box.fill("");
-  },
-  "open a thread and come back": async (page, world) => {
-    const go = (thread: string) =>
-      page.evaluate((path) => {
-        const link = document.createElement("a");
-        link.href = path;
-        link.dataset.nav = "";
-        document.body.append(link);
-        link.click();
-        link.remove();
-      }, `/b/${world.site}${thread}`);
-    await go(`?t=${world.threads.prices}`);
-    await page
-      .locator("[data-chat-message]")
-      .filter({ hasText: "O preço anual está certo?" })
-      .first()
-      .waitFor();
-    await go("");
-    await page
-      .locator("[data-chat-message]")
-      .filter({ hasText: "Votei. Quem falta?" })
-      .first()
-      .waitFor();
-  },
-  "open and close the search": async (page) => {
-    await page.keyboard.press("ControlOrMeta+KeyK");
-    await page.locator("[data-search]:visible").waitFor();
-    await page.keyboard.press("Escape");
-    await page.locator("[data-search]").waitFor({ state: "hidden" });
-  },
+const go = (page: Page, path: string) =>
+  page.evaluate((href) => {
+    const link = document.createElement("a");
+    link.href = href;
+    link.dataset.nav = "";
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }, path);
+const shows = (page: Page, text: string) =>
+  page
+    .locator("[data-chat-message]")
+    .filter({ hasText: text })
+    .last()
+    .waitFor();
+const back = async (page: Page, world: World) => {
+  await go(page, `/b/${world.site}`);
+  await shows(page, "Votei. Quem falta?");
 };
 
 const { values } = parseArgs({
@@ -122,6 +99,35 @@ const out = resolve(values.out),
   state = resolve(values.state),
   profile = PROFILES.find(({ name }) => name === values.profile);
 if (!profile) throw new Error(`No profile "${values.profile}"`);
+const WHAT = [
+  "TaskDuration",
+  "ScriptDuration",
+  "RecalcStyleDuration",
+  "LayoutDuration",
+] as const;
+type One = { page: Page; world: World; port: number; round: number };
+// Each way apart; the sum of the two ways of one round is made when the directions are pooled.
+const actions: Record<string, (one: One) => Promise<void>> = {
+  "open a thread": async ({ page, world }) => {
+    await go(page, `/b/${world.site}?t=${world.threads.prices}`);
+    await shows(page, "O preço anual está certo?");
+  },
+  "back from a thread": ({ page, world }) => back(page, world),
+};
+/** What the page holds for the messages on screen. */
+const weigh = (page: Page) =>
+  page.evaluate(() => {
+    const rows = [...document.querySelectorAll("[data-chat-row]")];
+    let elements = 0,
+      nodes = 0;
+    for (const row of rows) {
+      elements += row.querySelectorAll("*").length + 1;
+      const walk = document.createTreeWalker(row, NodeFilter.SHOW_ALL);
+      while (walk.nextNode()) nodes++;
+    }
+    return { rows: rows.length, elements, nodes };
+  });
+
 const world = JSON.parse(
   await readFile(join(state, "world.json"), "utf8"),
 ) as World;
@@ -143,14 +149,24 @@ async function side(build: string) {
   await page.locator("[data-chat-message]").first().waitFor();
   await page.waitForTimeout(3000);
   return {
-    async busy(run: () => Promise<void>) {
-      const before = (await metrics(cdp)).TaskDuration ?? 0;
+    async spent(run: () => Promise<void>) {
+      const before = await metrics(cdp);
       await run();
       await page.waitForTimeout(250);
-      return (((await metrics(cdp)).TaskDuration ?? 0) - before) * 1000;
+      const after = await metrics(cdp);
+      return WHAT.map(
+        (what) =>
+          Math.round(((after[what] ?? 0) - (before[what] ?? 0)) * 1e5) / 100,
+      );
     },
+    async heap() {
+      await cdp.send("HeapProfiler.collectGarbage");
+      await cdp.send("HeapProfiler.collectGarbage");
+      const now = await metrics(cdp);
+      return { heap: now.JSHeapUsedSize, listeners: now.JSEventListeners };
+    },
+    port: server.port,
     page,
-    kept: () => kept(cdp),
     async stop() {
       await browser.close();
       await server.stop();
@@ -158,59 +174,83 @@ async function side(build: string) {
   };
 }
 
-const sides = [
-  await side(resolve(values.base)),
-  await side(resolve(values.head)),
-] as const;
-const result: TimingResult = { timings: [], growth: [] };
-try {
-  const samples = Object.keys(actions).map(() => [[], []] as number[][]);
-  const start: Awaited<ReturnType<typeof kept>>[] = [];
-  for (let round = 0; round < ROUNDS + WARM; round++) {
-    if (round === WARM) for (const one of sides) start.push(await one.kept());
-    for (const [index, action] of Object.values(actions).entries())
-      // The order changes each round: the second place is not always the same build.
-      for (const which of round % 2 ? [1, 0] : [0, 1]) {
-        const one = sides[which]!,
-          spent = await one.busy(() => action(one.page, world));
+type Pair = {
+  action: string;
+  session: number;
+  before: number[];
+  after: number[];
+};
+const all: Pair[] = [],
+  weights: unknown[] = [];
+const builds = [resolve(values.base), resolve(values.head)];
+for (let session = 0; session < SESSIONS; session++) {
+  const sides = [] as unknown as [
+    Awaited<ReturnType<typeof side>>,
+    Awaited<ReturnType<typeof side>>,
+  ];
+  // The build that starts first changes too.
+  for (const which of session % 2 ? [1, 0] : [0, 1])
+    sides[which] = await side(builds[which]!);
+  try {
+    for (let round = 0; round < ROUNDS + WARM; round++)
+      for (const [action, run] of Object.entries(actions)) {
+        const got: number[][] = [[], []];
+        for (const which of round % 2 ? [1, 0] : [0, 1]) {
+          const one = sides[which]!;
+          got[which] = await one.spent(() =>
+            run({ page: one.page, world, port: one.port, round }),
+          );
+          if (round === WARM && action === "open a thread")
+            weights.push({
+              session,
+              which: which ? "after" : "before",
+              ...(await weigh(one.page)),
+              ...(await one.heap()),
+            });
+        }
         if (round >= WARM)
-          samples[index]![which]!.push(Math.round(spent * 10) / 10);
+          all.push({ action, session, before: got[0]!, after: got[1]! });
       }
+  } finally {
+    for (const one of sides) await one?.stop();
   }
-  Object.keys(actions).forEach((action, index) => {
-    const [before, after] = samples[index]! as [number[], number[]];
-    result.timings.push({
-      profile: profile.name,
-      action,
-      before,
-      after,
-      verdict: judge(before, after),
-    });
+}
+const result: TimingResult = { timings: [], growth: [] },
+  sums: Record<string, unknown> = {};
+for (const action of Object.keys(actions)) {
+  const pairs = all.filter((one) => one.action === action);
+  WHAT.forEach((what, k) => {
+    const d = pairs.map((p) => p.after[k]! - p.before[k]!),
+      med = (v: number[]) => quantile(v, 0.5);
+    let seed = 1;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const boot = Array.from({ length: 4000 }, () =>
+      med(d.map(() => d[Math.floor(random() * d.length)]!)),
+    );
+    const spread = (v: number[]) =>
+      [0.25, 0.5, 0.75].map((at) => quantile(v, at));
+    sums[`${action} · ${what}`] = {
+      before: spread(pairs.map((p) => p.before[k]!)),
+      after: spread(pairs.map((p) => p.after[k]!)),
+      middleDifference: med(d),
+      interval95: [quantile(boot, 0.025), quantile(boot, 0.975)],
+      slower: d.filter((v) => v > 0).length,
+      pairs: d.length,
+    };
   });
-  const end = [await sides[0].kept(), await sides[1].kept()];
-  for (const what of ["nodes", "listeners"] as const) {
-    const before = end[0]![what] - start[0]![what],
-      after = end[1]![what] - start[1]![what];
-    result.growth.push({
-      profile: profile.name,
-      what,
-      before,
-      after,
-      // At least two more for each round: something is left behind each time.
-      verdict: after - Math.max(0, before) > ROUNDS * 2 ? "more" : "same",
-    });
-  }
-} finally {
-  for (const one of sides) await one.stop();
+  const before = pairs.map((p) => p.before[0]!),
+    after = pairs.map((p) => p.after[0]!);
+  result.timings.push({
+    profile: profile.name,
+    action,
+    before,
+    after,
+    verdict: judge(before, after),
+  });
 }
 await mkdir(out, { recursive: true });
 await writeFile(
   join(out, `timing-${profile.name}.json`),
-  JSON.stringify(result, null, 1),
+  JSON.stringify({ ...result, sums, weights, all }, null, 1),
 );
-for (const { action, verdict, before, after } of result.timings)
-  console.log(
-    `${verdict} · ${action}: ${quantile(before, 0.5)} ms, ${quantile(after, 0.5)} ms`,
-  );
-for (const { what, verdict, before, after } of result.growth)
-  console.log(`${verdict} · ${what} left behind: ${before}, ${after}`);
+console.log(JSON.stringify({ profile: profile.name, sums, weights }, null, 1));
