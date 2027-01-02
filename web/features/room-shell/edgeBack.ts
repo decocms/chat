@@ -1,5 +1,5 @@
 type Point = Pick<Touch, "clientX" | "clientY">;
-export const ROOM_BACK_EDGE = 24;
+const ROOM_BACK_EDGE = 24;
 /** Phone browser history owns this strip, so message gestures must not capture it. */
 export const fromRoomEdge = (x: number, mobile: boolean) =>
   mobile && x < ROOM_BACK_EDGE;
@@ -10,7 +10,7 @@ type Options = {
   target(): string;
   back(expectedThread: string): void;
 };
-export function createRoomEdgeGesture(options: Options) {
+function createRoomEdgeGesture(options: Options) {
   let active = true,
     start: (Point & { target: string }) | null = null;
   const cancel = () => {
