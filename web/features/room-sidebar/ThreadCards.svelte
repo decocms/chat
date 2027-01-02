@@ -76,7 +76,7 @@
       open={actions.openFileReference}
     />{/if}
 {/each}
-{#key menu}{#if menu && actions.threadMenu}{@const epic = epicOf(
+{#if menu && actions.threadMenu}{#key menu}{@const epic = epicOf(
       menu.id,
     )}{#if epic}<CardMenu
         {epic}
@@ -87,7 +87,7 @@
         {vb}
         onclose={closeMenu}
         onrename={startRename}
-      />{/if}{/if}{/key}
+      />{/if}{/key}{/if}
 {#if renaming.id && actions.threadMenu?.rename}<ThreadRenameDialog
     bind:open={renameOpen}
     title={renaming.title}
