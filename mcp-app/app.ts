@@ -1,6 +1,6 @@
 // deco.chat back office: an MCP App rendered by deco studio in a sandboxed iframe.
 // The host proxies every tool call, so this page never holds the worker URL or token.
-// View = the tool that opened it (admin_overview | traffic_overview); tabs switch by calling the other tool.
+// View = the tool that opened it (admin_overview | traffic_overview | arena_overview); tabs switch by calling the other tool.
 import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
 
 type Row = { key: string; events: number; visitors: number };
@@ -41,6 +41,15 @@ type Org = {
   coverage: { noState: number };
 };
 type OrgSort = "movement" | "threads" | "done" | "pending" | "members";
+type Arena = {
+  config: { baseline: string; challengers: string[]; rate: number; budget: number };
+  on: boolean;
+  today: { trials: number; failures: number; cost: number };
+  arms: Array<{ arm: string; role: string; trials: number; wins: number; winRate: number | null; posterior: number; pBest: number; costPerCall: number | null; msPerCall: number | null; errors: number }>;
+  lengthBias: { wins: number; winsLonger: number; losses: number; lossesLonger: number };
+  recommendation: string | null;
+  candidates: Array<{ id: string; created: number; in: number; out: number }> | null;
+};
 type Traffic = {
   days: number;
   filters: Record<string, string | null>;
@@ -66,7 +75,7 @@ function ago(ts: number | null) {
 }
 const dayLabel = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 
-let view: "admin" | "traffic" | "org" = "admin";
+let view: "admin" | "traffic" | "org" | "arena" = "admin";
 let sort: OrgSort = "movement";
 let orgRooms: OrgRoom[] = [];
 let orgLast: Org | null = null;
@@ -84,6 +93,7 @@ async function load() {
   root.setAttribute("aria-busy", "true");
   try {
     if (view === "org") renderOrg(await call<Org>("org_activity", { days, sort }));
+    else if (view === "arena") renderArena(await call<Arena>("arena_overview", {}));
     else if (view === "admin") renderAdmin(await call<Admin>("admin_overview", { days }));
     else renderTraffic(await call<Traffic>("traffic_overview", { days, ...filters }));
   } catch (e) {
@@ -99,9 +109,10 @@ function header() {
     <div class="tabs" role="tablist">
       <button data-view="admin" class="${view === "admin" ? "on" : ""}">Visão geral</button>
       <button data-view="traffic" class="${view === "traffic" ? "on" : ""}">Tráfego</button>
+      <button data-view="arena" class="${view === "arena" ? "on" : ""}">Arena</button>
     </div>
     <span class="spacer"></span>
-    <div class="pills">${[7, 30, 90].map((d) => `<button data-days="${d}" class="${days === d ? "on" : ""}">${d}d</button>`).join("")}</div>
+    <div class="pills" ${view === "arena" ? "hidden" : ""}>${[7, 30, 90].map((d) => `<button data-days="${d}" class="${days === d ? "on" : ""}">${d}d</button>`).join("")}</div>
   </header>`;
 }
 
@@ -578,6 +589,34 @@ function renderTraffic(d: Traffic) {
   }).join("")}</div>`;
 }
 
+const pct = (n: number | null) => (n === null ? "—" : `${Math.round(n * 100)}%`);
+const ROLE: Record<string, string> = { baseline: "produção", challenger: "desafiante", retired: "aposentado", off: "fora do config" };
+function renderArena(d: Arena) {
+  const b = d.lengthBias;
+  root.innerHTML = `${header()}
+  <div class="kpis">
+    <div class="kpi"><div class="l">Arena</div><div class="v">${d.on ? "ligada" : "desligada"}</div><div class="d">${d.on ? `${pct(d.config.rate)} das respostas rápidas` : "MODEL_FAST_CHALLENGERS e ARENA_SAMPLE_RATE"}</div></div>
+    <div class="kpi"><div class="l">Trials hoje</div><div class="v num">${fmt(d.today.trials)}</div><div class="d">${d.today.failures ? `<span class="bad">${fmt(d.today.failures)} falharam</span>` : "nenhuma falha"}</div></div>
+    <div class="kpi"><div class="l">Gasto hoje</div><div class="v num">${usd(d.today.cost)}</div><div class="d">teto ${usd(d.config.budget)} por dia</div></div>
+  </div>
+  <div class="stack">
+    <div class="card"><h3>Recomendação <small>a arena só recomenda: quem troca o MODEL_FAST é uma pessoa</small></h3>${d.recommendation ? esc(d.recommendation) : `<div class="muted">Nenhum desafiante com 60+ trials e posterior ≥ 0,55 ainda.</div>`}</div>
+    <div class="card"><h3>Placar <small>recompensa = P(resposta melhor), julgada pelo Jev com A/B sorteado</small></h3>
+      <div class="tablewrap"><table><thead><tr><th>Modelo</th><th class="r">Trials</th><th class="r">Vitórias</th><th class="r">Posterior</th><th class="r">P(melhor)</th><th class="r">Custo/chamada</th><th class="r">Latência</th><th class="r">Erros</th></tr></thead><tbody>${d.arms
+        .map((a) => `<tr><td>${esc(a.arm)}<div class="sub">${esc(ROLE[a.role] ?? a.role)}</div></td><td class="r num">${fmt(a.trials)}</td><td class="r num">${fmt(a.wins)} · ${pct(a.winRate)}</td><td class="r num">${a.posterior.toFixed(2)}</td><td class="r num">${pct(a.pBest)}</td><td class="r num">${usd(a.costPerCall)}</td><td class="r num">${a.msPerCall === null ? "—" : `${(a.msPerCall / 1000).toFixed(1)} s`}</td><td class="r num">${fmt(a.errors)}</td></tr>`)
+        .join("")}</tbody></table></div>
+      <div class="muted">Custo e latência da produção incluem a decisão do Jev no roteador.</div></div>
+    <div class="card"><h3>Viés de tamanho <small>30 dias</small></h3>${b.wins + b.losses ? `O desafiante era o mais longo em ${fmt(b.winsLonger)} de ${fmt(b.wins)} vitórias e em ${fmt(b.lossesLonger)} de ${fmt(b.losses)} derrotas.` : `<div class="muted">Nenhum trial ainda.</div>`}</div>
+    <div class="card"><h3>Modelos novos para testar <small>OpenRouter, 45 dias, até o preço da produção</small></h3>${
+      d.candidates === null
+        ? `<div class="err">O OpenRouter não respondeu.</div>`
+        : d.candidates.length
+          ? `<div class="tablewrap"><table><thead><tr><th>Modelo</th><th class="r">US$/M entrada</th><th class="r">US$/M saída</th></tr></thead><tbody>${d.candidates.map((m) => `<tr><td>${esc(m.id)}</td><td class="r num">${m.in.toFixed(3)}</td><td class="r num">${m.out.toFixed(3)}</td></tr>`).join("")}</tbody></table></div>`
+          : `<div class="muted">Nenhum modelo novo e mais barato.</div>`
+    }</div>
+  </div>`;
+}
+
 root.addEventListener("click", (e) => {
   const t = (e.target as HTMLElement).closest("button");
   if (!t) return;
@@ -633,8 +672,9 @@ root.addEventListener("pointerleave", () => {
 
 app.ontoolresult = (r) => {
   // the tool that opened us already ran: render its result without a second call
-  const sc = r.structuredContent as Admin | Traffic | Org | undefined;
+  const sc = r.structuredContent as Admin | Traffic | Org | Arena | undefined;
   if (!sc || r.isError) return;
+  if ("lengthBias" in sc) return void ((view = "arena"), renderArena(sc));
   if ("closed" in sc) (view = "org"), renderOrg(sc);
   else if ("kpis" in sc) (view = "admin"), (days = sc.days), renderAdmin(sc);
   else if ("dimensions" in sc) (view = "traffic"), (days = sc.days), renderTraffic(sc);
@@ -651,6 +691,6 @@ await app.connect();
 const ctx = app.getHostContext();
 applyHost(ctx);
 const opened = ctx?.toolInfo?.tool.name;
-view = opened === "org_activity" ? "org" : opened === "traffic_overview" ? "traffic" : "admin";
+view = opened === "org_activity" ? "org" : opened === "traffic_overview" ? "traffic" : opened === "arena_overview" ? "arena" : "admin";
 days = view === "admin" ? 30 : 7;
 if (root.querySelector(".empty")) void load();

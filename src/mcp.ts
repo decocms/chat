@@ -5,6 +5,7 @@ import { parseMcpRequest, mcpArguments } from "./mcpRequest";
 // the app picks its view from the tool name.
 import bundledHtml from "../dist-mcp/index.html";
 import { adminOverview, DIMENSIONS, trafficOverview } from "./analytics";
+import { arenaOverview } from "./arena";
 import type { Env } from "./index";
 
 const MCP_APP_MIME = "text/html;profile=mcp-app";
@@ -23,6 +24,12 @@ const RESOURCES = [
     name: "Tráfego",
     description:
       "Page views com filtro cruzado: páginas, origens, países, navegador, rede.",
+  },
+  {
+    uri: "ui://deco-chat/arena",
+    name: "Arena de modelos",
+    description:
+      "Placar da arena em sombra: desafiantes do MODEL_FAST julgados pelo Jev.",
   },
 ];
 
@@ -71,6 +78,14 @@ const TOOLS = [
       return trafficOverview(env, q);
     },
   },
+  {
+    name: "arena_overview",
+    description:
+      "Arena de modelos em sombra (src/arena.ts): para uma amostra das respostas rápidas do roteador (MODEL_FAST), um desafiante escreve a mesma resposta em segundo plano e o Jev julga o par. Placar por modelo (trials, vitórias, posterior Beta, P(melhor), custo, latência, erros), gasto do dia, viés de tamanho, recomendação e modelos novos e baratos para testar. Só recomenda: trocar o modelo é com um humano.",
+    inputSchema: { type: "object", properties: {} },
+    _meta: { ui: { resourceUri: "ui://deco-chat/arena" } },
+    run: (env: Env) => arenaOverview(env),
+  },
 ];
 
 export { isAdminMcp } from "./adminToken";
@@ -107,7 +122,7 @@ export async function handleMcp(request: Request, env: Env): Promise<Response> {
           capabilities: { tools: { listChanged: false }, resources: {} },
           serverInfo: { name: "deco-chat", version: "0.1.0" },
           instructions:
-            "Back office do deco.chat (somente leitura). Comece por admin_overview; para tráfego e origens use traffic_overview.",
+            "Back office do deco.chat (somente leitura). Comece por admin_overview; para tráfego e origens use traffic_overview; para a arena de modelos, arena_overview.",
         };
         break;
       case "ping":

@@ -72,6 +72,7 @@ import { FOR_YOU_SCHEMA } from "./forYou";
 import { seeUser } from "./users";
 import { PRIVATE_REDACT_TRIGGERS } from "../shared/privateRoom";
 import { AI_SPEND_SCHEMA } from "./aiSpendStore";
+import { ARENA_SCHEMA } from "./arena";
 import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
 import { BROADCAST_SCHEMA } from "./broadcasts";
 import {
@@ -213,6 +214,11 @@ export type Env = {
   CF_ACCOUNT_ID?: string;
   CF_ANALYTICS_TOKEN?: string;
   MODEL_FAST: string;
+  /** The model arena in shadow (src/arena.ts): challengers of MODEL_FAST (comma-separated ids), the fraction of the
+   *  router's answers they also write (0-1), and the day's budget in US$ (default 0.05). Unset: off. */
+  MODEL_FAST_CHALLENGERS?: string;
+  ARENA_SAMPLE_RATE?: string;
+  ARENA_DAILY_BUDGET_USD?: string;
   MODEL_CLASSIFY: string;
   /** Jev decision model for @vibe's grading (src/jev.ts); "off" disables it. */
   MODEL_JUDGE?: string;
@@ -282,6 +288,8 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS router_log_email ON router_log (email, ts)`,
   // The AI spend's rollup and stored result (src/aiSpendStore.ts).
   ...AI_SPEND_SCHEMA,
+  // The model arena's scoreboard, day spend and sampled answers (src/arena.ts).
+  ...ARENA_SCHEMA,
   // The first table of wake cases. Its rows are copied into router_feedback (below) and nothing writes to it now.
   `CREATE TABLE IF NOT EXISTS router_cases (book_id TEXT, msg_id INTEGER, email TEXT, own INTEGER, name TEXT, sender TEXT, text TEXT, topic TEXT, recent TEXT, memory TEXT, decided TEXT, expected TEXT, note TEXT, ts INTEGER, PRIMARY KEY (book_id, msg_id, email))`,
   // The router's bench (scripts/router-bench.ts, Gimenes #4481, #4483, #4485): messages the router got wrong, for every

@@ -489,7 +489,14 @@ import {
   type AddrMsg,
   type Address,
 } from "./router-rule";
-import { decideMessage, type Routed } from "./router";
+import { decideMessage, SYSTEM as ROUTER_SYSTEM, type Routed } from "./router";
+import {
+  arenaConfig,
+  arenaTrial,
+  routerPrompt,
+  sampled,
+  WRITE_ONLY,
+} from "./arena";
 import { recentLine } from "./router-jev";
 import { untrusted, withQuote } from "./replyQuote";
 import {
@@ -4796,11 +4803,67 @@ export class Book extends DurableObject<Env> {
           bookId,
           msgId,
           rulesOnly || priv,
-        ),
+        ).then((out) => {
+          // The model arena (src/arena.ts): a sample of the answers also gets a challenger's, in the background.
+          if (
+            !rulesOnly &&
+            !priv &&
+            out !== "skip" &&
+            out.decision === "answer" &&
+            sampled(arenaConfig(this.env))
+          )
+            this.ctx.waitUntil(this.arenaShadow(bookId, email, msgId));
+          return out;
+        }),
       )
       .finally(() => setTimeout(() => this.routing.delete(key), 60_000));
     this.routing.set(key, p);
     return p;
+  }
+  /** One shadow trial of the model arena on the router's answer to `msgId` for `email`: the posted reply is the
+   *  baseline. A global cap of AI_LIMIT's rate on the key "arena", then arenaTrial's day budget. Never throws. */
+  private async arenaShadow(bookId: string, email: string, msgId: number) {
+    try {
+      if (!(await this.env.AI_LIMIT.limit({ key: "arena" })).success) return;
+      const row = await this.env.DB.prepare(
+        `SELECT reply_id, cost, ms FROM router_log WHERE book_id = ? AND msg_id = ? AND email = ?`,
+      )
+        .bind(bookId, msgId, email)
+        .first<{ reply_id: number | null; cost: number; ms: number }>();
+      if (!row?.reply_id) return;
+      const posted = this.sql
+        .exec<{ text: string }>(
+          `SELECT text FROM messages WHERE id = ?`,
+          row.reply_id,
+        )
+        .toArray()[0]?.text; // raw-text: the router's own reply, compared with a challenger's
+      const input = await this.routerInput(bookId, msgId - 1, email);
+      const m = input.messages.find((x) => x.id === msgId);
+      if (!posted || !m) return;
+      const outcome = await arenaTrial(
+        this.env,
+        this.env.DB,
+        {
+          key: `${bookId}:${msgId}`, // once per message, whoever it answered: no email in the arena's rows
+          system: ROUTER_SYSTEM(input.name) + WRITE_ONLY,
+          prompt: routerPrompt(input.memory, m),
+          baseline: posted.replace(/\n\n\*roteador · [^\n]*\*$/, ""),
+          baselineCost: row.cost ?? 0,
+          baselineMs: row.ms ?? 0,
+        },
+        {
+          spent: (model, cost) =>
+            this.ctx.waitUntil(
+              track(this.env, "arena", {
+                dims: { book: bookId, model, cost: +cost.toFixed(6) },
+              }),
+            ),
+        },
+      );
+      if (outcome !== "judged") console.log("arena", outcome);
+    } catch (e) {
+      console.error("arena shadow failed", String(e).slice(0, 200));
+    }
   }
   /** The owner deleted the room (src/rooms.ts deleteRoom; D1 already has no members): kept as a flag, so nothing
    *  writes here again. The call ends, the alarm stops, and every socket and doc editor closes as for a removed person

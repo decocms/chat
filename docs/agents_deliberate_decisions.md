@@ -11255,3 +11255,20 @@ an image somewhere else.
 - Risk: low. An agent that works at the start turns the cube a moment later.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-02 · feat/model-arena · Model arena hooks after the router, not in it
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for a shadow arena of `MODEL_FAST` challengers, judged by Jev. The quick answers are written in `src/router.ts`, and a change there needs the router bench (AGENTS.md rule 15).
+- Decision:
+  - The trial starts in `Book.routeOnce` after `decideMessage` returns "answer". The posted reply is the baseline. The router's write-only prompt is copied into `src/arena.ts`, and `scripts/arena.test.ts` fails when `src/router.ts` changes it.
+  - A challenger that says "wake" or gives no source is a failure, not a loss. No judge call is made for it.
+  - The baseline's cost and latency come from `router_log`, so they include Jev's decision in the router.
+  - The judge's question says "length is not quality", because Jev preferred the longer answer in the first bandit runs.
+  - Judge calls go through `decide()` in `src/jev.ts` unchanged, so their `x-title` is "deco.chat", not "deco.chat arena".
+  - `wrangler.jsonc` does not change: the arena is off until a human adds the variables.
+  - Retire-worst applies only with more than 4 challengers in the config (as in the bandit). A retired model stays retired until a human clears `arena_arms.retired`.
+- Other options: A hook inside `src/router.ts` (needs the bench; the same prompt without a copy). Count "wake" as a loss (it can be the correct answer when the memory has no facts).
+- Risk: low. Off by default. When on, the spend is capped for each day.
+- Undo: Revert the pull request. The three `arena_*` tables stay in D1, empty or unread.
+- Status: open

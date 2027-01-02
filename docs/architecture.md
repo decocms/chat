@@ -579,6 +579,17 @@ Gui, 2026-12-28. `src/orgActivity.ts`. For a person with a company email: per ro
 
 The models are Worker variables in `wrangler.jsonc`: `MODEL_ROUTE`, `MODEL_CLASSIFY`, `MODEL_FAST`, `MODEL_JUDGE`. The calls go through OpenRouter. Speech-to-text uses Workers AI. Each model call records its cost in an event. Ask a human before you change a model.
 
+### Model arena (shadow)
+
+The arena compares other models with `MODEL_FAST` on real work, and never shows their text (`src/arena.ts`).
+
+- When the router posts an answer (`Book.routeOnce`, decision "answer"), a sample of these answers (`ARENA_SAMPLE_RATE`, 0 to 1) starts one trial in `ctx.waitUntil`. The trial adds no time to the answer. A "Sala privada" never has a trial.
+- Thompson sampling selects one challenger from `MODEL_FAST_CHALLENGERS` (model ids, with commas). The challenger writes the same answer with the same prompt and schema as the router (`x-title: deco.chat arena`). Jev answers "is A better, more faithful and more useful than B", with A and B in a random order. The reward is P(challenger is better). The posted answer is the baseline.
+- Limits: `ARENA_DAILY_BUDGET_USD` (default 0.05) and 300 trials or failures a UTC day (`arena_days`), 10 trials a minute for all rooms (`AI_LIMIT`, key `arena`), one trial for each message (`arena_trials`), one challenger call with no retry, and 15 minutes out for a challenger whose call failed. With more than 4 challengers, the worst one with 30 or more trials and a posterior under 0.5 retires. The leader never retires.
+- D1: `arena_arms` (the scoreboard), `arena_days`, `arena_trials` (no text, only the lengths of the two answers). The spend is also the cost event `arena`.
+- The admin MCP tool `arena_overview` (view "Arena" in `mcp-app/`) shows the scoreboard, the day's spend, the length bias, a recommendation and new cheap models on OpenRouter. The arena only recommends. A human changes `MODEL_FAST`.
+- Off when `MODEL_FAST_CHALLENGERS` or `ARENA_SAMPLE_RATE` is not set.
+
 ### Router actions
 
 The server can act on a message of a person without waking a Claude (`src/routerActions.ts`). Each action has the same parts:

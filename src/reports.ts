@@ -497,6 +497,8 @@ export const COST_EVENTS: Record<string, "jev" | "llm"> = {
   reminder_parse: "llm",
   mention_mail: "llm",
   mention_mail_preview: "llm",
+  // The model arena's shadow trials (src/arena.ts): a challenger's answer and Jev's verdict, together.
+  arena: "llm",
   // ai_run (the old @vibe chat, removed Nov 2026) is left out; its rows go after EVENTS_KEEP_DAYS like the others.
 };
 // The AI spend (room app apps/gastos-ia.html, MCP ai_spend). It read every cost event of all time with json_extract and
