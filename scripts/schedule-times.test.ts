@@ -2,7 +2,6 @@
 // row over the composer, what the store keeps, and what a refused change shows.
 //   bun test scripts/schedule-times.test.ts
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { CommandOutcome, RoomCommand } from "../shared/commands";
 import type { ScheduledItem } from "../shared/schedule";
 import {
@@ -210,7 +209,7 @@ describe("the row over the composer", () => {
 
 test("the store takes the newest list only, and asks again when there is a newer one", () => {
   const store = createScheduledStore(),
-    room = () => get(store.state).get("k");
+    room = () => store.state.peek().get("k");
   store.expire("k");
   expect(room()).toMatchObject({ stale: true, ask: 1 });
   store.expire("k"); // the first request can have failed
@@ -242,7 +241,7 @@ describe("what the person does", () => {
   }
   test("a cancel shows when the room took it, and Desfazer goes after its time", async () => {
     const w = desk(() => ({ ok: true })),
-      state = () => get(w.desk.state);
+      state = () => w.desk.state.peek();
     const cancel = w.desk.cancel(item("a"));
     expect(state().undo).toBeNull();
     // A second press while it goes does nothing.
@@ -261,7 +260,7 @@ describe("what the person does", () => {
         : { ok: true },
     );
     expect(await w.desk.cancel(item("a"))).toBe(false);
-    expect(get(w.desk.state)).toMatchObject({
+    expect(w.desk.state.peek()).toMatchObject({
       undo: null,
       problem: { action: "Não deu para cancelar." },
     });
@@ -272,9 +271,9 @@ describe("what the person does", () => {
     const w = desk(() => ({ ok: true }));
     w.desk.open({ kind: "when", item: item("a") });
     w.desk.close();
-    expect(get(w.desk.state).sheet).toEqual({ kind: "list" });
+    expect(w.desk.state.peek().sheet).toEqual({ kind: "list" });
     await w.desk.sendNow(item("a"));
-    expect(get(w.desk.state).sheet).toBeNull();
+    expect(w.desk.state.peek().sheet).toBeNull();
     expect(w.said).toEqual(["Enviada"]);
   });
 });

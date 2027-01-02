@@ -316,11 +316,12 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/list-pills`
 
-| Feature                                            | Desktop                                 | Phone                                   |
-| -------------------------------------------------- | --------------------------------------- | --------------------------------------- |
-| Pills that filter a list                           | `inbox`, design-system-inbox-browser.ts | `inbox`, design-system-inbox-browser.ts |
-| The chosen pill stays after a reload, one per room | design-system-inbox-browser.ts          | design-system-inbox-browser.ts          |
-| Search field and + on top of a list                | `search in the list`                    | **none**                                |
+| Feature                                             | Desktop                                 | Phone                                   |
+| --------------------------------------------------- | --------------------------------------- | --------------------------------------- |
+| Pills that filter a list                            | `inbox`, design-system-inbox-browser.ts | `inbox`, design-system-inbox-browser.ts |
+| The chosen pill stays after a reload, one per room  | design-system-inbox-browser.ts          | design-system-inbox-browser.ts          |
+| Search field and + on top of a list                 | `search in the list`                    | **none**                                |
+| Next page of a room's list, refused and asked again | `next pages of a room list`             | `next pages of a room list`             |
 
 ## `features/navigation`
 
@@ -369,15 +370,16 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/profile`
 
-| Feature                              | Desktop                                | Phone                                  |
-| ------------------------------------ | -------------------------------------- | -------------------------------------- |
-| Person's card from an avatar or name | `people`, refs-chips-browser.ts        | `people`, refs-chips-browser.ts        |
-| Agent's card: owner, status, usage   | `agents` (seen), refs-chips-browser.ts | `agents` (seen), refs-chips-browser.ts |
-| Send a message from a person's card  | `agent cards`                          | `agent cards`, refs-chips-browser.ts   |
-| Bot's card                           | `agent cards`                          | `agent cards`, refs-chips-browser.ts   |
-| Profile page of a person             | `other pages` (seen)                   | `other pages` (seen)                   |
-| Page of an agent                     | **none**                               | **none**                               |
-| Your title and public page switch    | `profile settings`                     | `profile settings`                     |
+| Feature                                       | Desktop                                          | Phone                                            |
+| --------------------------------------------- | ------------------------------------------------ | ------------------------------------------------ |
+| Person's card from an avatar or name          | `people`, refs-chips-browser.ts                  | `people`, refs-chips-browser.ts                  |
+| Agent's card: owner, status, usage            | `agents` (seen), refs-chips-browser.ts           | `agents` (seen), refs-chips-browser.ts           |
+| Send a message from a person's card           | `agent cards`                                    | `agent cards`, refs-chips-browser.ts             |
+| Bot's card                                    | `agent cards`                                    | `agent cards`, refs-chips-browser.ts             |
+| Profile page of a person                      | `other pages` (seen)                             | `other pages` (seen)                             |
+| Page of an agent                              | **none**                                         | **none**                                         |
+| Your title and public page switch             | `profile settings`                               | `profile settings`                               |
+| The @ you type when the account is read again | `the @ you type and a new answer of the account` | `the @ you type and a new answer of the account` |
 
 ## `features/pwa`
 
@@ -565,16 +567,17 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `lib/components`
 
-| Feature                                | Desktop                                    | Phone                                      |
-| -------------------------------------- | ------------------------------------------ | ------------------------------------------ |
-| Avatar of a person, an agent or a room | `gallery` (seen), refs-chips-browser.ts    | `gallery` (seen)                           |
-| Stack of faces with +N                 | `gallery` (seen)                           | `gallery` (seen)                           |
-| Confirm dialog                         | **none**                                   | room-layout-browser.ts                     |
-| Empty, loading and error blocks        | `gallery` (seen), design-system-browser.ts | `gallery` (seen), design-system-browser.ts |
-| Field with label, hint and error       | `gallery` (seen), design-system-browser.ts | `gallery` (seen), design-system-browser.ts |
-| Hover card and tap tooltip             | `gallery` (seen)                           | `gallery` (seen)                           |
-| Picture picker with drop               | **none**                                   | **none**                                   |
-| List you sort by dragging              | **none**                                   | **none**                                   |
+| Feature                                                                   | Desktop                                          | Phone                                      |
+| ------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------ |
+| Avatar of a person, an agent or a room                                    | `gallery` (seen), refs-chips-browser.ts          | `gallery` (seen)                           |
+| A picture that changes, or that did not come and the page is online again | `a room's picture that changes or does not come` | **none**                                   |
+| Stack of faces with +N                                                    | `gallery` (seen)                                 | `gallery` (seen)                           |
+| Confirm dialog                                                            | **none**                                         | room-layout-browser.ts                     |
+| Empty, loading and error blocks                                           | `gallery` (seen), design-system-browser.ts       | `gallery` (seen), design-system-browser.ts |
+| Field with label, hint and error                                          | `gallery` (seen), design-system-browser.ts       | `gallery` (seen), design-system-browser.ts |
+| Hover card and tap tooltip                                                | `gallery` (seen)                                 | `gallery` (seen)                           |
+| Picture picker with drop                                                  | **none**                                         | **none**                                   |
+| List you sort by dragging                                                 | **none**                                         | **none**                                   |
 
 ## `lib/ui`
 

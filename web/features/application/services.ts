@@ -1628,5 +1628,3 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     },
   };
 }
-export type ApplicationServices<Pwa extends ApplicationPwa = PwaService> =
-  ReturnType<typeof createApplicationServices<Pwa>>;

@@ -1,4 +1,5 @@
 import type { Driver } from "../driver";
+import { PEOPLE } from "../people";
 import { NOW } from "../seed";
 import { ORIGIN } from "../server";
 import {
@@ -915,6 +916,78 @@ export default [
     },
   }),
   scenario({
+    name: "the @ you type and a new answer of the account",
+    covers: ["features/profile", "features/account"],
+    async run(t) {
+      let asked: string[] = [];
+      await t.page.route("**/auth/profile/*", async (route) => {
+        asked.push(decodeURIComponent(route.request().url().split("/").pop()!));
+        await route.fallback();
+      });
+      const same = (what: string, now: unknown, wanted: unknown) => {
+        const [a, b] = [now, wanted].map((value) => JSON.stringify(value));
+        if (a !== b) throw new Error(`${what}: ${a}, not ${b}`);
+      };
+      // You come back to the page: it reads the account again, as a new object.
+      const comeBack = async () => {
+        const account = t.page.waitForResponse(
+          (answer) => new URL(answer.url()).pathname === "/api/me",
+        );
+        await t.page.evaluate(() => {
+          for (const state of ["hidden", "visible"]) {
+            Object.defineProperty(document, "visibilityState", {
+              configurable: true,
+              get: () => state,
+            });
+            document.dispatchEvent(new Event("visibilitychange"));
+          }
+        });
+        await account;
+      };
+      const handle = see(t, "#profile-handle"),
+        typed = () =>
+          handle.evaluate((input: HTMLInputElement) => [
+            input.value,
+            input.selectionStart,
+            input.selectionEnd,
+            document.activeElement === input,
+          ]);
+      await t.open("/settings");
+      same("The profile at the start", asked, [PEOPLE.ana]);
+      await t.step("type an @", async () => {
+        await handle.fill("ana-nova");
+        await handle.evaluate((input: HTMLInputElement) =>
+          input.setSelectionRange(2, 5),
+        );
+      });
+      await t.step("the same account again", async () => {
+        // A profile is kept for a minute. After that, one more request would write over the field.
+        await t.page.evaluate(() => {
+          const now = Date.now.bind(Date);
+          Date.now = () => now() + 120_000;
+        });
+        await comeBack();
+      });
+      same("The field", await typed(), ["ana-nova", 2, 5, true]);
+      same("The profile of the same person", asked, [PEOPLE.ana]);
+      asked = [];
+      await t.page.route("**/api/me", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const me = (await (await t.forward(route)).json()) as Row;
+        await route.fulfill({ json: { ...me, email: PEOPLE.bruno } });
+      });
+      await t.step("another person", async () => {
+        await comeBack();
+        await t.page.waitForFunction(
+          () =>
+            document.querySelector<HTMLInputElement>("#profile-handle")
+              ?.value !== "ana-nova",
+        );
+      });
+      same("The profile of another person", asked, [PEOPLE.bruno]);
+    },
+  }),
+  scenario({
     name: "agent on and off",
     only: "desktop",
     covers: ["features/agents"],
@@ -925,6 +998,84 @@ export default [
       const power = () => see(t, "[data-agent-foot] [role=switch]");
       await t.step("turn it off", () => power().click());
       await t.step("turn it on", () => power().click());
+    },
+  }),
+  scenario({
+    name: "a room's picture that changes or does not come",
+    // The rail with the rooms is only on a computer.
+    only: "desktop",
+    covers: ["lib/studio", "lib/components"],
+    async run(t) {
+      const icon = `/api/books/${t.world.site}/icon`,
+        picture = see(t, `img[src*="${icon}"]`);
+      let version = 1,
+        online = true,
+        asked: string[] = [];
+      await t.page.route("**/api/me", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const me = (await (await t.forward(route)).json()) as Row;
+        await route.fulfill({
+          json: {
+            ...me,
+            books: (me.books as Row[]).map((room) =>
+              room.id === t.world.site ? { ...room, icon: version } : room,
+            ),
+          },
+        });
+      });
+      await t.page.route(`**${icon}*`, (route) => {
+        asked.push(new URL(route.request().url()).search);
+        return online
+          ? route.fulfill({
+              contentType: "image/svg+xml",
+              headers: { "cache-control": "no-store" },
+              body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#246"/></svg>',
+            })
+          : route.fulfill({ status: 503, body: "" });
+      });
+      /** You come back to the page: it reads the account again, so each room is a new object. */
+      const comeBack = async () => {
+        const account = t.page.waitForResponse(
+          (answer) => new URL(answer.url()).pathname === "/api/me",
+        );
+        await t.page.evaluate(() => {
+          for (const state of ["hidden", "visible"]) {
+            Object.defineProperty(document, "visibilityState", {
+              configurable: true,
+              get: () => state,
+            });
+            document.dispatchEvent(new Event("visibilitychange"));
+          }
+        });
+        await account;
+      };
+      const backOnline = () =>
+        t.page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await t.open("/");
+      await picture.waitFor();
+      await t.step("the same picture again", comeBack);
+      await t.step("another one that does not come", async () => {
+        version = 2;
+        online = false;
+        await comeBack();
+        await picture.waitFor({ state: "hidden" });
+        // The mark waits a moment for the picture.
+        await t.page.waitForTimeout(1000);
+      });
+      await t.step("back online", async () => {
+        online = true;
+        asked = [];
+        await backOnline();
+        await picture.waitFor();
+        if (!asked.includes("?v=2")) throw new Error("It is not asked for");
+      });
+      await t.step("online again leaves it alone", async () => {
+        asked = [];
+        await backOnline();
+        await t.page.waitForTimeout(500);
+        if (asked.length)
+          throw new Error("A picture that is here is asked for");
+      });
     },
   }),
   scenario({

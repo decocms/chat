@@ -53,7 +53,7 @@ const K = Uint32Array.from(
   }),
 );
 /** SHA-256 in hex, synchronous (crypto.subtle is async and absent on plain http). */
-export function sha256Hex(text: string): string {
+function sha256Hex(text: string): string {
   const bytes = new TextEncoder().encode(text),
     length = ((bytes.length + 9 + 63) >> 6) << 6,
     data = new Uint8Array(length);
