@@ -276,7 +276,10 @@ export default [
         await t.page.waitForTimeout(700);
         await see(t, "[data-phone-bar-write]").press("Enter");
       });
-      await t.step("the button closes it", () => tap("[data-composer-close]"));
+      // Only a screen reader and a keyboard have this button.
+      await t.step("the button closes it", () =>
+        see(t, "[data-composer-close]").press("Enter"),
+      );
       await t.step("write once more", write);
       await t.step("Back closes it", () => t.page.goBack());
       await t.step("the map over the doc", openMap);
