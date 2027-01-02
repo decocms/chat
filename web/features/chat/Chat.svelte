@@ -91,9 +91,8 @@
     onmention,
     unread = null,
   }: ChatProps = $props();
-  const jump = $derived(
-    below?.current ?? { show: false, count: 0, mentions: 0 },
-  );
+  const atLatest = { show: false, count: 0, mentions: 0 };
+  const jump = $derived(below?.current ?? atLatest);
   // The row the "N mensagens não lidas" line goes over: the first one that holds the first unread message.
   const unreadAt = $derived.by(() => {
     if (!unread) return -1;
