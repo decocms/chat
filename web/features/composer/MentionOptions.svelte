@@ -6,6 +6,7 @@
   import { channelBotAvatarUrl } from "../../../shared/avatar";
   import { phoneBarHere } from "../phone-bar/here";
   import type { ChatBridge } from "../../app/chatTypes";
+  import { mentionRowClass } from "./mentionLook";
   import type { mentionPicks } from "./model";
   /**
    * The rows of the @ list (mentionPicks): a person, an agent, @room. The room's composer and the editor of a sent
@@ -33,13 +34,6 @@
   const rowKey = (item: (typeof items)[number]) =>
     item.agent ? `agent/${item.handle}` : `person/${item.email}`;
   const onPhone = phoneBarHere();
-  /** With the phone's bottom bar: a finger's height, and a space before @room, which calls everyone. */
-  const look = (index: number) => [
-    "flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left",
-    selected === index ? "bg-accent" : "hover:bg-accent",
-    onPhone() ? "min-h-touch" : "min-h-8",
-    onPhone() && index > 0 && !items[index]?.email && "mt-2",
-  ];
   const choose = (index: number) => () => onchoose(index);
   /** On the press: the field keeps the focus. */
   const press = (index: number) => (event: Event) => {
@@ -54,7 +48,11 @@
     role="option"
     data-mention-agent={item.agent_id}
     aria-selected={selected === index}
-    class={look(index)}
+    class={mentionRowClass({
+      selected: selected === index,
+      finger: onPhone(),
+      apart: index > 0 && !item.email,
+    })}
     onpointerdown={press(index)}
     onclick={choose(index)}
     >{#if item.kind === CHANNEL_KIND}<Avatar

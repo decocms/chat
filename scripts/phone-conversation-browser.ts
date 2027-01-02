@@ -71,6 +71,9 @@ async function open(email: string, path: string) {
   await page.goto(`${base}${path}`);
   await expect(page.locator("[data-composer] textarea").first()).toBeVisible();
   await expect(page.locator("[data-chat-message]").first()).toBeVisible();
+  // Somebody invited has the tour first.
+  if (email !== seed.ana)
+    await page.getByRole("button", { name: "Pular" }).tap();
   await page.waitForTimeout(900);
   return page;
 }
