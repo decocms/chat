@@ -1,6 +1,17 @@
 import type { Translate } from "../../../lib/translate";
 import type { Hook, HookNotify } from "../api";
 
+/** Why the server would refuse a picture, a webhook's or a bot's (`avatarProblem`). */
+export const pictureProblemText = (
+  problem: "type" | "empty" | "size",
+  t: Translate,
+) =>
+  problem === "type"
+    ? t("Use uma imagem PNG, JPEG ou WebP.")
+    : problem === "empty"
+      ? t("A imagem está vazia. Escolha outra.")
+      : t("A imagem passa de 256 KB. Escolha uma menor.");
+
 export const notifyItems = (
   t: Translate,
 ): { value: HookNotify; label: string; description: string }[] => [
