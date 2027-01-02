@@ -171,6 +171,49 @@ async function counted(t: Driver, action: () => Promise<unknown>) {
   );
 }
 
+/** Waits until the copy of the room on the device has this text (web/features/room-cache/store.ts). */
+const saved = (t: Driver, room: string, text: string) =>
+  t.page.evaluate(
+    ([id, wanted]) =>
+      new Promise<void>((done, fail) => {
+        const until = performance.now() + 10_000,
+          opening = indexedDB.open("deco-room-cache");
+        opening.onerror = () => fail(new Error("No saved rooms"));
+        opening.onsuccess = () => {
+          const db = opening.result;
+          const look = () => {
+            const read = db.transaction("rooms").objectStore("rooms").get(id);
+            read.onsuccess = () => {
+              const has = JSON.stringify(read.result ?? "").includes(wanted);
+              if (!has && performance.now() < until) setTimeout(look, 100);
+              else {
+                db.close();
+                if (has) done();
+                else fail(new Error(`The saved room does not have: ${wanted}`));
+              }
+            };
+          };
+          look();
+        };
+      }),
+    [room, text] as const,
+  );
+/** Holds the background read of a closed room's news. */
+async function holdNews(t: Driver) {
+  const held: (() => Promise<void>)[] = [];
+  let open = false;
+  await t.page.route("**/api/rpc", (route) => {
+    if (open || !route.request().postData()?.includes("messages.getMany"))
+      return route.fallback();
+    held.push(() => route.fallback());
+  });
+  return async () => {
+    open = true;
+    if (!held.length) throw new Error("The app did not read the news behind");
+    for (const go of held) await go();
+  };
+}
+
 const OLDER = "**/api/books/*/messages?*";
 /** Holds the next page of older messages, and scrolls up until the app asks for it. */
 async function askOlder(t: Driver) {
@@ -258,6 +301,17 @@ export default [
     name: "scroll: older messages",
     covers,
     async run(t) {
+      // The chat says "Reconectando" when a page of older messages takes 10 seconds. This one waits for two steps, and
+      // they take longer than that on a slow machine only.
+      await t.page.addInitScript(() => {
+        const real = window.setTimeout;
+        Reflect.set(
+          window,
+          "setTimeout",
+          (done: TimerHandler, ms?: number, ...rest: unknown[]) =>
+            real(done, ms === 10_000 ? 120_000 : ms, ...rest),
+        );
+      });
       await history(t, 110);
       await open(t, t.world.site);
       await step(t, "read above", () => wheel(t, -700));
@@ -383,42 +437,69 @@ export default [
         under = await show("abaixo", [80, 140, 90]);
         await arrives(t, "Foto: abaixo");
       });
-      await step(t, "read above", () => wheel(t, -250));
-      await step(t, "the picture under the reader comes", () => under());
-      await step(t, "the picture over the reader comes", above);
+      const over = () =>
+        t.page
+          .locator("[data-chat-row]")
+          .filter({ hasText: "Foto: acima" })
+          .last();
+      // A phone draws few rows: the one with the picture is there only after a scroll to the top of them.
+      await step(t, "read above", async () => {
+        await wheel(t, -250);
+        await upUntil(t, async () => !!(await over().count()));
+      });
+      const where = async () => [
+        await over().evaluate((row, selector) => {
+          const from = document
+            .querySelector(selector)!
+            .getBoundingClientRect().top;
+          return `the row with the picture over the reader ends at ${Math.round(row.getBoundingClientRect().bottom - from)}`;
+        }, CHAT),
+      ];
+      await step(t, "the picture under the reader comes", () => under(), where);
+      await step(t, "the picture over the reader comes", above, where);
       await step(t, "back to the end", () => wheel(t, 4000));
     },
   }),
-  scenario({
-    name: "scroll: unread line",
-    covers,
-    async run(t) {
-      const { site } = t.world;
-      await history(t, 20);
-      for (let n = 1; n <= 30; n++) await says(t, line("Nova", n));
-      await open(t, site);
-      await step(t, "another room", () => toShop(t));
-      let first = 0;
-      await step(t, "back to what came", async () => {
-        first = await says(t, "Primeira de depois.");
-        for (let n = 2; n <= 25; n++) await says(t, line("Depois", n));
-        await goTo(t, `/b/${site}`);
-        await see(t, "[data-unread-divider]").waitFor();
-        await arrives(t, "Primeira de depois.");
-      });
-      await step(t, "one more comes", () =>
-        counted(t, () => says(t, "Mais uma no fim.")),
-      );
-      await step(t, "the first unread one is deleted", async () => {
-        await t.as("bruno").commands(site, [{ t: "msg.delete", id: first }]);
-        await t.page
-          .locator("[data-chat-message]")
-          .filter({ hasText: "Primeira de depois." })
-          .waitFor({ state: "detached" });
-      });
-      await step(t, "to the end", () => t.press(see(t, "[data-chat-latest]")));
-    },
-  }),
+  // The app reads the news of a closed room behind, into the copy on the device. The chat draws other rows when the
+  // room opens before that read ends, so each order has its scenario.
+  ...[false, true].map((late) =>
+    scenario({
+      name: late ? "scroll: unread line, late copy" : "scroll: unread line",
+      covers,
+      async run(t) {
+        const { site } = t.world;
+        await history(t, 20);
+        for (let n = 1; n <= 30; n++) await says(t, line("Nova", n));
+        await open(t, site);
+        await step(t, "another room", () => toShop(t));
+        let first = 0;
+        await step(t, "back to what came", async () => {
+          const comes = late ? await holdNews(t) : async () => {};
+          first = await says(t, "Primeira de depois.");
+          for (let n = 2; n <= 25; n++) await says(t, line("Depois", n));
+          await says(t, "A última de depois.");
+          if (!late) await saved(t, site, "A última de depois.");
+          await goTo(t, `/b/${site}`);
+          await see(t, "[data-unread-divider]").waitFor();
+          await arrives(t, "Primeira de depois.");
+          await comes();
+        });
+        await step(t, "one more comes", () =>
+          counted(t, () => says(t, "Mais uma no fim.")),
+        );
+        await step(t, "the first unread one is deleted", async () => {
+          await t.as("bruno").commands(site, [{ t: "msg.delete", id: first }]);
+          await t.page
+            .locator("[data-chat-message]")
+            .filter({ hasText: "Primeira de depois." })
+            .waitFor({ state: "detached" });
+        });
+        await step(t, "to the end", () =>
+          t.press(see(t, "[data-chat-latest]")),
+        );
+      },
+    }),
+  ),
   scenario(phoneKeyboard("scroll: phone keyboard")),
   scenario(
     phoneKeyboard("scroll: phone keyboard, bottom bar", {
