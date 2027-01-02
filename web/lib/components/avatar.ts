@@ -40,8 +40,8 @@ type AvatarFallback =
   | { kind: "face"; seed: string }
   /** Nobody: the generic person icon on grey. */
   | { kind: "nobody" }
-  /** A name's initials on its colour. */
-  | { kind: "initials"; name: string }
+  /** A name's initials on its colour. `chat`: of chat itself. */
+  | { kind: "initials"; name: string; chat?: true }
   /** An agent's glyph on its kind's tile. */
   | { kind: "agent"; provider: AgentProvider; glyph: string }
   /** A bot's zap. */
@@ -65,13 +65,13 @@ const CHAT_PICTURE = "/icon-192.png?v=deco";
 const own = (picture: string | null | undefined) => picture || undefined;
 
 /** The one rule: the subject's own uploaded picture first, then the fallback of its kind. */
-export function avatarOf(subject: AvatarSubject): AvatarLook {
+function avatarOf(subject: AvatarSubject): AvatarLook {
   switch (subject.kind) {
     case "chat":
       return {
         shape: "square",
         picture: "/icon-192.png?v=deco",
-        fallback: { kind: "initials", name: "chat" },
+        fallback: { kind: "initials", name: "chat", chat: true },
       };
     case "person":
       // chat (author "ai": deco.chat itself, src/chatChannel.ts): the app's icon.
@@ -127,6 +127,38 @@ export function avatarOf(subject: AvatarSubject): AvatarLook {
         },
       };
   }
+}
+
+/** True: both draw the same. */
+const sameFields = (a: object, b: object) => {
+  const one = a as Record<string, unknown>,
+    other = b as Record<string, unknown>;
+  for (const key in one) if (!Object.is(one[key], other[key])) return false;
+  return true;
+};
+const samePerson = (a: AvatarPerson | undefined, b: AvatarPerson | undefined) =>
+  a?.email === b?.email && a?.version === b?.version;
+function sameLook(a: AvatarLook, b: AvatarLook) {
+  const one = a.fallback,
+    other = b.fallback;
+  if (one.kind !== other.kind || a.picture !== b.picture || a.shape !== b.shape)
+    return false;
+  // At most two people (avatarOf).
+  return one.kind === "group" && other.kind === "group"
+    ? one.label === other.label &&
+        samePerson(one.people[0], other.people[0]) &&
+        samePerson(one.people[1], other.people[1])
+    : sameFields(one, other);
+}
+/** `avatarOf`, which gives the same look again while the subject says the same. A row makes a new subject each time the
+ *  account or the room is read: with a new look, the whole tile ran again and a picture that failed was asked for
+ *  again. */
+export function createAvatarLook() {
+  let kept: AvatarLook | undefined;
+  return (subject: AvatarSubject): AvatarLook => {
+    const next = avatarOf(subject);
+    return (kept = kept && sameLook(kept, next) ? kept : next);
+  };
 }
 
 /** An agent's own picture, when the room's roster says it has one (its version there); undefined draws its kind's
