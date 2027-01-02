@@ -11054,6 +11054,38 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2027-01-01 · feat/phone-bar-no-arrow · The phone's message box closes with no button
+
+- Agent: claude-opus-5-6
+- Context: The owner chose "Sem botão" of three mocks: the arrow beside the field goes away. It is for the people of the flag `phone_bar` only. The request gives the ways back (the keyboard, a tap on the conversation, a pull down, the system's Back) and asks for a choice where they can be confused with something else.
+- Decision:
+  - What is not clear leaves the field open. A field that stays too long costs one more tap. A field that closes while you use it costs more.
+  - The keyboard is read from `data-keyboard` (`app-navigation/keyboard.ts`: the visual viewport and the focus), the same value that hides the bars, and not from a second measure. Where a browser makes the page smaller for the keyboard (no visual viewport change), this way does not work, and the other three do.
+  - It waits 180 ms, because the focus that goes from one field to another drops the keyboard for a moment.
+  - A tap on a link or a picture does only that. It does not also close the field.
+  - A tap on the conversation does not close a dictation or a recording. The system's Back does, as before, and loses nothing.
+  - After you send, the field stays open with its keyboard, as before.
+- Other options: To close on the blur of the field (the emoji list, the + menu and another app take the focus too). To close with every tap outside the field.
+- Risk: medium. Tested with a simulated visual viewport, not with a phone's real keyboard.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · feat/phone-conversation-field · A conversation on a phone has its names at the top and an open field
+
+- Agent: claude-opus-5-6
+- Context: The owner accepted this design for the thread, for the people of the flag `phone_bar` only. In a conversation the bar and its pencil go away: one row at the top has Voltar, the name and the search, and the message field is always at the foot. It replaces the part of "The phone's message box closes with no button" about a conversation; over a pane that part is as before.
+- Decision:
+  - The field of a conversation has no history entry. The system's Back leaves the conversation, also with the keyboard open in a browser that gives the page that Back.
+  - The ways that closed the field only take its focus now. They keep the same rules for what is not clear.
+  - The threads list and the panes keep the search in the map. The design took it out everywhere because it expected a search field in the list, and a phone's list has none.
+  - While the room's search is open there is no bar at the foot, also when it was opened from the list or from a pane: ← beside its field is the one way back. The coordinator asked for this in a conversation; the search is one page, so it is the same everywhere.
+  - An answer with a tap (a permission, a question) does not put the focus in the field of a conversation. The keyboard would cover what you just answered.
+  - With the phone's bottom bar on, a scroll position that the browser changed because the chat got shorter is not a person who scrolled up. The chat viewport compares the distance to the end with the height that the chat had.
+- Other options: The bar changes into the field (the version before). Tabs in the room's chat and in the list (they come in another pull request).
+- Risk: medium. Tested with a simulated keyboard, not with a phone's real one.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-31 · ci/svelte-doctor · Svelte Doctor blocks a pull request, with every rule
 
 - Agent: claude-opus-5-6
