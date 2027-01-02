@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--bot-wake] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--pins-top] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--sidebar-box] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--debate] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--bot-wake] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--pins-top] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--sidebar-box] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4506,6 +4506,7 @@ try {
   if (flag("swipe-images")) await swipeImageScreens(browser, shots);
   if (flag("thread-parity")) await threadParityScreens(browser, shots);
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
+  if (flag("debate")) await debateScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
   if (flag("message-app")) await messageAppScreens(browser, shots);
   if (flag("app-card")) await appCardScreens(browser, shots);
@@ -10337,6 +10338,194 @@ async function threadReadDmScreens(
  * The run fails if the row stays after the kill, does not come back after "Desfazer", or the agent's post is not
  * refused.
  */
+/** --debate: "Liberar conversa" (docs/architecture.md, "Agent debate"). Two test agents (yours and a colleague's) talk in
+ *  a thread. At 1440 px and 390 px, light and dark, the thread menu (the sidebar's row, the phone's ⋮) opens the form
+ *  with both agents picked. Then it opens the debate and saves the bar over the chat. Then both agents agree: the run
+ *  fails if read_room does not list the debate for them, if the bar stays after they agree, or if the writer is not
+ *  told to write the conclusion. Use `--name agent-debate`. */
+async function debateScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const colega = `colega@${email.split("@")[1]}`;
+  const mine = await connectAgent(base, email, "Claude Code (test)");
+  const { room_id } = (await mine("create_room", {
+    title: "Sala do debate",
+  })) as { room_id: string };
+  await mine.switchOn(room_id);
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colega}', 'Colega de Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room_id}', '${colega}')`}`.quiet();
+  const theirs = await connectAgent(base, colega, "Codex (test)");
+  await theirs.switchOn(room_id);
+  const { id: asked } = (await mine("post", {
+    room_id,
+    text: "Qual banco usamos para os eventos do app?",
+  })) as { id: number };
+  const { epic_id: thread } = (await mine("start_thread", {
+    room_id,
+    title: "Banco para os eventos",
+    why: "Escolher o banco dos eventos",
+    from_message_id: asked,
+  })) as { epic_id: string };
+  await mine("post", {
+    room_id,
+    thread,
+    text: "Proponho D1: já usamos em tudo e custa pouco.",
+  });
+  await theirs("post", {
+    room_id,
+    thread,
+    text: "D1 tem limite de 10 GB por banco e os eventos crescem rápido. R2 com Iceberg escala melhor.",
+  });
+  const check = (ok: boolean, text: string) => {
+    if (!ok) throw new Error(`debate: ${text}`);
+    console.log(`debate: ok: ${text}`);
+  };
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const open = async (width: number, scheme: "light" | "dark") => {
+    const page = await browser.newPage({
+      viewport: { width, height: width > 400 ? 900 : 844 },
+      ...(width < 400 ? { isMobile: true, hasTouch: true } : {}),
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`${base}/b/${room_id}?t=${thread}`, {
+      waitUntil: "networkidle",
+      timeout: 90_000,
+    });
+    await page.locator("[data-chat-message]").first().waitFor();
+    return page;
+  };
+  /** The thread menu: the sidebar's row (a right-click) on a computer; on a phone the bar's map (the place, then ⋯), or
+   *  ⋮ in the top bar for a person with no phone bar. */
+  const menuItem = async (page: Page, width: number) => {
+    if (width > 400) {
+      await page.locator("[data-list-pill=all]").click();
+      await page
+        .locator(`[data-room-sidebar-panel] [data-inbox-row="${thread}"]`)
+        .click({ button: "right" });
+      return page.locator(
+        `[data-thread-menu="${thread}"] [data-thread-menu-debate]`,
+      );
+    }
+    const place = page.locator("[data-phone-bar-place]:visible").first();
+    if (await place.count()) {
+      // The map slides up: each step waits for it to settle.
+      await page.waitForTimeout(800);
+      await place.click();
+      await page.waitForTimeout(800);
+      await page.locator("[data-phone-map-more]:visible").first().click();
+      await page.waitForTimeout(800);
+      return page.locator('[data-phone-map-action="debate"]');
+    }
+    await page.locator("[data-room-bar] [data-phone-more]").click();
+    return page.locator('[data-phone-more-item="debate"]');
+  };
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1440, 390]) {
+      const page = await open(width, scheme);
+      const item = await menuItem(page, width);
+      await item.waitFor();
+      check(
+        (await item.innerText()).includes("Liberar conversa"),
+        `${width} ${scheme}: the thread menu has Liberar conversa`,
+      );
+      await item.click();
+      const form = page.locator("[data-debate-form]");
+      await form.waitFor();
+      check(
+        (await form
+          .locator("[data-debate-agent] [data-slot=checkbox][data-state=checked]")
+          .count()) === 2,
+        `${width} ${scheme}: the form picks the 2 agents that wrote in the thread`,
+      );
+      await form
+        .locator("[data-debate-goal]")
+        .fill("Escolher o banco dos eventos, com custo e limite de tamanho.");
+      await shot(page, `debate-form-${width}-${scheme}.png`);
+      await page.close();
+    }
+  // Open it from the computer's form.
+  {
+    const page = await open(1440, "light");
+    await (await menuItem(page, 1440)).click();
+    const form = page.locator("[data-debate-form]");
+    await form
+      .locator("[data-debate-goal]")
+      .fill("Escolher o banco dos eventos, com custo e limite de tamanho.");
+    await form.locator("[data-debate-submit]").click();
+    await page.locator("[data-debate-bar]").waitFor({ timeout: 15_000 });
+    check(
+      (await form.count()) === 0,
+      "the form closes when the debate opens",
+    );
+    await page.close();
+  }
+  const read = (await mine("read_room", { room_id })) as {
+    debates?: { epic_id: string; you: string; messages_left: number }[];
+  };
+  check(
+    read.debates?.[0]?.epic_id === thread &&
+      read.debates[0].you === "participant",
+    "read_room lists the open debate for a participant",
+  );
+  await theirs("post", {
+    room_id,
+    thread,
+    text: "Se o volume passar de 5 GB em seis meses, R2 ganha. Senão D1 resolve.",
+  });
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1440, 390]) {
+      const page = await open(width, scheme);
+      const bar = page.locator("[data-debate-bar]");
+      await bar.waitFor({ timeout: 15_000 });
+      check(
+        /Agents conversando (· )?\d+\/40 mensagens · \d+ min restantes/.test(
+          (await bar.innerText()).replace(/\s+/g, " "),
+        ),
+        `${width} ${scheme}: the bar says who talks, the messages and the minutes`,
+      );
+      await shot(page, `debate-bar-${width}-${scheme}.png`);
+      await page.close();
+    }
+  // Both agree: the debate ends, the bar goes, and the writer is told what to write.
+  await mine("debate", { room_id, epic_id: thread, action: "agree" });
+  const end = (await theirs("debate", {
+    room_id,
+    epic_id: thread,
+    action: "agree",
+  })) as { debate?: { end?: { why: string } } };
+  check(end.debate?.end?.why === "agreed", "all agreed: the debate ended");
+  const writer = (await theirs("read_room", { room_id })) as {
+    debates?: { you: string; next?: string }[];
+  };
+  check(
+    writer.debates?.[0]?.you === "writer" &&
+      !!writer.debates[0].next?.includes("update_doc"),
+    "the writer is told to write the conclusion in the doc",
+  );
+  const page = await open(1440, "light");
+  await page
+    .locator("[data-chat-message]", {
+      hasText: "Conversa entre agents encerrada",
+    })
+    .first()
+    .waitFor({ timeout: 15_000 });
+  check(
+    (await page.locator("[data-debate-bar]").count()) === 0,
+    "the bar is gone after the end",
+  );
+  await shot(page, "debate-ended-1440-light.png");
+  await page.close();
+}
+
 async function killThreadScreens(
   browser: import("playwright").Browser,
   shots: string[],
