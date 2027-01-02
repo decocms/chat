@@ -18,7 +18,9 @@ import {
   draftText,
   failedFile,
   mapPlaces,
+  topLine,
 } from "../web/features/phone-bar/model";
+import { fieldPlace } from "../web/features/phone-bar/layers";
 import {
   createSheetBack,
   deferPastSheet,
@@ -135,6 +137,18 @@ describe("the second line", () => {
     });
     expect(barLine({ ...line, waiting: true }, t).kind).toBe("waiting");
   });
+  test("at the top of a conversation: waiting, then done, then where you are; never the draft", () => {
+    const line = { done: true, room: "Produto", normal: "Produto · 1 de 2" };
+    expect(topLine({ ...line, waiting: true }, t).kind).toBe("waiting");
+    expect(topLine({ ...line, waiting: false }, t)).toEqual({
+      kind: "done",
+      text: "Feito · Produto",
+    });
+    expect(topLine({ ...line, waiting: false, done: false }, t)).toEqual({
+      kind: "normal",
+      text: "Produto · 1 de 2",
+    });
+  });
   test("a draft is its text, a file, a passage or a recording", () => {
     const empty = { text: " \n", quotes: 0, attachments: [], voice: false };
     expect(draftText(empty)).toBeNull();
@@ -144,6 +158,19 @@ describe("the second line", () => {
     );
     expect(draftText({ ...empty, voice: true })).toBe("");
     expect(draftText({ ...empty, quotes: 1 })).toBe("");
+  });
+});
+
+describe("the field's place", () => {
+  test("docked in a conversation, open over a pane with its layer, and nowhere when you cannot write", () => {
+    expect(fieldPlace(true, true, null, null)).toBe("docked");
+    expect(fieldPlace(true, true, null, "dialog")).toBe("docked");
+    expect(fieldPlace(true, false, "doc", null)).toBeNull();
+    expect(fieldPlace(true, false, "doc", "compose")).toBe("open");
+    expect(fieldPlace(true, false, "doc", "dialog")).toBe("open");
+    expect(fieldPlace(true, false, "side", "compose")).toBeNull();
+    expect(fieldPlace(false, true, null, null)).toBeNull();
+    expect(fieldPlace(false, false, "doc", "compose")).toBeNull();
   });
 });
 
@@ -410,10 +437,21 @@ describe("the history of what the bar opens", () => {
 });
 
 describe("a dialog of the composer", () => {
-  test("Back closes the dialog, then the composer", () => {
+  test("in a conversation it is alone: Back closes it and stays on the page", () => {
     const { history, layout, left } = phone();
     layout.openLayer("dialog");
+    expect(get(layout.layer)).toBe("dialog");
+    expect(history.at()).toBe(1);
+    history.back();
     expect(get(layout.layer)).toBeNull();
+    expect(left).toEqual([]);
+    // Over the map or its actions there is none.
+    layout.openLayer("map");
+    layout.openLayer("dialog");
+    expect(get(layout.layer)).toBe("map");
+  });
+  test("Back closes the dialog, then the composer", () => {
+    const { history, layout, left } = phone();
     layout.openLayer("compose");
     layout.openLayer("dialog");
     expect(history.at()).toBe(2);
@@ -576,6 +614,13 @@ describe("the room that the bar takes", () => {
       ["--phone-bar-from", "168px"],
       ["--phone-bar", "80px"],
     ]);
+  });
+  test("the search has no bar, and the conversation behind keeps its room", () => {
+    const { set, node } = frame();
+    const bar = barStyle(node, 72);
+    bar.update(0);
+    bar.update(72);
+    expect(set).toEqual([["--phone-bar", "72px"]]);
   });
   test("without the bar nothing is written", () => {
     const { set, node } = frame();

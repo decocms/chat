@@ -198,8 +198,9 @@ function withWriting(
     now: { forward: typeof picked; archive: { on: boolean } },
   ) => void,
   kind: object = {},
+  sheet: "doc" | null = null,
 ) {
-  const at = page({ mobile: true }, kind);
+  const at = page({ mobile: true, sheet }, kind);
   const forward = createCell<typeof picked>(null),
     archived = createCell(false);
   const now = {
@@ -250,27 +251,52 @@ function withWriting(
 }
 let picked: { room: string; thread: string; ids: number[] } | null = null;
 
-test("what takes the composer's place closes it", () => {
+test("over a pane, what takes the composer's place closes it", () => {
+  withWriting(
+    (writing, at, now) => {
+      expect([writing.bar, writing.writes, writing.composing]).toEqual([
+        true,
+        true,
+        false,
+      ]);
+      writing.rest!.wake();
+      flush();
+      expect([writing.composing, writing.rest!.on]).toEqual([true, false]);
+      now.forward = { room: ROOM.id, thread: "t1", ids: [4, 5] };
+      flush();
+      expect([writing.forwarding, writing.picked]).toEqual([true, 2]);
+      expect([writing.writes, at.layer.peek()]).toEqual([false, null]);
+      // Messages picked in another thread take nothing here.
+      now.forward = { room: ROOM.id, thread: "t2", ids: [4] };
+      flush();
+      expect([writing.forwarding, writing.writes]).toEqual([false, true]);
+      now.archive.on = true;
+      flush();
+      expect(writing.writes).toBe(false);
+    },
+    {},
+    "doc",
+  );
+});
+
+test("in a conversation the field is always there, with no layer of its own", () => {
   withWriting((writing, at, now) => {
-    expect([writing.bar, writing.writes, writing.composing]).toEqual([
-      true,
-      true,
-      false,
-    ]);
+    const rest = () => [writing.field, writing.rest!.on, writing.rest!.docked];
+    expect([writing.talk, ...rest()]).toEqual([true, "docked", false, true]);
     writing.rest!.wake();
     flush();
-    expect([writing.composing, writing.rest!.on]).toEqual([true, false]);
-    now.forward = { room: ROOM.id, thread: "t1", ids: [4, 5] };
+    expect([at.layer.peek(), writing.composing]).toEqual([null, false]);
+    // The composer that was open over the pane that closed.
+    at.layer.set("compose");
     flush();
-    expect([writing.forwarding, writing.picked]).toEqual([true, 2]);
-    expect([writing.writes, at.layer.peek()]).toEqual([false, null]);
-    // Messages picked in another thread take nothing here.
-    now.forward = { room: ROOM.id, thread: "t2", ids: [4] };
+    expect(at.layer.peek()).toBeNull();
+    // A dialog of it stays, until the field goes.
+    at.layer.set("dialog");
     flush();
-    expect([writing.forwarding, writing.writes]).toEqual([false, true]);
+    expect(at.layer.peek()).toBe("dialog");
     now.archive.on = true;
     flush();
-    expect(writing.writes).toBe(false);
+    expect([at.layer.peek(), ...rest()]).toEqual([null, null, true, false]);
   });
 });
 

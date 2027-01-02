@@ -66,11 +66,14 @@
   const { t } = scene.services;
   const oncells = (cells: RoomLayoutCells) => {
     writing.cell = cells.composer;
+    writing.chat = cells.chat;
     return way.edge(cells);
   };
   const phoneBar = () => {
-    const { bar, composing, writes } = writing;
-    return bar ? { row: phoneBarRow, composing, writes } : undefined;
+    const { bar, field, talk, writes } = writing;
+    return bar
+      ? { row: phoneBarRow, composing: !!field, talk, writes }
+      : undefined;
   };
   // A thread the Inbox opened beside its list (`?inbox=1`) has no room sidebar either: its room's agents go to the
   // shell's user center the same way, from this view's own connection (no second socket).

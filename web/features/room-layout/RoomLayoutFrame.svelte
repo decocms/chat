@@ -136,7 +136,7 @@
         data-room-tabbar
         class={[
           "pointer-events-none z-30 col-start-2 row-start-6 min-w-0 [:root[data-keyboard]_&]:hidden",
-          now.composing && "hidden",
+          !now.bar && "hidden",
         ]}
       >
         {@render (props.phoneBar?.row ?? props.tabbar)?.()}
