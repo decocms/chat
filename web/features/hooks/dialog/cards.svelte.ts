@@ -1,6 +1,6 @@
 import type { Translate } from "../../../lib/translate";
 import { createHookCopying } from "./copying.svelte";
-import { createHookPicture } from "./picture.svelte";
+import { createRowPicture } from "./picture.svelte";
 import { createHookQuestion } from "./question.svelte";
 import { createHookSettings } from "./settings.svelte";
 import type { HooksApi, Webhooks } from "./webhooks.svelte";
@@ -10,7 +10,7 @@ export const createHookCards = (
   props: () => { api: HooksApi; t: Translate; webhooks: Webhooks },
 ) => ({
   settings: createHookSettings(props),
-  picture: createHookPicture(props),
+  picture: createRowPicture(props, () => props().webhooks),
   copying: createHookCopying(props),
   question: createHookQuestion(props),
 });
