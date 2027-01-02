@@ -2,7 +2,6 @@
 // another owner. The same steps, in the same order, passed when the state was a Svelte store.
 //   bun test scripts/onboarding-order.test.ts
 import { expect, test } from "bun:test";
-import { get } from "svelte/store";
 import { createOnboardingSession } from "../web/features/onboarding/session";
 import { createCell } from "../web/lib/cell.svelte";
 import { fakePersonal } from "./fake-personal";
@@ -18,7 +17,7 @@ function open(email = "ana@example.test") {
       { yes(value: unknown): void; no(error: unknown): void }
     >();
   const say = () => {
-    const v = get(owner.state);
+    const v = owner.state.peek();
     return [
       v.visible ? v.step : "closed",
       `${v.name || "-"} @${v.handle || "-"}${v.note ? ` ${v.note}` : ""}`,
