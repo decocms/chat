@@ -39,6 +39,8 @@ export type StepRecord = {
   /** The accessible tree: a line for each role, name and state. */
   tree: string[];
   focus: string;
+  /** What the scenario measured: a line for each position (`measure` of the step). */
+  places: string[];
   /** Changes sent to the server: method, path, body. */
   writes: string[];
   /** Errors, warnings and failed requests. */
@@ -101,6 +103,8 @@ export type Driver = {
       dayPill?: boolean;
       /** The page reads its account again behind, as after a saved name: waits until that is over too. */
       behind?: boolean;
+      /** Measures the page after it rests. Each line must be the same in the two builds. */
+      measure?: () => Promise<string[]>;
     },
   ): Promise<void>;
   /** Keeps these requests without an answer, and the steps do not wait for them. What comes back lets them go on. */
@@ -284,11 +288,14 @@ async function accessibleTree(
 export function preparePage({
   offset,
   seed,
+  scenario = "",
 }: {
   /** From the real time to the run's. One number for all the pages of a scenario, as in the Worker: a page that
    *  counted from its own start would be behind what the server wrote before it. */
   offset: number;
   seed: number;
+  /** Its name. A regression that is put in on purpose can be for one scenario only (regressions.ts). */
+  scenario?: string;
 }) {
   const RealDate = Date;
   class EvidenceDate extends RealDate {
@@ -308,7 +315,7 @@ export function preparePage({
     mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
     return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
   };
-  const evidence = { shift: 0, changed: performance.now() };
+  const evidence = { shift: 0, changed: performance.now(), scenario };
   Object.assign(window, { __evidence: evidence });
   new PerformanceObserver((list) => {
     for (const entry of list.getEntries())
@@ -529,7 +536,11 @@ export async function record(options: {
           });
         else await route.fulfill({ status: 404, body: "" });
       });
-    await context.addInitScript(preparePage, { offset, seed: 7 });
+    await context.addInitScript(preparePage, {
+      offset,
+      seed: 7,
+      scenario: scenario.name,
+    });
     const page = await context.newPage();
     const waiting = new Set<Request>();
     const asked: [at: number, path: string][] = [];
@@ -671,6 +682,7 @@ export async function record(options: {
         picture: null,
         tree: [],
         focus: "",
+        places: [],
         writes: [],
         console: [],
         shift: 0,
@@ -682,6 +694,14 @@ export async function record(options: {
       quiet = REST_MS;
       const address = page.url();
       await collect();
+      const fails = (error: unknown) => {
+        entry.error = clean(
+          (error instanceof Error ? error.message : String(error))
+            // Playwright's colors and its log of attempts, whose number depends on the time.
+            .replace(/\u001b\[\d+m/g, "")
+            .split("\nCall log:")[0]!,
+        ).slice(0, 600);
+      };
       try {
         await action();
         // Another place of the app loads its lists behind.
@@ -689,12 +709,7 @@ export async function record(options: {
           quiet = Math.max(quiet, LONG_REST_MS);
         if (extra?.behind) quiet = Math.max(quiet, OTHERS_REST_MS);
       } catch (error) {
-        entry.error = clean(
-          (error instanceof Error ? error.message : String(error))
-            // Playwright's colors and its log of attempts, whose number depends on the time.
-            .replace(/\u001b\[\d+m/g, "")
-            .split("\nCall log:")[0]!,
-        ).slice(0, 600);
+        fails(error);
       }
       // A read behind can start, and end, around the picture. So a step with `behind` is read two times, and both must
       // be the same. Not the others: a word such as "Copied" stays for a moment only.
@@ -722,6 +737,12 @@ export async function record(options: {
         )
           break;
       }
+      if (extra?.measure && !entry.error)
+        try {
+          entry.places = await extra.measure();
+        } catch (error) {
+          fails(error);
+        }
       entry.focus = clean(await page.evaluate(describeFocus));
       entry.shift = await page.evaluate(() => {
         const evidence = (
@@ -798,6 +819,7 @@ export async function record(options: {
           picture: null,
           tree: [],
           focus: "",
+          places: [],
           writes: [],
           console: [],
           shift: 0,

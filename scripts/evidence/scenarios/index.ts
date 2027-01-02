@@ -9,11 +9,13 @@ import { libraryScenarios, type Stories } from "./library";
 import notices from "./notices";
 import others from "./others";
 import places from "./places";
+import scroll from "./scroll";
 import tasks from "./tasks";
 
 export const allScenarios = (stories: Stories) => [
   ...apps,
   ...chat,
+  ...scroll,
   ...composer,
   ...places,
   ...account,
