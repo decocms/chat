@@ -27,7 +27,7 @@
   } = $props();
   const view = $derived(props.search.state);
   const found = () => {
-    const { query, result } = $view;
+    const { query, result } = view.current;
     const link = props.search.link(query);
     return searchRows({
       me: props.me,
@@ -42,13 +42,13 @@
   const roomsOf = (rows: (typeof groups)[number]["rows"]) =>
     rows.map(({ row }) => row.target.roomId);
   const open = (target: RoomTarget) => props.search.activateTarget(target);
-  const retry = () => props.search.edit($view.query);
+  const retry = () => props.search.edit(view.current.query);
 </script>
 
 <section
   data-home-search-results
   aria-label={homeText(props.lang, "search")}
-  aria-busy={$view.loading || undefined}
+  aria-busy={view.current.loading || undefined}
   class="w-full"
 >
   {#each groups as { group, label, rows } (group)}<h2
@@ -77,7 +77,7 @@
           />{/each}
       </ul>{/if}{/each}
   <SearchNotes
-    view={$view}
+    view={view.current}
     empty={!groups.length}
     lang={props.lang}
     onretry={retry}

@@ -25,9 +25,10 @@
     onselect?(id: string): void;
     onclose?(): void;
   } = $props();
-  const view = untrack(() =>
-    keepLast(controller.state, () => untrack(() => inline)),
+  const keep = untrack(() =>
+    keepLast(controller.state.peek(), () => untrack(() => inline)),
   );
+  const view = $derived(keep(controller.state.current));
   const close = () => (onclose ? onclose() : controller.closeUser());
   // The browser did not confirm the close: the snackbar "O arquivo não fechou." with "Recarregar" until it is solved
   // (catalogue C22).
@@ -37,7 +38,7 @@
       run: () => location.reload(),
     });
   $effect(() => {
-    if ($view.closingUnconfirmed) return untrack(askReload);
+    if (view.closingUnconfirmed) return untrack(askReload);
   });
   const leave = () => controller.closeNavigation();
   $effect(() => leave);
@@ -45,13 +46,13 @@
 
 {#if inline}<FilePreview
     {controller}
-    view={$view}
+    {view}
     {lang}
     {actions}
     onclose={close}
   />{:else}<FileStage
     {controller}
-    view={$view}
+    {view}
     {lang}
     {actions}
     {iosStandalone}

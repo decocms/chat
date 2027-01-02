@@ -21,7 +21,7 @@
   const view = $derived(props.search.state);
   const place = createHomeSearch(
     () => props,
-    () => $view,
+    () => view.current,
   );
   let input = $state.raw<HTMLInputElement | null>(null);
   const edit = (event: Event & { currentTarget: HTMLInputElement }) =>
@@ -52,7 +52,7 @@
     HOME_SEARCH,
     "cursor-text pr-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring has-[:focus-visible]:outline-solid",
   )}
-  >{#if place.searching && $view.loading}<Spinner
+  >{#if place.searching && view.current.loading}<Spinner
       class="size-5 shrink-0"
     />{:else}<Icon icon="search-md" class="size-5 shrink-0" />{/if}<input
     bind:this={input}

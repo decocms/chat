@@ -49,7 +49,7 @@
   const clearBadge = () => setFaviconBadge(false);
   $effect(() => clearBadge);
   const loadFailed = () =>
-    $application.route.kind === "home" &&
+    application.current.route.kind === "home" &&
     !personal.current.me &&
     !!personal.current.error;
   const readAgain = () => void services.personal.refresh();
@@ -57,7 +57,7 @@
 
 <!-- The room the list opened names the tab itself (RoomHeader). -->
 <svelte:head
-  >{#if $application.route.kind !== "room"}<title
+  >{#if application.current.route.kind !== "room"}<title
       >{tabTitle("", waiting, installed.current)}</title
     >{/if}</svelte:head
 >
@@ -67,8 +67,8 @@
   data-home-inbox
   class="flex h-full min-h-0 min-w-0 flex-col"
 >
-  {#if !mobile.current}{#if $inbox.binding}{#key $inbox.binding}<Snapshot
-          value={$inbox.binding}
+  {#if !mobile.current}{#if inbox.current.binding}{#key inbox.current.binding}<Snapshot
+          value={inbox.current.binding}
           >{#snippet children(binding)}<HomeDesk
               {owner}
               {binding}

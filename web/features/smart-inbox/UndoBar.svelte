@@ -59,7 +59,7 @@
       wide ? "bottom-20" : "bottom-24",
       !wide || !triage
         ? "left-1/2"
-        : $railNames
+        : railNames.current
           ? "left-[calc(50%-118px)]"
           : "left-[calc(50%-200px)]",
     )}

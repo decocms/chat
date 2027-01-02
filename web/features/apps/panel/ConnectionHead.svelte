@@ -13,7 +13,7 @@
   }: { panel: AppsPanelView; props: AppsProps; connection: Connection } =
     $props();
   const modes = untrack(() => props.connectionModes);
-  const mode = $derived($modes?.get(connection.id));
+  const mode = $derived(modes?.current.get(connection.id));
   const refresh = (event: Event) =>
     panel.press(() => panel.owner.refresh(connection.id))(event);
   const remove = (event: Event) =>

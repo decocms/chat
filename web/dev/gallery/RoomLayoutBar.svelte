@@ -32,6 +32,6 @@
     <Button size="sm" onclick={page.ask}>Open nested confirmation</Button>
     <output data-layout-navigations>{page.navigations}</output><output
       data-layout-cancels>{page.cancelClicks}</output
-    ><output data-layout-sheet>{$view.sheet ?? "closed"}</output>
+    ><output data-layout-sheet>{view.current.sheet ?? "closed"}</output>
   {/if}
 </div>

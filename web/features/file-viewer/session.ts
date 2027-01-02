@@ -1,4 +1,4 @@
-import { get, writable } from "svelte/store";
+import { computed, createCell } from "../../lib/cell.svelte";
 import type { Attachment, Room } from "../../../shared/room";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import { createFileReadApi, type FileReadApi } from "./api";
@@ -37,7 +37,9 @@ export type ViewerState = {
   pinError: string;
   closingUnconfirmed: boolean;
 };
-const blank = (): ViewerState => ({
+/** What the viewer itself writes. The pin's two fields are its files session's. */
+type OwnState = Omit<ViewerState, "pinPending" | "pinError">;
+const blank = (): OwnState => ({
   open: false,
   room: null,
   target: null,
@@ -49,8 +51,6 @@ const blank = (): ViewerState => ({
   content: null,
   indexPending: false,
   indexError: "",
-  pinPending: false,
-  pinError: "",
   closingUnconfirmed: false,
 });
 const failure = (error: unknown) =>
@@ -67,7 +67,18 @@ export function createFileViewer(options: {
 }) {
   const clock = options.clock ?? viewerClock,
     api = options.api ?? createFileReadApi(),
-    state = writable<ViewerState>(blank());
+    shown = createCell(blank()),
+    pins = createCell<FilesSession | null>(null);
+  const pinPending = computed(() => !!pins.current?.state.current.pending),
+    pinError = computed(() => pins.current?.state.current.error ?? "");
+  const state = computed((): ViewerState => {
+    const value = shown.current;
+    return {
+      ...value,
+      pinPending: value.open && pinPending.current,
+      pinError: value.open ? pinError.current : "",
+    };
+  });
   let active = true,
     room: Room | null = null,
     request: RequestRoomCommand | undefined,
@@ -78,13 +89,9 @@ export function createFileViewer(options: {
     readTimer: unknown | null = null,
     controller: AbortController | null = null,
     trigger: HTMLElement | null = null;
-  let pins: FilesSession | null = null,
-    unsubscribePins: (() => void) | undefined;
   const disposePins = () => {
-    unsubscribePins?.();
-    unsubscribePins = undefined;
-    pins?.dispose();
-    pins = null;
+    pins.peek()?.dispose();
+    pins.set(null);
   };
   const cancel = (timer: unknown | null) => {
     if (timer !== null) clock.cancel(timer);
@@ -105,7 +112,7 @@ export function createFileViewer(options: {
     cancelRead();
     cancelIndex();
     indexRequested = false;
-    state.set(blank());
+    shown.set(blank());
   };
   const history = createViewerHistory({
     ...options,
@@ -113,20 +120,20 @@ export function createFileViewer(options: {
     closed,
     unconfirmed: () => {
       if (active)
-        state.update((value) => ({ ...value, closingUnconfirmed: true }));
+        shown.update((value) => ({ ...value, closingUnconfirmed: true }));
     },
   });
   const owns = (ticket: number) =>
     active &&
     room !== null &&
-    get(state).open &&
+    shown.peek().open &&
     ticket === sequence &&
-    room.id === get(state).target?.roomId &&
-    room.me === get(state).room?.me;
+    room.id === shown.peek().target?.roomId &&
+    room.me === shown.peek().room?.me;
   function failed(ticket: number, error: string) {
     if (!owns(ticket)) return;
     cancelRead();
-    state.update((value) => ({
+    shown.update((value) => ({
       ...value,
       phase: "error",
       error,
@@ -134,7 +141,7 @@ export function createFileViewer(options: {
     }));
   }
   function model() {
-    const value = get(state);
+    const value = shown.peek();
     if (!value.open || !room || !value.target) return;
     const files = knownViewerFiles(room),
       found = files.find((file) => file.id === value.target!.id);
@@ -155,20 +162,21 @@ export function createFileViewer(options: {
     const versions = selected ? fileVersions(room, selected.name) : [];
     if (selected && !versions.some((file) => file.id === selected.id))
       versions.push(selected);
-    state.update((current) => ({
-      ...current,
-      room,
-      file: selected,
-      name,
-      versions,
-    }));
+    // The same room again: the same view, so nothing draws again.
+    const same =
+      value.room === room &&
+      value.file === selected &&
+      value.name === name &&
+      value.versions.length === versions.length &&
+      value.versions.every((file, at) => file === versions[at]);
+    if (!same) shown.set({ ...value, room, file: selected, name, versions });
   }
   function loadIndex(force = false) {
     if (
       !active ||
       !room ||
       !request ||
-      !get(state).open ||
+      !shown.peek().open ||
       room.filesAll ||
       (indexRequested && !force)
     )
@@ -178,18 +186,18 @@ export function createFileViewer(options: {
     const ticket = indexSequence,
       scope = { id: room.id, me: room.me },
       send = request;
-    state.update((value) => ({ ...value, indexPending: true, indexError: "" }));
+    shown.update((value) => ({ ...value, indexPending: true, indexError: "" }));
     const own = () =>
       active &&
       ticket === indexSequence &&
       room?.id === scope.id &&
       room.me === scope.me &&
-      get(state).open;
+      shown.peek().open;
     const expire = () => {
       if (own()) {
         cancelIndex();
         indexRequested = false;
-        state.update((value) => ({
+        shown.update((value) => ({
           ...value,
           indexPending: false,
           indexError: "index-unconfirmed",
@@ -206,7 +214,7 @@ export function createFileViewer(options: {
           if (!own()) return;
           if (room?.filesAll) {
             cancelIndex();
-            state.update((value) => ({
+            shown.update((value) => ({
               ...value,
               indexPending: false,
               indexError: "",
@@ -216,7 +224,7 @@ export function createFileViewer(options: {
           cancel(indexTimer);
           if (!result.ok) {
             indexRequested = false;
-            state.update((value) => ({
+            shown.update((value) => ({
               ...value,
               indexPending: false,
               indexError: result.error,
@@ -229,7 +237,7 @@ export function createFileViewer(options: {
           if (own()) {
             cancel(indexTimer);
             indexRequested = false;
-            state.update((value) => ({
+            shown.update((value) => ({
               ...value,
               indexPending: false,
               indexError: failure(error),
@@ -239,14 +247,14 @@ export function createFileViewer(options: {
       );
   }
   async function read() {
-    const value = get(state);
+    const value = shown.peek();
     if (!active || !room || !value.open || !value.target) return;
     cancelRead();
     const ticket = sequence,
       target = FileTarget.parse(value.target);
     controller = new AbortController();
     const signal = controller.signal;
-    state.update((current) => ({
+    shown.update((current) => ({
       ...current,
       phase: "loading",
       error: "",
@@ -256,7 +264,7 @@ export function createFileViewer(options: {
     try {
       const probe = await api.probe(target, signal);
       if (!owns(ticket)) return;
-      const selected = get(state).file,
+      const selected = shown.peek().file,
         name = selected?.name ?? probe.name ?? value.target.label ?? "file",
         kind = viewerKind(probe.type, name);
       if (selected) {
@@ -272,7 +280,7 @@ export function createFileViewer(options: {
           throw Error("metadata-changed");
       }
       const actual = selected ? viewerKind(selected.type, selected.name) : kind;
-      state.update((current) => ({
+      shown.update((current) => ({
         ...current,
         name,
         content: {
@@ -286,7 +294,7 @@ export function createFileViewer(options: {
         if (!owns(ticket)) return;
         cancel(readTimer);
         readTimer = null;
-        state.update((current) => ({
+        shown.update((current) => ({
           ...current,
           phase: "ready",
           content: {
@@ -300,7 +308,7 @@ export function createFileViewer(options: {
       } else if (actual === "download") {
         cancel(readTimer);
         readTimer = null;
-        state.update((current) => ({ ...current, phase: "ready" }));
+        shown.update((current) => ({ ...current, phase: "ready" }));
       }
     } catch (error) {
       if (owns(ticket)) failed(ticket, failure(error));
@@ -326,26 +334,23 @@ export function createFileViewer(options: {
     if (room.filesAll && !found && input.metadata) return false;
     if (input.metadata && (!found || !sameFile(found, input.metadata)))
       return false;
-    const previous = get(state);
+    const previous = shown.peek();
     if (!previous.open) trigger = element?.isConnected ? element : null;
     cancelRead();
     cancelIndex();
     indexRequested = false;
     if (!options.embedded) history.open(input);
-    const pinState = pins ? get(pins.state) : null;
-    state.set({
+    shown.set({
       ...blank(),
       open: true,
       room,
       target: input,
       file: found,
       name: found?.name ?? input.label ?? "file",
-      pinPending: !!pinState?.pending,
-      pinError: pinState?.error ?? "",
     });
     model();
     loadIndex();
-    if (get(state).phase !== "error") void read();
+    if (shown.peek().phase !== "error") void read();
     return true;
   }
   return {
@@ -369,42 +374,34 @@ export function createFileViewer(options: {
       }
       room = next;
       request = send;
-      if (!pins) {
-        pins = createFilesSession(next.id, clock);
-        unsubscribePins = pins.state.subscribe((value) =>
-          state.update((current) => ({
-            ...current,
-            pinPending: !!value.pending,
-            pinError: value.error,
-          })),
-        );
-      }
-      pins.sync(next, freshSnapshot);
+      const files = pins.peek() ?? createFilesSession(next.id, clock);
+      pins.set(files);
+      files.sync(next, freshSnapshot);
       if (freshSnapshot) {
         cancelIndex();
         indexRequested = false;
-        state.update((value) => ({
-          ...value,
-          indexPending: false,
-          indexError: "",
-        }));
+        shown.update((value) =>
+          value.indexPending || value.indexError
+            ? { ...value, indexPending: false, indexError: "" }
+            : value,
+        );
       }
-      if (next.filesAll && get(state).indexPending) {
+      if (next.filesAll && shown.peek().indexPending) {
         cancelIndex();
-        state.update((value) => ({
+        shown.update((value) => ({
           ...value,
           indexPending: false,
           indexError: "",
         }));
       }
-      if (get(state).open) {
+      if (shown.peek().open) {
         model();
         if (freshSnapshot) loadIndex();
       }
     },
     open,
     select(id: string) {
-      const value = get(state);
+      const value = shown.peek();
       if (
         !value.open ||
         !value.target ||
@@ -415,9 +412,9 @@ export function createFileViewer(options: {
       open({ roomId: value.target.roomId, id, metadata: file });
     },
     retry() {
-      if (active && room && get(state).open) {
+      if (active && room && shown.peek().open) {
         model();
-        const value = get(state),
+        const value = shown.peek(),
           found = knownViewerFiles(room).find(
             (file) => file.id === value.target?.id,
           );
@@ -455,29 +452,30 @@ export function createFileViewer(options: {
       return open(target);
     },
     togglePin() {
-      const value = get(state);
+      const value = shown.peek(),
+        files = pins.peek();
       if (
         active &&
         value.open &&
         value.file &&
         request &&
-        pins &&
+        files &&
         room &&
         room.id === value.target?.roomId
       )
-        void pins.toggle(value.file, request);
+        void files.toggle(value.file, request);
     },
     ready(ticket: number) {
       if (!owns(ticket)) return;
       cancel(readTimer);
       readTimer = null;
-      state.update((value) => ({ ...value, phase: "ready", error: "" }));
+      shown.update((value) => ({ ...value, phase: "ready", error: "" }));
     },
     mediaError(ticket: number) {
       failed(ticket, "preview-failed");
     },
     closeUser() {
-      if (!get(state).open) return;
+      if (!shown.peek().open) return;
       closed();
       if (!options.embedded) history.closeUser();
     },

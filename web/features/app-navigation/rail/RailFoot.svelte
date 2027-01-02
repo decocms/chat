@@ -54,10 +54,10 @@
 >
   <!-- Rooms open to your company that you did not join (2×2 grid): they stay out of the list, join one from here.
       Your deco organizations are on top of it, only with ?preview=orgs (web/features/orgs/flag.ts). -->
-  {#if email && (corporateDomain(email) || (ORGS_PREVIEW && $orgs.list.length))}<CompanyRooms
-      rooms={$company}
-      orgs={$orgs.list}
-      orgsState={$orgs.state}
+  {#if email && (corporateDomain(email) || (ORGS_PREVIEW && orgs.current.list.length))}<CompanyRooms
+      rooms={company.current}
+      orgs={orgs.current.list}
+      orgsState={orgs.current.state}
       {lang}
       side={side()}
       onjoin={controller.joinCompany}

@@ -28,8 +28,8 @@
     onselect?(id: string): void;
   } = $props();
   const view = untrack(() => controller.state);
-  const target = $derived($view.target);
-  const versions = $derived(optionsOf($view.versions, lang));
+  const target = $derived(view.current.target);
+  const versions = $derived(optionsOf(view.current.versions, lang));
   let trigger = $state.raw<HTMLElement | null>(null);
   const label = $derived(viewerText(lang, "version"));
   /** A choice from a picker of another file, or of one on its way out, does nothing. */

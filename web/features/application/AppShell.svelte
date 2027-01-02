@@ -28,10 +28,10 @@
   // The hold music follows the app's call from the start, like the call itself.
   holdMusic();
   const shell: Shell = new Shell(services, effects, callHub().setMe, {
-    app: () => $application,
-    room: () => $room.room,
-    inbox: () => $inbox,
-    pill: () => $phoneBar,
+    app: () => application.current,
+    room: () => room.current.room,
+    inbox: () => inbox.current,
+    pill: () => phoneBar.current,
   });
   const inbox = shell.inbox.state;
   // The phone's keyboard, `data-keyboard` on <html>: the foot bar hides on it, not on the composer's focus (msg 3238).

@@ -7,7 +7,7 @@
     { services } = shell,
     page = shell.pages.settings.state,
     words = { t: services.t, ago: shell.ago };
-  const Settings = $derived($page.component);
+  const Settings = $derived(page.current.component);
   const retry = () => void shell.pages.settings.retry();
   function openArchive() {
     if (shell.current()) services.actions.archived();
@@ -33,7 +33,7 @@
     onArchive={openArchive}
     onLogout={logout}
   />{:else}<DeferredRouteStatus
-    phase={$page.phase}
+    phase={page.current.phase}
     lang={services.language}
     label={shell.lang === "en" ? "Settings" : "Configurações"}
     {retry}

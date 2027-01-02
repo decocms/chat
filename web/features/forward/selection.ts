@@ -1,11 +1,11 @@
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import type { ChatMessage } from "../../app/chatTypes";
 import { copyChatText } from "../chat/clipboard";
 import { pickMessage } from "./model";
 import type { ForwardPort } from "./types";
 
 /**
- * Selection mode of "Encaminhar" (forward), like WhatsApp: the messages picked in one thread. A store, as
+ * Selection mode of "Encaminhar" (forward), like WhatsApp: the messages picked in one thread. A cell, as
  * `editingMessage` is, because each message draws its own checkbox and the bar is in the chat.
  * `messages` keeps each picked message as it was when it was picked: an old message can leave the loaded window
  * while the person scrolls, and the package still needs its text. `ranged`: a Shift+click was used (for the event).
@@ -18,9 +18,9 @@ export type ForwardSelection = Readonly<{
   messages: Readonly<Record<number, ChatMessage>>;
   ranged: boolean;
 }>;
-export const forwardSelection = writable<ForwardSelection | null>(null);
+export const forwardSelection = createCell<ForwardSelection | null>(null);
 /** The destination picker ("Encaminhar para…") is open. The bar (in the composer's place) opens it; the chat draws it. */
-export const forwardPicking = writable(false);
+export const forwardPicking = createCell(false);
 
 /** "Encaminhar" on a message: selection mode starts with that message picked. */
 export function startForward(message: ChatMessage, room: string) {
@@ -46,7 +46,7 @@ export function clickForward(
   id: number,
   shift: boolean,
 ) {
-  const current = get(forwardSelection);
+  const current = forwardSelection.peek();
   if (!current) return;
   const order = list.map((message) => message.id);
   const next = pickMessage(current, order, id, shift);
@@ -73,7 +73,7 @@ export async function copyForward(
   port: Pick<ForwardPort, "text" | "copied">,
   write: (text: string) => Promise<void> = copyChatText,
 ): Promise<boolean> {
-  const current = get(forwardSelection);
+  const current = forwardSelection.peek();
   if (!current?.ids.length) return false;
   const messages = current.ids.flatMap((id) =>
     current.messages[id] ? [current.messages[id]] : [],
@@ -84,7 +84,7 @@ export async function copyForward(
     return false;
   }
   port.copied(messages, current.ranged);
-  const now = get(forwardSelection);
+  const now = forwardSelection.peek();
   if (now?.room === current.room && now.thread === current.thread)
     stopForward();
   return true;
