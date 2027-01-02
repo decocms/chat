@@ -14,6 +14,10 @@ import TriageFixture from "./TriageFixture.svelte";
 import ChoicesRunFixture from "./ChoicesRunFixture.svelte";
 import VoiceFixture from "./VoiceFixture.svelte";
 import UpdateRowFixture from "./UpdateRowFixture.svelte";
+import { setEnglish } from "../../features/application/copy";
+import { EN } from "../../features/application/english";
+
+setEnglish(EN);
 
 export function mountGallery(target: Element) {
   const probe = new URLSearchParams(location.search).get("probe");

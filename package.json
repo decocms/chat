@@ -82,7 +82,7 @@
     "check:backend": "node node_modules/@typescript/native/bin/tsc --noEmit && node node_modules/@typescript/native/bin/tsc --ignoreConfig --noEmit --strict --target es2022 --module esnext --moduleResolution bundler --lib es2022,dom --skipLibCheck mcp-app/app.ts && node node_modules/@typescript/native/bin/tsc --ignoreConfig --noEmit --strict --target es2022 --module esnext --moduleResolution bundler --types node --skipLibCheck cli/deco-chat.ts cli/replicaStore.ts && bun scripts/i18n-check.ts",
     "check:bundle": "bun run build:ui",
     "dev:ui": "vite build --watch --config web/vite.config.ts",
-    "format:application:check": "prettier --check web/features/application/copy.ts",
+    "format:application:check": "prettier --check web/features/application/copy.ts web/features/application/english.ts",
     "format:application-shell:check": "prettier --check web/features/application/AppShell.svelte web/features/application/inbox.ts web/features/application/shellBrowser.ts web/features/application/shellTypes.ts web/features/account/AccountSettings.svelte web/features/account/AccountAgentSettings.svelte",
     "format:room-shell:check": "prettier --check web/features/room-shell",
     "check:guidelines": "bun scripts/guidelines-check.ts && bun scripts/mention-regex-check.ts && bun scripts/message-text-check.ts && bun scripts/windows-hide-check.ts",

@@ -13,6 +13,7 @@ import {
 import * as z from "zod/mini";
 import { MeResult } from "../shared/schemas";
 import { homeText } from "../web/features/home/copy";
+import "./english-words";
 import { createApplicationCopy } from "../web/features/application/copy";
 import {
   settleAnimations,
