@@ -1,58 +1,50 @@
 import { tick, untrack } from "svelte";
-import { BAR_GUARD_MS } from "./model";
-import { closedByKey } from "./rowFocus";
+import { closedByKey, focusButton, focusLost, heldButton } from "./rowFocus";
 
-/** The bar and the composer take turns at the foot: the tap that closed the composer does not press the bar that comes
- *  back, and what a key closed leaves the focus on what opens it again. Made while the component starts (it has
- *  effects). */
+/** The bar changes its place as the page changes (the field's pill, alone, none over the search), and the composer over a
+ *  pane takes it: the button that had the focus has it in the next one, and what closed leaves the focus on what opens it
+ *  again. Made while the component starts (it has effects). */
 export class BarTurns {
-  /** The bar on screen. */
-  root = $state.raw<HTMLElement | null>(null);
   /** It comes back in the composer's place. */
   returns = $state.raw(false);
   #current: () => boolean;
-  #quietUntil = 0;
   #byKey = false;
+  #held: string | null = null;
   constructor(
+    here: () => string,
     composing: () => boolean,
-    searching: () => boolean,
     current: () => boolean,
   ) {
     this.#current = current;
-    let was = untrack(() => ({
-      composing: composing(),
-      searching: searching(),
-    }));
+    let was = untrack(() => ({ here: here(), composing: composing() }));
+    // Before a row goes: what had the focus in it has it in the other one after.
+    $effect.pre(() => {
+      void here();
+      this.#held = heldButton();
+    });
     $effect(() => {
-      const now = { composing: composing(), searching: searching() },
+      const now = { here: here(), composing: composing() },
         composed = was.composing && !now.composing,
-        searched = was.searching && !now.searching;
+        from = was.here;
       was = now;
       if (composed) {
-        this.#quietUntil = performance.now() + BAR_GUARD_MS;
         this.returns = true;
-      }
-      if (composed) this.#focus("[data-phone-bar-write]");
-      else if (searched) this.#focus("[data-phone-bar-place]");
+        // Closed with a finger, the composer leaves no focus: the phone's keyboard stays closed.
+        if (this.#byKey) this.#focus("[data-phone-bar-write]");
+      } else if (from !== now.here)
+        this.#focus(
+          from === "search" ? "[data-phone-bar-place]" : this.#held,
+          // After a finger it shows no ring. The browser would draw one, because the search's field had the focus.
+          from === "search" && !this.#byKey ? { focusVisible: false } : {},
+        );
     });
   }
-  /** Closed with the keyboard, the composer and the search leave the focus on what opens them again. */
-  #focus(button: string) {
-    if (!this.#byKey) return;
+  #focus(button: string | null, look: { focusVisible?: boolean } = {}) {
     this.#byKey = false;
-    void tick().then(() => {
-      const focused = document.activeElement;
-      if (
-        this.#current() &&
-        (!focused ||
-          focused === document.body ||
-          // Voltar closed the pane: it is still there, but it does not open it again.
-          focused.closest("[data-phone-bar-back]"))
-      )
-        this.root
-          ?.querySelector<HTMLElement>(button)
-          ?.focus({ preventScroll: true });
-    });
+    if (button)
+      void tick().then(() => {
+        if (this.#current() && focusLost()) focusButton(button, look);
+      });
   }
   noteKey = (event: KeyboardEvent) => {
     this.#byKey = closedByKey(event);
@@ -67,8 +59,5 @@ export class BarTurns {
       event.target.closest("[data-composer-close]")
     )
       this.#byKey = true;
-  };
-  press = (run: () => void) => () => {
-    if (this.#current() && performance.now() >= this.#quietUntil) run();
   };
 }

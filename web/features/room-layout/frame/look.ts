@@ -136,8 +136,6 @@ export const attentionClass = (now: Arrangement): ClassValue => [
       ? "px-2"
       : "mr-2 px-2",
   beside(now),
-  // Under a list or a pane the row at the top is not drawn: its 52px stay free, so the conversation does not move.
-  now.phoneBar && !now.talk && !now.searching && "mt-13",
   (now.overlay || now.focus) && "hidden",
 ];
 

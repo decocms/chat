@@ -12,18 +12,30 @@
 <script lang="ts">
   import Icon from "../../../lib/studio/Icon.svelte";
   import SlotRow from "../../composer/SlotRow.svelte";
-  import { PILL_LINE } from "../../phone-bar/look";
-  import PhoneRoomTabs from "../../phone-bar/PhoneRoomTabs.svelte";
+  import { PILL_CARD, PILL_LINE } from "../../phone-bar/look";
+  import type { RoomSkeletonProps } from "../RoomSkeleton.svelte";
+  import SkeletonPhoneBar from "./SkeletonPhoneBar.svelte";
   import type { RoomSkeletonView } from "./view.svelte";
   /** The field of a conversation on a phone, for the people who have the phone's bar: as ChatField draws it with no
    *  text. */
-  let { view }: { view: RoomSkeletonView } = $props();
+  let {
+    view,
+    kept,
+    onhome,
+  }: { view: RoomSkeletonView } & Pick<RoomSkeletonProps, "kept" | "onhome"> =
+    $props();
 </script>
 
-<div data-phone-field-skeleton class={["md:hidden", COMPOSER_DOCKED]}>
-  {#if view.channel}<p class={PILL_LINE}>
+{#if view.channel}<div class={["md:hidden", PILL_CARD]}>
+    <p class={PILL_LINE}>
       {view.t("Esta conversa é só para receber.")}
-    </p>{:else}<div
+    </p>
+  </div>{:else}<div
+    data-phone-field-skeleton
+    class={["md:hidden", COMPOSER_DOCKED]}
+  >
+    <div
+      aria-hidden="true"
       data-chat-box
       data-chat-box-skeleton
       class={["flex flex-col text-muted-foreground", COMPOSER_BOX]}
@@ -46,6 +58,6 @@
           ><Icon icon="microphone-01" size={22} class="size-5.5" /></span
         >
       </div>
-    </div>{/if}
-  {#if view.roomTabs}<PhoneRoomTabs t={view.t} active="chat" joined />{/if}
-</div>
+    </div>
+    <SkeletonPhoneBar {view} {kept} {onhome} within="field" />
+  </div>{/if}

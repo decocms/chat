@@ -19,8 +19,14 @@
   }: { t: Translate; place: MapPlace; onpick(id: MapPlace["id"]): void } =
     $props();
   const pick = () => onpick(place.id);
-  const tint = () =>
-    place.id === "threads" || place.id === "chat" ? "" : launcherTint(place.id);
+  const tint = () => {
+    const { id } = place;
+    if (id === "threads" || id === "chat" || id === "new" || id === "call")
+      return "";
+    return id === "search"
+      ? "bg-muted text-muted-foreground"
+      : launcherTint(id);
+  };
 </script>
 
 <Button

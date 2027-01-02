@@ -3,6 +3,7 @@
   import PhoneBarItem from "../../app-navigation/PhoneBarItem.svelte";
   import { paneIcons, paneLabel } from "../../documents/paneIcons";
   import { PHONE_THREAD_BAR_SPACE } from "../shape";
+  import type { RoomSkeletonProps } from "../RoomSkeleton.svelte";
   import SkeletonComposer from "./SkeletonComposer.svelte";
   import SkeletonField from "./SkeletonField.svelte";
   import type { RoomSkeletonView } from "./view.svelte";
@@ -10,15 +11,17 @@
   let {
     view,
     panel,
+    kept,
+    onhome,
   }: {
     view: RoomSkeletonView;
     /** The threads list is in the chat's place. */
     panel: boolean;
-  } = $props();
+  } & Pick<RoomSkeletonProps, "kept" | "onhome"> = $props();
 </script>
 
 {#if !view.channel && !panel}<SkeletonComposer {view} />{/if}
-{#if view.barOn && !panel}<SkeletonField {view} />{/if}
+{#if view.barOn && !panel}<SkeletonField {view} {kept} {onhome} />{/if}
 <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its items. -->
 {#if view.phoneFoot}{#if !panel}<div
       class={["md:hidden", PHONE_THREAD_BAR_SPACE]}

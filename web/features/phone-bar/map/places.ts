@@ -6,22 +6,10 @@ import { dmPeer } from "../../room-scope/model";
 import { mapPlaces } from "../model";
 import type { PhoneRoomMapProps } from "./types";
 
-/** Where the map goes in this room. */
-export function roomPlaces(
-  { at, header, panes, solo }: PhoneRoomMapProps,
-  en: boolean,
-) {
-  const { book, id } = header.room,
-    conversation = !!book.dm || isGroupBook(book);
-  return mapPlaces({
-    panes,
-    threads: !conversation && !solo && !isChatChannelId(id),
-    chat: at.t(conversation || solo ? "Conversa" : "Chat da sala"),
-    thread: header.thread,
-    here: at.here,
-    en,
-  });
-}
+const isConversation = ({ book }: Room) => !!book.dm || isGroupBook(book);
+/** A DM, a group, the smart Inbox and the receive-only room have no threads list. */
+export const hasThreads = (room: Room, solo: boolean) =>
+  !isConversation(room) && !solo && !isChatChannelId(room.id);
 
 /** "Ligar para Ana" in a DM, else "Iniciar chamada". */
 export function callLabel(room: Room, t: Translate) {
@@ -29,4 +17,23 @@ export function callLabel(room: Room, t: Translate) {
   if (!peer) return t("Iniciar chamada");
   const name = room.names?.[peer] ?? peer.split("@")[0] ?? "";
   return t("Ligar para {name}", { name: name.split(" ")[0] ?? "" });
+}
+
+/** Where the drawer goes in this room. */
+export function roomPlaces(
+  { at, header, onnewthread, onstartcall, panes, solo }: PhoneRoomMapProps,
+  en: boolean,
+) {
+  const { room } = header,
+    conversation = isConversation(room);
+  return mapPlaces({
+    panes,
+    threads: hasThreads(room, solo),
+    chat: at.t(conversation || solo ? "Conversa" : "Chat da sala"),
+    thread: header.thread,
+    here: at.here,
+    starts: !!onnewthread,
+    call: conversation && onstartcall ? callLabel(room, at.t) : null,
+    en,
+  });
 }

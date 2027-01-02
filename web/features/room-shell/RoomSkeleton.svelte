@@ -24,7 +24,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { barStyle } from "../phone-bar/barStyle";
-  import PhoneRoomTabs from "../phone-bar/PhoneRoomTabs.svelte";
   import { threadsBox } from "../room-layout/threadsBox";
   import KeptThread from "./KeptThread.svelte";
   import { ROOM_LAYOUT_CONTAINER } from "./shape";
@@ -34,7 +33,6 @@
   import SkeletonMessages from "./skeleton/SkeletonMessages.svelte";
   import SkeletonPhoneBar from "./skeleton/SkeletonPhoneBar.svelte";
   import SkeletonPhoneHeader from "./skeleton/SkeletonPhoneHeader.svelte";
-  import SkeletonPhoneTop from "./skeleton/SkeletonPhoneTop.svelte";
   import SkeletonTopBar from "./skeleton/SkeletonTopBar.svelte";
   import { RoomSkeletonView } from "./skeleton/view.svelte";
   /** A room that is still connecting, drawn in the room's own frame (the cells of
@@ -53,6 +51,8 @@
       return threadsBox.current;
     },
   });
+  /** No field has the bar: a list, or a room where nobody writes. */
+  const barAlone = () => !!props.panel || view.channel;
   let cardHeight = $state.raw(0),
     barHeight = $state.raw(0);
 </script>
@@ -102,15 +102,9 @@
       use:barStyle={view.barOn ? cardHeight + barHeight : undefined}
     >
       {#if view.barOn}<div
+          aria-hidden="true"
           class="relative z-20 shrink-0 bg-background pt-[env(safe-area-inset-top)] md:hidden"
-        >
-          {#if !props.panel || view.roomTabs}<SkeletonPhoneTop
-              {view}
-              kept={props.kept}
-              onhome={props.onhome}
-              threadsPage={!!props.panel}
-            />{/if}
-        </div>{/if}
+        ></div>{/if}
       <SkeletonPhoneHeader
         {view}
         kept={props.kept}
@@ -128,32 +122,34 @@
 
       <!-- The composer, alone at the bottom on phones: it carries the home-bar inset. -->
       <div
-        aria-hidden="true"
+        aria-hidden={view.barOn ? undefined : "true"}
         bind:offsetHeight={cardHeight}
         class={[
           "shrink-0",
-          view.barOn && ["max-md:z-10", !props.panel && PHONE_FOOT],
+          view.barOn && ["max-md:z-10", !barAlone() && PHONE_FOOT],
           // The foot bar's place carries the home-bar inset (RoomLayoutFrame's composer cell with tabs).
           !view.phoneFoot &&
             !view.barOn &&
             "max-md:pb-[env(safe-area-inset-bottom)]",
         ]}
       >
-        <SkeletonFoot {view} panel={!!props.panel} />
+        <SkeletonFoot
+          {view}
+          panel={!!props.panel}
+          kept={props.kept}
+          onhome={props.onhome}
+        />
       </div>
-      {#if view.barOn && props.panel}<div
+      {#if view.barOn && barAlone()}<div
           bind:offsetHeight={barHeight}
           class="z-10 shrink-0 md:hidden"
         >
-          {#if view.roomTabs}<PhoneRoomTabs
-              t={view.t}
-              active="threads"
-            />{:else}<SkeletonPhoneBar
-              {view}
-              kept={props.kept}
-              panel
-              onhome={props.onhome}
-            />{/if}
+          <SkeletonPhoneBar
+            {view}
+            kept={props.kept}
+            panel={!!props.panel}
+            onhome={props.onhome}
+          />
         </div>{/if}
     </main>
 

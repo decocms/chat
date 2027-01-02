@@ -256,15 +256,15 @@ const OVER: Record<string, Step[]> = {
   ],
 };
 const PLACES = [
-  { at: "", path: `/b/${room}?t=${thread}`, tabs: 0 },
-  { at: " with the tabs", path: `/b/${room}`, tabs: 1 },
+  { at: "", path: `/b/${room}?t=${thread}` },
+  { at: " in the room's chat", path: `/b/${room}` },
 ];
-for (const { at, path, tabs } of PLACES)
+for (const { at, path } of PLACES)
   for (const [name, steps] of Object.entries(OVER))
     await trial(`Back closes ${name}${at}`, path, async (page, who) => {
       const url = page.url(),
-        foot = page.locator("[data-phone-room-tabs]:visible");
-      await expect(foot).toHaveCount(who === "ana" ? tabs : 0);
+        foot = page.locator("[data-phone-room-bar]:visible");
+      await expect(foot).toHaveCount(who === "ana" ? 1 : 0);
       for (const step of steps) {
         await step.open(page, who);
         await expect(page.locator(step.shows).first()).toBeVisible();
@@ -284,7 +284,7 @@ for (const { at, path, tabs } of PLACES)
             ).toBeVisible();
           await page.waitForTimeout(700);
         }
-        await expect(foot).toHaveCount(tabs);
+        await expect(foot).toHaveCount(1);
         // Forward opens nothing and leaves no entry.
         await page.evaluate(() => history.forward());
         await page.waitForTimeout(700);
@@ -360,16 +360,14 @@ await trial("a done thread", `/b/${room}?t=${long}`, async (page, who) => {
     return;
   }
   await press(page.locator("[data-phone-bar-place]"));
-  await press(page.locator("[data-phone-map-more]"));
   // The room hears of it later: what shows now is what the phone draws by itself.
   held = Promise.withResolvers();
   await press(
     page.locator("[data-phone-map]").getByRole("radio", { name: "Feito" }),
   );
-  await expect(page.locator("[data-phone-bar-line]")).toHaveText(
-    "Feito · Produto",
-    { timeout: 2_000 },
-  );
+  await expect(
+    page.locator("[data-phone-bar-line]:visible:not([data-phone-map] *)"),
+  ).toHaveText("Feito · Produto", { timeout: 2_000 });
   await expect(card).toHaveCount(0);
   release();
   await expect(card).toBeVisible();

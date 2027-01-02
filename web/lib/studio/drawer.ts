@@ -144,6 +144,25 @@ function closingDistance(side: DrawerSide, dx: number, dy: number) {
 const axisSize = (side: DrawerSide, rect: DOMRect) =>
   side === "top" || side === "bottom" ? rect.height : rect.width;
 
+/** A finger that opens a drawer: it pulls up the bar that the drawer grows from, before the drawer is on the page. */
+export type DrawerPull = {
+  id: number;
+  node: HTMLElement;
+  x: number;
+  y: number;
+  startedAt: number;
+  touch: boolean;
+};
+let pulling: DrawerPull | null = null;
+/** The next drawer that grows from a bar follows this finger up. Null: the finger is gone. */
+export const pullDrawer = (pull: DrawerPull | null) => {
+  pulling = pull;
+};
+/** How far the finger must come for the drawer to open, and no more than a quarter of the drawer. */
+const DRAWER_PULL_OPENS = 64;
+/** The bar's height: that much of the drawer is over the bar already. */
+const DRAWER_GROWS_FROM = 60;
+
 /** True when the touch started in content scrolled away from the drawer's closing edge: that drag scrolls. */
 function scrolledAway(
   target: EventTarget | null,
@@ -226,6 +245,8 @@ function createDrawerMotion(options: {
     startedAt: number;
     touch: boolean;
     moving: boolean;
+    /** This finger opens the drawer. */
+    opens?: boolean;
   } | null = null;
   const quiet = new WeakMap<HTMLElement, number>();
   const stops = new Set<() => void>();
@@ -277,6 +298,33 @@ function createDrawerMotion(options: {
     run();
   }
 
+  function follow() {
+    win!.addEventListener("pointermove", move);
+    win!.addEventListener("pointerup", up);
+    win!.addEventListener("pointercancel", cancel);
+  }
+  /** The finger that pulled the bar up goes on with the drawer, in place of the slide. */
+  function takePull() {
+    const pull = options.growing ? pulling : null;
+    pulling = null;
+    const size =
+      axisSize(options.side(), options.panel.getBoundingClientRect()) -
+      DRAWER_GROWS_FROM;
+    if (!pull || drag || !(size > 0)) return false;
+    drag = {
+      ...pull,
+      role: "handle",
+      size,
+      initial: 0,
+      moving: true,
+      opens: true,
+    };
+    target = 1;
+    show(true);
+    position(0);
+    follow();
+    return true;
+  }
   function release() {
     const old = drag;
     drag = null;
@@ -347,7 +395,11 @@ function createDrawerMotion(options: {
       event.clientY - old.y,
     );
     const travelTime = old.touch ? event.timeStamp - old.startedAt : Infinity;
-    if (closesDrawer(distance, old.size, travelTime)) {
+    const shuts = old.opens
+      ? -distance < DRAWER_PULL_OPENS &&
+        !closesDrawer(-distance, old.size, travelTime)
+      : closesDrawer(distance, old.size, travelTime);
+    if (shuts) {
       settle(0);
       options.request(false);
     } else settle(1);
@@ -369,7 +421,8 @@ function createDrawerMotion(options: {
       ownerOpen = open;
       if (!active || drag?.moving) return;
       const to = open ? 1 : 0;
-      if (to !== target) settle(to);
+      if (to === target || (open && takePull())) return;
+      settle(to);
     },
     /** The same drag for every part of the drawer. A tap stays a tap (its own click handler acts). */
     bind(node: HTMLElement, role: DrawerRole) {
@@ -400,9 +453,7 @@ function createDrawerMotion(options: {
           touch: event.pointerType === "touch",
           moving: false,
         };
-        win!.addEventListener("pointermove", move);
-        win!.addEventListener("pointerup", up);
-        win!.addEventListener("pointercancel", cancel);
+        follow();
       };
       // The click that ends a drag is not a tap.
       const click = (event: MouseEvent) => {
@@ -458,7 +509,8 @@ export function startDrawerMotion({
   const engine = createDrawerMotion({ ...options, scrim });
   engine.bind(surface, "panel");
   engine.bind(scrim, "scrim");
-  for (const handle of surface.querySelectorAll<HTMLElement>(
+  // The foot of one that grows from a bar is over its surface (DrawerContent `foot`).
+  for (const handle of options.panel.querySelectorAll<HTMLElement>(
     "[data-drawer-handle]",
   ))
     engine.bind(handle, "handle");

@@ -20,8 +20,19 @@ export const PILL_FOOT =
 export const PILL_FOOT_CARD =
   "has-[[data-composer-slot]]:pb-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))]";
 
+/** The handle at the top of the bar: what says that it pulls up. A finger has 44px. The bar's own buttons are over it, and
+ *  over a conversation's field it stays clear of the field. A keyboard on screen takes it away with the bar. */
+const PILL_GRIP =
+  "absolute left-1/2 h-11 w-28 -translate-x-1/2 touch-none items-start justify-center rounded-none border-0 bg-transparent px-0 pb-0 hover:bg-transparent active:translate-y-0 [:root[data-keyboard]_&]:hidden";
+export const PILL_GRIP_ALONE = `${PILL_GRIP} -top-3 pt-4.5`;
+export const PILL_GRIP_FIELD = `${PILL_GRIP} -top-6 pt-7.5`;
+/** The bar inside the pill of a conversation's field, and at the foot of the open drawer: in the same place as alone. */
+export const PILL_JOINED =
+  "pointer-events-auto flex min-w-0 touch-none items-center gap-0.5 px-1.5 pb-1 font-sans select-none [:root[data-keyboard]_&]:hidden";
+
 /** The bar itself, in a room and on the home: the same size and surface, and the same place on the screen. */
-const PILL_BAR = `h-15 items-center gap-1 px-1.5 font-sans select-none ${PILL} ${PILL_GLASS} ${PILL_WIDTH}`;
+const PILL_BASE = `h-15 px-1.5 font-sans select-none ${PILL} ${PILL_GLASS} ${PILL_WIDTH}`;
+const PILL_BAR = `items-center gap-1 ${PILL_BASE}`;
 
 /** From one page to the next the pages slide, and the bar stays and changes its content (navigation/slide.ts). While the
  *  picture of a room slides in, the bar is the one in the picture. Under the home's open sheet it goes with its page, or
@@ -29,13 +40,18 @@ const PILL_BAR = `h-15 items-center gap-1 px-1.5 font-sans select-none ${PILL} $
 export const PILL_STAYS =
   "[:root:not(:has([data-page-preview],[data-new-message-sheet]))_&]:[view-transition-name:phone-bar] [[data-page-preview]_&]:[view-transition-name:phone-bar]";
 
-export const PILL_ROOM = `pointer-events-auto flex ${PILL_BAR} ${PILL_STAYS}`;
+export const PILL_ROOM = `pointer-events-auto relative flex touch-none items-end gap-0.5 pb-1 ${PILL_BASE} ${PILL_STAYS}`;
 
 /** The home's tabs (PhoneBar) in it. The open one is its filled icon and its name: the bar has no other mark. */
 export const PILL_TABS = `fixed inset-x-0 bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))] z-40 flex md:hidden [:root[data-keyboard]_&]:hidden *:h-12 *:rounded-3xl **:data-rail-pill:hidden ${PILL_BAR} ${PILL_STAYS}`;
 
+/** One of the room's tabs in it, and Back: 44px at least, and narrower with very large text. */
+export const PILL_TAB =
+  "h-12 w-[min(3.375rem,17vw)] flex-none rounded-3xl **:data-rail-pill:hidden";
+export const PILL_BACK = "h-12 w-[min(2.75rem,14vw)] shrink-0 rounded-3xl px-0";
+
 /** What is at each end of it: 60px. With very large text the ends stay narrow, so that the middle has room. */
-export const PILL_SIDE = "h-12 w-[min(3.75rem,18vw)] shrink-0 rounded-3xl";
+const PILL_SIDE = "h-12 w-[min(3.75rem,18vw)] shrink-0 rounded-3xl";
 /** The round button at its right: the pencil in a room, the + on the home. */
 export const PILL_ACTION = `${PILL_SIDE} justify-end px-0.5 hover:bg-transparent`;
 export const PILL_ROUND =
@@ -67,14 +83,6 @@ export const PILL_CLEAR = "pb-(--phone-bar) scroll-pb-(--phone-bar)";
 /** What takes the composer's place for good (an archived room, a forward, "Ligue seu agent"): a card over the bar. */
 export const PILL_CARD =
   "[&>:not([data-composer],[aria-hidden])]:mx-auto [&>:not([data-composer],[aria-hidden])]:mt-1 [&>:not([data-composer],[aria-hidden])]:mb-0 [&>:not([data-composer],[aria-hidden])]:w-[min(30rem,calc(100%-2rem))] [&>:not([data-composer],[aria-hidden])]:rounded-3xl [&>:not([data-composer],[aria-hidden])]:border-0 [&>:not([data-composer],[aria-hidden])]:bg-background [&>:not([data-composer],[aria-hidden])]:shadow-[var(--vb-glass-shadow),var(--vb-shadow-lg)]";
-
-/** The row at the top of a conversation: 52px, and a soft end for what scrolls under it. In landscape the keyboard leaves
- *  too little height for it. */
-export const TOP_ROW =
-  "relative flex min-h-13 min-w-0 items-center gap-1 bg-background py-1 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] font-sans select-none after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-linear-to-b after:from-background after:to-transparent [@media(max-height:27.5rem)]:[:root[data-keyboard]_&]:hidden";
-/** Its round buttons. With very large text they stay narrow, so that the name has room. */
-export const TOP_ROUND =
-  "size-[min(2.75rem,14vw)] shrink-0 rounded-full text-foreground";
 
 /** Under the field of a conversation the page is solid, from the middle of the field to the screen's end: no piece of a
  *  message shows there. */

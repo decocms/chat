@@ -3,11 +3,11 @@ import type { RoomLayoutController } from "../../room-layout/types";
 import { recordSettingsUsage } from "../../account/api";
 import { BAR_GUARD_MS } from "../model";
 
-/** Which level of the map is drawn: the places, or what you do to the thread or the room. Made while the component
+/** Which level of the map is drawn: what belongs to this page, or the room's pins. Made while the component
  *  starts (it has an effect). */
 export class MapLevel {
   /** It stays drawn while the drawer slides shut. */
-  shown = $state.raw<"map" | "actions">("map");
+  shown = $state.raw<"map" | "pins">("map");
   /** Some of it is under the foot: a small phone, or large text. */
   more = $state.raw(false);
   #layout: () => RoomLayoutController;
@@ -21,14 +21,14 @@ export class MapLevel {
     this.#layer = layer;
     $effect.pre(() => {
       const level = layer();
-      if (level !== "map" && level !== "actions") return;
+      if (level !== "map" && level !== "pins") return;
       this.shown = level;
       this.#quietUntil = performance.now() + BAR_GUARD_MS;
     });
   }
   get open() {
     const layer = this.#layer();
-    return layer === "map" || layer === "actions";
+    return layer === "map" || layer === "pins";
   }
   /** A second tap of the finger that opened a level is not a press on what came up under it. */
   guard = (event: MouseEvent) => {
@@ -36,11 +36,11 @@ export class MapLevel {
     event.preventDefault();
     event.stopPropagation();
   };
-  actions = () => {
-    recordSettingsUsage({ section: "phone_bar", kind: "actions" });
-    this.#layout().openLayer("actions");
+  pins = () => {
+    recordSettingsUsage({ section: "phone_bar", kind: "pins" });
+    this.#layout().openLayer("pins");
   };
-  /** From what you do here to the places. */
+  /** From the pins to what belongs to this page. */
   back = () => this.#layout().layerBack();
   close = () => this.#layout().closeLayer();
   /** The drawer was dragged shut, its scrim was pressed, or Escape. */

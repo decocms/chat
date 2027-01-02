@@ -3,7 +3,6 @@
   import type { Room } from "../../../../shared/room";
   import Avatar from "../../../lib/components/Avatar.svelte";
   import Icon from "../../../lib/studio/Icon.svelte";
-  import IconButton from "../../../lib/studio/IconButton.svelte";
   import SheetTitle from "../../../lib/studio/SheetTitle.svelte";
   import type { Translate } from "../../../lib/translate";
   import type { MeResult } from "../../../../shared/schemas";
@@ -11,7 +10,7 @@
   import { isGroupBook } from "../../room-scope/groupBook";
   import RoomAvatar from "../../rooms/RoomAvatar.svelte";
   import { groupFaces, peerFace } from "./rooms";
-  /** The room of the map: its picture, its name and its line, and ⋯ for what you do here. */
+  /** Where you are: the room's picture, the name of the room or of its open thread, and its line. */
   const props: {
     t: Translate;
     lang: HomeLanguage;
@@ -22,9 +21,6 @@
     icon?: string;
     title: string;
     subtitle: string;
-    /** What ⋯ opens: its name. Without it the open thread's row has those actions. */
-    actions?: string;
-    onactions(): void;
   } = $props();
   const group = () => !props.room.book.dm && isGroupBook(props.room.book);
   const faces = $derived(groupFaces(props.room, props.me));
@@ -67,12 +63,4 @@
         {props.subtitle}
       </p>{/if}
   </div>
-  {#if props.actions}<IconButton
-      label={props.actions}
-      size="icon"
-      data-phone-map-more
-      class="size-11 shrink-0 rounded-full"
-      onclick={props.onactions}
-      ><Icon icon="dots-horizontal" size={20} /></IconButton
-    >{/if}
 </div>

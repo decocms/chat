@@ -85,9 +85,7 @@ const under = (page: Page) =>
         // A closed pane keeps its place and is `visibility: hidden`.
         node.checkVisibility({ visibilityProperty: true }),
       );
-    const own = shown(
-        "[data-room-tabbar] :is([data-phone-room-bar], [data-phone-room-tabs])",
-      )[0],
+    const own = shown('[data-room-tabbar] [data-phone-room-bar="alone"]')[0],
       bar =
         own ??
         shown(
@@ -120,13 +118,6 @@ const under = (page: Page) =>
     // At the end of the conversation the last message is all over the bar and over the card on it.
     const chat = shown("[data-room-chat]")[0];
     if (chat && !chat.inert) {
-      const names = shown("[data-phone-room-top]")[0];
-      if (
-        names &&
-        chat.getBoundingClientRect().top <
-          names.getBoundingClientRect().bottom - 0.5
-      )
-        found.push("the conversation starts under the row at the top");
       if (chat.getBoundingClientRect().bottom < visualViewport!.height - 1)
         found.push("the conversation does not go on behind the bar");
       const card = document.querySelector("[data-room-composer]")!,
@@ -148,11 +139,11 @@ const broken: string[] = [],
   pictures: string[] = [],
   seconds: Record<string, number> = {};
 /** The open map: a place has one line, and the last thing at its foot is all in view. Where the screen is too small for all of
- *  it, the foot fades until you are at the end. `whole`: it must fit, with the small places in two rows. */
-async function mapFits(page: Page, id: string, whole: boolean) {
+ *  it, the foot fades until you are at the end. */
+async function mapFits(page: Page, id: string) {
   const end = page
       .locator(
-        "[data-phone-map] :is([data-phone-map-place], [data-phone-map-agents], [data-phone-map-room], [data-phone-map-search])",
+        "[data-phone-map] :is([data-phone-map-place], [data-phone-map-agents], [data-phone-map-room])",
       )
       .last(),
     read = () =>
@@ -160,11 +151,7 @@ async function mapFits(page: Page, id: string, whole: boolean) {
         const scroller = field.closest<HTMLElement>(".overflow-y-auto")!,
           places = [
             ...document.querySelectorAll<HTMLElement>("[data-phone-map-place]"),
-          ].filter((node) => node.dataset.phoneMapPlace !== "thread"),
-          small = [
-            ...places.filter((node) => !node.querySelector(".break-words")),
-            ...document.querySelectorAll("[data-phone-map-agents]"),
-          ];
+          ].filter((node) => node.dataset.phoneMapPlace !== "thread");
         return {
           folded: places
             .filter(
@@ -174,9 +161,6 @@ async function mapFits(page: Page, id: string, whole: boolean) {
                 1.6 * parseFloat(getComputedStyle(node).lineHeight),
             )
             .map((node) => node.innerText),
-          rows: new Set(
-            small.map((node) => Math.round(node.getBoundingClientRect().top)),
-          ).size,
           cut:
             field.getBoundingClientRect().bottom >
             scroller.getBoundingClientRect().bottom + 0.5,
@@ -185,12 +169,6 @@ async function mapFits(page: Page, id: string, whole: boolean) {
       });
   const first = await read();
   assert.deepEqual(first.folded, [], `${id}: a place has two lines`);
-  if (whole)
-    assert.deepEqual(
-      [first.cut, first.rows],
-      [false, 2],
-      `${id}: the map does not fit`,
-    );
   assert.equal(first.fades, first.cut, `${id}: the foot fades when it is cut`);
   await end.evaluate((field) => {
     const scroller = field.closest(".overflow-y-auto")!;
@@ -283,23 +261,32 @@ async function phone(
 async function run(width: number, scheme: "light" | "dark") {
   const tag = `${scheme}-${width}`;
   const { context, page, drop } = await phone(me.email, { width, scheme });
-  const bar = page.locator("[data-room-tabbar] [data-phone-room-bar]"),
-    top = page.locator("[data-phone-room-top]"),
-    lens = page.locator("[data-phone-top-search]"),
-    place = page.locator("[data-phone-bar-place]"),
+  // While the drawer is open its foot has the same bar.
+  const bar = page.locator('[data-room-tabbar] [data-phone-room-bar="alone"]'),
+    docked = page.locator(
+      '[data-room-composer] [data-phone-room-bar="field"]:visible',
+    ),
+    place = page.locator(
+      "[data-phone-bar-place]:visible:not([data-phone-map] *)",
+    ),
     name = place.locator("[data-phone-bar-title]"),
     line = place.locator("[data-phone-bar-line]"),
-    back = page.locator("[data-phone-bar-back]:visible"),
-    pencil = page.locator("[data-phone-bar-write]:visible"),
+    back = page.locator(
+      "[data-phone-bar-back]:visible:not([data-phone-map] *)",
+    ),
+    pencil = page.locator(
+      "[data-phone-bar-write]:visible:not([data-phone-map] *)",
+    ),
     map = page.locator("[data-phone-map]"),
     composer = page.locator("[data-room-composer] [data-composer]"),
     field = composer.locator("textarea").first(),
     send = composer.locator("[data-composer-send]"),
     slot = page.locator("[data-room-composer] [data-composer-slot]"),
-    layout = page.locator("[data-room-layout]"),
-    roomTabs = page.locator("[data-phone-room-tabs]:not([inert]):visible");
+    layout = page.locator("[data-room-layout]");
   const roomTab = (id: string) =>
-    roomTabs.locator(`[data-phone-room-tab="${id}"]`);
+    page.locator(
+      `[data-phone-room-tab="${id}"]:visible:not([data-phone-map] *)`,
+    );
   const at = (path: string) =>
     expect
       .poll(() => {
@@ -328,7 +315,7 @@ async function run(width: number, scheme: "light" | "dark") {
     const small = await page.evaluate(() =>
       [
         ...document.querySelectorAll<HTMLElement>(
-          "[data-phone-room-bar] button, [data-phone-room-top] button, [data-phone-room-tabs] button, [data-phone-tabs] button, [data-phone-map] button:not([data-drawer-handle])",
+          "[data-phone-room-bar] button, [data-phone-tabs] button, [data-phone-map] button:not([data-drawer-handle])",
         ),
       ]
         .filter((node) => node.checkVisibility())
@@ -340,25 +327,25 @@ async function run(width: number, scheme: "light" | "dark") {
         .filter((box) => box.w < 44 - 0.0001 || box.h < 44 - 0.0001),
     );
     assert.deepEqual(small, [], `${id}: under 44 px`);
-    if ((await bar.isVisible()) || (await top.isVisible()))
+    if ((await bar.isVisible()) || (await docked.isVisible()))
       assert.deepEqual(await under(page), [], `${id}: covered`);
     const file = `${id}-${tag}.png`;
     await page.screenshot({ path: `${output}/${file}` });
     pictures.push(file);
   };
-  /** A conversation at rest: its row at the top, its field at the foot without the focus, and no bar. */
+  /** A conversation at rest: the field without the focus, and the bar under it in the same pill. */
   const resting = async () => {
-    await expect(top).toBeVisible();
     await expect(field).toBeVisible();
     await expect(field).not.toBeFocused();
+    await expect(docked).toBeVisible();
     await expect(bar).toBeHidden();
     await expect(pencil).toHaveCount(0);
   };
-  /** A list or a pane at rest: the bar, and the composer without a field. */
+  /** A list or a pane at rest: the bar alone, and the composer without a field. */
   const closed = async () => {
     await expect(bar).toBeVisible();
     await expect(field).toBeHidden();
-    await expect(top).toHaveCount(0);
+    await expect(docked).toHaveCount(0);
   };
   /** The Doc over the open conversation. */
   const openDoc = async () => {
@@ -367,11 +354,17 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(name).toHaveText("Doc");
     await closed();
   };
+  /** The search, from the drawer. */
+  const search = async () => {
+    await press(place);
+    await press(map.locator('[data-phone-map-place="search"]'));
+    await expect(layout).toHaveAttribute("data-pane", "search");
+  };
   /** The search: the arrow beside its field is the one way back, and it has the page to the screen's end. */
   const arrow = page.locator("[data-phone-back]:visible");
   const alone = async () => {
     await expect(bar).toBeHidden();
-    await expect(roomTabs).toBeHidden();
+    await expect(docked).toHaveCount(0);
     await expect(back).toHaveCount(0);
     await expect(pencil).toHaveCount(0);
     await expect(field).toBeHidden();
@@ -436,7 +429,12 @@ async function run(width: number, scheme: "light" | "dark") {
     return point;
   };
   /** A real finger: down at a point, then to another. */
-  const swipe = async (from: { x: number; y: number }, dy: number) => {
+  const swipe = async (
+    from: { x: number; y: number },
+    dy: number,
+    /** Slow: its speed says nothing when it ends. */
+    slow = false,
+  ) => {
     const touch = await context.newCDPSession(page),
       send = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
         touch.send("Input.dispatchTouchEvent", {
@@ -446,6 +444,10 @@ async function run(width: number, scheme: "light" | "dark") {
     await send("touchStart", from.y);
     for (let step = 1; step <= 6; step++)
       await send("touchMove", from.y + (dy * step) / 6);
+    if (slow) {
+      await page.waitForTimeout(300);
+      await send("touchMove", from.y + dy);
+    }
     await send("touchEnd");
     await touch.detach();
   };
@@ -470,7 +472,7 @@ async function run(width: number, scheme: "light" | "dark") {
     if (scheme === "light") await trial(id, body);
   };
 
-  await trial("one row at the top, the field at rest", async () => {
+  await trial("one bar at the foot, in the pill of the field", async () => {
     await open(`/b/${room}?t=${thread}`);
     await resting();
     // Nobody asked for the keyboard.
@@ -497,7 +499,7 @@ async function run(width: number, scheme: "light" | "dark") {
           "[data-phone-bar]",
           "[data-room-skeleton-phone-header]",
           "[data-room-bar]",
-          "[data-phone-room-bar]",
+          '[data-phone-room-bar="alone"]',
         ]) {
           const node = document.querySelector<HTMLElement>(at);
           if (node?.checkVisibility()) seen.push(at);
@@ -513,14 +515,14 @@ async function run(width: number, scheme: "light" | "dark") {
     );
   });
 
-  await trial("the row and the field do not move", async () => {
+  await trial("the bar and the field do not move", async () => {
     // Where both are at each frame of a load: the room that still loads has them in the same place.
     await page.addInitScript(() => {
       const places = new Set<string>();
       Reflect.set(window, "places", places);
       const look = () => {
         for (const at of [
-          "[data-phone-room-top]",
+          '[data-phone-room-bar="field"]',
           "[data-phone-field-skeleton], [data-room-composer] [data-composer]",
         ])
           for (const node of document.querySelectorAll<HTMLElement>(at))
@@ -541,17 +543,18 @@ async function run(width: number, scheme: "light" | "dark") {
     await open(`/b/${room}?t=${thread}`);
     await page.waitForTimeout(1000);
     const box = (await composer.boundingBox())!,
-      row = (await top.boundingBox())!,
+      row = (await docked.boundingBox())!,
       screen = page.viewportSize()!;
     assert.deepEqual(
-      [row.x, row.y, row.width, row.height],
-      [0, 0, screen.width, 52],
-      "the row at the top",
+      [box.x, screen.width - box.x - box.width],
+      [16, 16],
+      "the field's sides",
     );
+    // The handle, the field and the bar: 8 + 60 + 52.
     assert.deepEqual(
-      [box.x, screen.width - box.x - box.width, box.height],
-      [16, 16, 60],
-      "the field's sides and height",
+      [box.height, row.height, row.y + row.height],
+      [120, 52, box.y + box.height],
+      "the bar is the last row of the field's pill",
     );
     assert.equal(screen.height - box.y - box.height, 12, "the field's foot");
     const places = await page.evaluate(() => [
@@ -608,7 +611,9 @@ async function run(width: number, scheme: "light" | "dark") {
     await open(`/b/${room}?t=${thread}`);
     const box = (await composer.boundingBox())!,
       panel = page.locator("[data-drawer-surface]"),
-      foot = box.y + box.height;
+      foot = box.y + box.height,
+      // The drawer grows from the bar: the last 60px of the field's pill.
+      start = foot - 60;
     /** What the map's top edge was, at each frame since now. */
     const watch = () =>
       page.evaluate(() => {
@@ -632,8 +637,8 @@ async function run(width: number, scheme: "light" | "dark") {
     const up = await tops(),
       high = (await panel.boundingBox())!;
     assert(
-      Math.abs(up[0]! - box.y) <= 24,
-      `the map starts at ${up[0]}, the field is at ${box.y}`,
+      Math.abs(up[0]! - start) <= 24,
+      `the map starts at ${up[0]}, the bar is at ${start}`,
     );
     assert(
       up.every((top, i) => !i || top <= up[i - 1]! + 1),
@@ -644,14 +649,14 @@ async function run(width: number, scheme: "light" | "dark") {
       [box.x, box.width, foot],
       "the map has the field's place",
     );
-    await mapFits(page, tag, true);
+    await mapFits(page, tag);
     await watch();
     await page.goBack();
     await expect(map).toHaveCount(0);
     const down = await tops();
     assert(
-      Math.abs(down.at(-1)! - box.y) <= 12,
-      `the map ends at ${down.at(-1)}, the field is at ${box.y}`,
+      Math.abs(down.at(-1)! - start) <= 12,
+      `the map ends at ${down.at(-1)}, the bar is at ${start}`,
     );
     await resting();
     // Closed while it still comes up, and opened again at once: no piece of it stays.
@@ -749,6 +754,75 @@ async function run(width: number, scheme: "light" | "dark") {
     }
   });
 
+  await trial("a pull up on the bar opens the drawer", async () => {
+    const surface = map.locator("[data-drawer-surface]");
+    for (const path of [`/b/${room}?t=${thread}`, `/b/${room}?threads=1`]) {
+      await open(path);
+      const pill = path.includes("?t=") ? docked : bar;
+      await page.waitForTimeout(700);
+      const box = (await pill.boundingBox())!,
+        // On the name, as most fingers: a pull is no tap on it.
+        from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      // A short and slow one goes back, and leaves no entry.
+      const before = await entries();
+      await swipe(from, -40, true);
+      await expect(map).toHaveCount(0);
+      await at(path);
+      await swipe(from, -140, true);
+      await expect(map).toBeVisible();
+      await page.waitForTimeout(700);
+      const high = (await surface.boundingBox())!;
+      assert(high.height > 200, `the drawer is ${high.height}px tall`);
+      await page.goBack();
+      await expect(map).toHaveCount(0);
+      await at(path);
+      assert((await entries()) <= before + 1, "the pull added entries");
+      // A flick, and the handle with a tap. A pull down on the bar at the drawer's foot closes it.
+      await page.waitForTimeout(700);
+      await swipe(from, -48);
+      await expect(map).toBeVisible();
+      await page.waitForTimeout(700);
+      await swipe({ x: from.x, y: box.y + box.height / 2 }, 200, true);
+      await expect(map).toHaveCount(0);
+      await at(path);
+      await page.waitForTimeout(700);
+      const grip = (await page
+        .locator("[data-phone-bar-grip]:visible")
+        .boundingBox())!;
+      await page.touchscreen.tap(grip.x + grip.width / 2, grip.y + 8);
+      await expect(map).toBeVisible();
+      // The name at the drawer's foot closes it.
+      await press(
+        map.locator("[data-phone-drawer-foot] [data-phone-bar-place]"),
+      );
+      await expect(map).toHaveCount(0);
+      await at(path);
+    }
+    // Held half way, as the finger sees it.
+    await open(`/b/${room}?t=${thread}`);
+    await page.waitForTimeout(700);
+    const box = (await docked.boundingBox())!,
+      touch = await context.newCDPSession(page),
+      send = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+        touch.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints: y === undefined ? [] : [{ x: box.x + box.width / 2, y }],
+        });
+    await send("touchStart", box.y + 26);
+    for (let step = 1; step <= 10; step++)
+      await send("touchMove", box.y + 26 - 24 * step);
+    await expect(map).toBeVisible();
+    const held = (await surface.boundingBox())!;
+    assert(
+      Math.abs(box.y + box.height - held.y - 300) <= 40,
+      `the drawer does not follow the finger: ${held.y}`,
+    );
+    await shot("44-pull");
+    await send("touchEnd");
+    await touch.detach();
+    await expect(map).toBeVisible();
+  });
+
   await trial("Inbox, thread, back", async () => {
     await page.goto(`${base}/`);
     await page.locator(`[data-thread-inbox-row="${room}/${thread}"]`).tap();
@@ -830,12 +904,12 @@ async function run(width: number, scheme: "light" | "dark") {
     await page.evaluate(() => scrollTo(0, 0));
     await page.locator(`[data-home-chat="${room}"]`).tap();
     await at(`/b/${room}?threads=1`);
-    await expect(page.locator("[data-phone-top-new-thread]")).toBeVisible();
+    await expect(bar).toBeVisible();
     await page.waitForTimeout(700);
     assert.deepEqual(
-      await roomTabs.boundingBox(),
+      await bar.boundingBox(),
       box,
-      "the room's tabs use the home's pill",
+      "the room's bar uses the home's pill",
     );
     await press(back);
     await at("/");
@@ -847,8 +921,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(place).toBeVisible();
     await expect(tabs).toHaveCount(0);
     await page.waitForTimeout(700);
-    await expect(top).toBeVisible();
-    await expect(bar).toBeHidden();
+    await expect(bar).toBeVisible();
     await expect(page.locator("[data-room-composer]")).toContainText(
       "Ligue seu agent",
     );
@@ -972,7 +1045,6 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(notice).toContainText(
       "Pessoa de teste não está nas suas salas.",
     );
-    await expect(roomTabs).toBeVisible();
     await roomTab("threads").tap({ trial: true });
     await roomTab("chat").tap({ trial: true });
     await shot("room-tabs-with-notice");
@@ -996,29 +1068,22 @@ async function run(width: number, scheme: "light" | "dark") {
     await open(`/b/${room}?t=${thread}`);
     await press(place);
     await expect(map).toBeVisible();
-    // The open thread's row is the way to what you do to it, and the search is at the top of the conversation.
-    await expect(
-      map.locator('[data-phone-map-place="thread"]'),
-    ).toHaveAttribute("data-phone-map-more");
-    await expect(map.locator("[data-phone-map-search]")).toHaveCount(0);
-    assert.deepEqual(
-      await map
+    // The lists are in the bar under it. Everything else is here.
+    const places = () =>
+      map
         .locator("[data-phone-map-place]")
         .evaluateAll((all) =>
           all.map((one) => one.getAttribute("data-phone-map-place")),
-        ),
-      [
-        "thread",
-        "threads",
-        "chat",
-        "doc",
-        "people",
-        "files",
-        "apps",
-        "decisions",
-        "reminders",
-      ],
-    );
+        );
+    assert.deepEqual(await places(), [
+      "doc",
+      "files",
+      "apps",
+      "search",
+      "people",
+      "decisions",
+      "reminders",
+    ]);
     await shot("03-map");
     const chatTop = () =>
         page
@@ -1049,12 +1114,29 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(layout).not.toHaveAttribute("data-sheet", "doc");
     await at(`/b/${room}?t=${thread}`);
     await press(place);
+    // From the drawer over a pane, where the bar has the pencil and not the tabs.
+    await press(map.locator('[data-phone-map-place="doc"]'));
+    await closed();
+    await expect(roomTab("chat")).toHaveCount(0);
+    await press(place);
     await press(map.locator('[data-phone-map-place="chat"]'));
     await at(`/b/${room}`);
     await expect(name).toHaveText("Produto");
-    await press(place);
-    await press(map.locator('[data-phone-map-place="threads"]'));
+    await press(roomTab("threads"));
     await at(`/b/${room}?threads=1`);
+    await press(place);
+    assert.deepEqual(await places(), [
+      "new",
+      "search",
+      "doc",
+      "people",
+      "files",
+      "apps",
+      "decisions",
+      "reminders",
+    ]);
+    await page.goBack();
+    await expect(map).toHaveCount(0);
     // A pane over the threads list closes to it.
     await press(place);
     await press(map.locator('[data-phone-map-place="files"]'));
@@ -1062,9 +1144,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(back);
     await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
     await expect(row).toBeVisible();
-    await press(place);
-    await press(map.locator("[data-phone-map-search]"));
-    await expect(layout).toHaveAttribute("data-pane", "search");
+    await search();
     // The room's one search: its field alone at the top, with the focus, and threads by title.
     const words = page.locator("[data-room-search-field] input:visible");
     await expect(words).toBeFocused();
@@ -1078,8 +1158,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(arrow);
     await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
     await expect(row).toBeVisible();
-    await press(place);
-    await press(map.locator("[data-phone-map-search]"));
+    await search();
     await words.fill("lancamento");
     await press(
       page.locator(`[data-room-search] [data-search-thread="${thread}"]`),
@@ -1087,8 +1166,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await at(`/b/${room}?t=${thread}`);
     await press(back);
     await at(`/b/${room}?threads=1`);
-    await press(place);
-    await press(map.locator("[data-phone-map-search]"));
+    await search();
     await expect(words).toBeFocused();
     await page.goBack();
     await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
@@ -1100,9 +1178,6 @@ async function run(width: number, scheme: "light" | "dark") {
   await trial("the actions of a thread", async () => {
     await open(`/b/${room}?t=${thread}`);
     await press(place);
-    await press(map.locator("[data-phone-map-more]"));
-    await expect(map).toHaveAttribute("data-phone-map", "actions");
-    await shot("05-actions");
     await press(map.locator('[data-phone-map-action="link"]'));
     await expect(map).toHaveCount(0);
     await expect(slot.locator("[data-slot-title]")).toContainText("Copiado");
@@ -1111,7 +1186,6 @@ async function run(width: number, scheme: "light" | "dark") {
       `${base}/b/${room}?t=${thread}`,
     );
     await press(place);
-    await press(map.locator("[data-phone-map-more]"));
     await press(map.locator('[data-phone-map-action="rename"]'));
     const renaming = page.getByRole("dialog", { name: "Renomear thread" });
     await expect(renaming).toBeVisible();
@@ -1125,16 +1199,12 @@ async function run(width: number, scheme: "light" | "dark") {
     await row.tap();
     await at(`/b/${room}?t=${thread}`);
     await press(place);
-    await press(map.locator("[data-phone-map-more]"));
-    await expect(map).toHaveAttribute("data-phone-map", "actions");
-    await page.goBack();
-    await expect(map).toHaveAttribute("data-phone-map", "map");
+    await expect(map).toBeVisible();
     await page.goBack();
     await expect(map).toHaveCount(0);
     await at(`/b/${room}?t=${thread}`);
     // Search opens over the conversation, and Back closes it.
-    await press(lens);
-    await expect(layout).toHaveAttribute("data-sheet", "doc");
+    await search();
     await page.goBack();
     await expect(layout).not.toHaveAttribute("data-sheet", "doc");
     await at(`/b/${room}?t=${thread}`);
@@ -1148,13 +1218,57 @@ async function run(width: number, scheme: "light" | "dark") {
     await page.goBack();
     await keyboard(0);
     await at(`/b/${room}?threads=1`);
-    await expect(top).toBeVisible();
+    await closed();
     await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
-    await expect(field).toBeHidden();
     // Forward comes to the thread, with nothing open over it.
     await page.goForward();
     await at(`/b/${room}?t=${thread}`);
     await resting();
+    await expect(map).toHaveCount(0);
+  });
+
+  await trial("what the room pinned is one level in", async () => {
+    const path = `/b/${other}?threads=1`;
+    await open(path);
+    await press(place);
+    const pins = map.locator('[data-phone-map-action="pins"]');
+    await expect(pins).toContainText("3");
+    await press(pins);
+    await expect(map).toHaveAttribute("data-phone-map", "pins");
+    await expect(map).toContainText("Plano");
+    await expect(map).toContainText("Simulador de preços");
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${output}/45-pins-${tag}.png` });
+    pictures.push(`45-pins-${tag}.png`);
+    await page.goBack();
+    await expect(map).toHaveAttribute("data-phone-map", "map");
+    await press(pins);
+    await press(map.locator("[data-phone-map-back]"));
+    await expect(map).toHaveAttribute("data-phone-map", "map");
+    await page.goBack();
+    await expect(map).toHaveCount(0);
+    await at(path);
+  });
+
+  await trial("the threads list's filters are in its drawer", async () => {
+    await open(`/b/${room}?threads=1`);
+    await expect(
+      page.locator("[data-list-pill]:visible:not([data-phone-map] *)"),
+    ).toHaveCount(0);
+    await press(place);
+    const pills = map.locator("[data-list-pill]");
+    await expect(pills.first()).toBeVisible();
+    const all = await pills.evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute("data-list-pill")!),
+    );
+    assert(all.length > 1, `the filters: ${all}`);
+    await press(pills.nth(1));
+    await expect(map).toHaveCount(0);
+    // The bar says which one the list has.
+    await expect(line).toHaveText(/\S/);
+    await shot("46-filter");
+    await press(place);
+    await press(pills.first());
     await expect(map).toHaveCount(0);
   });
 
@@ -1168,8 +1282,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(line).toHaveAttribute("data-phone-bar-line", "normal");
     await leave();
     await shot("07-draft");
-    await press(place);
-    await press(map.locator('[data-phone-map-place="threads"]'));
+    await press(roomTab("threads"));
     await at(`/b/${room}?threads=1`);
     await row.tap();
     await resting();
@@ -1237,6 +1350,11 @@ async function run(width: number, scheme: "light" | "dark") {
       await composing();
       await keyboard(320);
       await expect(up).toHaveCount(1);
+      // The keyboard takes the bar and its handle away, and the field stays.
+      await expect(docked).toHaveCount(0);
+      await expect(page.locator("[data-phone-bar-grip]:visible")).toHaveCount(
+        0,
+      );
     };
     const focused = () =>
       field.evaluate((node) => node === document.activeElement);
@@ -1485,7 +1603,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(composer.locator("[data-voice-bar]")).toBeVisible();
     await page.waitForTimeout(1200);
     await shot("37-voice");
-    await expect(top).toBeVisible();
+    await expect(docked).toBeVisible();
     await page.goBack();
     await page.goForward();
     await resting();
@@ -1607,8 +1725,7 @@ async function run(width: number, scheme: "light" | "dark") {
     const chat = page.locator("[data-room-chat]"),
       scroll = () => chat.evaluate((node) => Math.round(node.scrollTop)),
       was = await scroll();
-    await press(lens);
-    await expect(layout).toHaveAttribute("data-pane", "search");
+    await search();
     await expect(
       page.locator("[data-room-search-field] input:visible"),
     ).toBeFocused();
@@ -1618,7 +1735,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await arrow.focus();
     await page.keyboard.press("Enter");
     await expect(layout).not.toHaveAttribute("data-sheet", "doc");
-    await focused("[data-phone-top-search]");
+    await focused("[data-phone-bar-place]");
     assert.equal(await scroll(), was, "the conversation moved");
     // After a finger the focus shows nothing: no tooltip over the row, and no ring.
     const quiet = async () => {
@@ -1627,30 +1744,30 @@ async function run(width: number, scheme: "light" | "dark") {
         page.locator('[data-slot="tooltip-content"]:visible'),
       ).toHaveCount(0);
       assert(
-        !(await lens.evaluate((node) => node.matches(":focus-visible"))),
-        "the magnifier shows a ring",
+        !(await place.evaluate((node) => node.matches(":focus-visible"))),
+        "the name shows a ring",
       );
     };
     // Closed by a finger or by the system's Back, the same: the focus does not fall to the page.
     for (const close of [() => press(arrow), () => page.goBack()]) {
-      await press(lens);
+      await search();
       await alone();
       await close();
       await expect(layout).not.toHaveAttribute("data-sheet", "doc");
       await resting();
-      await focused("[data-phone-top-search]");
+      await focused("[data-phone-bar-place]");
       assert.equal(await scroll(), was, "the conversation moved");
       await quiet();
     }
     await shot("search-closed");
-    // The room's threads list has the magnifier too.
+    // Over the room's threads list, the same.
     await open(`/b/${room}?threads=1`);
     for (const close of [() => press(arrow), () => page.goBack()]) {
-      await press(lens);
+      await search();
       await alone();
       await close();
       await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
-      await focused("[data-phone-top-search]");
+      await focused("[data-phone-bar-place]");
       await quiet();
     }
   });
@@ -1907,7 +2024,6 @@ async function run(width: number, scheme: "light" | "dark") {
       document.execCommand = () => false;
     });
     await press(place);
-    await press(map.locator("[data-phone-map-more]"));
     await press(map.locator('[data-phone-map-action="link"]'));
     await expect(slot.locator("[data-slot-title]")).toBeVisible();
     await resting();
@@ -1970,6 +2086,7 @@ async function run(width: number, scheme: "light" | "dark") {
     ).toBeVisible();
     await expect(pencil).toHaveCount(0);
     await expect(field).toBeHidden();
+    await expect(bar).toBeVisible();
     await shot("17-forward");
   });
 
@@ -1984,7 +2101,7 @@ async function run(width: number, scheme: "light" | "dark") {
         .evaluateAll((all) =>
           all.map((one) => one.getAttribute("data-phone-map-place")),
         ),
-      ["chat", "files", "apps", "reminders"],
+      ["search", "call", "files", "apps", "reminders"],
       "a group has no Threads, Doc, Equipe or Decisões",
     );
     await expect(map).toContainText("Bia");
@@ -2012,12 +2129,12 @@ async function run(width: number, scheme: "light" | "dark") {
 
   await trial("where nobody writes there is no field", async () => {
     /** A card in the field's place, as wide and at least as tall. */
-    const reading = async (at: string, showsRoomTabs: boolean) => {
-      await expect(top).toBeVisible();
-      await expect(bar).toBeHidden();
+    const reading = async (at: string, tabs: number) => {
+      await expect(bar).toBeVisible();
       await expect(field).toBeHidden();
       await expect(pencil).toHaveCount(0);
       const box = (await page.locator(at).boundingBox())!,
+        foot = (await bar.boundingBox())!,
         screen = page.viewportSize()!;
       assert.deepEqual(
         [box.x, screen.width - box.x - box.width],
@@ -2025,39 +2142,40 @@ async function run(width: number, scheme: "light" | "dark") {
         `${at}: the sides`,
       );
       assert(box.height >= 60, `${at}: ${box.height}px tall`);
-      await expect(roomTabs).toHaveCount(showsRoomTabs ? 1 : 0);
-      const foot = showsRoomTabs ? (await roomTabs.boundingBox())! : box;
-      if (showsRoomTabs)
-        assert(
-          Math.abs(foot.y - (box.y + box.height) - 8) <= 0.5,
-          `${at}: expected 8px above the room tabs`,
-        );
+      await expect(page.locator("[data-phone-room-tab]:visible")).toHaveCount(
+        tabs,
+      );
+      assert(
+        Math.abs(foot.y - (box.y + box.height) - 8) <= 0.5,
+        `${at}: ${foot.y - box.y - box.height}px over the bar`,
+      );
       assert.equal(screen.height - foot.y - foot.height, 12, `${at}: the foot`);
     };
     await open(`/b/${archived}`);
     await expect(page.locator("[data-archived-composer]")).toBeVisible();
-    await reading("[data-archived-composer]", true);
+    await reading("[data-archived-composer]", 2);
     await shot("14-archived");
     if (state) {
       await open(`/b/${channel}`);
       await expect(page.locator("[data-receive-only]")).toBeVisible();
-      await reading("[data-receive-only]", false);
+      await reading("[data-receive-only]", 0);
       await shot("15-receive-only");
     }
   });
 
-  await once("the button above the threads list starts a thread", async () => {
+  await once("the drawer of the threads list starts a thread", async () => {
     await open(`/b/${room}?threads=1`);
     await expect(page.locator("[data-room-fab]:visible")).toHaveCount(0);
-    const start = page.locator("[data-phone-top-new-thread]");
-    await expect(start).toHaveAccessibleName("Nova thread");
+    await press(place);
+    const start = map.locator('[data-phone-map-place="new"]');
+    await expect(start).toHaveText("Nova thread");
     await press(start);
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(map).toHaveCount(0);
     await expect(page.getByRole("dialog").locator("textarea")).toBeVisible();
   });
 
   await trial(
-    "the room's tabs stay on the main chat and the threads list",
+    "the room's tabs are in the bar of its conversations and of its list",
     async () => {
       await open(`/b/${room}?threads=1`);
       await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
@@ -2065,10 +2183,9 @@ async function run(width: number, scheme: "light" | "dark") {
       await press(roomTab("chat"));
       await at(`/b/${room}`);
       await expect(roomTab("chat")).toHaveAttribute("aria-current", "page");
-      await expect(composer.locator("[data-phone-room-tabs]")).toBeVisible();
+      await expect(docked).toBeVisible();
       await shot("room-tabs-chat");
-      await press(lens);
-      await expect(layout).toHaveAttribute("data-pane", "search");
+      await search();
       await alone();
       await press(arrow);
       await expect(roomTab("chat")).toHaveAttribute("aria-current", "page");
@@ -2077,19 +2194,20 @@ async function run(width: number, scheme: "light" | "dark") {
         page.evaluate((px) => Reflect.get(window, "fakeKeyboard")(px), covered);
       await keyboard(300);
       await expect(field).toBeVisible();
-      await expect(roomTabs).toBeHidden();
+      await expect(roomTab("chat")).toHaveCount(0);
       await keyboard(0);
       await expect(roomTab("chat")).toHaveAttribute("aria-current", "page");
       await press(roomTab("threads"));
       await at(`/b/${room}?threads=1`);
       await press(row);
       await at(`/b/${room}?t=${thread}`);
-      await expect(roomTabs).toBeHidden();
+      await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
       await expect(field).toBeVisible();
       await shot("room-tabs-open-thread");
       await press(back);
       await at(`/b/${room}?threads=1`);
-      await press(roomTab("inbox"));
+      await press(place);
+      await press(map.locator('[data-phone-map-room="inbox"]'));
       await at("/");
       await expect(page.locator("[data-phone-tabs]")).toBeVisible();
     },
@@ -2133,7 +2251,7 @@ async function sizes() {
       );
       assert(wide <= 0, `${id}: ${wide}px wider than the screen`);
       assert(
-        (await title.boundingBox())!.width > 90,
+        (await title.boundingBox())!.width > 60,
         `${id}: no room for the name`,
       );
       await page.waitForTimeout(700);
@@ -2141,9 +2259,9 @@ async function sizes() {
         words = open.locator("textarea").first();
       await words.tap();
       await expect(words).toBeFocused();
-      // On its side, a phone with its keyboard has no height for the row at the top.
+      // A phone with its keyboard has no bar.
       const covered = id === "landscape" ? 180 : 260,
-        names = page.locator("[data-phone-room-top]"),
+        names = page.locator("[data-phone-room-bar]:visible"),
         keyboard = (px: number) =>
           page.evaluate(
             (value) => Reflect.get(window, "fakeKeyboard")(value),
@@ -2151,7 +2269,7 @@ async function sizes() {
           );
       await keyboard(covered);
       await expect(page.locator("html[data-keyboard]")).toHaveCount(1);
-      await expect(names).toBeVisible({ visible: id !== "landscape" });
+      await expect(names).toHaveCount(0);
       const box = (await open.boundingBox())!;
       assert(
         box.x >= 0 &&
@@ -2179,7 +2297,7 @@ async function sizes() {
       await page.waitForTimeout(700);
       await page.screenshot({ path: `${output}/25-${id}-map.png` });
       pictures.push(`25-${id}-map.png`);
-      await mapFits(page, id, id === "430");
+      await mapFits(page, id);
     } catch (error) {
       broken.push(
         `size ${id}: ${String(error).split("\n").slice(0, 8).join(" ")}`,
@@ -2265,6 +2383,73 @@ async function strip() {
   }
 }
 
+/** Each page of a room at rest and with its drawer open, for the eye: what the drawer has is in the trials. */
+async function routes() {
+  for (const [width, height, scheme] of [
+    [390, 844, "light"],
+    [390, 844, "dark"],
+    [320, 568, "light"],
+    [320, 568, "dark"],
+  ] as const) {
+    const { context, page } = await phone(me.email, { width, height, scheme }),
+      map = page.locator("[data-phone-map]"),
+      place = page.locator(
+        "[data-phone-bar-place]:visible:not([data-phone-map] *)",
+      );
+    for (const [route, path, pane] of [
+      ["50-thread", `/b/${other}?t=${files}`],
+      ["51-room", `/b/${other}`],
+      ["52-threads", `/b/${other}?threads=1`],
+      ["53-pane", `/b/${other}?t=${files}`, "files"],
+      ["54-dm", `/b/${dm}`],
+      ["55-group", `/b/${group}`],
+    ] as const) {
+      const id = `${route}-${scheme}-${width}`;
+      try {
+        await page.goto(`${base}${path}`);
+        await expect(place).toBeVisible();
+        await page.waitForTimeout(900);
+        if (pane) {
+          await place.tap();
+          await map.waitFor();
+          await page.waitForTimeout(600);
+          await map.locator(`[data-phone-map-place="${pane}"]`).tap();
+          await expect(map).toHaveCount(0);
+          await page.waitForTimeout(700);
+        }
+        assert.equal(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - innerWidth,
+          ),
+          0,
+          "wider than the screen",
+        );
+        assert.deepEqual(await under(page), []);
+        const take = async (state: string) => {
+          const file = `${route}-${state}-${scheme}-${width}.png`;
+          await page.screenshot({ path: `${output}/${file}` });
+          pictures.push(file);
+        };
+        await take("closed");
+        await place.tap();
+        await expect(map).toBeVisible();
+        await page.waitForTimeout(600);
+        await take("open");
+        await mapFits(page, id);
+        if (width === 320) await take("open-end");
+      } catch (error) {
+        broken.push(
+          `${id}: ${String(error).split("\n").slice(0, 8).join(" ")}`,
+        );
+        await page
+          .screenshot({ path: `${output}/broken-${id}.png` })
+          .catch(() => {});
+      }
+    }
+    await context.close();
+  }
+}
+
 /** The same room for a person without the flag: today's bars, and nothing of this one in the page. */
 async function off() {
   const { context, page } = await phone(seed.bia, {
@@ -2279,7 +2464,7 @@ async function off() {
     // The person with the flag used this browser before: their bar is not the next person's, not for one frame.
     await as(me.email);
     await page.goto(`${base}/b/${room}?t=${thread}`);
-    await expect(page.locator("[data-phone-room-top]")).toBeVisible();
+    await expect(page.locator("[data-phone-room-bar]:visible")).toBeVisible();
     await expect
       .poll(() =>
         page.evaluate(() => localStorage.getItem("deco-phone-bar-server")),
@@ -2292,7 +2477,7 @@ async function off() {
       new MutationObserver(() => {
         if (
           document.querySelector(
-            "[data-phone-room-bar], [data-phone-room-top], [data-phone-field-skeleton]",
+            "[data-phone-room-bar], [data-phone-field-skeleton]",
           )
         )
           seen.push(location.href);
@@ -2314,7 +2499,7 @@ async function off() {
     ).toBeVisible();
     await expect(
       page.locator(
-        "[data-phone-room-bar], [data-phone-room-top], [data-phone-map], [data-composer-rest], [data-composer-close]",
+        "[data-phone-room-bar], [data-phone-map], [data-composer-rest], [data-composer-close]",
       ),
     ).toHaveCount(0);
     // Nothing floats: the room keeps no place for a bar, and the chat ends over the composer.
@@ -2378,6 +2563,7 @@ try {
   await off();
   await sizes();
   await strip();
+  await routes();
   for (const [width, scheme] of [
     [390, "light"],
     [360, "dark"],

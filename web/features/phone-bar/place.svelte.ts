@@ -19,10 +19,11 @@ export type PhonePlaceProps = {
   /** The smart Inbox. */
   solo: boolean;
   agentsOnline: number;
+  /** The chosen filter of the threads list, while it is on screen. */
+  filter?: string;
 };
 
-/** Where you are in a room on a phone, and its names: for the row at the top of a conversation (PhoneRoomTop), for the
- *  bar of a list or a pane (PhoneRoomBar) and for the map. */
+/** Where you are in a room on a phone, and its names: for its bar and its drawer. */
 export class PhonePlace {
   #props: PhonePlaceProps;
   #geometry: () => ReturnType<RoomLayoutController["read"]>;
@@ -69,7 +70,7 @@ export class PhonePlace {
   get title() {
     const { here } = this;
     if (here === "chat") return this.threadName ?? this.roomTitle;
-    if (here === "threads") return "Threads";
+    if (here === "threads") return this.roomTitle;
     return (
       this.#props.panes.find((item) => item.pane === here)?.label ??
       paneLabel(here, this.#props.presentation.services.language === "en")
@@ -106,7 +107,7 @@ export class PhonePlace {
   }
   /** The second line, when nothing else asks for it. */
   get normal() {
-    if (this.here === "threads") return this.roomTitle;
+    if (this.here === "threads") return this.#props.filter ?? this.subtitle;
     if (this.here !== "chat") return this.threadName ?? this.roomTitle;
     return this.threadName === null
       ? this.subtitle
@@ -125,7 +126,7 @@ export class PhonePlace {
       this.t,
     );
   }
-  /** The second line at the top of a conversation. */
+  /** The second line of the bar in a conversation. */
   topLine(waiting: boolean) {
     return topLine(
       {

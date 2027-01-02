@@ -11270,3 +11270,20 @@ an image somewhere else.
 - Risk: low. Without the flag nothing changes.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-02 · feat/phone-drawer · A room on a phone has one bar with a drawer, and no row at the top
+
+- Agent: claude-opus-5-6
+- Context: The owner asked for a bar at the foot with a handle that opens a drawer, a drawer about the page that you are on, and no top bar. He approved a mock. The row at the top had Back, the name, the search and New thread, and the map had a second level with the actions.
+- Decision:
+  - Only with the flag `phone_bar`, in a room on a phone. The bar, the map and the composer are the same components in new places. `PhoneRoomTop`, `PhoneTopRow` and `PhoneRoomTabs` are gone.
+  - In a conversation the bar is the last row of the field's pill, so the two are one surface. The pill is 120 px tall with one line. With the row at the top gone, the conversation has 8 px less than before.
+  - A pull is the drawer engine's own drag, which starts on the bar (`pullDrawer`). Every other drawer of the app keeps its behaviour. The limit is 64 px, and not one third of the drawer, because this drawer is tall.
+  - The actions of the page are in the drawer's first level. Only the pins have a second one.
+  - The filters of the threads list are in the drawer. The line in the bar names the one that the list has.
+  - "Nova thread" and the search are in the drawer: two taps, where they had one.
+  - A bar that comes to the place of another one takes no press for 600 ms, as before, in the three places together (`RowGuard`).
+- Other options: The bar under the field as a second pill (two surfaces, and less room for the messages). The tasks as a place of a thread's drawer (they are in the Doc).
+- Risk: medium. The search and New thread are harder to find. Without the flag nothing changes.
+- Undo: Revert the pull request.
+- Status: open

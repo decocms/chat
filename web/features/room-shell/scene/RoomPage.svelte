@@ -3,6 +3,7 @@
   import { showDmFoot } from "../../application/dmFoot";
   import { docDecisionsOpen } from "../../documents/decisionsInDoc";
   import { forwardSelection } from "../../forward/selection";
+  import { setPillsPlace } from "../../list-pills/place.svelte";
   import RoomLayout from "../../room-layout/RoomLayout.svelte";
   import { PHONE_THREAD_BAR_SPACE } from "../shape";
   import SidePanelCard from "../SidePanelCard.svelte";
@@ -62,6 +63,7 @@
   };
   const scene = untrack(() => new Scene(props, room, read, page));
   const { kind, call, writing, panel, way } = scene;
+  setPillsPlace(scene.pills);
   const { t } = scene.services;
   // A thread the Inbox opened beside its list (`?inbox=1`) has no room sidebar either: its room's agents go to the
   // shell's user center the same way, from this view's own connection (no second socket).

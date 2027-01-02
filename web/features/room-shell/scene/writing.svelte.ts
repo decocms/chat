@@ -36,21 +36,6 @@ export class RoomWriting {
   /** Selection mode of "Encaminhar" in this thread: its bar takes the composer's place, as in WhatsApp. */
   forwarding = $derived.by(() => this.#picks());
   bar = $derived.by(() => this.#hasBar());
-  /** The pilot tabs belong to the room's main chat and threads list. */
-  tabsPage: "chat" | "threads" | null = $derived.by(() => {
-    const { view, layout } = this.#read;
-    if (
-      !this.bar ||
-      this.#kind.conversation ||
-      this.#kind.smart ||
-      this.#kind.channel ||
-      this.forwarding ||
-      view?.header.thread !== "main" ||
-      layout.sheet === "doc"
-    )
-      return null;
-    return layout.sheet === "side" ? "threads" : "chat";
-  });
   /** The composer can open: nothing has its place, and what you write would go. */
   writes = $derived.by(() => this.#canWrite());
   /** In a conversation it is always at the foot, with no layer of its own. Over a pane it opens from the bar. */
@@ -141,13 +126,12 @@ export class RoomWriting {
       composing: !!this.field,
       talk: this.talk,
       writes: this.writes,
-      rowInConversation: this.tabsPage === "chat" && !this.field,
+      rowInConversation: this.talk && !this.field,
     };
   }
-  restWithTabs(tabs: Snippet): ComposerRest | undefined {
-    return this.tabsPage === "chat" && this.field === "docked"
-      ? this.#atRest(tabs)
-      : this.rest;
+  /** In a conversation the bar is the last row of the field's pill. */
+  restWithRow(row: Snippet): ComposerRest | undefined {
+    return this.field === "docked" ? this.#atRest(row) : this.rest;
   }
   /** The field is open over a pane. */
   get composing() {
@@ -181,12 +165,12 @@ export class RoomWriting {
     const { room, thread } = composer;
     return room.members.includes(room.me) && roomHasThread(room, thread);
   }
-  #atRest(tabs?: Snippet): ComposerRest {
+  #atRest(row?: Snippet): ComposerRest {
     const { layout, current } = this.#room;
     return {
       on: !this.field,
       docked: this.field === "docked",
-      tabs,
+      row,
       wake: () => {
         if (current() && this.writes && this.field !== "docked")
           layout.openLayer("compose");

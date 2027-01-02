@@ -11,6 +11,7 @@
     closeLabel: string;
     surfaceClass?: string;
     grow?: DrawerGrow;
+    foot?: Snippet;
     /** Test hooks and a name for the scrim (`data-room-scrim`, `aria-label`). */
     overlayProps?: Partial<Record<`data-${string}` | "aria-label", string>>;
     children?: Snippet;
@@ -25,9 +26,9 @@
     drawerPlaceClass,
     type DrawerContext,
   } from "./drawer";
+  import DrawerGrown from "./DrawerGrown.svelte";
   import DrawerPanel from "./DrawerPanel.svelte";
   import DrawerSurface from "./DrawerSurface.svelte";
-  import { cn } from "./cn";
 
   /**
    * Every phone drawer (Gimenes #6174, #6221). One engine (startDrawerMotion) slides it and drags it, from the panel,
@@ -35,7 +36,8 @@
    * - `closeLabel` names the grab bar (top and bottom; on the left and the right the drag is enough).
    * - `class` styles the content (padding, gap, scroll); `surfaceClass` the panel (its colors); `fill` makes it as
    *   tall as it may be. `overlayProps` go on the scrim.
-   * - `grow` makes a bottom drawer grow from a bar 60px tall and shrink back into it.
+   * - `grow` makes a bottom drawer grow from a bar 60px tall and shrink back into it. `foot` is that bar: it stands still
+   *   over the end of the drawer, and a drag on it moves the drawer. The content leaves its 60px free (`surfaceClass`).
    */
   let {
     side = "bottom",
@@ -43,6 +45,7 @@
     closeLabel,
     surfaceClass,
     grow,
+    foot,
     class: className,
     children,
     ref = $bindable(null),
@@ -71,17 +74,9 @@
       class={drawerPlaceClass(side, fill, grow)}
       onpresented={present}
     >
-      {#if grow}<div
-          bind:this={lift}
-          aria-hidden="true"
-          class={cn(
-            "pointer-events-none absolute inset-0 animate-drawer-lift rounded-[inherit]",
-            grow.lift,
-          )}
-        ></div>
-        <div class="flex min-w-0 flex-1 overflow-clip rounded-[inherit]">
-          {@render body()}
-        </div>{:else}{@render body()}{/if}
+      {#if grow}<DrawerGrown bind:lift look={grow.lift} {foot}
+          >{@render body()}</DrawerGrown
+        >{:else}{@render body()}{/if}
     </DrawerPanel>
   </DrawerPrimitive.Portal>{/if}
 
