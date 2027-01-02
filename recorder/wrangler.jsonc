@@ -22,6 +22,8 @@
   ],
   // Whisper: the transcript of each call, with who spoke (container/attribute.ts).
   "ai": { "binding": "AI" },
+  // A call that fails after it was recorded keeps its file here (call-recovery/<room>/<time>/), not in the container.
+  "r2_buckets": [{ "binding": "SAVES", "bucket_name": "chat-files" }],
   "durable_objects": { "bindings": [{ "name": "RECORDER", "class_name": "Recorder" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Recorder"] }]
 }
