@@ -9,7 +9,6 @@ import type { AppLink } from "../../shared/inline/urls";
 import type { ForwardPort } from "../features/forward/types";
 import type { OutboxItem } from "../features/composer/outbox";
 import type { ComposerAgent } from "../features/composer/types";
-import type { Readable } from "svelte/store";
 import type { Reading } from "../lib/cell.svelte";
 import type {
   ChatBelow,
@@ -166,7 +165,7 @@ export type ChatProps = {
   /** Browser RUM times this chat's switches (web/features/rum/nav.ts). Default: true. */
   rum?: boolean;
   /** The ↓ button over the composer: shown while you are away from the newest message, with the new ones' count. */
-  below?: Readable<ChatBelow>;
+  below?: Reading<ChatBelow>;
   /** The ↓ button's press: to the newest message, and the chat follows it again. */
   onlatest?: () => void;
   /** The @ button's press: to your next unread mention, lit. */

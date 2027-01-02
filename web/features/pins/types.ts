@@ -1,7 +1,7 @@
-import type { Readable } from "svelte/store";
 import type { SendRoomCommand } from "../../../shared/commands";
 import type { Attachment, Pin, Room } from "../../../shared/room";
 import type { RequestRoomCommand } from "../../app/roomConnection";
+import type { Reading } from "../../lib/cell.svelte";
 import type { Translate } from "../../lib/translate";
 import type { PinAppTarget, PinTarget } from "./model";
 import type { RowMenu } from "./rowMenu.svelte";
@@ -15,7 +15,7 @@ export type PinnedItemsProps = {
   onopenfile: (file: Attachment) => void;
   onopenapp: (app: PinAppTarget) => void;
   /** The app open in the right pane, if any; its pinned row is shown selected. */
-  activeApp?: Readable<{ connection: string; tool: string } | null>;
+  activeApp?: Reading<{ connection: string; tool: string } | null>;
   t: Translate;
 };
 

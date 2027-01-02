@@ -71,6 +71,7 @@ export async function readByIds(
  *  change can touch (text, deleted, reactions, thread, choices, card). So notices that land out of order (a delete
  *  before its new) still end on the newest message. */
 export function messageEvents(m: Message): RoomEvent[] {
+  const voice = m.files?.find((file) => file.voice)?.voice;
   return [
     { t: "msg", m },
     m.deleted
@@ -80,6 +81,7 @@ export function messageEvents(m: Message): RoomEvent[] {
           id: m.id,
           text: m.text, // raw-text: the replica keeps the stored text
           ...(m.edited ? { edited: m.edited } : {}),
+          ...(voice ? { words: voice.words ?? [] } : {}),
         },
     { t: "reactions", id: m.id, reactions: m.reactions ?? {} },
     { t: "moved", id: m.id, thread: m.thread },

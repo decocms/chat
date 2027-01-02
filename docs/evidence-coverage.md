@@ -316,11 +316,12 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/list-pills`
 
-| Feature                                            | Desktop                                 | Phone                                   |
-| -------------------------------------------------- | --------------------------------------- | --------------------------------------- |
-| Pills that filter a list                           | `inbox`, design-system-inbox-browser.ts | `inbox`, design-system-inbox-browser.ts |
-| The chosen pill stays after a reload, one per room | design-system-inbox-browser.ts          | design-system-inbox-browser.ts          |
-| Search field and + on top of a list                | `search in the list`                    | **none**                                |
+| Feature                                             | Desktop                                 | Phone                                   |
+| --------------------------------------------------- | --------------------------------------- | --------------------------------------- |
+| Pills that filter a list                            | `inbox`, design-system-inbox-browser.ts | `inbox`, design-system-inbox-browser.ts |
+| The chosen pill stays after a reload, one per room  | design-system-inbox-browser.ts          | design-system-inbox-browser.ts          |
+| Search field and + on top of a list                 | `search in the list`                    | **none**                                |
+| Next page of a room's list, refused and asked again | `next pages of a room list`             | `next pages of a room list`             |
 
 ## `features/navigation`
 
@@ -369,15 +370,16 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/profile`
 
-| Feature                              | Desktop                                | Phone                                  |
-| ------------------------------------ | -------------------------------------- | -------------------------------------- |
-| Person's card from an avatar or name | `people`, refs-chips-browser.ts        | `people`, refs-chips-browser.ts        |
-| Agent's card: owner, status, usage   | `agents` (seen), refs-chips-browser.ts | `agents` (seen), refs-chips-browser.ts |
-| Send a message from a person's card  | `agent cards`                          | `agent cards`, refs-chips-browser.ts   |
-| Bot's card                           | `agent cards`                          | `agent cards`, refs-chips-browser.ts   |
-| Profile page of a person             | `other pages` (seen)                   | `other pages` (seen)                   |
-| Page of an agent                     | **none**                               | **none**                               |
-| Your title and public page switch    | `profile settings`                     | `profile settings`                     |
+| Feature                                       | Desktop                                          | Phone                                            |
+| --------------------------------------------- | ------------------------------------------------ | ------------------------------------------------ |
+| Person's card from an avatar or name          | `people`, refs-chips-browser.ts                  | `people`, refs-chips-browser.ts                  |
+| Agent's card: owner, status, usage            | `agents` (seen), refs-chips-browser.ts           | `agents` (seen), refs-chips-browser.ts           |
+| Send a message from a person's card           | `agent cards`                                    | `agent cards`, refs-chips-browser.ts             |
+| Bot's card                                    | `agent cards`                                    | `agent cards`, refs-chips-browser.ts             |
+| Profile page of a person                      | `other pages` (seen)                             | `other pages` (seen)                             |
+| Page of an agent                              | **none**                                         | **none**                                         |
+| Your title and public page switch             | `profile settings`                               | `profile settings`                               |
+| The @ you type when the account is read again | `the @ you type and a new answer of the account` | `the @ you type and a new answer of the account` |
 
 ## `features/pwa`
 

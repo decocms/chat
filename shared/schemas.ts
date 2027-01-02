@@ -2012,6 +2012,8 @@ export type SttQuery = z.infer<typeof SttQuery>;
 export const SttResult = z.object({
   ok: z.literal(true),
   text: z.string().check(z.maxLength(65536)),
+  /** When each word of `text` starts (shared/voiceWords.ts), when the model said it for all of them. */
+  words: z.optional(z.array(z.number())),
 });
 export type SttResult = z.infer<typeof SttResult>;
 /** POST /api/books/:id/tts: text to read aloud (the deco pager). The answer is audio/wav, 16 kHz mono 16-bit. */

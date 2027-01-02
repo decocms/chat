@@ -1,4 +1,3 @@
-import { get, writable, type Writable } from "svelte/store";
 import type { Pin, Room } from "../../../shared/room";
 import type {
   CommandOutcome,
@@ -7,6 +6,7 @@ import type {
 } from "../../../shared/commands";
 import { normalizePinLink } from "./model";
 import type { RequestRoomCommand } from "../../app/roomConnection";
+import { createCell } from "../../lib/cell.svelte";
 
 type PinMutation = Extract<RoomCommand, { t: "pin.add" | "pin.del" }>;
 export type PinDraft = { url: string; title: string };
@@ -34,7 +34,7 @@ export type PinsState = {
 };
 export type PinsSession = {
   readonly roomId: string;
-  readonly state: Writable<PinsState>;
+  readonly state: ReturnType<typeof createCell<PinsState>>;
   active: boolean;
   pins: readonly Pin[];
   filesRequested: boolean;
@@ -48,7 +48,7 @@ export function createPinsSession(roomId: string): PinsSession {
     pins: [],
     filesRequested: false,
     sequence: 0,
-    state: writable<PinsState>({
+    state: createCell<PinsState>({
       adding: false,
       draft: emptyDraft(),
       pending: null,
@@ -99,7 +99,7 @@ export function syncPinsSession(
     session = createPinsSession(room.id);
   }
   session.pins = room.pins ?? [];
-  let state = get(session.state);
+  let state = session.state.peek();
   const unknownFile = room.pins?.some(
     (pin) =>
       pin.kind === "file" && !room.files?.some((file) => file.id === pin.ref),
@@ -123,7 +123,7 @@ async function queue(
   if (
     !session.active ||
     session.roomId !== roomId ||
-    get(session.state).pending
+    session.state.peek().pending
   )
     return;
   const sequence = ++session.sequence;
@@ -136,7 +136,7 @@ async function queue(
   const owns = () =>
     session.active &&
     session.sequence === sequence &&
-    get(session.state).pending?.sequence === sequence;
+    session.state.peek().pending?.sequence === sequence;
   let outcome: CommandOutcome;
   try {
     outcome = await request(command);
@@ -150,7 +150,7 @@ async function queue(
     return;
   }
   if (!owns()) return;
-  const state = get(session.state);
+  const state = session.state.peek();
   if (outcome.ok) {
     const clearDraft =
       command.t === "pin.add" && draft && matchesDraft(state.draft, draft);
@@ -178,10 +178,10 @@ export async function submitPinDraft(
   if (
     !session.active ||
     session.roomId !== roomId ||
-    get(session.state).pending
+    session.state.peek().pending
   )
     return;
-  const state = get(session.state);
+  const state = session.state.peek();
   if (!state.adding) return;
   const ref = normalizePinLink(state.draft.url);
   if (!ref) {
@@ -221,7 +221,7 @@ export async function removePinnedItem(
 }
 /** The room's file list was asked for and did not arrive yet. */
 export const pinFilesPending = (session: PinsSession) =>
-  get(session.state).filesPending;
+  session.state.peek().filesPending;
 /** Load missing pinned-file metadata once, including across temporary rail unmounts. No automatic retries. */
 export function requestPinnedFiles(
   session: PinsSession,
