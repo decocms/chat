@@ -246,6 +246,7 @@ async function run(width: number, scheme: "light" | "dark") {
   });
 
   // setOffline leaves the open sockets open: the drop closes them too.
+  const sent: string[] = [];
   let down = false,
     late = 0;
   const sockets = new Set<WebSocketRoute>();
@@ -253,7 +254,11 @@ async function run(width: number, scheme: "light" | "dark") {
     if (down) return void socket.close();
     sockets.add(socket);
     const server = socket.connectToServer();
-    if (late && process.env.RATE === "2") {
+    socket.onMessage((message) => {
+      sent.push(String(message));
+      server.send(message);
+    });
+    if (late) {
       const ms = late;
       server.onMessage((message) => {
         setTimeout(() => {
@@ -455,51 +460,81 @@ async function run(width: number, scheme: "light" | "dark") {
   /** The room's messages come late by `late` ms, so the answered request stays on screen for longer after a reload. */
   async function late_presses() {
     const open2 = page.locator('[data-ask-option="1"]');
-    for (const wait of [false, true])
-      for (const ms of [0])
-        for (let i = 0; i < 40; i++) {
-          const one: Record<string, unknown> = { wait, ms, i };
-          try {
-            late = ms;
-            // The new request comes while the answered one is still in the row.
-            waits = [];
-            await page.goto(`${base}/b/${room}`);
-            one.old = await row.waitFor({ timeout: 1_500 }).then(
+    const open1 = page.locator('[data-ask-option="0"]');
+    for (const ms of [0, 1_000, 3_000])
+      for (let i = 0; i < (ms ? 8 : 25); i++) {
+        const one: Record<string, unknown> = { ms, i };
+        try {
+          late = 0;
+          await open([]);
+          await expect(slot).toHaveCount(0);
+          const text = `old-${++asks}`;
+          const id = await ask(
+            `⏸ Seu Claude pede permissão: **Bash** · ${text}\n\`bun run ${text}\`\n\nSó vale a resposta da sua conta logada aqui.`,
+            ["Aprovar", "Negar"],
+          );
+          await press(button("open"));
+          await press(open2);
+          await expect(slot).toHaveCount(0);
+          one.before = await answer(id);
+          await page.waitForTimeout(700);
+          late = ms;
+          sent.length = 0;
+          await page.goto(`${base}/b/${room}`);
+          // As fast as a press can be: on the button as soon as it is there, and on "Aprovar" after the 400 ms.
+          one.old = await button("open")
+            .waitFor({ timeout: 2_500 })
+            .then(
               () => true,
               () => false,
             );
-            if (wait) await expect(slot).toHaveCount(0);
-            const id = await ask(
-              `⏸ Seu Claude pede permissão: **Bash** · late-${++asks}\n\`bun run late\`\n\nSó vale a resposta da sua conta logada aqui.`,
-              ["Aprovar", "Negar"],
-            );
-            const opens = () =>
-              open2.waitFor({ timeout: 4_000 }).then(
+          if (one.old) {
+            one.pressed = await button("open")
+              .click({ timeout: 1_000 })
+              .then(
                 () => true,
                 () => false,
               );
-            await press(button("open"));
-            one.first = await opens();
-            if (!one.first) {
-              await page.screenshot({ path: `${output}/late-${ms}-${i}.png` });
-              await press(button("open"));
-              one.second = await opens();
+            one.card = await open1.waitFor({ timeout: 1_000 }).then(
+              () => true,
+              () => false,
+            );
+            if (ms && i === 0)
+              await page.screenshot({ path: `${output}/old-card-${ms}.png` });
+            if (one.card) {
+              await page.waitForTimeout(430);
+              one.aprovar = await open1.click({ timeout: 700 }).then(
+                () => true,
+                () => false,
+              );
+              await page.waitForTimeout(300);
+              if (i === 0)
+                await page.screenshot({ path: `${output}/old-sent-${ms}.png` });
             }
-            await press(open2);
-            one.answer = await answer(id);
-          } catch (error) {
-            one.error = String(error).slice(0, 300);
           }
-          one.log = await page
-            .evaluate(
-              () => (window as unknown as { pressLog: unknown }).pressLog,
-            )
-            .catch(String);
-          records.push(one);
-          await writeFile(`${output}/press.json`, JSON.stringify(records));
-          const { log: _, ...rest } = one;
-          console.log(`REPEAT ${JSON.stringify(rest)}`);
+          await page.waitForTimeout(ms + 1_500);
+          one.sent = sent.filter((line) => line.includes("reply_to"));
+          one.slotAfter = await slot.count();
+          one.title = (await slot.count()) ? await title.innerText() : null;
+          one.after = await answer(id);
+          const read = JSON.stringify(
+            await agent("read_room", { room_id: room, all: true }),
+          );
+          one.read = read.split(`"reply_to":${id}`).length - 1;
+          await page.screenshot({
+            path: `${output}/old-end-${ms}-${one.aprovar ? "pressed" : "not"}.png`,
+          });
+        } catch (error) {
+          one.error = String(error).slice(0, 400);
         }
+        one.log = await page
+          .evaluate(() => (window as unknown as { pressLog: unknown }).pressLog)
+          .catch(String);
+        records.push(one);
+        await writeFile(`${output}/press.json`, JSON.stringify(records));
+        const { log: _, ...rest } = one;
+        console.log(`REPEAT ${JSON.stringify(rest)}`);
+      }
   }
   async function trials() {
     const option = (n: number) => page.locator(`[data-ask-option="${n}"]`),
@@ -852,7 +887,7 @@ async function run(width: number, scheme: "light" | "dark") {
   if (process.env.REPEAT) {
     const rate = Number(process.env.RATE);
     await page.route("**/api/**", async (route) => {
-      if (late && route.request().method() === "GET")
+      if (late && route.request().url().includes(`/api/books/${room}`))
         await new Promise((done) => setTimeout(done, late));
       await route.fallback().catch(() => {});
     });

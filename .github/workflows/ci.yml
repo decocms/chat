@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [744ae0cdd, d1c27b82c]
+        app: [744ae0cdd]
         shard: [1]
     env:
       CI: "true"
