@@ -30,6 +30,8 @@ import {
   type BrowserContextOptions,
   type Page,
 } from "@playwright/test";
+import { encodeCall } from "../shared/jsonRpc";
+import { receivedEvent } from "./room-frames";
 import { testAgent } from "./test-mcp";
 
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -1024,17 +1026,32 @@ try {
 
     // The message of the file is not in what the room loaded: it plays, and has no track.
     const late = await person("bia@example.com");
-    await late.route(`**/api/books/${files}/room?*`, async (route) => {
-      const answer = await route.fetch(),
-        state = await answer.json();
-      state.messages = state.messages.filter(
-        (message: { text: string }) => message.text !== SAID,
-      );
-      await route.fulfill({ response: answer, json: state });
+    let cut = 0;
+    await late.routeWebSocket(
+      (url) => url.pathname === `/ws/${files}`,
+      (socket) => {
+        const server = socket.connectToServer();
+        server.onMessage((raw) => {
+          const event = receivedEvent(raw.toString());
+          if (event?.t !== "state" || !Array.isArray(event.messages))
+            return socket.send(raw);
+          const kept = event.messages.filter(({ text }) => text !== SAID);
+          cut += event.messages.length - kept.length;
+          socket.send(encodeCall({ ...event, messages: kept }));
+        });
+      },
+    );
+    // Nor in a copy that the home kept on this device.
+    await (
+      await late.context().newCDPSession(late)
+    ).send("Storage.clearDataForOrigin", {
+      origin: base,
+      storageTypes: "indexeddb,local_storage",
     });
     const unknown = await captions(voice, late);
-    assert.deepEqual(await unknown(), []);
+    assert(cut > 0, "the room's answer had no voice message to take out");
     await expect(messages(late)).toHaveCount(0);
+    assert.deepEqual(await unknown(), []);
     await shot(late, "m-not-loaded");
     await late.context().close();
     return { withWords, without };
