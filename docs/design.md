@@ -396,8 +396,8 @@ A control of the view acts on all of the view, not on one item in it. Examples: 
 
 To add controls for a view:
 
-1. Write one component for the controls, in the folder of the view. Example: `CallControls` (from `RoomScene`).
-2. In `RoomScene`, give that component to `RoomHeader` as the `viewControls` snippet.
+1. Write one component for the controls, in the folder of the view. Example: `CallControls` (from `RoomBar`).
+2. In `RoomBar` (room-shell/scene), give that component to `RoomHeader` as the `viewControls` snippet.
 3. Give `viewControls` only while the view is open.
 4. On phones, draw the same component at the top of the view, with `md:hidden`.
 
@@ -406,7 +406,7 @@ The top bar on phones has no space for the controls of a view. That is why the v
 | View                                                       | Controls of the view                                                   | Component                                                                                                                                                                      |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Epic thread                                                | The status pill ("A fazer" … "Arquivado"), with a menu of the statuses | `EpicActions`, in `RoomBarTitle`. Phones have no pill (Gimenes #4065): the thread's ⋮ has a Status section on top with the same states (`EpicStatusChoices`, msgs 3651, 5173). |
-| Each thread of a room, while people are in the room's call | The green phone with how many are in it                                | `CallControls`, from `RoomScene`. With no call, "Call" is a button in the bar on desktop, and in ⋮ on phones.                                                                  |
+| Each thread of a room, while people are in the room's call | The green phone with how many are in it                                | `CallControls`, from `RoomBar`. With no call, "Call" is a button in the bar on desktop, and in ⋮ on phones.                                                                    |
 
 ### The call
 

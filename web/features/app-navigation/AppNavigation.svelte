@@ -63,7 +63,7 @@
     controller: props.controller,
     books: me?.books,
     nav: $nav,
-    mutations: $mutations,
+    mutations: mutations.current,
   }));
   listenForShortcuts(() => ({
     controller: props.controller,

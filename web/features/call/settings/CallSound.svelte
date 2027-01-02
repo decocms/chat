@@ -18,7 +18,6 @@
 
   /** How my voice goes out: a test to hear it, and each cleanup with its switch. */
   let { call, t }: { call: CallSession; t: Translate } = $props();
-  const hearing = $derived(call.hearingMe);
   const hearMe = () => call.toggleHearMe();
   const denoise = () => void call.toggleDenoise();
   const toggle = (key: keyof MicCleanup) => async () => {
@@ -30,16 +29,16 @@
 <!-- A sound test: my voice as the others get it, to hear the cleanups below at work. -->
 <DropdownMenuCheckboxItem
   data-call-hear-me
-  checked={$hearing}
+  checked={call.hearingMe.current}
   onCheckedChange={hearMe}>{t("Ouvir meu microfone")}</DropdownMenuCheckboxItem
 >
 {#each CLEANUPS as [key, label] (key)}<DropdownMenuCheckboxItem
     data-call-cleanup={key}
-    checked={$micCleanup[key]}
+    checked={micCleanup.current[key]}
     onCheckedChange={toggle(key)}>{t(label)}</DropdownMenuCheckboxItem
   >{/each}
 <DropdownMenuCheckboxItem
   data-call-denoise
-  checked={$denoiseOn}
+  checked={denoiseOn.current}
   onCheckedChange={denoise}>{t("Supressão de ruído")}</DropdownMenuCheckboxItem
 >

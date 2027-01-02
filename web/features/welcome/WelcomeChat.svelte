@@ -44,10 +44,10 @@
   const view = untrack(() => props.session.state);
   // A conversation that was over when the page opened is your DM with @chat from the start, with what was said kept as
   // its first messages. The first run itself ends in a room, not here.
-  const over = untrack(() => $view.progress.finished);
+  const over = untrack(() => view.current.progress.finished);
   const company = createCompany(() => props.onrooms());
-  const progress = $derived($view.progress),
-    live = $derived($view.live);
+  const progress = $derived(view.current.progress),
+    live = $derived(view.current.live);
   const listener: Listener = {
     start: Date.now(),
     get lang() {
