@@ -50,10 +50,11 @@ export type ChatFieldProps = {
   transcribe?: (audio: Blob, signal: AbortSignal) => Promise<string>;
   inputProps: Omit<
     HTMLTextareaAttributes,
-    "value" | "class" | "style" | "children"
+    "value" | "class" | "style" | "children" | "onfocus" | "onblur"
   >;
   /** After a typed change (not dictation/emoji). */
   oninputtext: () => void;
+  onfocusfield: () => void;
   onblurfield: () => void;
   /** Whether `@handle` names someone here: known mentions are tinted behind the text and
    *  Backspace, Delete and the arrows treat each one as a single unit. */

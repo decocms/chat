@@ -178,6 +178,7 @@ export class FieldParts {
   };
   focus = () => {
     this.focused = true;
+    this.#props.onfocusfield();
   };
   blur = () => {
     const { onblurfield, state } = this.#props;

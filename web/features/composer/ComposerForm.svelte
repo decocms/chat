@@ -110,6 +110,7 @@
     revision={form.draft.revision}
     onedit={form.edit}
     oninputtext={suggest.typed}
+    onfocusfield={suggest.stay}
     onblurfield={form.leave}
     onsubmit={form.send.now}
     onkeydown={form.keydown}
@@ -138,7 +139,6 @@
       "aria-activedescendant": suggest.count
         ? `${uid}-mention-${suggest.selected}`
         : undefined,
-      onfocus: suggest.stay,
     }}
   >
     {#snippet above()}
