@@ -1567,6 +1567,17 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(layout).not.toHaveAttribute("data-sheet", "doc");
     await focused("[data-phone-top-search]");
     assert.equal(await scroll(), was, "the conversation moved");
+    // After a finger the focus shows nothing: no tooltip over the row, and no ring.
+    const quiet = async () => {
+      await page.waitForTimeout(400);
+      await expect(
+        page.locator('[data-slot="tooltip-content"]:visible'),
+      ).toHaveCount(0);
+      assert(
+        !(await lens.evaluate((node) => node.matches(":focus-visible"))),
+        "the magnifier shows a ring",
+      );
+    };
     // Closed by a finger or by the system's Back, the same: the focus does not fall to the page.
     for (const close of [() => press(arrow), () => page.goBack()]) {
       await press(lens);
@@ -1576,7 +1587,9 @@ async function run(width: number, scheme: "light" | "dark") {
       await resting();
       await focused("[data-phone-top-search]");
       assert.equal(await scroll(), was, "the conversation moved");
+      await quiet();
     }
+    await shot("search-closed");
     // The room's threads list has the magnifier too.
     await open(`/b/${room}?threads=1`);
     for (const close of [() => press(arrow), () => page.goBack()]) {
@@ -1585,6 +1598,7 @@ async function run(width: number, scheme: "light" | "dark") {
       await close();
       await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
       await focused("[data-phone-top-search]");
+      await quiet();
     }
   });
 

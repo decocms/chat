@@ -40,6 +40,11 @@
   });
 </script>
 
+<svelte:window
+  onkeydowncapture={turns.noteKey}
+  onpointerdowncapture={turns.notePointer}
+/>
+
 {#if at.here === "chat" || (props.threadsPage && at.here === "threads")}<PhoneTopRow
     bind:searchButton={turns.search}
     {t}
