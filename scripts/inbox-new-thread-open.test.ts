@@ -786,7 +786,7 @@ test("an app whose calls carry the Studio session asks first, but not from the r
   });
   /** What the app's frame asks before its first request (AppFrame.svelte). */
   const asked = () => {
-    const opened = get(a.view().apps.owner.state),
+    const opened = a.view().apps.owner.state.peek(),
       { target, chosen, requireOpeningConsent: always } = opened,
       connection = opened.connections!.find((c) => c.id === target!.connection);
     return questionBeforeOpening(t, target!, connection, { always, chosen });
@@ -841,7 +841,7 @@ test("an app whose calls carry the Studio session asks first, but not from the r
       a.view().apps.owner.back();
       await open(connection);
       await settle();
-      expect(get(a.view().apps.owner.state).target).toEqual({
+      expect(a.view().apps.owner.state.peek().target).toEqual({
         connection,
         tool: "move",
         args,
@@ -972,7 +972,7 @@ test("news of the room that opens its Doc: first the news is drawn, then the lay
   a.services.actions.selectThread("empty");
   expect(log[0]).toBe("drawn empty");
   expect(log.filter((line) => line !== "drawn empty")).toEqual(["pane doc"]);
-  expect(log).toHaveLength(7);
+  expect(log).toHaveLength(6);
   for (const end of ends) end();
   a.end();
 });
@@ -1100,10 +1100,6 @@ test("a thread with no message yet opens its Doc while the room takes the news i
   a.end();
   expect(log).toMatchInlineSnapshot(`
     [
-      [
-        "old",
-        true,
-      ],
       [
         "old",
         true,

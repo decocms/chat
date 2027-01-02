@@ -501,8 +501,8 @@ describe("what goes somewhere else", () => {
       ...value,
       asks: {
         current: () => true,
-        fileOpen: () => get(open).open,
-        layer: () => get(value.layout.layer),
+        fileOpen: () => open.peek().open,
+        layer: () => value.layout.layer.peek(),
       },
       viewer: {
         openFile() {
