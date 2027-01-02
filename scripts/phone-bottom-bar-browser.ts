@@ -182,6 +182,40 @@ async function mapFits(page: Page, id: string) {
     .toEqual({ cut: false, fades: false });
 }
 
+/** The status of a thread in its drawer: every name can be read, in as many columns as there is room for. */
+async function statusesFit(page: Page, id: string, columns: number) {
+  const rows = await page
+    .locator("[data-phone-map] [data-epic-status-choice]")
+    .evaluateAll((all) =>
+      all.map((row) => {
+        const name = row.querySelector("span")!,
+          box = row.getBoundingClientRect(),
+          text = document.createRange();
+        text.selectNodeContents(name);
+        const words = text.getBoundingClientRect();
+        return {
+          name: name.innerText,
+          left: Math.round(box.left),
+          cut:
+            name.scrollWidth > name.clientWidth ||
+            words.top < box.top - 1 ||
+            words.bottom > box.bottom + 1,
+        };
+      }),
+    );
+  assert.equal(rows.length, 4, `${id}: the statuses`);
+  assert.deepEqual(
+    rows.filter(({ cut }) => cut),
+    [],
+    `${id}: a status is cut`,
+  );
+  assert.equal(
+    new Set(rows.map(({ left }) => left)).size,
+    columns,
+    `${id}: the columns of the statuses`,
+  );
+}
+
 async function phone(
   email: string,
   look: {
@@ -1080,6 +1114,16 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(sheet).toBeVisible();
     await page.waitForTimeout(500);
     await shot("29-home-new");
+    await press(sheet.locator("[data-home-drawer-back]"));
+    await expect(drawer).toHaveAttribute("data-home-drawer", "page");
+    // The bar is at the drawer's foot again, and a pull down on it closes the drawer.
+    await page.waitForTimeout(700);
+    await swipe(middle, 200, true);
+    await expect(drawer).toHaveCount(0);
+    await at("/");
+    await page.waitForTimeout(700);
+    await pull();
+    await press(action("new"));
     await press(sheet.locator("[data-home-drawer-back]"));
     await expect(drawer).toHaveAttribute("data-home-drawer", "page");
     // Closed on the scrim, it leaves no entry: the page before is one Back away.
@@ -2418,7 +2462,21 @@ async function sizes() {
       await page.waitForTimeout(700);
       await page.screenshot({ path: `${output}/25-${id}-map.png` });
       pictures.push(`25-${id}-map.png`);
+      await statusesFit(page, id, text === 16 ? 2 : 1);
       await mapFits(page, id);
+      if (id === "320-large-text") {
+        // Twice the normal size, in the drawer that is open.
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = "32px";
+          document
+            .querySelector("[data-phone-map] [role=radiogroup]")!
+            .scrollIntoView({ block: "start" });
+        });
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: `${output}/25-320-double-text-map.png` });
+        pictures.push("25-320-double-text-map.png");
+        await statusesFit(page, "320 at 200%", 1);
+      }
     } catch (error) {
       broken.push(
         `size ${id}: ${String(error).split("\n").slice(0, 8).join(" ")}`,
@@ -2490,6 +2548,39 @@ async function strip() {
         await expect(items.first()).toHaveAttribute("aria-current", "true");
         await expect(row).toBeVisible();
         await shot("43-app");
+        // The picture that slides in has the strip at its place: the page does not move when the room comes.
+        await page.goto(`${base}/`);
+        const inbox = page.locator(
+          `[data-thread-inbox-row="${other}/${files}"]`,
+        );
+        await expect(inbox).toBeVisible();
+        await page.waitForTimeout(700);
+        await page.evaluate(() => {
+          const tops: (number | null)[] = [];
+          Reflect.set(window, "stripTops", tops);
+          const read = () => {
+            const picture = document.querySelector("[data-page-preview]");
+            if (picture)
+              tops.push(
+                picture
+                  .querySelector("[data-phone-strip]")
+                  ?.getBoundingClientRect().bottom ?? null,
+              );
+            requestAnimationFrame(read);
+          };
+          read();
+        });
+        await inbox.tap();
+        await expect(page.locator("[data-page-preview]")).toHaveCount(0);
+        await expect(items).toHaveCount(4);
+        const end = await row.evaluate(
+            (node) => node.getBoundingClientRect().bottom,
+          ),
+          tops = (await page.evaluate(() =>
+            Reflect.get(window, "stripTops"),
+          )) as (number | null)[];
+        assert(tops.length, `${id}: no picture slid in`);
+        assert.deepEqual([...new Set(tops)], [end], `${id}: the strip moved`);
         // Nothing to show: no empty row.
         for (const path of [
           `/b/${room}?t=${thread}`,
@@ -2633,6 +2724,15 @@ async function routes() {
           await page.waitForTimeout(600);
           await take("open");
           await mapFits(page, id);
+          const conversation = path.endsWith(dm) || path.endsWith(group);
+          await expect(map.getByText("Nesta conversa")).toHaveCount(
+            conversation ? 1 : 0,
+          );
+          await expect(map.getByText("Copiar link da conversa")).toHaveCount(
+            conversation ? 1 : 0,
+          );
+          if (conversation)
+            await expect(map.getByText(/\bsala$/)).toHaveCount(0);
           if (width === 320) await take("open-end");
         } catch (error) {
           broken.push(

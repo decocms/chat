@@ -14,7 +14,12 @@ class Node extends EventTarget {
   ) {
     super();
   }
-  getBoundingClientRect = () => ({ height: this.height, width: 300 });
+  /** How many times something asked for its size. */
+  measured = 0;
+  getBoundingClientRect = () => {
+    this.measured++;
+    return { height: this.height, width: 300 };
+  };
   querySelectorAll = () => [];
 }
 /** The page: its window, and the frames that it owes. */
@@ -187,4 +192,25 @@ test("a finger that is gone moves no later drawer", () => {
   next.down();
   next.move(600);
   expect(next.log).toHaveLength(2);
+});
+test("a drawer that no finger pulls slides open without a measure of the page", () => {
+  const at = page(),
+    panel = new Node(at.doc, 460),
+    log: boolean[] = [],
+    element = (node = new Node(at.doc)) => node as unknown as HTMLElement,
+    surface = element(),
+    engine = startDrawerMotion({
+      side: () => "bottom",
+      panel: element(panel),
+      scrim: element(),
+      surface,
+      growing: { surface, lift: element() },
+      request: () => {},
+      presented: (on) => log.push(on),
+    });
+  engine.sync(true);
+  at.settle();
+  expect(log).toEqual([true]);
+  expect(panel.measured).toBe(0);
+  engine.dispose();
 });

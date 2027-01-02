@@ -1,3 +1,11 @@
+<script lang="ts" module>
+  const HERE = {
+    thread: "Nesta thread",
+    conversation: "Nesta conversa",
+    room: "Nesta sala",
+  } as const;
+</script>
+
 <script lang="ts">
   import { untrack } from "svelte";
   import { badge } from "../../../../shared/state/select";
@@ -8,7 +16,7 @@
   import MapPlaces from "./MapPlaces.svelte";
   import MapRooms from "./MapRooms.svelte";
   import MapThreadUnder from "./MapThreadUnder.svelte";
-  import { callLabel, roomPlaces } from "./places";
+  import { callLabel, isConversation, roomPlaces } from "./places";
   import { mapRooms, NO_ROOMS } from "./rooms";
   import type { MapThread } from "./thread.svelte";
   import { MapTravel } from "./travel";
@@ -49,6 +57,9 @@
           subtitle: [at.roomTitle, at.mapLine].filter(Boolean).join(" · "),
         }
       : { title: at.roomTitle, subtitle: at.subtitle };
+  /** What the drawer is about: its title, and its link. */
+  const about = () =>
+    inThread() ? "thread" : isConversation(at.room) ? "conversation" : "room";
   const places = $derived(roomPlaces(props, lang() === "en"));
   // Before the drawer has slid shut the row is empty already: a closed map counts no room.
   const rooms = $derived(
@@ -88,7 +99,7 @@
 />
 <MapPlaces
   {t}
-  title={t(inThread() ? "Nesta thread" : "Nesta sala")}
+  title={t(HERE[about()])}
   main={places.main}
   rest={places.rest}
   onpick={travel.place}
@@ -96,7 +107,7 @@
 />
 {#if listed()}<MapActions
     {t}
-    main={!inThread()}
+    about={about()}
     pinned={props.pinned && !inThread() ? (at.room.pins?.length ?? 0) : 0}
     callLabel={callLabel(at.room, t)}
     onpins={level.pins}

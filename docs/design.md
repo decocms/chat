@@ -319,7 +319,7 @@ A room on a phone has one bar, at the foot, and no row at the top (the owner's d
 - The system's Back closes what is open over the conversation, the one on top first, and then it leaves: a message's sheet, "Apagar mensagem?", the message's history, the emoji, the + menu, a message that you edit (what you typed is there the next time that you edit it, until the page loads again; Cancelar drops it), "Encaminhar para…" and then its selection. The swipe from the edge and ← do the same. Each has one entry in the history (`phone-bar/backCloses.svelte.ts`, `layers.ts`). One that opens as another one closes takes its entry.
 - Where you can't write, a card has the field's place, as wide and at least as tall: an archived room, a receive-only one, "Ligue seu agent", a forward selection, and "Só quem está na sala escreve aqui." for a person who is not in the room.
 - The conversation stays at its end when the keyboard opens or the field gets taller (`chat-viewport/controller.ts`).
-- The room that still loads draws the same field and the same bar (`SkeletonField`, `SkeletonPhoneBar`), so they do not move when it comes. The strip comes with the room.
+- The room that still loads draws the same field and the same bar (`SkeletonField`, `SkeletonPhoneBar`), so they do not move when it comes. The picture that slides in has the strip too; without a copy of the room on this phone, it comes with the room.
 
 The rest of this section is the bar of a list or a pane, and what both shapes share.
 
