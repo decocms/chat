@@ -399,7 +399,7 @@ async function run(width: number, scheme: "light" | "dark") {
         };
       });
     const passes = async () => { try { await check(); return "ok"; } catch (error) { return String(error).replace(/\s+/g, " ").slice(0, 400); } };
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 12; i++) {
       const rate = [1, 3, 6][i % 3]!;
       step = `repeat ${i}`;
       try {
@@ -413,7 +413,8 @@ async function run(width: number, scheme: "light" | "dark") {
             const row = document.querySelector("[data-slot-row]");
             if (row?.textContent?.includes("fechou") && frames.length < 120) {
               const a = row.getAnimations()[0];
-              frames.push([Math.round(performance.now()), +row.getBoundingClientRect().left.toFixed(3), a ? Math.round(Number(a.currentTime)) : null, a?.playState]);
+              const slot = row.closest("[data-composer-slot]"), box = row.getBoundingClientRect(), top = document.elementFromPoint(box.left + 60, box.top + box.height / 2);
+              frames.push([Math.round(performance.now()), +box.left.toFixed(3), a ? Math.round(Number(a.currentTime)) : null, a?.playState, slot?.getAttribute("data-slot-place"), Math.round(box.top), +getComputedStyle(row).opacity, !!top && row.contains(top), !!document.querySelector("[data-file-viewer]"), document.querySelectorAll("[data-slot-row]").length]);
             }
             requestAnimationFrame(look);
           };
@@ -423,6 +424,14 @@ async function run(width: number, scheme: "light" | "dark") {
         const viewer = page.getByRole("dialog").filter({ has: page.locator("[data-file-viewer]") });
         await expect(viewer).toBeVisible();
         await cdp.send("Emulation.setCPUThrottlingRate", { rate });
+        if (i < 6) {
+          const t0 = Date.now(); let n = 0;
+          cdp.on("Page.screencastFrame", (frame) => {
+            void cdp.send("Page.screencastFrameAck", { sessionId: frame.sessionId });
+            if (step === `repeat ${i}`) void writeFile(`${output}/film-${i}-${String(n++).padStart(3, "0")}-${Date.now() - t0}.jpg`, Buffer.from(frame.data, "base64"));
+          });
+          await cdp.send("Page.startScreencast", { format: "jpeg", quality: 70, maxWidth: 390, maxHeight: 800, everyNthFrame: 1 });
+        }
         await viewer.getByRole("button", { name: "Fechar arquivo", exact: true }).click();
         await expect(title).toHaveText("O arquivo não fechou.");
         await expect(button("result")).toHaveText("Recarregar");
@@ -432,6 +441,7 @@ async function run(width: number, scheme: "light" | "dark") {
         const then = await now(), after = await passes();
         const frames = await page.evaluate(() => (window as any).slotFrames);
         all.push({ i, rate, at, before, then, after, frames });
+        if (i < 6) await cdp.send("Page.stopScreencast");
       } catch (error) {
         all.push({ i, rate, error: String(error).slice(0, 300) });
       }
