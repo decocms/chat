@@ -17,6 +17,7 @@ import {
 import { transcribeSpeech } from "../src/speechToText";
 import {
   phraseAt,
+  spokenVoiceWords,
   voiceCaptions,
   voicePhrases,
 } from "../web/features/voice/captions";
@@ -436,6 +437,47 @@ test("the phrase that a screen reader says has no markdown marks", () => {
     words = voiceWords(text).map(() => 10);
   expect(phraseAt(voicePhrases(text, words, 5000), 4000)).toBe(
     "Veja o preço em nossa página hoje.",
+  );
+});
+test("edited quote and code fences are not captions or spoken slider text", () => {
+  const text = "Alpha\n> Beta\n```js\nGamma > 0\n```";
+  const starts = [0, 1000, 1000, 1500, 2000, 2500, 3000, 3500];
+  const phrases = voicePhrases(text, packStarts(starts), 5000);
+  expect(phraseAt(phrases, 3500)).toBe("Alpha Beta Gamma > 0");
+  const timed = decodeURIComponent(voiceCaptions(text, phrases, 5000));
+  expect(timed).toContain(
+    "Alpha <00:00:01.000>Beta <00:00:02.000>Gamma <00:00:02.500>&gt; <00:00:03.000>0",
+  );
+  expect(timed).not.toContain("```");
+  const plain = decodeURIComponent(voiceCaptions(text, [], 5000));
+  expect(plain).toEndWith("\nAlpha Beta Gamma &gt; 0\n");
+});
+test("nested emphasis is spoken cleanly and inline code stays literal", () => {
+  const text = "Alpha **_Beta_** `_Gamma_`";
+  const phrases = voicePhrases(text, packStarts([0, 1000, 2000]), 5000);
+  expect(phraseAt(phrases, 3000)).toBe("Alpha Beta _Gamma_");
+  expect(decodeURIComponent(voiceCaptions(text, phrases, 5000))).toContain(
+    "Alpha <00:00:01.000>Beta <00:00:02.000>_Gamma_",
+  );
+});
+test("a displayed quote symbol keeps its own time", () => {
+  const starts = packStarts([0, 1000, 1500]);
+  const words = moveWords(starts, "guard > Beta", "> > Beta");
+  expect(spokenVoiceWords("> > Beta", words)).toEqual([
+    { word: ">", start: 1000 },
+    { word: "Beta", start: 1500 },
+  ]);
+});
+test("an edited link can span two cues without exposing its URL", () => {
+  const text = "[our page](https://example.test)";
+  const phrases = voicePhrases(text, packStarts([0, 2500]), 5000);
+  expect(phraseAt(phrases, 0)).toBe("our");
+  expect(phraseAt(phrases, 2500)).toBe("page");
+  expect(decodeURIComponent(voiceCaptions(text, phrases, 5000))).not.toContain(
+    "https://example.test",
+  );
+  expect(decodeURIComponent(voiceCaptions(text, [], 5000))).toEndWith(
+    "\nour page\n",
   );
 });
 test("with no times the caption is the whole text, for the whole sound", () => {

@@ -180,8 +180,8 @@
   // Edited in place (like Discord): the text is a box until Enter or Esc; no toolbar meanwhile.
   const editing = $derived(
     editable &&
-      $editingMessage?.room === room.id &&
-      $editingMessage.id === m.id,
+      editingMessage.current?.room === room.id &&
+      editingMessage.current.id === m.id,
   );
   async function startThread() {
     if (threadBusy) return;

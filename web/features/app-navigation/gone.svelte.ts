@@ -14,7 +14,7 @@ export function closeWhatIsGone(
     controller: AppNavigationSession;
     books: readonly RoomSummary[] | undefined;
     nav: ValueOf<AppNavigationSession["state"]>;
-    mutations: ValueOf<RoomsSession["state"]>;
+    mutations: RoomsSession["state"]["current"];
   },
 ) {
   $effect(() => {

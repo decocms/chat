@@ -43,13 +43,12 @@
    */
   const props: AskCardProps = $props();
   const uid = $props.id();
-  const marks = askMarks.state;
   const slider = new AskSlider({
     get props() {
       return props;
     },
     get marks() {
-      return $marks;
+      return askMarks.state.current;
     },
   });
   const keydown = askKeys(slider, {

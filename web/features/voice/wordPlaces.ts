@@ -1,4 +1,5 @@
-import { moveStarts, readStarts, voiceWords } from "../../../shared/voiceWords";
+import { moveStarts } from "../../../shared/voiceWords";
+import { spokenVoiceWords } from "./captions";
 
 /** A word as the chat draws it: where it is, and when it starts, in ms. */
 export type WordPlace = { range: Range; start: number };
@@ -11,9 +12,8 @@ export function wordPlaces(
   text: string,
   words: readonly number[] | undefined,
 ): WordPlace[] {
-  const said = voiceWords(text),
-    starts = readStarts(words, said.length);
-  if (!starts) return [];
+  const said = spokenVoiceWords(text, words);
+  if (!said.length) return [];
   const drawn: { word: string; range: Range }[] = [];
   let open = false;
   function readText(node: Text) {
@@ -49,8 +49,8 @@ export function wordPlaces(
   }
   read(box);
   const moved = moveStarts(
-    said,
-    starts,
+    said.map((one) => one.word),
+    said.map((one) => one.start),
     drawn.map((one) => one.word),
   ).starts;
   return drawn.map(({ range }, index) => ({ range, start: moved[index]! }));
