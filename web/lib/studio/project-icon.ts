@@ -2,7 +2,7 @@ import { cn } from "./cn";
 import { tv, type VariantProps } from "tailwind-variants";
 
 /** Ported 1:1 from @decocms/ui `project-icon.tsx`: the project's colour at 14% behind its icon, drawn in the full colour. */
-export const projectIconVariants = tv(
+const projectIconVariants = tv(
   {
     base: "inline-flex shrink-0 items-center justify-center [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:stroke-[1.5]",
     variants: {

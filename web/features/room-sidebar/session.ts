@@ -1,4 +1,4 @@
-import { writable } from "svelte/store";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 import type { Epic, Room, Suggestion } from "../../../shared/room";
 import type { RoomCommand } from "../../../shared/commands";
 import type { RequestRoomCommand } from "../../app/roomConnection";
@@ -49,7 +49,8 @@ function confirmedBy(room: Room | undefined, draw: Draw) {
   return !epic || shows(epic, draw.patch);
 }
 /** A refused change's error, shown until the next one. */
-export type MutationState = { phase: "idle" | "error"; error: string };
+type MutationState = { phase: "idle" | "error"; error: string };
+const IDLE: MutationState = { phase: "idle", error: "" };
 /**
  * A room's thread and suggestion changes, all optimistic (optimistic/index.ts): each is drawn at once; a refused one
  * rolls back with its error, an answered (or lost) one stays until the room's copy shows it.
@@ -66,7 +67,7 @@ export function createRoomMutations(
    *  list of threads at once: state/intents.ts `done`). Settled with the change. */
   accountEffect?: (command: RoomCommand) => Child | undefined,
 ) {
-  const state = writable<MutationState>({ phase: "idle", error: "" });
+  const state = createCell(IDLE);
   let active = true,
     room: Room | undefined,
     request: RequestRoomCommand | undefined;
@@ -88,7 +89,7 @@ export function createRoomMutations(
   async function send(command: RoomCommand, draw: Draw) {
     if (!active || !room || !request) return false;
     const go = request;
-    state.set({ phase: "idle", error: "" });
+    state.set(IDLE);
     const child = edits.add(draw),
       effect = accountEffect?.(command);
     const { outcome, answer, error } = await attempt(() => go(command));
@@ -110,7 +111,7 @@ export function createRoomMutations(
   return {
     account,
     roomId,
-    state,
+    state: state as Reading<MutationState>,
     sync(next: Room, send: RequestRoomCommand) {
       if (!active) return;
       if (
@@ -121,7 +122,7 @@ export function createRoomMutations(
         edits.clear();
         room = undefined;
         request = undefined;
-        state.set({ phase: "idle", error: "" });
+        state.set(IDLE);
         return;
       }
       room = next;
@@ -208,7 +209,7 @@ export function createRoomMutations(
       edits.clear();
       room = undefined;
       request = undefined;
-      state.set({ phase: "idle", error: "" });
+      state.set(IDLE);
     },
   };
 }

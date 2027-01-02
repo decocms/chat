@@ -9,8 +9,6 @@ import {
   rowState,
   welcomeEligible,
   welcomeFlag,
-  type WelcomeLive,
-  type WelcomeProgress,
   type WelcomeReveal,
   type WelcomeStorage,
 } from "../../welcome/model";
@@ -79,8 +77,6 @@ export class WelcomeOffer {
   #finishedBefore = () =>
     !!quietly(() => this.storage?.getItem(WELCOME_DONE_KEY));
 }
-/** What the conversation says now (WelcomeSession `state`). */
-type WelcomeNow = { progress: WelcomeProgress; live: WelcomeLive };
 /**
  * The welcome conversation on this page. The first run opens clean, with only the conversation; the product comes in
  * around it as the guide talks about it (WelcomeReveal), and all of it when you skip or reach the end (Rafael, msg 349).
@@ -90,7 +86,6 @@ export class Welcome {
   #account: ShellAccount;
   #place: ShellPlace;
   #to: {
-    now: () => WelcomeNow | undefined;
     current: () => boolean;
     home: () => void;
     inbox: () => void;
@@ -107,9 +102,6 @@ export class Welcome {
     account: ShellAccount,
     place: ShellPlace,
     to: {
-      /** What `session` says now, read again when it changes. */
-      now: () => WelcomeNow | undefined;
-      /** The same, asked once of a session that nobody draws yet. */
       current: () => boolean;
       home: () => void;
       /** Opens the smart Inbox's room. */
@@ -128,7 +120,7 @@ export class Welcome {
       const left = quietly(
         () => storage?.getItem(WELCOME_DM_OPEN_KEY) === email,
       );
-      if (to.now()?.progress.finished && !left) return;
+      if (session.state.peek().progress.finished && !left) return;
       if (place.kind === "home") this.#open = true;
       else this.#wanted = true;
     };
@@ -164,6 +156,8 @@ export class Welcome {
       return untrack(() => session.watch(every));
     });
   }
+  /** What the conversation says now. */
+  #now = $derived.by(() => this.session?.state.current);
   /** A phone shows the same conversation, alone (no rail or sidebar coming in), and its end opens the phone's Inbox. */
   readonly shown = $derived.by(
     () =>
@@ -172,11 +166,11 @@ export class Welcome {
       this.#place.kind === "home" &&
       this.#account.signedIn,
   );
-  #finished = $derived.by(() => !!this.#to.now()?.progress.finished);
+  #finished = $derived.by(() => !!this.#now?.progress.finished);
   #dmOpen = $derived.by(() => this.shown && this.#finished);
   /** What the sidebar's row says. */
   readonly row = $derived.by(() => {
-    const now = this.#to.now();
+    const now = this.#now;
     if (!now) return "connect";
     const finished = this.shown ? this.#over : now.progress.finished;
     return rowState({ ...now.progress, finished }, now.live);
@@ -209,7 +203,7 @@ export class Welcome {
    *  conversation. */
   openRow = () => {
     if (!this.#to.current()) return;
-    if (this.#to.now()?.live.online && !this.#finished) this.toInbox();
+    if (this.#now?.live.online && !this.#finished) this.toInbox();
     else if (this.#place.kind === "home") this.#open = true;
     else {
       this.#wanted = true;

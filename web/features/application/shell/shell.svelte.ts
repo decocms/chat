@@ -34,7 +34,6 @@ type Now = {
   /** The room that is open. */
   room: () => Room | null;
   inbox: () => Pick<InboxSnapshot, "binding" | "threads">;
-  welcome: ConstructorParameters<typeof Welcome>[3]["now"];
   /** The phone's floating bar. */
   pill: () => boolean;
 };
@@ -155,7 +154,6 @@ export class Shell {
       current,
     );
     this.welcome = new Welcome(offer, account, place, {
-      now: now.welcome,
       current,
       home: goHome,
       inbox: this.#openSmartInbox,

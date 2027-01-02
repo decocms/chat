@@ -32,11 +32,9 @@
     app: () => $application,
     room: () => $room.room,
     inbox: () => $inbox,
-    welcome: () => $welcome ?? undefined,
     pill: () => $phoneBar,
   });
   const inbox = shell.inbox.state;
-  const welcome = $derived(shell.welcome.session?.state ?? null);
   // The phone's keyboard, `data-keyboard` on <html>: the foot bar hides on it, not on the composer's focus (msg 3238).
   $effect(() => untrack(watchKeyboard));
   const listen = () =>
