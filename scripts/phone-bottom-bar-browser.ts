@@ -1588,13 +1588,15 @@ async function run(width: number, scheme: "light" | "dark") {
       const seen: string[] = [];
       Reflect.set(window, "order", seen);
       addEventListener("popstate", () => seen.push("back"), true);
-      document.addEventListener("focusin", ({ target }) => {
+      const note = (name: string) => (event: FocusEvent) => {
         if (
-          target instanceof HTMLTextAreaElement &&
-          target.closest("[data-room-composer]")
+          event.target instanceof HTMLTextAreaElement &&
+          event.target.closest("[data-room-composer]")
         )
-          seen.push("field");
-      });
+          seen.push(name);
+      };
+      document.addEventListener("focusin", note("field"));
+      document.addEventListener("focusout", note("left"));
     });
     const said = page
       .locator("[data-chat-message]")
@@ -1612,15 +1614,22 @@ async function run(width: number, scheme: "light" | "dark") {
       type: "touchEnd",
       touchPoints: [],
     });
+    // From here on: the sheet is up, and the field left the focus to it.
+    await expect(page.locator("[data-message-sheet]")).toBeVisible();
+    await page.waitForTimeout(700);
+    await expect(field).not.toBeFocused();
+    await page.evaluate(() => {
+      (Reflect.get(window, "order") as string[]).length = 0;
+    });
     await press(page.locator("[data-sheet-reply]"));
     await composing();
     await expect
       .poll(async () => (await order()).filter((one) => one === "back").length)
       .toBe(1);
     await page.waitForTimeout(500);
-    const seen = await order();
-    assert.equal(seen[0], "field", `the field waited: ${seen.join(", ")}`);
-    assert.equal(seen.filter((one) => one === "back").length, 1);
+    // The sheet had the focus: the field takes it once, in the tap, and keeps it while the sheet's entry goes. A composer
+    // that closes and opens again loses it, and takes it once more.
+    assert.deepEqual(await order(), ["field", "back"]);
     await expect(field).toBeFocused();
     await expect(composer).toContainText("Fechamos o que entra");
     await shot("34-reply");
