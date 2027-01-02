@@ -7,7 +7,7 @@
     vb,
   }: { ts: number; now: number; vb: Pick<ChatBridge, "t" | "locale"> } =
     $props();
-  // The chat's clock can be a little late: right after midnight, a message that just came is newer than it.
+  // The server's clock can be ahead of this device's: a message is never of tomorrow.
   const label = () =>
     dayLabel(ts, Math.max(now, ts), vb.locale, (text) => vb.t(text));
 </script>
