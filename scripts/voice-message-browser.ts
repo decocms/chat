@@ -30,8 +30,6 @@ import {
   type BrowserContextOptions,
   type Page,
 } from "@playwright/test";
-import { encodeCall } from "../shared/jsonRpc";
-import { receivedEvent } from "./room-frames";
 import { testAgent } from "./test-mcp";
 
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -1027,20 +1025,18 @@ try {
     // The message of the file is not in what the room loaded: it plays, and has no track.
     const late = await person("bia@example.com");
     let cut = 0;
-    await late.routeWebSocket(
-      (url) => url.pathname === `/ws/${files}`,
-      (socket) => {
-        const server = socket.connectToServer();
-        server.onMessage((raw) => {
-          const event = receivedEvent(raw.toString());
-          if (event?.t !== "state" || !Array.isArray(event.messages))
-            return socket.send(raw);
-          const kept = event.messages.filter(({ text }) => text !== SAID);
-          cut += event.messages.length - kept.length;
-          socket.send(encodeCall({ ...event, messages: kept }));
-        });
-      },
-    );
+    await late.route(/\/api\/(rpc|books\/\w+\/messages)/, async (route) => {
+      const response = await route.fetch(),
+        body = await response.text();
+      if (!body.includes(SAID)) return route.fulfill({ response });
+      const json: unknown = JSON.parse(body, (_, value) => {
+        if (!Array.isArray(value)) return value;
+        const kept = value.filter((one) => one?.text !== SAID);
+        cut += value.length - kept.length;
+        return kept;
+      });
+      await route.fulfill({ response, json });
+    });
     // Nor in a copy that the home kept on this device.
     await (
       await late.context().newCDPSession(late)
