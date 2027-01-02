@@ -1190,6 +1190,14 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     }
     if (!room()?.filesAll) apps.loadFiles(request);
   }
+  /** What changed beside the room while it took its news in: it comes after the news is drawn, in its order. */
+  const afterNews: (() => void)[] = [];
+  const inTurn =
+    <T>(run: (value: T) => void) =>
+    (value: T) => {
+      if (synchronizing) afterNews.push(() => run(value));
+      else run(value);
+    };
   function sync(snapshot: RootRoomSnapshot) {
     if (!current() || !snapshot.room) {
       dispose();
@@ -1350,6 +1358,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           ? "anchor"
           : "stay",
     );
+    for (const run of afterNews.splice(0)) run();
   }
   function project(nextKeep?: KeepChat) {
     if (synchronizing) return;
@@ -2342,7 +2351,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     chatSurface = null;
     state.set(null);
   }
-  track(services.rootRoom.state.subscribe((snapshot) => sync(snapshot)));
+  sync(services.rootRoom.read());
+  track(services.rootRoom.published.on(sync));
   // project() reads `me` and the state module's facts (needsYouIn's red numbers): a change of them that it did not draw
   // yet draws again. The clock of the personal state changes `now` up to every 60 s, and draws nothing here.
   track(
@@ -2372,28 +2382,30 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   let lastPane = layout.read().pane;
   let layoutProjection = "";
   track(
-    layout.state.subscribe((value) => {
-      if (!current()) return;
-      const projected = [
-        value.pane,
-        value.sheet,
-        value.documentVisible,
-        value.sidebarCollapsed,
-        value.mobile,
-        value.active,
-      ].join("|");
-      if (projected === layoutProjection) return;
-      layoutProjection = projected;
-      if (value.pane !== lastPane) {
-        lastPane = value.pane;
-        if (get(services.state).pane !== value.pane)
-          services.actions.selectPane(value.pane);
-        if (value.pane === "files") void files.load(request);
-        if (value.pane === "apps") activateApps();
-        syncAgent();
-      }
-      project("stay");
-    }),
+    layout.state.subscribe(
+      inTurn((value) => {
+        if (!current()) return;
+        const projected = [
+          value.pane,
+          value.sheet,
+          value.documentVisible,
+          value.sidebarCollapsed,
+          value.mobile,
+          value.active,
+        ].join("|");
+        if (projected === layoutProjection) return;
+        layoutProjection = projected;
+        if (value.pane !== lastPane) {
+          lastPane = value.pane;
+          if (get(services.state).pane !== value.pane)
+            services.actions.selectPane(value.pane);
+          if (value.pane === "files") void files.load(request);
+          if (value.pane === "apps") activateApps();
+          syncAgent();
+        }
+        project("stay");
+      }),
+    ),
   );
   // What the composer reads of the doc: the room's or the thread's, its mode, and Expand.
   drawnDoc ||= docAndExpand();

@@ -254,7 +254,7 @@ export function createApplicationInbox(
       close();
     navigation = value.navigationGeneration;
   });
-  const stopRoom = services.rootRoom.state.subscribe(() => {
+  const stopRoom = services.rootRoom.published.on(() => {
     const binding = get(state).binding;
     if (binding?.roomScope && !services.ownsRoom(binding.roomScope))
       close(binding);

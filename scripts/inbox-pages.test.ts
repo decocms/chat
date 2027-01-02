@@ -2,6 +2,7 @@ import { fakePersonal } from "./fake-personal";
 import { createPageSearch } from "../web/features/application/pageSearch";
 import { describe, expect, test } from "bun:test";
 import { get, writable } from "svelte/store";
+import { createEvent } from "../web/lib/event";
 import { cursorAfter, decodeCursor, encodeCursor } from "../shared/inboxCursor";
 import type { InboxThread } from "../shared/schemas";
 import {
@@ -81,7 +82,7 @@ function setup(total: number, room?: string, opaque = false) {
       stateModule: { setThreads() {}, act: async () => ({ outcome: "ok" }) },
       personal: account.personal,
       actions: { sessionLost() {} },
-      rootRoom: { state: writable(null) },
+      rootRoom: { published: createEvent() },
       roomScope: () => null,
       ownsRoom: () => true,
     } as unknown as Parameters<typeof createApplicationInbox>[0],

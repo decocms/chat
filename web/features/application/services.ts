@@ -538,9 +538,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         prior?.adapter.onTerminal(snapshot);
     },
   });
-  const stopRoomFacts = root.state.subscribe((snapshot) => {
-    stateModule.setRoom(snapshot.room);
-  });
+  // The first listener: who hears the room after it reads the facts of this room.
+  const stopRoomFacts = root.published.on((snapshot) =>
+    stateModule.setRoom(snapshot.room),
+  );
   const navigation = createAppNavigationSession(
     personal,
     rooms,
@@ -874,17 +875,17 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   }
   /** Settles once the room's state is in (or it is refused, or left). */
   function roomReady(roomId: string) {
+    const ready = (snapshot: RootRoomSnapshot) =>
+      snapshot.roomId !== roomId ||
+      !!snapshot.room ||
+      snapshot.phase === "removed" ||
+      snapshot.phase === "unavailable";
+    if (ready(root.read())) return Promise.resolve();
     return new Promise<void>((resolve) => {
-      const stop = root.state.subscribe((snapshot) => {
-        if (
-          snapshot.roomId !== roomId ||
-          snapshot.room ||
-          snapshot.phase === "removed" ||
-          snapshot.phase === "unavailable"
-        ) {
-          resolve();
-          browser.enqueue(() => stop());
-        }
+      const stop = root.published.on((snapshot) => {
+        if (!ready(snapshot)) return;
+        stop();
+        resolve();
       });
     });
   }
@@ -1413,7 +1414,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     phoneBar: readonly(phoneBar),
     leavingPage,
     rootRoom: {
-      state: readonly(root.state),
+      state: root.state,
+      published: root.published,
       read: root.read,
       cache: { delete: (id: string) => root.cache.delete(id) },
       send: root.send,

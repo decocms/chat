@@ -297,7 +297,8 @@ async function app(
         onTerminal() {},
       });
   };
-  const unlook = services.rootRoom.state.subscribe(() => queueMicrotask(look));
+  const unlook = services.rootRoom.published.on(() => queueMicrotask(look));
+  queueMicrotask(look);
   services.start();
   await settle();
   /** Runs the page's timers that are due within `ms`. */
@@ -343,6 +344,7 @@ async function app(
     panes,
     /** The links of the room's messages. */
     rich: () => get(scene!.state)!.viewer.actions!,
+    scene: () => scene!,
     /** What the room gives to its view. */
     view: () => get(scene!.state)!,
     /** A live event of the open room (/realtime). */
@@ -919,4 +921,51 @@ test("the doc's mode and Expand draw the room again one time each, and the same 
   ];
   a.end();
   expect(seen).toEqual([1, 0, 1, 0, 1, 1]);
+});
+
+test("news of the room that opens its Doc: first the news is drawn, then the layout and its pane", async () => {
+  // A thread with no messages opens with its Doc beside it (room-scope `sync`), while the room takes the news in.
+  const geometry = {
+    pane: "people",
+    sheet: null,
+    documentVisible: false,
+    mobile: false,
+    sidebarCollapsed: false,
+    active: true,
+  };
+  let view = geometry;
+  const state = writable(view);
+  const a = await app({
+    scope: true,
+    layout: {
+      state: state as never,
+      read: () => view as never,
+      revealDocument() {
+        view = { ...view, pane: "doc", documentVisible: true };
+        state.set(view);
+      },
+    },
+  });
+  a.server.epics = [epic(OLD), epic("empty")];
+  await a.go({ roomId: ROOM });
+  a.services.actions.selectPane("people");
+  await settle();
+  const log: string[] = [];
+  let pane = get(a.services.state).pane;
+  const ends = [
+    a
+      .scene()
+      .state.subscribe((drawn) => log.push(`drawn ${drawn?.header.thread}`)),
+    a.services.state.subscribe((next) => {
+      if (next.pane !== pane) log.push(`pane ${next.pane}`);
+      pane = next.pane;
+    }),
+  ];
+  log.length = 0;
+  a.services.actions.selectThread("empty");
+  expect(log[0]).toBe("drawn empty");
+  expect(log.filter((line) => line !== "drawn empty")).toEqual(["pane doc"]);
+  expect(log).toHaveLength(7);
+  for (const end of ends) end();
+  a.end();
 });
