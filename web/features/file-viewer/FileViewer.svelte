@@ -37,8 +37,11 @@
       label: viewerText(lang, "reload"),
       run: () => location.reload(),
     });
+  // Its own value: while the file is closed, `view` is a new object each time the room draws its scene again, and the
+  // notice would go and come in a second time.
+  const unconfirmed = $derived(view.closingUnconfirmed);
   $effect(() => {
-    if (view.closingUnconfirmed) return untrack(askReload);
+    if (unconfirmed) return untrack(askReload);
   });
   const leave = () => controller.closeNavigation();
   $effect(() => leave);
