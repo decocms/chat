@@ -46,6 +46,8 @@ export type ComposerRest = {
   on: boolean;
   /** The field of a conversation: it is always there, so nothing closes it, and it has no motion of its own. */
   docked?: boolean;
+  /** The room's tabs sit inside the docked field's surface on its main chat. */
+  tabs?: Snippet;
   /** Something asks for the field (a reply, a prompt, a file): the composer opens. */
   wake(): void;
   /** Back to the bar (the button that only a screen reader and a keyboard find). The draft stays. */

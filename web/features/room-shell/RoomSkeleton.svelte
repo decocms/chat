@@ -24,6 +24,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { barStyle } from "../phone-bar/barStyle";
+  import PhoneRoomTabs from "../phone-bar/PhoneRoomTabs.svelte";
   import { threadsBox } from "../room-layout/threadsBox";
   import KeptThread from "./KeptThread.svelte";
   import { ROOM_LAYOUT_CONTAINER } from "./shape";
@@ -103,10 +104,11 @@
       {#if view.barOn}<div
           class="relative z-20 shrink-0 bg-background pt-[env(safe-area-inset-top)] md:hidden"
         >
-          {#if !props.panel}<SkeletonPhoneTop
+          {#if !props.panel || view.roomTabs}<SkeletonPhoneTop
               {view}
               kept={props.kept}
               onhome={props.onhome}
+              threadsPage={!!props.panel}
             />{/if}
         </div>{/if}
       <SkeletonPhoneHeader
@@ -143,12 +145,15 @@
           bind:offsetHeight={barHeight}
           class="z-10 shrink-0 md:hidden"
         >
-          <SkeletonPhoneBar
-            {view}
-            kept={props.kept}
-            panel
-            onhome={props.onhome}
-          />
+          {#if view.roomTabs}<PhoneRoomTabs
+              t={view.t}
+              active="threads"
+            />{:else}<SkeletonPhoneBar
+              {view}
+              kept={props.kept}
+              panel
+              onhome={props.onhome}
+            />{/if}
         </div>{/if}
     </main>
 

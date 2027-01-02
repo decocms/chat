@@ -165,6 +165,7 @@ export const chatClass = (now: Arrangement): ClassValue =>
 /** The composer's row with the phone's bottom bar. */
 const barComposer = ({
   composing,
+  rowInConversation,
   searching,
   talk,
   underPane,
@@ -175,7 +176,11 @@ const barComposer = ({
   // Around what floats here, the conversation is to touch.
   "pointer-events-none [&>*]:pointer-events-auto",
   !writes && PILL_CARD,
-  (composing || talk) && [PILL_FOOT, "[:root[data-keyboard]_&]:pb-2"],
+  rowInConversation && "has-[[data-archived-composer]]:pb-2",
+  (composing || (talk && !rowInConversation)) && [
+    PILL_FOOT,
+    "[:root[data-keyboard]_&]:pb-2",
+  ],
   talk && PILL_SOLID,
   searching && !composing && PILL_FOOT_CARD,
 ];

@@ -129,6 +129,23 @@ test("the phone's bar is under a list and a pane, not under a conversation or th
   });
 });
 
+test("a read-only room conversation keeps its tabs below the notice", () => {
+  const phoneBar = {
+    row: drawn,
+    composing: false,
+    talk: true,
+    writes: false,
+    rowInConversation: true,
+  };
+  expect(room(phone, { phoneBar })).toMatchObject({
+    bar: true,
+    rowInConversation: true,
+  });
+  expect(room(phone, { phoneBar: { ...phoneBar, composing: true } }).bar).toBe(
+    false,
+  );
+});
+
 test("a computer has no foot bar", () => {
   const phoneBar = {
     row: drawn,

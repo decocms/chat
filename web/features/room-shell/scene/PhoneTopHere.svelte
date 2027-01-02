@@ -17,6 +17,10 @@
   panes={scene.panel.items}
   solo={scene.kind.smart}
   waits={scene.writing.waits}
+  threadsPage={scene.writing.tabsPage === "threads"}
+  onnewthread={!scene.archive.on && scene.kind.member
+    ? scene.way.newThread
+    : undefined}
   agentsOnline={scene.agentsOnline}
   onsearch={search}
 />
