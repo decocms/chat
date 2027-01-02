@@ -241,36 +241,6 @@ async function load(page: Page, cdp: CDPSession, path: string) {
 }
 
 try {
-  // 1. Cold start (nothing cached) and the next start (HTTP cache, code cache, the saved account).
-  const pages = { home: "/", room: `/b/${world.site}` };
-  for (let round = -1; round < 6; round++)
-    for (const net of [false, true])
-      for (const [name, path] of Object.entries(pages)) {
-        const one = await context();
-        for (const start of ["cold", "warm", "warm2"] as const) {
-          if (start === "warm2" && net) continue;
-          const { page, cdp } = await newPage(one, net);
-          const got = await load(page, cdp, path);
-          if (round >= 0)
-            say({ what: "start", name, start, net, round, ...got });
-          await page.close();
-        }
-        await one.close();
-      }
-  for (const [name, path] of Object.entries(pages))
-    for (let round = 0; round < 2; round++) {
-      const one = await context();
-      for (const start of ["cold", "warm", "warm2"] as const) {
-        const { page, cdp } = await newPage(one, false);
-        await traced(page, `start-${name}-${start}-${round}`, async () => {
-          const got = await load(page, cdp, path);
-          say({ what: "traced start", name, start, round, ...got });
-        });
-        await page.close();
-      }
-      await one.close();
-    }
-
   // 2. Actions in an open page.
   const one = await context(),
     { page, cdp } = await newPage(one, false);
@@ -342,7 +312,7 @@ try {
       });
     }
   };
-  for (let n = 0; n < 14; n++) await round(n);
+  for (let n = 0; n < 16; n++) await round(n);
   const idle = await metrics(cdp);
   await page.waitForTimeout(6000);
   say({ what: "idle 6 s", all: less(await metrics(cdp), idle) });
