@@ -1,6 +1,5 @@
 import { roomIdFromPath } from "./router";
-import { get, writable } from "svelte/store";
-import { watch } from "../../lib/cell.svelte";
+import { createCell, watch, type Reading } from "../../lib/cell.svelte";
 import type { CommandOutcome } from "../../../shared/commands";
 import type { PersonalSession } from "../home/personal";
 import type { RoomsSession } from "../rooms/session";
@@ -94,6 +93,11 @@ type FolderGone = Readonly<{
   rooms: number;
   before: RailShape;
 }>;
+/** Your deco organizations, and whether the list is known. */
+type Organizations = Readonly<{
+  list: readonly DecoOrg[];
+  state: NonNullable<OrgRoomsResult["orgs_state"]>;
+}>;
 /** How long "<Pasta> excluída · Desfazer" stays. */
 const FOLDER_UNDO_MS = 5000;
 export function createAppNavigationSession(
@@ -102,7 +106,7 @@ export function createAppNavigationSession(
   callbacks: AppNavigationCallbacks,
   clock: AuthClock = authClock,
 ) {
-  const state = writable({
+  const state = createCell({
     roomId: null as string | null,
     /** The home shows your Inbox (`/?inbox`). */
     inbox: false,
@@ -275,12 +279,9 @@ export function createAppNavigationSession(
   // "Da sua empresa": read again when your rooms change (a room joined or left), at most every 5 minutes otherwise, and
   // when the list opens or the app regains focus. Not on every /api/me: that changes with every message, and this
   // read followed it one for one (40k a day, Dec 2026, epic fd428278).
-  const company = writable<readonly OrgRoom[]>([]);
+  const company = createCell<readonly OrgRoom[]>([]);
   // Your deco organizations and their main rooms (the same read: GET /api/org/rooms), and whether the list is known.
-  const orgs = writable<{
-    list: readonly DecoOrg[];
-    state: NonNullable<OrgRoomsResult["orgs_state"]>;
-  }>({ list: [], state: "none" });
+  const orgs = createCell<Organizations>({ list: [], state: "none" });
   const companyTTL = 5 * 60_000;
   let companyKey = "",
     companyKeyAt = 0,
@@ -342,7 +343,7 @@ export function createAppNavigationSession(
    *  The rows keep their "New" pill until the list closes. */
   function openCompany() {
     void refreshCompany().then(() => {
-      const shown = get(company).filter((room) => room.new);
+      const shown = company.peek().filter((room) => room.new);
       if (!shown.length || !callbacks.seeOrgRooms) return;
       const until = Math.max(...shown.map((room) => room.opened_at ?? 0));
       callbacks.seeOrgRooms(until).catch(() => {});
@@ -379,9 +380,9 @@ export function createAppNavigationSession(
   if (typeof document !== "undefined")
     document.addEventListener("visibilitychange", companyBack, true);
   // "Instale o app" (Gimenes #5843): null until known, read once per signed-in person; a failed read stays null.
-  const appInstalled = writable<boolean | null>(null);
+  const appInstalled = createCell<boolean | null>(null);
   // "Abrir links de sala no app?" (download/DesktopAsk.svelte): the same read's `desktop`.
-  const desktopApp = writable<boolean | null>(null);
+  const desktopApp = createCell<boolean | null>(null);
   let appEmail = "",
     appLoad: AbortController | null = null;
   function loadApp(email: string) {
@@ -414,14 +415,14 @@ export function createAppNavigationSession(
     personal,
     rooms,
     state,
-    company: { subscribe: company.subscribe },
-    orgs: { subscribe: orgs.subscribe },
+    company: company as Reading<readonly OrgRoom[]>,
+    orgs: orgs as Reading<Organizations>,
     /** Opens the main room of one of your deco organizations (you are in it since the list's read). */
     openOrg(main: string) {
       callbacks.navigate({ roomId: main });
     },
-    appInstalled: { subscribe: appInstalled.subscribe },
-    desktopApp: { subscribe: desktopApp.subscribe },
+    appInstalled: appInstalled as Reading<boolean | null>,
+    desktopApp: desktopApp as Reading<boolean | null>,
     joinCompany,
     refreshCompany,
     openCompany,
@@ -454,7 +455,7 @@ export function createAppNavigationSession(
     },
     /** ⌘K: opens the search dialog, in place of another dialog of the bar, or closes it. */
     toggleSearch(element?: HTMLElement) {
-      if (get(search.state).open) return search.close();
+      if (search.state.peek().open) return search.close();
       creator.close();
       close();
       trigger = element ?? null;
@@ -531,7 +532,7 @@ export function createAppNavigationSession(
     /** Enter or a click outside the name field. An empty name keeps the name it has (a new folder: its first
      *  room's); the same name sends nothing. */
     saveFolderName(id: string, typed: string) {
-      const naming = get(state).folderName;
+      const naming = state.peek().folderName;
       if (naming?.id !== id) return;
       const made = madeFrom.get(id);
       madeFrom.delete(id);
@@ -546,7 +547,7 @@ export function createAppNavigationSession(
     },
     /** Esc in the name field: the name stays; a folder just made goes away, its rooms back where they were. */
     cancelFolderName(id: string) {
-      const naming = get(state).folderName;
+      const naming = state.peek().folderName;
       if (naming?.id !== id) return;
       state.update((s) => ({ ...s, folderName: null }));
       const made = madeFrom.get(id);
@@ -584,7 +585,7 @@ export function createAppNavigationSession(
     },
     /** "Desfazer": the folder comes back with its rooms, its place, its name and its color. */
     undoDelete() {
-      const gone = get(state).folderGone;
+      const gone = state.peek().folderGone;
       if (!gone || !active) return;
       clearTimeout(goneTimer);
       state.update((s) => ({ ...s, folderGone: null }));
@@ -657,22 +658,22 @@ export function createAppNavigationSession(
       if (active) void rooms.threadRead(id, "main", true);
     },
     confirmArchive() {
-      const id = get(state).archiveId;
+      const id = state.peek().archiveId;
       if (id) void rooms.archive(id);
     },
     /** Takes you out of the room; leaving the open room goes home, since it is no longer yours to see. */
     async confirmLeave() {
-      const id = get(state).leaveId;
+      const id = state.peek().leaveId;
       if (!id) return;
       const left = await rooms.leave(id);
-      if (left && active && get(state).roomId === id) callbacks.home();
+      if (left && active && state.peek().roomId === id) callbacks.home();
     },
     /** Deletes the room for everyone; deleting the open room goes home, since the room is gone. */
     async confirmDelete() {
-      const id = get(state).deleteId;
+      const id = state.peek().deleteId;
       if (!id) return;
       const gone = await rooms.remove(id);
-      if (gone && active && get(state).roomId === id) callbacks.home();
+      if (gone && active && state.peek().roomId === id) callbacks.home();
     },
     /** One step up or down: a room inside its folder, else a room or a folder on the rail. */
     move(id: string, delta: -1 | 1) {
@@ -696,7 +697,7 @@ export function createAppNavigationSession(
         .peek()
         .me?.books.find((room) => room.id === id);
       if (!room || !callbacks.rename) return;
-      if (get(state).roomId === id) {
+      if (state.peek().roomId === id) {
         openEdit(id);
         return;
       }
@@ -708,7 +709,7 @@ export function createAppNavigationSession(
     askIcon(id: string) {
       if (
         !active ||
-        get(state).roomId !== id ||
+        state.peek().roomId !== id ||
         !personal.state.peek().me?.books.some((room) => room.id === id)
       )
         return;
@@ -727,7 +728,7 @@ export function createAppNavigationSession(
       state.update((s) => ({ ...s, renameDraft: value }));
     },
     async rename() {
-      const s = get(state);
+      const s = state.peek();
       if (
         !active ||
         s.renameBusy ||
@@ -748,7 +749,7 @@ export function createAppNavigationSession(
       try {
         await rooms.rename(id, title, () => callbacks.rename!(id, title));
       } catch {}
-      if (active && get(state).renameId === id)
+      if (active && state.peek().renameId === id)
         state.update((value) => ({ ...value, renameBusy: false }));
     },
     returnFocus(fallback: HTMLElement | null) {

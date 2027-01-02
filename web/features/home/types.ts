@@ -1,4 +1,4 @@
-import type { Readable } from "svelte/store";
+import type { Reading } from "../../lib/cell.svelte";
 import type { DecoOrg, OrgRoom } from "../../../shared/schemas";
 import type { PwaService } from "../pwa/service";
 import type { PersonalSession } from "./personal";
@@ -42,9 +42,9 @@ export type HomeBridge = {
   /** The phone's `+` opens a private group conversation with these people: resolves with its room's id. */
   ongroup?: (emails: string[]) => Promise<string>;
   /** Rooms open to your company domain that you did not join: the phone's bar opens them (2×2 grid), never in the list. */
-  company?: Readable<readonly OrgRoom[]>;
+  company?: Reading<readonly OrgRoom[]>;
   /** Your deco organizations and their main rooms (the same read), and whether this session can read them. */
-  orgs?: Readable<{
+  orgs?: Reading<{
     list: readonly DecoOrg[];
     state: "fresh" | "stale" | "none";
   }>;

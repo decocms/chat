@@ -38,8 +38,8 @@
   // How many rows the user center has (the bar's avatar shows the number).
   const count = () =>
     userCenterCount({ update: update(), pwa: $pwa, me: props.me });
-  const rooms = $derived($company ?? NO_ROOMS);
-  const places = $derived($orgs);
+  const rooms = $derived(company?.current ?? NO_ROOMS);
+  const places = $derived(orgs?.current);
   const open = $derived(
     companyRooms(props.me, rooms, places?.list.length ?? 0),
   );

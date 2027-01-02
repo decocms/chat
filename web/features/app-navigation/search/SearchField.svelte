@@ -21,7 +21,7 @@
     ref?: HTMLInputElement | null;
   } = $props();
   const view = $derived(search.state);
-  const { query, loading } = $derived($view);
+  const { query, loading } = $derived(view.current);
   const write = (event: Event & { currentTarget: HTMLInputElement }) => {
     if (live() && event.currentTarget.isConnected)
       search.edit(event.currentTarget.value);

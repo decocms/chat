@@ -214,10 +214,10 @@
       ),
     ),
     homeInboxModuleView = homeInboxModule.state;
-  const Home = $derived($homeModuleView.component),
-    Archived = $derived($archivedModuleView.component),
-    AccountSettings = $derived($accountModuleView.component),
-    HomeInbox = $derived($homeInboxModuleView.component);
+  const Home = $derived(homeModuleView.current.component),
+    Archived = $derived(archivedModuleView.current.component),
+    AccountSettings = $derived(accountModuleView.current.component),
+    HomeInbox = $derived(homeInboxModuleView.current.component);
   // `/?inbox`, and `/` on a desktop: the home shows your Inbox for all rooms
   // (HomeInbox; Gimenes #3967). On a desktop, only someone with no rooms yet
   // keeps the Home, for its first-room and connect-agent steps. A phone keeps
@@ -769,7 +769,7 @@
     listBeside &&
       $threadsBox &&
       smartLanding !== "failed" &&
-      $homeInboxModuleView.phase !== "error",
+      homeInboxModuleView.current.phase !== "error",
   );
   $effect(() => {
     if (listBeside) threadsBox.sync();
@@ -909,7 +909,7 @@
       )
         return;
       event.preventDefault();
-      if (!get(newThreadTarget)) openNewThread({ mode: "inbox" });
+      if (!newThreadTarget.peek()) openNewThread({ mode: "inbox" });
     };
     // ⌘[ / ⌘] on a Mac: the history's Back and Forward (Alt+← / Alt+→ stay the browser's).
     const historyKey = (event: KeyboardEvent) => {
@@ -1002,7 +1002,7 @@
   data-app-shell
   class={[
     // The rail's column: 68 px, 232 px with the rooms' names (railNames.ts, ◧ at its foot or ⌘⇧D).
-    $railNames ? "[--rail-w:232px]" : "[--rail-w:68px]",
+    railNames.current ? "[--rail-w:232px]" : "[--rail-w:68px]",
     roomPage
       ? [
           "grid h-dvh min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden md:bg-sidebar",
@@ -1203,7 +1203,7 @@
             lang={services.language}
             row
           /><AppOffer
-            installed={$appInstalled}
+            installed={appInstalled.current}
             lang={services.language === "en" ? "en" : "pt"}
           />{#if personal.current.me}<Requests
               center
@@ -1334,8 +1334,8 @@
             {services}
             room={listRoomView}
             idle={smartLandingView}
-          />{:else if !deskListLoading || $homeInboxModuleView.phase === "error"}<DeferredRouteStatus
-            phase={$homeInboxModuleView.phase}
+          />{:else if !deskListLoading || homeInboxModuleView.current.phase === "error"}<DeferredRouteStatus
+            phase={homeInboxModuleView.current.phase}
             lang={services.language}
             label={services.language === "en" ? "Inbox" : "Caixa de entrada"}
             retry={() => {
@@ -1345,13 +1345,13 @@
           />{/if}
       {:else if $application.route.kind === "home"}{#if homeKept && Home}<!-- Drawn above. -->{:else if Home}<Home
             {...home}
-          />{:else if $homeModuleView.phase !== "error"}<HomeSkeleton
+          />{:else if homeModuleView.current.phase !== "error"}<HomeSkeleton
             page
             pill={$phoneBar}
             label={services.language === "en" ? "Loading…" : "Carregando…"}
             lang={services.language === "en" ? "en" : "pt"}
           />{:else}<DeferredRouteStatus
-            phase={$homeModuleView.phase}
+            phase={homeModuleView.current.phase}
             lang={services.language}
             label={services.language === "en" ? "Your rooms" : "Suas salas"}
             retry={() => {
@@ -1362,7 +1362,7 @@
       {:else if $application.route.kind === "archived"}{#if Archived}<Archived
             {...home}
           />{:else}<DeferredRouteStatus
-            phase={$archivedModuleView.phase}
+            phase={archivedModuleView.current.phase}
             lang={services.language}
             label={services.language === "en"
               ? "Archived rooms"
@@ -1392,7 +1392,7 @@
                 void services.actions.logout(all);
             }}
           />{:else}<DeferredRouteStatus
-            phase={$accountModuleView.phase}
+            phase={accountModuleView.current.phase}
             lang={services.language}
             label={services.language === "en" ? "Settings" : "Configurações"}
             retry={() => {

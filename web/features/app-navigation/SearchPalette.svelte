@@ -33,10 +33,10 @@
     returnFocus: () => HTMLElement | null;
   } = $props();
   const view = $derived(props.search.state);
-  const { open, query, only, selected } = $derived($view);
+  const { open, query, only, selected } = $derived(view.current);
   // The same rows, in the same order, as the session's targets (searchRows.ts, shared with the phone home's search).
   const rows = $derived(
-    sessionRows(props.me, props.lang, $view, props.search.link(query)),
+    sessionRows(props.me, props.lang, view.current, props.search.link(query)),
   );
   // "Outras salas (N)" (the rail's): one group, named like the chip.
   const others = (count: number) =>
