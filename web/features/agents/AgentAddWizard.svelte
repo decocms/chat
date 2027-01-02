@@ -45,14 +45,14 @@
   const wizard = createAgentWizard(
     () => props,
     () => open,
-    () => $runner,
+    () => runner.current,
     close,
   );
 </script>
 
 {#snippet computers()}<Computers
     {wizard}
-    runner={$runner}
+    runner={runner.current}
     {lang}
     ago={props.ago ?? clockTime}
   />{/snippet}

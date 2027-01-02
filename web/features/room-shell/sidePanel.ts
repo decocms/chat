@@ -1,4 +1,3 @@
-import { writable } from "svelte/store";
 import type { IconName } from "../../lib/studio/icons";
 import { paneIcons, paneLabel } from "../documents/paneIcons";
 import type { DocumentPane } from "../documents/types";
@@ -22,7 +21,7 @@ const PANEL_PANES = [
 ] as const satisfies readonly DocumentPane[];
 
 /** Equipe: opening a pane from the card opens Equipe too, as the second chip (Valls, mock 4-doc-aberto). */
-export const TEAM_PANE = "people" satisfies DocumentPane;
+const TEAM_PANE = "people" satisfies DocumentPane;
 
 /** What the top bar draws for the open panel: its chips, the "+" items, and what they do. */
 export type SidePanelBar = {
@@ -165,16 +164,6 @@ export function nextAfterClose(
   return (rest[Math.max(0, at - 1)] ?? rest[0])?.pane;
 }
 
-/** The chips you opened, for every room of this tab of the browser (not saved): rooms open the same way. */
-export const sidePanelOpened = writable<DocumentPane[]>([]);
-
-/**
- * Asked for the launcher (`SidePanelLauncher`): ⌥⌘B opened the panel with no tab (the last tab's × closes the panel
- * instead). It shows only with no tab open (`launcherShows`), until a pick, another pane (a link, the search) or the
- * panel closes. For this browser tab.
- */
-export const sidePanelLauncher = writable(false);
-
 /**
  * The column shows the launcher only with no tab open in this room (Valls, msg 217): with tabs, the panel always opens
  * on one of them (the open pane), never on tabs with none active.
@@ -212,9 +201,9 @@ export function launcherTint(pane: DocumentPane): string {
 }
 
 /** A tab's narrowest width and the gap between tabs (px): `min-w-20` and `gap-1` in `SidePanelHeader`. */
-export const TAB_MIN_WIDTH = 80;
+const TAB_MIN_WIDTH = 80;
 /** The width counted for the open tab (px), which does not shrink (Valls, msg 398): a short name and its ×. */
-export const ACTIVE_TAB_MIN_WIDTH = 112;
+const ACTIVE_TAB_MIN_WIDTH = 112;
 const TAB_GAP = 4;
 /** "+" and the overflow's ⌄: `size-8` icon buttons. */
 const ROW_BUTTON = 32;

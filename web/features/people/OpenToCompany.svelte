@@ -20,8 +20,7 @@
     class?: string;
   } = $props();
   const org = useRoomOrg(untrack(() => roomId));
-  const orgState = org.state;
-  const view = $derived($orgState);
+  const view = $derived(org.state.current);
   $effect(() => org.release);
   const change = (open: boolean) => void org.set(open, domain);
 </script>

@@ -19,7 +19,7 @@ export type ForwardDestination = Readonly<{
   dm: boolean;
 }>;
 /** The threads of the open room that the picker lists before you type. */
-export const FORWARD_THREADS = 30;
+const FORWARD_THREADS = 30;
 
 /**
  * The destinations the picker lists for a query, in the order of its groups: the open room (its main thread and its
