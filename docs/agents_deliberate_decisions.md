@@ -11080,6 +11080,19 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2027-01-01 · refactor/svelte-doctor-chat-timeline · The chat in parts
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided to fix all the findings of `svelte-doctor`, in lots by folder. Lot 6 is `web/features/chat`, `web/features/chat-viewport` and `web/features/room-sidebar`. The request does not choose how to cut them. This entry is for the chat's parts.
+- Decision:
+  - The components that other folders use keep their path and their props. Their parts are in subfolders: `message`, `actions`, `footer`, `chips`, `editor`, `timeline` and others.
+  - What you can do with a message is one list (`actions/messageActions.ts`). The bar, its menu and the phone's sheet draw it. Before, each had its own copy. The differences between the three stay: for example, the phone's sheet has "Responder" in a chat channel, and the bar does not.
+  - The search in the sidebar asks the server again when the account changes to another email with the same words. Before, it kept the results of the account before.
+  - `AskRun`, that nothing reaches today, stays and waits for a decision of the owner.
+- Other options: One controller for the full chat (each part then depends on all of it). The large files with the findings ignored (Gimenes said no).
+- Risk: medium. The focus, the scroll position and the time of the effects can change with a new component. The browser evidence and the tests of old against new compare them.
+- Undo: Revert the pull requests, the last one first.
+
 ### 2027-01-01 · feat/phone-bar-no-arrow · The phone's message box closes with no button
 
 - Agent: claude-opus-5-6

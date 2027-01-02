@@ -1,5 +1,5 @@
 import type { ComponentProps } from "svelte";
-import type { Readable } from "svelte/store";
+import type { Reading } from "../../lib/cell.svelte";
 import type { BrowserApplicationServices } from "../application/browser";
 import type { ApplicationRoomScope } from "../application/types";
 import type { RoomResources } from "../application/roomResources";
@@ -83,7 +83,7 @@ export type RoomScopeOptions = {
   browser: RoomScopeBrowser;
 };
 export type RoomScope = {
-  readonly state: Readable<RoomScopePresentation | null>;
+  readonly state: Reading<RoomScopePresentation | null>;
   readonly viewer: FileViewer;
   readonly richFiles: RichFileReader;
   current(): boolean;

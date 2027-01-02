@@ -90,7 +90,7 @@ function app(
           log.push("forget sound");
         },
       },
-      transcribe: async () => "falado",
+      transcribe: async () => ({ text: "falado" }),
     },
   );
   owner.onsent(({ thread }) => log.push(`sent in ${thread}`));
