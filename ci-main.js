@@ -48700,7 +48700,11 @@ window.last = (who) => {
         log("bridge", b.input, Object.keys(b).length, !!b.sandboxOrigin);
         s.bridge = b;
         let on = true;
-        return { ready: wait2(1), active: () => on, attest: async () => on, update: () => log("update"), loadFile: (u) => log("loadFile", u), loadHtml: (h) => log("loadHtml", h), dispose: () => {
+        return { ready: wait2(1), active: () => on, attest: async () => on, update: () => {
+          const here = b.current();
+          b.context();
+          log("update", here);
+        }, loadFile: (u) => log("loadFile", u), loadHtml: (h) => log("loadHtml", h), dispose: () => {
           on = false;
           log("dispose");
         } };
