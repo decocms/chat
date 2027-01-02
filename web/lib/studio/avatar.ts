@@ -79,19 +79,6 @@ export const avatarVariants = tv(
   { twMerge: false },
 );
 
-const avatarImageVariants = tv(
-  {
-    variants: {
-      objectFit: {
-        contain: "object-contain",
-        cover: "object-cover",
-      },
-    },
-    defaultVariants: { objectFit: "cover" },
-  },
-  { twMerge: false },
-);
-
 export const ICON_SIZES = {
   "3xs": 8,
   "2xs": 8,
@@ -130,15 +117,18 @@ export const avatarBox = (
   size: AvatarSize | undefined,
 ) => avatarVariants({ shape, size });
 
-export const avatarImageClass = (objectFit: "contain" | "cover") =>
-  avatarImageVariants({ objectFit });
-
-/** The fallback's color: grey for `muted`, else the name's own. */
-export const avatarColor = (
+/** The fallback's box, in its color: grey for `muted`, else the name's own. */
+export const avatarTileClass = (
   fallback: unknown,
   muted: boolean,
-  tone: AvatarTone,
-) =>
-  muted
+  tone: AvatarTone | undefined,
+  shape: "circle" | "square",
+) => {
+  const color = muted
     ? MUTED_COLOR
-    : getColorFromString(typeof fallback === "string" ? fallback : "", tone);
+    : getColorFromString(
+        typeof fallback === "string" ? fallback : "",
+        tone ?? (shape === "circle" ? "solid" : "tint"),
+      );
+  return `flex size-full items-center justify-center ${color}`;
+};
