@@ -43,13 +43,21 @@ beforeAll(async () => {
   const { default: Holder } = (await import(holder)) as {
     default: Component<Record<string, unknown>>;
   };
+  // Loaded here, where a slow computer has the time: a case has five seconds.
+  for (const path of [
+    "chat/timeline/DoneCard.svelte",
+    "chat/editor/EditorHint.svelte",
+    "composer/MentionOptions.svelte",
+    "phone-bar/place.svelte",
+  ])
+    await import(`${web}/features/${path}`);
   draw = async (path, given, on) => {
     const { default: of } = (await import(`${web}/features/${path}`)) as {
       default: Component;
     };
     return render(Holder, { props: { on, of, given } }).body;
   };
-});
+}, 180_000);
 const t = (text: string) => text;
 const vb = { t, name: () => "Bia Ramos", avatarVersion: () => null };
 const words = (html: string) =>
