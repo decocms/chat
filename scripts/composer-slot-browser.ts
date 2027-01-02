@@ -337,7 +337,9 @@ async function run(width: number, scheme: "light" | "dark") {
       [...document.querySelectorAll("[data-slot-row]")].every((row) => {
         const slot = row.closest("[data-composer-slot]");
         return [row, slot, slot?.parentElement].every((node) =>
-          node?.getAnimations().every((one) => one.playState !== "running"),
+          (node?.getAnimations() ?? []).every(
+            (one) => one.playState !== "running",
+          ),
         );
       }),
     );
@@ -376,6 +378,73 @@ async function run(width: number, scheme: "light" | "dark") {
       await banner.first().click();
   };
 
+  {
+    // THROWAWAY: the step "Recarregar stays until it is solved" up to its picture, many times.
+    const file = await fetch(`${base}/api/books/${room}/files?name=notas.csv`, {
+      method: "POST",
+      headers: { "content-type": "text/csv", origin: base, cookie: `dev_as=${encodeURIComponent(ANA)}` },
+      body: "item,preco\nbase,10",
+    });
+    await post(`/api/books/${room}/post`, { text: "Segue a planilha.", thread: "main", files: [((await file.json()) as { id: string }).id] });
+    const cdp = await context.newCDPSession(page);
+    const all: any[] = [];
+    const now = () =>
+      page.evaluate(() => {
+        const row = document.querySelector("[data-slot-row]")!, icon = row.firstElementChild!;
+        const a = row.getAnimations()[0];
+        return {
+          row: row.getBoundingClientRect().left, icon: icon.getBoundingClientRect().width,
+          iconLeft: icon.getBoundingClientRect().left, glyph: icon.querySelector("svg")!.getBoundingClientRect().width,
+          motion: a ? [(a as CSSAnimation).animationName, a.playState, a.currentTime] : null,
+        };
+      });
+    const passes = async () => { try { await check(); return "ok"; } catch (error) { return String(error).replace(/\s+/g, " ").slice(0, 400); } };
+    for (let i = 0; i < 90; i++) {
+      const rate = [1, 3, 6][i % 3]!;
+      step = `repeat ${i}`;
+      try {
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+        await open([MESSAGE]);
+        await page.evaluate(() => {
+          history.back = () => {};
+          const frames: any[] = [];
+          Object.assign(window, { slotFrames: frames });
+          const look = () => {
+            const row = document.querySelector("[data-slot-row]");
+            if (row?.textContent?.includes("fechou") && frames.length < 120) {
+              const a = row.getAnimations()[0];
+              frames.push([Math.round(performance.now()), +row.getBoundingClientRect().left.toFixed(3), a ? Math.round(Number(a.currentTime)) : null, a?.playState]);
+            }
+            requestAnimationFrame(look);
+          };
+          look();
+        });
+        await page.locator("[data-file-expand]").last().tap();
+        const viewer = page.getByRole("dialog").filter({ has: page.locator("[data-file-viewer]") });
+        await expect(viewer).toBeVisible();
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate });
+        await viewer.getByRole("button", { name: "Fechar arquivo", exact: true }).click();
+        await expect(title).toHaveText("O arquivo não fechou.");
+        await expect(button("result")).toHaveText("Recarregar");
+        await page.waitForTimeout(350);
+        const at = await now(), before = await passes();
+        await still();
+        const then = await now(), after = await passes();
+        const frames = await page.evaluate(() => (window as any).slotFrames);
+        all.push({ i, rate, at, before, then, after, frames });
+      } catch (error) {
+        all.push({ i, rate, error: String(error).slice(0, 300) });
+      }
+    }
+    await writeFile(`${output}/repeat.json`, JSON.stringify(all));
+    for (const rate of [1, 3, 6]) {
+      const of = all.filter((one) => one.rate === rate);
+      console.log(`REPEAT rate ${rate}: ${of.length} times, before: ${of.filter((o) => o.before && o.before !== "ok").length} fail, after: ${of.filter((o) => o.after && o.after !== "ok").length} fail, no result: ${of.filter((o) => o.error).length}`);
+    }
+    for (const one of all.filter((o) => o.error || o.before !== "ok" || o.after !== "ok")) console.log("REPEAT", JSON.stringify({ ...one, frames: undefined }));
+    await context.close();
+    return;
+  }
   /** What a press must not do, each from a clean room. One that fails does not stop the others. */
   async function trials() {
     const option = (n: number) => page.locator(`[data-ask-option="${n}"]`),
@@ -411,7 +480,7 @@ async function run(width: number, scheme: "light" | "dark") {
       } catch (error) {
         const line = String(error).replace(/\u001b\[\d+m/g, "");
         broken.push(
-          `${tag} ${name}: ${line.split("\n").slice(0, 6).join(" ")}`,
+          `${tag} ${name}: ${line.split("\n").slice(0, 20).join(" ")}`,
         );
         console.error(`composer slot ${broken.at(-1)}`);
         await page
@@ -1003,9 +1072,7 @@ try {
   await post("/api/me", { name: "Caio Reis" }, CAIO);
   await post("/api/me", { name: "Dora Lins" }, DORA);
   for (const [width, scheme] of [
-    [1440, "light"],
     [390, "dark"],
-    [360, "light"],
   ] as const) {
     await run(width, scheme);
     console.log(`composer slot ${scheme}-${width}: done`);
