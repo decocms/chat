@@ -1305,3 +1305,39 @@ test("the room closes in the middle of its own event: nothing of it is drawn aft
   expect(seen).toMatchObject({ early: 0, now: undefined, draws: 0 });
   expect(last).toBeNull();
 });
+
+test("the app's state takes a pane: the layout has it in that same change, before the room's own target", async () => {
+  const layout = roomLayout();
+  const a = await app({ scope: true, layout });
+  await a.go({ roomId: ROOM, thread: "main" });
+  const next = layout.read().pane === "people" ? "files" : "people",
+    seen: string[] = [];
+  // Hears the change after the room.
+  const end = a.services.changed.on(() => seen.push(layout.read().pane));
+  a.services.actions.selectPane(next);
+  end();
+  a.end();
+  expect(seen[0]).toBe(next);
+});
+
+test("the pin of the open app is marked while the side panel shows it, in the tick of the layout's change", async () => {
+  const layout = roomLayout();
+  const a = await app({ scope: true, layout });
+  await a.go({ roomId: ROOM, thread: "main" });
+  const pinned = a.view().sidebar.activePinApp!,
+    target = { connection: "room", tool: "move" };
+  layout.concealDocument();
+  (a.view().apps.owner.state as unknown as Owned).update((state) => ({
+    ...state,
+    target,
+  }));
+  await settle();
+  const seen = [pinned.peek()];
+  layout.setPane("apps");
+  layout.revealDocument();
+  seen.push(pinned.peek());
+  layout.concealDocument();
+  seen.push(pinned.peek());
+  a.end();
+  expect(seen).toEqual([null, target, null]);
+});
