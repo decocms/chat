@@ -3,6 +3,7 @@
     createMessageEditor,
     type EditorProps,
   } from "./editor/editor.svelte";
+  import { backCloses } from "../phone-bar/backCloses.svelte";
   import EditorBox from "./editor/EditorBox.svelte";
   import EditorEmoji from "./editor/EditorEmoji.svelte";
   import EditorHint from "./editor/EditorHint.svelte";
@@ -14,6 +15,7 @@
   const props: EditorProps = $props();
   const uid = $props.id();
   const editor = createMessageEditor(() => props);
+  backCloses(() => true, editor.cancel);
 </script>
 
 <div data-message-editor={props.message.id} class="relative space-y-1 pt-0.5">

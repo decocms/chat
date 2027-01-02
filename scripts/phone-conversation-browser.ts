@@ -207,6 +207,95 @@ await trial("the mention list", `/b/${room}?t=${thread}`, async (page, who) => {
   }
 });
 
+// The system's Back with something open over the conversation. With the flag it closes the one on top, and the next Back
+// leaves the page: no entry stays. Without it, Back leaves at once, as today.
+type Step = { open(page: Page, who: Who): Promise<void>; shows: string };
+const sheetRow = (row: string) => async (page: Page, who: Who) =>
+  press((await hold(page, MINE[who])).locator(row));
+const tapOn = (selector: string) => (page: Page) =>
+  press(page.locator(`${selector}:visible`).first());
+const OVER: Record<string, Step[]> = {
+  "the sheet": [
+    {
+      open: async (page, who) => void (await hold(page, MINE[who])),
+      shows: "[data-message-sheet]",
+    },
+  ],
+  "the delete question": [
+    { open: sheetRow("[data-sheet-delete]"), shows: "[role=alertdialog]" },
+  ],
+  "the editor and its emoji": [
+    { open: sheetRow("[data-sheet-edit]"), shows: "[data-message-editor]" },
+    {
+      open: tapOn("[data-message-editor-emoji]"),
+      shows: "[data-emoji-picker]",
+    },
+  ],
+  "the emoji of the field": [
+    { open: tapOn("[data-composer-emoji]"), shows: "[data-emoji-picker]" },
+  ],
+  "the plus menu": [
+    {
+      open: tapOn("[data-composer-more]"),
+      shows: "[data-composer] [role=menu]",
+    },
+  ],
+  "the forward selection and its list": [
+    {
+      open: sheetRow("[data-sheet-forward]"),
+      shows: "[data-forward-bar] [role=toolbar]",
+    },
+    { open: tapOn("[data-forward-open]"), shows: "[data-forward-picker]" },
+  ],
+};
+for (const [name, steps] of Object.entries(OVER))
+  await trial(
+    `Back closes ${name}`,
+    `/b/${room}?t=${thread}`,
+    async (page, who) => {
+      const url = page.url();
+      for (const step of steps) {
+        await step.open(page, who);
+        await expect(page.locator(step.shows).first()).toBeVisible();
+      }
+      await page.waitForTimeout(500);
+      await page.screenshot({
+        path: `${output}/open-${name.replaceAll(" ", "-")}-${who}.png`,
+      });
+      if (who === "ana")
+        for (const [index, step] of [...steps.entries()].reverse()) {
+          await page.goBack();
+          await expect(page.locator(`${step.shows}:visible`)).toHaveCount(0);
+          assert.equal(page.url(), url, "Back left the conversation");
+          if (index)
+            await expect(
+              page.locator(steps[index - 1]!.shows).first(),
+            ).toBeVisible();
+          await page.waitForTimeout(700);
+        }
+      await page.goBack();
+      await expect.poll(() => page.url()).toBe("about:blank");
+    },
+  );
+
+await trial(
+  "answer from the sheet",
+  `/b/${room}?t=${thread}`,
+  async (page, who) => {
+    const entries = () =>
+      page.evaluate(() => history.state?.vbPhoneLayer ?? null);
+    await sheetRow("[data-sheet-reply]")(page, who);
+    await expect(page.locator("[data-message-sheet]")).toHaveCount(0);
+    await expect(
+      page.locator("[data-composer] textarea").first(),
+    ).toBeFocused();
+    await page.waitForTimeout(700);
+    assert.equal(await entries(), null);
+    await page.goBack();
+    await expect.poll(() => page.url()).toBe("about:blank");
+  },
+);
+
 // Ana marks the thread; then Bia opens it.
 await trial("a done thread", `/b/${room}?t=${long}`, async (page, who) => {
   const card = page.locator("[data-chat-end]");

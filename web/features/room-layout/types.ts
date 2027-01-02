@@ -49,6 +49,11 @@ export type RoomLayoutController = {
   closeLayer(then?: () => void): void;
   /** Closes the one on top: the actions go back to the map. */
   layerBack(): void;
+  /** A view opens over the room (a message's sheet, the emoji, a message that you edit). With the phone's bottom bar,
+   *  Back calls `close`. Call what it returns when the view closes. */
+  openView(close: () => void): () => void;
+  /** A view has an entry in the history. */
+  hasView(): boolean;
   read(): RoomLayoutState;
   setPane(
     pane: DocumentPane,

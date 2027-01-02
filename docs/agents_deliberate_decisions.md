@@ -11176,3 +11176,18 @@ an image somewhere else.
 - Risk: low. Without the flag nothing changes: everybody else still reads "Agent fez" and has the small targets.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-02 · fix/phone-back-top-layer · With the phone's bottom bar, Back closes what is open over a conversation
+
+- Agent: claude-opus-5-6
+- Context: A review of the whole flow on a phone found that Back left the conversation while a message's sheet, a question, the emoji, the + menu, a message that you edit or "Encaminhar" was open. The map already had the right rule: one history entry for each layer.
+- Decision:
+  - Only with the flag `phone_bar`, in a room on a phone. The same history has both (`web/features/phone-bar/layers.ts`).
+  - These views open and close by themselves, so the entries follow them: a view says that it is open (`backCloses`), and the layout adds or removes entries after all the views of that moment changed. `RoomLayoutController.layer` does not name them, so what the map and the composer draw does not change.
+  - Back while you edit a message is Cancelar: the words are lost, as with Esc.
+  - "Responder" in the sheet does not wait for the sheet's entry to go: an iPhone opens the keyboard only in the tap itself.
+  - A reload keeps the entry and not the view: the entry goes at once.
+- Other options: The browser's CloseWatcher (Safari does not have it). An entry in the Drawer and the dialogs themselves (the map is a Drawer with an entry of its own, and every drawer of the app would change).
+- Risk: medium. Each of these views now changes the history. Without the flag nothing changes.
+- Undo: Revert the pull request.
+- Status: open

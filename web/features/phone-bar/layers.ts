@@ -22,10 +22,18 @@ const OVER: Partial<Record<PhoneLayer, PhoneLayer>> = {
   actions: "map",
   dialog: "compose",
 };
-type Entry = { token: string; stack: readonly PhoneLayer[] };
+/** A view that the chat or the composer opens by itself: a message's sheet, a question, the emoji, the + menu, a message
+ *  that you edit, "Encaminhar". It has an entry, over whatever is open, and the layers under it stay as they are. */
+const VIEW = "view";
+type Item = PhoneLayer | typeof VIEW;
+type Entry = { token: string; stack: readonly Item[] };
+const isBase = (item: Item): item is PhoneLayer => item !== VIEW;
+const viewsOf = (entry: Entry | null) =>
+  entry?.stack.filter((item) => item === VIEW).length ?? 0;
 
 const MARK = "vbPhoneLayer";
-const isLayer = (value: unknown): value is PhoneLayer =>
+const isLayer = (value: unknown): value is Item =>
+  value === VIEW ||
   value === "map" ||
   value === "actions" ||
   value === "compose" ||
@@ -56,12 +64,17 @@ const POP_MS = 1_500;
  *
  * Whatever goes somewhere else while a layer is open waits for the layer's own entry to go (`defer`), so no entry of a
  * closed layer stays between two pages.
+ *
+ * The views (`VIEW`) open and close by themselves, so their entries follow them (`fit`): one entry for each open view. A
+ * view that opens as another one closes takes its entry.
  */
 export function createPhoneLayers(options: {
   browser: RoomLayoutBrowser;
   current(): boolean;
   /** The bar is on: a reload with a layer open opens it again. */
   enabled(): boolean;
+  /** A view that opens now gets an entry. */
+  takesViews(): boolean;
   /** The room's sheet is closing: its Back goes first. */
   deferSheet(callback: () => void): boolean;
   changed(layer: PhoneLayer | null): void;
@@ -72,13 +85,16 @@ export function createPhoneLayers(options: {
     url = "",
     /** The layer is drawn, and its entry waits for the closing sheet's Back. */
     unwritten = false,
-    pending: { depth: number; then?: () => void } | null = null,
-    timer: unknown = null;
+    pending: { depth: number; then?: () => void; view?: boolean } | null = null,
+    timer: unknown = null,
+    fitting = false;
+  /** The open views, the one on top last. */
+  const open: { close(): void }[] = [];
   const here = () => {
     const at = new URL(browser.href());
     return at.pathname + at.search + at.hash;
   };
-  const layer = () => entry?.stack.at(-1) ?? null;
+  const layer = () => entry?.stack.filter(isBase).at(-1) ?? null;
   const tell = () => options.changed(layer());
   /** This page's address and entry are the open layer's. */
   const owned = () =>
@@ -116,6 +132,15 @@ export function createPhoneLayers(options: {
       browser.enqueue(() => {
         if (active && options.current()) then();
       });
+    fitSoon();
+  };
+  /** The entry has `next` now. The views whose entry went with it close. */
+  const cut = (next: Entry | null) => {
+    const before = viewsOf(entry);
+    entry = next;
+    tell();
+    const left = viewsOf(next);
+    if (left < before) while (open.length > left) open.pop()!.close();
   };
   const wait = () => {
     if (timer !== null) browser.cancel(timer);
@@ -123,11 +148,14 @@ export function createPhoneLayers(options: {
       timer = null;
       if (!active || !pending) return;
       strip();
-      entry = null;
-      tell();
+      cut(null);
       settle();
     }, POP_MS);
   };
+  const under = (depth: number): Entry | null =>
+    entry && depth
+      ? { token: entry.token, stack: entry.stack.slice(0, depth) }
+      : null;
   /** Closes down to `depth` layers, then runs `then`. */
   function closeTo(depth: number, then?: () => void) {
     if (!active) return;
@@ -136,6 +164,8 @@ export function createPhoneLayers(options: {
         depth: Math.min(pending.depth, depth),
         then: then ?? pending.then,
       };
+      if (entry && entry.stack.length > pending.depth)
+        cut(under(pending.depth));
       return;
     }
     if (!entry || entry.stack.length <= depth) {
@@ -143,10 +173,7 @@ export function createPhoneLayers(options: {
       return;
     }
     const mine = owned();
-    entry = depth
-      ? { token: entry.token, stack: entry.stack.slice(0, depth) }
-      : null;
-    tell();
+    cut(under(depth));
     if (!mine) {
       then?.();
       return;
@@ -155,20 +182,59 @@ export function createPhoneLayers(options: {
     wait();
     browser.history.back();
   }
-  function open(next: PhoneLayer): void {
+  /** How many entries are under the first layer that is not a view: all of them, when there is none. */
+  const belowLayers = () => {
+    const first = entry?.stack.findIndex(isBase) ?? 0;
+    return first < 0 ? entry!.stack.length : first;
+  };
+  /** One entry for each open view. What is not on top waits for what is over it. */
+  function fit(): void {
+    if (!active || pending || unwritten || !options.current()) return;
+    const have = viewsOf(entry);
+    if (open.length > have) {
+      if (!options.takesViews()) return;
+      put(VIEW);
+      fit();
+      return;
+    }
+    if (!entry || !owned()) return;
+    let depth = entry.stack.length;
+    const keep = depth - (have - open.length);
+    while (depth > keep && entry.stack[depth - 1] === VIEW) depth--;
+    if (depth === entry.stack.length) return;
+    closeTo(depth);
+    if (pending) pending.view = true;
+  }
+  /** After the views that open and close together. */
+  function fitSoon() {
+    if (fitting) return;
+    fitting = true;
+    browser.enqueue(() => {
+      fitting = false;
+      fit();
+    });
+  }
+  function openLayer(next: PhoneLayer): void {
     if (!active || !options.current()) return;
+    fit();
     if (pending) {
-      // A dialog that opens as another one closes waits for that one's entry to go.
-      if (next === "dialog") pending.then ??= () => open(next);
+      // A dialog that opens as another one closes waits for that one's entry to go, and any layer for a view's.
+      if (next === "dialog" || pending.view)
+        pending.then ??= () => openLayer(next);
       return;
     }
     if (layer() === next) return;
     // The actions open over the map, and a dialog over the composer; anything else takes the place of what is open.
-    const under = OVER[next];
-    if (under ? layer() !== under && !(next === "dialog" && !entry) : entry) {
-      if (!under) closeTo(0, () => open(next));
+    const on = OVER[next],
+      top = layer();
+    if (on ? top !== on && !(next === "dialog" && !top) : top) {
+      if (!on) closeTo(belowLayers(), () => openLayer(next));
       return;
     }
+    put(next);
+  }
+  /** A new entry on top. */
+  function put(next: Item) {
     const before = entry;
     entry = {
       token: before?.token ?? `layer-${crypto.randomUUID()}`,
@@ -181,6 +247,7 @@ export function createPhoneLayers(options: {
       unwritten = false;
       url = here();
       push();
+      fitSoon();
     };
     unwritten = true;
     if (!options.deferSheet(write)) write();
@@ -192,21 +259,36 @@ export function createPhoneLayers(options: {
     if (options.enabled()) {
       entry = kept;
       url = here();
+      // A reload keeps the entry of a view, not the view.
+      fitSoon();
     } else strip();
   }
   return {
     layer,
-    open,
-    /** Every layer closes, then `then` runs. */
-    close: (then?: () => void) => closeTo(0, then),
+    open: openLayer,
+    /** A view has the top of the page, or is under a layer: it has an entry. */
+    hasView: () => viewsOf(entry) > 0,
+    /** A view is open until what this returns is called. Back calls its `close`. */
+    openView(close: () => void) {
+      const view = { close };
+      open.push(view);
+      fitSoon();
+      return () => {
+        const at = open.indexOf(view);
+        if (at < 0) return;
+        open.splice(at, 1);
+        fitSoon();
+      };
+    },
+    /** Every layer closes, then `then` runs. The views under the layers stay. */
+    close: (then?: () => void) => closeTo(belowLayers(), then),
     /** One layer closes: the actions go back to the map, a dialog to the composer. */
     back: () => closeTo(Math.max(0, (entry?.stack.length ?? 0) - 1)),
     /** True: `callback` runs once the open layers are gone. */
     defer(callback: () => void) {
       if (!active || (!entry && !pending)) return false;
       if (!pending && !owned()) {
-        entry = null;
-        tell();
+        cut(null);
         return false;
       }
       closeTo(0, callback);
@@ -242,12 +324,11 @@ export function createPhoneLayers(options: {
         return "none";
       }
       if (depth > 0 && incoming?.token === entry.token) {
-        entry = incoming;
-        tell();
+        cut(incoming);
+        fitSoon();
         return "mine";
       }
-      entry = null;
-      tell();
+      cut(null);
       return depth < 0 ? "none" : "closed";
     },
     /** The page changes without `defer`: the layer's entry stays as a plain one of the page. */

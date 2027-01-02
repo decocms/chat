@@ -9,7 +9,10 @@ export function deferPast(
     closeUser(): void;
     deferNavigation(callback: () => void): boolean;
   },
-  layout: Pick<RoomLayoutController, "layer" | "deferNavigation">,
+  layout: Pick<
+    RoomLayoutController,
+    "layer" | "deferNavigation" | "hasView" | "read"
+  >,
   options: {
     current(): boolean;
     /** The composer that is open stays: what comes next is for it ("Responder"). */
@@ -20,9 +23,16 @@ export function deferPast(
   const open = get(layout.layer);
   // A file over the composer: its entry is on top of the composer's, so it goes first, or the composer's stays behind.
   if (open && get(viewer.state).open) viewer.closeUser();
+  // The field of a conversation has no layer: what is open there is only a view that closes by itself (a message's sheet).
+  const writing = () => {
+    const layer = get(layout.layer);
+    return (
+      layer === "compose" ||
+      (!layer && layout.hasView() && !layout.read().sheet)
+    );
+  };
   const past = (go: () => void) =>
-    !(options.keepComposer && get(layout.layer) === "compose") &&
-    layout.deferNavigation(go);
+    !(options.keepComposer && writing()) && layout.deferNavigation(go);
   if (
     viewer.deferNavigation(() => {
       if (options.current() && !past(run)) run();

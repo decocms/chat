@@ -1,0 +1,261 @@
+/** With the phone's bottom bar (flag `phone_bar`), Back closes what a view opened over the room (a message's sheet, a
+ *  question, the emoji, the + menu, a message that you edit, "Encaminhar") before it leaves: web/features/phone-bar
+ *  layers.ts `openView`. */
+import { describe, expect, test } from "bun:test";
+import { get, writable } from "svelte/store";
+import { deferPast } from "../web/features/phone-bar/deferPast";
+import { createRoomLayout } from "../web/features/room-layout/controller";
+import type { RoomLayoutBrowser } from "../web/features/room-layout/types";
+
+/** A browser's history of one tab: Back answers later, and what waits for the end of the task runs in `settle`. */
+function tab() {
+  const entries: unknown[] = [{ vbInApp: true }, { vbInApp: true }];
+  let at = 1,
+    onpop = () => {};
+  const later: (() => void)[] = [],
+    soon: (() => void)[] = [];
+  const browser: RoomLayoutBrowser = {
+    href: () => "http://x/b/room",
+    state: () => entries[at],
+    history: {
+      pushState(state) {
+        entries.splice(at + 1);
+        entries.push(state);
+        at++;
+      },
+      replaceState(state) {
+        entries[at] = state;
+      },
+      back() {
+        later.push(() => {
+          if (at > 0) at--;
+          onpop();
+        });
+      },
+    },
+    storage: null,
+    schedule: () => 0,
+    cancel() {},
+    enqueue: (callback) => void soon.push(callback),
+  };
+  const settle = () => {
+    for (;;) {
+      const next = soon.shift() ?? later.shift();
+      if (!next) return;
+      next();
+    }
+  };
+  return {
+    browser,
+    /** Entries over the room's own. */
+    over: () => at - 1,
+    settle,
+    back() {
+      browser.history.back();
+      settle();
+    },
+    listen: (callback: () => void) => (onpop = callback),
+  };
+}
+function phone({ on = true, mobile = true } = {}) {
+  const history = tab();
+  let left = 0;
+  const make = () => {
+    const layout = createRoomLayout({
+      scopeKey: "room",
+      current: () => true,
+      onDocumentClosed() {},
+      phoneBar: () => on,
+      browser: history.browser,
+    });
+    if (mobile) layout.startAsPhone();
+    history.listen(() => {
+      if (!layout.consumePop()) left++;
+    });
+    return layout;
+  };
+  const layout = make();
+  const closed: string[] = [];
+  /** A view that closes as a component does: its `close` ends it. */
+  const view = (name: string, room = layout) => {
+    const end = room.openView(() => {
+      closed.push(name);
+      end();
+    });
+    return end;
+  };
+  return { history, layout, make, view, closed, left: () => left };
+}
+
+describe("Back with a view open", () => {
+  test("closes the view and stays in the conversation; the next one leaves", () => {
+    const { history, view, closed, left } = phone();
+    view("sheet");
+    history.settle();
+    expect(history.over()).toBe(1);
+    history.back();
+    expect(closed).toEqual(["sheet"]);
+    expect(history.over()).toBe(0);
+    expect(left()).toBe(0);
+    history.back();
+    expect(left()).toBe(1);
+  });
+  test("closes the one on top first", () => {
+    const { history, view, closed, left } = phone();
+    view("selection");
+    history.settle();
+    view("picker");
+    history.settle();
+    expect(history.over()).toBe(2);
+    history.back();
+    expect(closed).toEqual(["picker"]);
+    history.back();
+    expect(closed).toEqual(["picker", "selection"]);
+    expect([history.over(), left()]).toEqual([0, 0]);
+  });
+  test("a view that closes by itself takes its entry with it", () => {
+    const { history, view, closed, left } = phone();
+    const end = view("menu");
+    history.settle();
+    end();
+    history.settle();
+    expect(closed).toEqual([]);
+    expect([history.over(), left()]).toEqual([0, 0]);
+  });
+  test("the question that opens from the sheet takes the sheet's entry", () => {
+    const { history, view, closed } = phone();
+    const end = view("sheet");
+    history.settle();
+    end();
+    view("question");
+    history.settle();
+    expect(history.over()).toBe(1);
+    history.back();
+    expect(closed).toEqual(["question"]);
+    expect(history.over()).toBe(0);
+  });
+  test("a view that opens while the entry of another one goes gets its own", () => {
+    const { history, view, closed } = phone();
+    const end = view("menu");
+    history.settle();
+    end();
+    // The browser is on its way back.
+    history.browser.enqueue(() => view("emoji"));
+    history.settle();
+    expect(history.over()).toBe(1);
+    history.back();
+    expect(closed).toEqual(["emoji"]);
+  });
+  test("after a reload the entry goes, and nothing opens", () => {
+    const { history, view, make } = phone();
+    view("sheet");
+    history.settle();
+    const again = make();
+    history.settle();
+    expect(history.over()).toBe(0);
+    expect(again.hasView()).toBe(false);
+  });
+  test("without the flag, or on a computer, the history does not change", () => {
+    for (const where of [{ on: false }, { mobile: false }]) {
+      const { history, layout, view, closed, left } = phone(where);
+      view("sheet");
+      history.settle();
+      expect(history.over()).toBe(0);
+      expect(layout.hasView()).toBe(false);
+      history.back();
+      expect(closed).toEqual([]);
+      expect(left()).toBe(1);
+    }
+  });
+});
+
+describe("a view and the layers of the bar", () => {
+  test("over the composer: Back closes the view, and the composer stays", () => {
+    const { history, layout, view, closed } = phone();
+    layout.openLayer("compose");
+    view("menu");
+    history.settle();
+    // What is drawn asks for the layer, and it is still the composer.
+    expect(get(layout.layer)).toBe("compose");
+    expect(history.over()).toBe(2);
+    history.back();
+    expect(closed).toEqual(["menu"]);
+    expect(get(layout.layer)).toBe("compose");
+    history.back();
+    expect(get(layout.layer)).toBeNull();
+    expect(history.over()).toBe(0);
+  });
+  test("under the map: Back closes the map, and the message that you edit stays", () => {
+    const { history, layout, view, closed } = phone();
+    view("editor");
+    history.settle();
+    layout.openLayer("map");
+    layout.openLayer("actions");
+    expect(get(layout.layer)).toBe("actions");
+    layout.closeLayer();
+    history.settle();
+    expect(get(layout.layer)).toBeNull();
+    expect(closed).toEqual([]);
+    expect(history.over()).toBe(1);
+    history.back();
+    expect(closed).toEqual(["editor"]);
+  });
+  test("a view that ends under the map leaves no entry when the map closes", () => {
+    const { history, layout, view, left } = phone();
+    const end = view("editor");
+    history.settle();
+    layout.openLayer("map");
+    end();
+    history.settle();
+    expect(get(layout.layer)).toBe("map");
+    history.back();
+    expect(get(layout.layer)).toBeNull();
+    expect([history.over(), left()]).toEqual([0, 0]);
+  });
+  test("a dialog of the composer that opens from the + menu", () => {
+    const { history, layout, view, closed, left } = phone();
+    const end = view("menu");
+    history.settle();
+    end();
+    layout.openLayer("dialog");
+    history.settle();
+    expect(get(layout.layer)).toBe("dialog");
+    expect(history.over()).toBe(1);
+    history.back();
+    expect(get(layout.layer)).toBeNull();
+    expect(closed).toEqual([]);
+    expect([history.over(), left()]).toEqual([0, 0]);
+  });
+});
+
+describe("what goes somewhere else", () => {
+  const viewer = {
+    state: writable({ open: false }),
+    closeUser() {},
+    deferNavigation: () => false,
+  };
+  test("another page waits until the views and their entries are gone", () => {
+    const { history, layout, view, closed } = phone();
+    view("selection");
+    view("picker");
+    history.settle();
+    let over = -1;
+    const waits = deferPast(viewer, layout, { current: () => true }, () => {
+      over = history.over();
+    });
+    expect(waits).toBe(true);
+    history.settle();
+    expect(over).toBe(0);
+    expect(closed).toEqual(["picker", "selection"]);
+  });
+  test("Responder in the sheet does not wait: the field takes the focus in the tap", () => {
+    const { history, layout, view } = phone();
+    const end = view("sheet");
+    history.settle();
+    end();
+    const answer = { current: () => true, keepComposer: true };
+    expect(deferPast(viewer, layout, answer, () => {})).toBe(false);
+    history.settle();
+    expect(history.over()).toBe(0);
+  });
+});
