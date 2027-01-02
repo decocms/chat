@@ -9,6 +9,7 @@ import {
   warmLazyChunks,
 } from "../deferred-view/warmChunks";
 import { clientClock } from "../../lib/client/clock";
+import { startAnalytics } from "../analytics/client";
 import { markBoot, startRum } from "../rum/browser";
 
 /** The single Svelte root; domain views are composed inside the component. */
@@ -18,7 +19,10 @@ export function mountApplication(
 ) {
   const view = doc.defaultView;
   // Browser RUM first, so an error while the app mounts is seen (web/features/rum/).
-  if (view) startRum(view);
+  if (view) {
+    startRum(view);
+    startAnalytics(view);
+  }
   const instance = mount(Application, {
     target,
     props: { document: doc, shellVersion: applicationShellVersion(doc) },

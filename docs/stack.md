@@ -21,6 +21,7 @@
 | Document editor   | CodeMirror 6, Yjs, y-codemirror.next, y-websocket (`web/features/documents/`)                                                                                                                                                                                                                                                                |
 | Call              | `@sapphi-red/web-noise-suppressor` 0.4.2 (MIT): RNNoise in an AudioWorklet, takes the noise around the person out of the microphone before it goes to the call. It loads when a person joins a call with the noise suppression on (300 KB of WebAssembly).                                                                                   |
 | Call              | `@mediapipe/tasks-vision` 1.2.3 (Apache 2.0): finds the person in the camera's picture for the background blur. It loads only when a person turns the blur on.                                                                                                                                                                               |
+| Usage numbers     | `@decocms/blocks`, only `@decocms/blocks/analytics/client`: page views, page speed and counts with no content, to Deco Analytics (`web/features/analytics/`). It also installs `react`, which is not in the bundle. |
 | Terminal          | xterm.js 5.5.0 and addon-fit 0.10.0 (licenses in `public/licenses/`)                                                                                                                                                                                                                                                                         |
 | CLI terminals     | `@xterm/headless` 5.5.0 (MIT), bundled in the CLI: the screen of each agent terminal that the runner hosts itself (`cli/nativeTerminals.ts`, when there is no `hc` on PATH).
 | The deco.chat app | [decocms/chat-desktop](https://github.com/decocms/chat-desktop) (Rust, eframe/egui; its own `Cargo.lock`), built and released there (its `release.yml`). Packaging there: WiX 5.0.2 (`dotnet tool`) for the `.msi`, appimagetool 1.9.1 (SHA-256 pinned) for the AppImage, `dpkg-deb` for the `.deb`. None is a dependency in `package.json`. |
@@ -36,8 +37,9 @@
     - A command without an answer, and each event that the server pushes, is a notification (no `id`).
     - Each side validates the other side's messages.
     - The CLI hub (`deco-chat listen`) connects to `/mcp?wire=jsonrpc` and gets JSON-RPC too. A CLI before 1.6.21 connects to `/mcp` and gets the old tagged JSON (`{ t, ... }`). Keep that legacy path until old CLIs are gone.
-  - Document text: the Yjs protocol on `/yjs/:name`. This is the only channel that is not RPC.
+  - Document text: the Yjs protocol on `/yjs/:name`. This is the only channel to our server that is not RPC.
 - Do not call `fetch` directly from the browser app.
+- Usage numbers are the exception. `@decocms/blocks/analytics/client` sends them to analytics.decocms.com, another service (`web/features/analytics/`).
 - Do not use `any`, and do not use a type cast to hide a type error.
 
 ## Frontend

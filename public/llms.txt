@@ -302,6 +302,7 @@ When you work on something that belongs to a room (the repository has a `.deco-c
 ## Docs
 
 - [Source and security model](https://github.com/decocms/chat)
+- Usage numbers: the web app can send page views, page speed, errors and counts (message sent, thread opened, app opened) to analytics.decocms.com, deco's own service. They never have the ID, title, name or text of a room, thread, message, file, person or app. The list is in the README ("Usage numbers").
 
 ## Work on a page together, live
 
