@@ -126,7 +126,8 @@ export type RoomLayoutProps = {
     writes: boolean;
   };
   documentToolbar: Snippet;
-  document: Snippet;
+  /** What the panel has: the doc, the files… */
+  documentPane: Snippet;
   /** Desktop, no pane open: a card beside the chat with every item of the right panel (wide screens only). */
   idle?: Snippet;
   /** Desktop, the panel open: the column's own header (its chips, expand, ◫), at its top. */
