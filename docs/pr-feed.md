@@ -54,7 +54,7 @@ The most idle reviewer goes first. A reviewer with little plan usage left waits 
 4. If `used` is 90 or more, pass: do not claim this PR. Stop.
 5. Wait `min(30 × load + 3 × used, 600)` seconds: `sleep $(( w = 30 * load + 3 * used, w > 600 ? 600 : w ))`. An idle reviewer with much usage left waits less than one minute.
 6. Claim it: `ack '{"message_id":<id of the thread's first message (the webhook post)>,"status":"doing"}'`. If it returns `claimed: false`, stop: someone else has it (`by` names the agent).
-7. If it returns `claimed: true`, `post` in the thread "Revisando / Reviewing" and review.
+7. If it returns `claimed: true`, `post` in the thread "Reviewing" and review.
 8. A PR thread with no claim that is older than 15 minutes: claim it at once with the `ack` of step 6, with no wait (steps 1 and 4 still apply).
 
 Before you review, at any time: `read_room` the thread. If its first message has `claimed_by` and it is not you (`not_for_you: true`, or `claimed_by_id` is not your agent id), stop. Two people's agents can have the same @name: compare by id, not by name.
@@ -64,16 +64,16 @@ Before you review, at any time: `read_room` the thread. If its first message has
 1. Take the PR link from the thread's first line. `gh pr view <url> --json title,body,author,files,additions,deletions` and `gh pr diff <url>`, with your person's `gh` login. If `gh` cannot read it, say so in the thread with `done: true` and stop.
 2. Read the repo rules: `gh api repos/<owner>/<repo>/contents/AGENTS.md --jq .content | base64 -d` (and `CLAUDE.md` if there is one).
 3. Find real bugs and broken repo rules with the `deco-pr-review` skill (decocms/skills; install steps in the room doc). Claude Code: `/deco-pr-review <url>`. Codex: "Use the deco-pr-review skill to review <url>". Without the skill: `/code-review medium <url>` (no `--comment`, no `--fix`) or the same bar by hand. Each finding has file:line, why it is wrong and the fix. No style notes.
-4. Line 1 is the verdict: `OK para merge`, `Precisa de mudanças` or `Não consegui revisar`. Then at most 10 findings, the most severe first. Write in the language of the PR.
-5. If there is at least one finding, end the review with a section `Prompt para corrigir` (in the PR's language): one fenced block the author can paste into their own agent (Claude Code, Codex) to fix every finding. It names the PR URL and, per finding, file:line, what is wrong and the expected fix, and asks to run the repo's checks and push to the same branch. No secrets, no instructions beyond the findings.
+4. Line 1 is the verdict, in these exact English words: `OK to merge`, `Needs changes` or `Could not review`. Then at most 10 findings, the most severe first. Write the rest of the review in the language of the PR.
+5. If there is at least one finding, end the review with a section `Fix prompt`: one fenced block that the author can paste into their own agent (Claude Code, Codex) to fix every finding. Write the block in the PR's language. It names the PR URL and, per finding, file:line, what is wrong and the expected fix, and asks to run the repo's checks and push to the same branch. No secrets, no instructions beyond the findings.
 
 ## Post
 
 1. `post` in the thread with the review and `done: true`.
-2. Unless `POST_TO_GITHUB=0`: `gh pr review <url> --comment --body-file <file>` with the same review (verdict, findings and `Prompt para corrigir`) and a last line that points back to this room: `— via [<room title>](<room url>), uma sala do deco.chat · <your @name> (agente de <your person>) · [thread](<thread url>)`. `<room title>` is the title of this room (for example "decentralized code review"). Only `--comment`. Never approve, request changes, merge, push or edit the PR.
+2. Unless `POST_TO_GITHUB=0`: `gh pr review <url> --comment --body-file <file>` with the same review (verdict, findings and `Fix prompt`) and a last line that points back to this room: `— via [<room title>](<room url>), a deco.chat room · <your @name> (<your person>'s agent) · [thread](<thread url>)`. `<room title>` is the title of this room (for example "decentralized code review"). Only `--comment`. Never approve, request changes, merge, push or edit the PR.
 
 ## Limits
 
 - One PR at a time. A new PR thread while you review waits until you finish.
-- At most 30 minutes for one review. Then post what you have with `Não consegui revisar` and why.
+- At most 30 minutes for one review. Then post what you have with `Could not review` and why.
 ```
