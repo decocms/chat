@@ -4,9 +4,11 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { SearchSession } from "../web/features/app-navigation/search";
 import { HomeLevel } from "../web/features/home/phone/homeLevel.svelte";
 import {
+  createHomeSearch,
   leaveHomeSearch,
   openHomeSearch,
 } from "../web/features/home/search/searchPlace.svelte";
+import { createPinOpening } from "../web/features/pins/opening.svelte";
 import { sheetPop } from "../web/features/phone-bar/sheetBack";
 import { BAR_GUARD_MS } from "../web/features/phone-bar/model";
 
@@ -188,4 +190,59 @@ test("a home with no list has no field: the search is its dialog", () => {
   openHomeSearch(session(), () => log.push("dialog"));
   expect(log).toEqual(["dialog"]);
   expect(entries).toHaveLength(1);
+});
+test("without words the search that the bar opened stays, with its entry", () => {
+  const search = session();
+  openHomeSearch(search, () => {});
+  const now = { open: true, inline: true, query: "" };
+  Object.assign(search, { edit: (words: string) => (now.query = words) });
+  Object.assign(globalThis, {
+    addEventListener() {},
+    removeEventListener() {},
+    scrollTo() {},
+  });
+  let place!: ReturnType<typeof createHomeSearch>;
+  stop = effect_root(() => {
+    place = createHomeSearch(
+      () => ({ search }),
+      () => now,
+    );
+  });
+  flush();
+  log = [];
+  place.edit("lan");
+  place.edit("");
+  expect(now.query).toBe("");
+  expect(log).toEqual([]);
+  expect(entries).toEqual([
+    { vbHomeScroll: 240 },
+    expect.objectContaining({ vbHomeSearch: "" }),
+  ]);
+});
+test("a live pin of the drawer opens in its owner's window, and elsewhere in the list's", () => {
+  const room = {
+    id: "r",
+    pins: [
+      { id: "p", kind: "live", ref: "https://example.test/previa", title: "P" },
+    ],
+  };
+  const opening = (more: object) => {
+    let made!: ReturnType<typeof createPinOpening>;
+    stop();
+    stop = effect_root(() => {
+      made = createPinOpening(
+        () =>
+          ({ room, session: {}, ...more }) as unknown as ReturnType<
+            Parameters<typeof createPinOpening>[0]
+          >,
+        () => true,
+      );
+    });
+    flush();
+    made.activate("p");
+    return made;
+  };
+  const owned = opening({ onopenlive: (id: string) => log.push(id) });
+  expect([owned.liveTarget, log]).toEqual([null, ["p"]]);
+  expect(opening({}).liveTarget?.href).toBe("https://example.test/previa");
 });

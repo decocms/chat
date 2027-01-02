@@ -35,6 +35,7 @@
     request={sidebar.request}
     onopenfile={after(sidebar.onopenpinfile)}
     onopenapp={after(sidebar.onopenpinapp)}
+    onopenlive={after(scene.dialogs.openLive)}
     activeApp={sidebar.activePinApp}
     t={sidebar.vb.t}
   />{/snippet}

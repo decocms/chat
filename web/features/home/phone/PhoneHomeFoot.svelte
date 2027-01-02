@@ -76,7 +76,11 @@
   class={PILL_HOME}
   use:pullsUp={open}
 >
-  <PhoneGrip onopen={grip} />
+  <PhoneGrip
+    label={props.t("Abrir ações")}
+    expanded={page.open}
+    onopen={grip}
+  />
   {@render tabs()}
 </nav>
 {#if props.me}<HomeDrawer

@@ -128,7 +128,7 @@ export async function seedPhoneBar(base: string, ana: string) {
     );
   }
   await say(other, "A página de preços ficou pronta.", bia);
-  // The strip at the top: a thread with files and an app, in a room with two pinned apps and a pinned link.
+  // The strip at the top: a thread with files and an app, in a room with two pinned apps, a pinned link and a live site.
   await agent.switchOn(other);
   const files = await start("Página de preços", other);
   const { connection } = (await agent("connect_mcp", {
@@ -158,6 +158,7 @@ export async function seedPhoneBar(base: string, ana: string) {
     ["app", `${connection.id}/placar`, "Placar"],
     ["app", `${connection.id}/simulador`, "Simulador de preços"],
     ["link", "https://example.test/plano", "Plano"],
+    ["live", "https://example.test/previa", "Prévia"],
   ])
     await agent("pin", { room_id: other, kind, ref, title });
   await say(group, "Sexta às 12h30 no lugar de sempre?", caio);

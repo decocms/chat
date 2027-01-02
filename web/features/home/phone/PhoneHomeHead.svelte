@@ -67,6 +67,6 @@
     >{/if}
   <!-- It is always there: it follows the browser's history. -->
   {#if search}<div class={searching ? "min-w-0 flex-1" : "hidden"}>
-      <HomeSearch {search} lang={home.lang} away={home.away} />
+      <HomeSearch {search} lang={home.lang} away={home.away} stays />
     </div>{/if}
 </header>

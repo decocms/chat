@@ -49,6 +49,7 @@ beforeAll(async () => {
     "chat/editor/EditorHint.svelte",
     "composer/MentionOptions.svelte",
     "phone-bar/place.svelte",
+    "phone-bar/PhoneGrip.svelte",
   ])
     await import(`${web}/features/${path}`);
   draw = async (path, given, on) => {
@@ -191,4 +192,19 @@ test("the row at the top and the map say Feito at once, before the room answers"
   expect(done.mapLine).toBe("Feito");
   expect(at(open).topLine(false).kind).toBe("normal");
   expect(at(open).mapLine).not.toBe("Feito");
+});
+
+test("the bar's handle has a name only where nothing else opens the drawer", async () => {
+  const room = await draw("phone-bar/PhoneGrip.svelte", {}, true);
+  expect(room).toContain('aria-hidden="true"');
+  expect(room).toContain('tabindex="-1"');
+  const home = await draw(
+    "phone-bar/PhoneGrip.svelte",
+    { label: "Abrir ações", expanded: true },
+    true,
+  );
+  expect(home).toContain('aria-label="Abrir ações"');
+  expect(home).toContain('aria-expanded="true"');
+  expect(home).toContain('tabindex="0"');
+  expect(home).not.toContain("aria-hidden");
 });

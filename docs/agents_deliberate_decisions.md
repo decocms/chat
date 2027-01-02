@@ -11270,6 +11270,7 @@ an image somewhere else.
 - Other options: better-sqlite3; JSON files like the replica (no SQL, no FTS); one shared file; messages.list for each thread; a server change that lets a resume by `rev` pass the 6 hours (a protocol change, not in this CLI-only change).
 - Risk: low while it is off. On: each `room.get` reads about 8 rows in D1, so a round with no hub costs about as much as one analysis of today; with the hub, a change costs one small request.
 - Undo: Revert the pull request, and `deco-chat mirror off` (deletes the files).
+- Status: open
 
 ### 2027-01-02 · feat/phone-strip · One strip for a thread's files and a room's apps
 

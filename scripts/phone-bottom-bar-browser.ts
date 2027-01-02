@@ -975,6 +975,14 @@ async function run(width: number, scheme: "light" | "dark") {
       await keyboard(0);
       await page.locator(keyboardField).evaluate((input) => input.remove());
     }
+    // The handle is the one way in for a screen reader and a keyboard too.
+    const handle = page.getByRole("button", { name: "Abrir ações" });
+    await expect(handle).toHaveAttribute("aria-expanded", "false");
+    await handle.focus();
+    await page.keyboard.press("Enter");
+    await expect(drawer).toBeVisible();
+    await page.goBack();
+    await expect(drawer).toHaveCount(0);
     // The drawer grows from the bar, and Back closes it and stays here.
     await pull();
     await page.waitForTimeout(500);
@@ -1031,6 +1039,11 @@ async function run(width: number, scheme: "light" | "dark") {
       page.locator("[data-home-search-results]:visible"),
     ).toContainText("Lançamento de janeiro");
     await shot("48-home-search");
+    // × takes the words away, and the search stays.
+    await press(page.locator("[data-home-search-clear]"));
+    await expect(words).toHaveValue("");
+    await expect(words).toBeFocused();
+    await words.fill("lancamento");
     await press(page.locator("[data-home-search-back]"));
     await expect(words).toBeHidden();
     await expect(tab("inbox")).toHaveAttribute("aria-current", "page");
@@ -1325,7 +1338,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await open(path);
     await press(place);
     const pins = map.locator('[data-phone-map-action="pins"]');
-    await expect(pins).toContainText("3");
+    await expect(pins).toContainText("4");
     await press(pins);
     await expect(map).toHaveAttribute("data-phone-map", "pins");
     await expect(map).toContainText("Plano");
@@ -1338,8 +1351,16 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(pins);
     await press(map.locator("[data-phone-map-back]"));
     await expect(map).toHaveAttribute("data-phone-map", "map");
-    await page.goBack();
+    // A live site: the drawer closes, and the site's window stays over the page.
+    await press(pins);
+    await press(map.locator("[data-pins]").getByText("Prévia"));
     await expect(map).toHaveCount(0);
+    const live = page.locator("[data-live-frame]");
+    await expect(live).toBeVisible();
+    await page.waitForTimeout(700);
+    await expect(live).toBeVisible();
+    await live.getByRole("button", { name: "Fechar" }).tap();
+    await expect(live).toHaveCount(0);
     await at(path);
   });
 
