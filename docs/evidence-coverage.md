@@ -302,11 +302,12 @@ Of 324 features, 235 have a check on a desktop, 217 on a phone, and 63 have none
 
 ## `features/hooks`
 
-| Feature                                                | Desktop              | Phone                |
-| ------------------------------------------------------ | -------------------- | -------------------- |
-| Webhooks of a thread: make, name, picture, URL, revoke | `webhooks`           | `webhooks`           |
-| Bots of a room: add, picture, wake agents, remove      | `bots of a room`     | `bots of a room`     |
-| BOT tag by a webhook's name                            | **none**             | **none**             |
+| Feature                                                | Desktop               | Phone                 |
+| ------------------------------------------------------ | --------------------- | --------------------- |
+| Webhooks of a thread: make, name, picture, URL, revoke | `webhooks`            | `webhooks`            |
+| Bots of a room: add, picture, wake agents, remove      | `bots of a room`      | `bots of a room`      |
+| A bot that you have, in one more room                  | `a bot that you have` | `a bot that you have` |
+| BOT tag by a webhook's name                            | **none**              | **none**              |
 
 ## `features/link-preview`
 

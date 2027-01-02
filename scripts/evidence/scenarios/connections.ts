@@ -337,6 +337,26 @@ export default [
         await confirm();
         await alert(section);
       });
+      await t.step("yes, take it away", async () => {
+        await t.press(see(t, "[data-bot-remove]"));
+        await confirm();
+        await gone("[data-bot]");
+      });
+    },
+  }),
+  scenario({
+    name: "a bot that you have",
+    covers: ["features/hooks"],
+    async run(t) {
+      const dialog = "[data-bot-dialog]",
+        // The note about privacy is an alert too, and it is always there.
+        problem = "[role=alert]:not([data-bot-privacy])",
+        gone = (selector: string) =>
+          t.page.locator(`${selector}:visible`).waitFor({ state: "hidden" }),
+        alert = (where: string) => see(t, `${where} ${problem}`).waitFor(),
+        submit = () => t.press(see(t, "[data-bot-submit]"));
+      await t.open(`/b/${t.world.site}`);
+      await openPane(t, "people");
       const mine = (bots: Row[]) =>
         t.page.route(
           "**/api/me/bots",
@@ -398,11 +418,6 @@ export default [
       await t.step("close", async () => {
         await t.page.keyboard.press("Escape");
         await gone(dialog);
-      });
-      await t.step("yes, take it away", async () => {
-        await t.press(see(t, "[data-bot-remove]"));
-        await confirm();
-        await gone("[data-bot]");
       });
     },
   }),
