@@ -28,7 +28,6 @@
   import { MapThread } from "./map/thread.svelte";
   import { MapTravel } from "./map/travel";
   import type { PhoneRoomMapProps } from "./map/types";
-  import { threadLine } from "./model";
   import { focusButton, focusLost } from "./rowFocus";
 
   /**
@@ -99,7 +98,7 @@
         {#if at.threadName !== null && inThread()}<MapOpenThread
             {t}
             name={at.threadName}
-            line={threadLine(at.epic, at.tasks, t)}
+            line={at.mapLine}
             onclick={level.actions}
           />{/if}
         <MapHead

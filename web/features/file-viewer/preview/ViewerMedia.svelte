@@ -11,6 +11,8 @@
     content,
     name,
     zoom,
+    captions,
+    captionsLabel,
     onready,
     onerror,
     onclose,
@@ -19,6 +21,9 @@
     name: string;
     /** Full screen: an image fills its box and zooms. */
     zoom?: Zoom;
+    /** What is said in a sound (a WebVTT address), when the app has its words. */
+    captions?: string;
+    captionsLabel: string;
     onready: () => void;
     onerror: () => void;
     onclose: () => void;
@@ -39,6 +44,8 @@
   />{:else if content.kind === "audio"}<AudioFile
     src={content.url}
     {name}
+    {captions}
+    {captionsLabel}
     {onready}
     {onerror}
   />{:else if content.kind === "html"}<HtmlFile

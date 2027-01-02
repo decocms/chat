@@ -41,6 +41,7 @@ const en = {
   view: "File view",
   rendered: "Preview",
   code: "Code",
+  transcript: "Transcript",
 };
 const pt: typeof en = {
   file: "arquivo",
@@ -82,4 +83,5 @@ const pt: typeof en = {
   view: "Visualização do arquivo",
   rendered: "Renderizado",
   code: "Código",
+  transcript: "Transcrição",
 };
