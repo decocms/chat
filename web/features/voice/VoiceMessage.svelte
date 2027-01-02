@@ -22,7 +22,8 @@
     /** Its text is in the editor, under this. */
     editing?: boolean;
     vb: ChatBridge;
-    /** The text, if there is one. */
+    /** What was said, and how the chat draws it, if there is a text. */
+    text: string;
     transcript?: Snippet;
   };
   /** A voice message in the chat: one card with the player and, under it, the transcript (the message's text), two
@@ -57,11 +58,18 @@
     locale={props.vb.locale}
     unheard={!props.mine && !heardVoices.current.has(props.file.id)}
     onplay={heard}
-  />
-  {#if props.transcript}<VoiceTranscript bind:whole bind:long t={props.vb.t}
-      >{@render props.transcript()}</VoiceTranscript
-    >{:else if props.transcribing}<VoiceTranscript waiting t={props.vb.t} />
-  {:else if !props.clientId && !props.editing}<VoiceTranscript
-      t={props.vb.t}
-    />{/if}
+    text={props.text ||
+      props.vb.t(props.transcribing ? "Transcrevendo…" : "Sem transcrição.")}
+    words={props.voice.words}
+  >
+    {#snippet under(playback)}{#if props.transcript}<VoiceTranscript
+          bind:whole
+          bind:long
+          follow={{ playback, text: props.text, words: props.voice.words }}
+          t={props.vb.t}>{@render props.transcript()}</VoiceTranscript
+        >{:else if props.transcribing}<VoiceTranscript waiting t={props.vb.t} />
+      {:else if !props.clientId && !props.editing}<VoiceTranscript
+          t={props.vb.t}
+        />{/if}{/snippet}
+  </VoicePlayer>
 </div>

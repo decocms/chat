@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import type { ChatBridge } from "../../app/chatTypes";
   import Spinner from "../../lib/studio/Spinner.svelte";
+  import type { Follow } from "./follow.svelte";
   import VoiceText from "./VoiceText.svelte";
 
   /** Under the player: the message's text, "Transcrevendo…" while it comes, or that there is none. */
@@ -9,6 +10,7 @@
     waiting = false,
     whole = $bindable(false),
     long = $bindable(false),
+    follow,
     children,
     t,
   }: {
@@ -17,6 +19,8 @@
     whole?: boolean;
     long?: boolean;
     children?: Snippet;
+    /** With a text: what it follows. */
+    follow?: Follow;
     t: ChatBridge["t"];
   } = $props();
 </script>
@@ -25,7 +29,13 @@
   data-voice-transcript
   class="mt-2.5 border-t border-foreground/10 pt-2.5 pl-1 text-sm text-foreground/80 max-md:text-[15px] max-md:leading-[21px]"
 >
-  {#if children}<VoiceText bind:whole bind:long {children} {t} />
+  {#if children && follow}<VoiceText
+      bind:whole
+      bind:long
+      {follow}
+      {children}
+      {t}
+    />
   {:else if waiting}<span role="status" class="flex items-center gap-1.5"
       ><Spinner size="2xs" />{t("Transcrevendo…")}</span
     >

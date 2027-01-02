@@ -11,6 +11,7 @@
     playback,
     ms,
     wave,
+    said,
     t,
     headClass,
     class: className,
@@ -18,6 +19,8 @@
     playback: Playback;
     ms: number;
     wave: readonly number[];
+    /** What is said at the position, for a person who picks a place with the keyboard. */
+    said?: string;
     t: ChatBridge["t"];
     /** The playhead's edge, in the color that is under it. */
     headClass: string;
@@ -38,7 +41,7 @@
   aria-valuemin={0}
   aria-valuemax={Math.round(ms / 100) / 10}
   aria-valuenow={Math.round(playback.pos / 100) / 10}
-  aria-valuetext={positionText(playback.pos, ms, t)}
+  aria-valuetext={positionText(playback.pos, ms, t, said)}
   data-voice-scrub
   bind:clientWidth={width}
   bind:clientHeight={height}
