@@ -221,7 +221,8 @@ const actions: Record<string, (one: One) => Promise<void>> = {
     if (round >= WARM) return;
     await page.waitForTimeout(400);
     const seen = await page.evaluate(() => Number(window.name));
-    if (seen < EVENTS - 2) throw new Error(`Only ${seen} of ${EVENTS} events were drawn`);
+    if (seen < EVENTS - 2)
+      throw new Error(`Only ${seen} of ${EVENTS} events were drawn`);
   },
   // What the page spends with nothing to do for as long as the quiet events take.
   "nothing, as long": ({ page }) => page.waitForTimeout(EVENTS * APART),
