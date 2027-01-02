@@ -2,7 +2,7 @@ import { nearestTint, nearestTintOfColors } from "../../../shared/roomTint";
 import { knownTint } from "../app-navigation/tints";
 import { marble } from "../../lib/components/boring";
 import type { RoomTint } from "../home/api";
-import { readable, type Readable } from "svelte/store";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 
 /**
  * A room's color when no member picked one (Pamela, deco.chat thread a2bc8406, mock "sidebar-box"): the room color
@@ -56,16 +56,17 @@ async function loadedTint(url: string): Promise<RoomTint> {
   return iconTintOf(image);
 }
 
-const guessed = new Map<string, Promise<RoomTint>>();
+const guessed = new Map<string, Reading<RoomTint>>();
 
-/** An icon's color from its URL, once per URL in this page. Null when it does not load or is grey. */
-function guessIconTint(url: string): Promise<RoomTint> {
-  let known = guessed.get(url);
-  if (!known) {
-    known = loadedTint(url).catch(() => null);
-    guessed.set(url, known);
-  }
-  return known;
+/** An icon's color from its URL, worked out once per URL in this page: null until then, and when it does not load or is
+ *  grey. */
+function guessIconTint(url: string): Reading<RoomTint> {
+  const known = guessed.get(url);
+  if (known) return known;
+  const tint = createCell<RoomTint>(null);
+  guessed.set(url, tint);
+  void loadedTint(url).then(tint.set, () => {});
+  return tint;
 }
 
 /** A room with no icon: the color of the marble its title draws (Avatar's fallback), its background counting most. */
@@ -84,6 +85,10 @@ export const storedRoomTint = (
   iconTint: string | null | undefined,
 ): RoomTint => knownTint(tint) ?? knownTint(iconTint);
 
+const fixed = (tint: RoomTint): Reading<RoomTint> => ({
+  current: tint,
+  peek: () => tint,
+});
 /** The color a room shows, as it is known: the member's pick or the icon's stored one at once, else the one the page
  *  works out from the icon, or from the marble of a room with no icon. `guess.icon`: the icon's URL. No `guess`: only
  *  the known one. */
@@ -91,15 +96,8 @@ export function shownRoomTint(
   known: RoomTint,
   title: string,
   guess: { icon: string | null } | undefined,
-): Readable<RoomTint> {
-  if (known || !guess) return readable(known);
+): Reading<RoomTint> {
+  if (known || !guess) return fixed(known);
   const url = guess.icon;
-  if (!url) return readable(marbleTint(title));
-  return readable<RoomTint>(null, (set) => {
-    let live = true;
-    void guessIconTint(url).then((tint) => {
-      if (live) set(tint);
-    });
-    return () => (live = false);
-  });
+  return url ? guessIconTint(url) : fixed(marbleTint(title));
 }

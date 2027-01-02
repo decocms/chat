@@ -1,11 +1,10 @@
 <script lang="ts">
   import PhoneBar from "../../app-navigation/PhoneBar.svelte";
   import PhoneBarItem from "../../app-navigation/PhoneBarItem.svelte";
-  import { COMPOSER_BOX, COMPOSER_REST } from "../../composer/shape";
-  import SlotRow from "../../composer/SlotRow.svelte";
   import { paneIcons, paneLabel } from "../../documents/paneIcons";
   import { PHONE_THREAD_BAR_SPACE } from "../shape";
   import SkeletonComposer from "./SkeletonComposer.svelte";
+  import SkeletonField from "./SkeletonField.svelte";
   import type { RoomSkeletonView } from "./view.svelte";
   /** Under the chat: the composer, alone at the bottom on phones, and a phone's foot bar. */
   let {
@@ -19,18 +18,7 @@
 </script>
 
 {#if !view.channel && !panel}<SkeletonComposer {view} />{/if}
-{#if view.barOn && view.waitingRow}<!-- The composer at rest (ComposerForm): only what waits for you, over the bar. -->
-  <div class={[COMPOSER_REST, "md:hidden"]}>
-    <div
-      data-chat-box
-      data-chat-box-skeleton
-      class={["flex flex-col text-muted-foreground", COMPOSER_BOX]}
-    >
-      <div data-composer-slot class="font-sans text-sm text-foreground">
-        <SlotRow row={view.waitingRow} />
-      </div>
-    </div>
-  </div>{/if}
+{#if view.barOn && !panel}<SkeletonField {view} />{/if}
 <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its items. -->
 {#if view.phoneFoot}{#if !panel}<div
       class={["md:hidden", PHONE_THREAD_BAR_SPACE]}

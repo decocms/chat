@@ -1,0 +1,19 @@
+{
+  "web/features/call/CameraDialog.svelte": {
+    "media-has-caption": 1,
+    "no-mixed-runes-and-stores": 1,
+    "prefer-runes": 1
+  },
+  "web/features/call/holdMusic.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/call/hub.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/call/ring.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/call/session.ts": {
+    "prefer-runes": 1
+  }
+}

@@ -11,8 +11,7 @@
   /** The devices of this machine. The output list is only where the browser can choose one (setSinkId): Safari and
    *  Firefox play on the system's output. */
   let { call, t }: { call: CallSession; t: Translate } = $props();
-  const list = $derived(call.devices);
-  const devices = $derived($list);
+  const devices = $derived(call.devices.current);
   const chooseMic = async (id: string) => {
     if (!(await call.chooseMic(id)))
       callProblem(t("Não deu para trocar o microfone."));

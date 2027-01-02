@@ -1,7 +1,6 @@
 // The welcome conversation's state (model.ts): what you did, kept in this browser, and what the server says, read every
 // few seconds while the guide waits for your agent. One per signed-in person, owned by the app's shell (AppShell), so
 // the sidebar's row and the conversation read the same state.
-import { get, writable, type Readable } from "svelte/store";
 import type { CommandOutcome } from "../../../shared/commands";
 import { errorCode } from "../../../shared/errorCodes";
 import type {
@@ -10,6 +9,7 @@ import type {
   PostMessageResult,
 } from "../../../shared/schemas";
 import { createRoomApi } from "../../app/transport";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 import { createAgentsApi } from "../agents/api";
 import { createHomeApi } from "../home/api";
 import { welcomeLanding, type Landing } from "./landing";
@@ -32,7 +32,7 @@ type WelcomeSnapshot = {
   connecting: "idle" | "busy" | "failed";
 };
 export type WelcomeSession = {
-  state: Readable<WelcomeSnapshot>;
+  state: Reading<WelcomeSnapshot>;
   pick(agent: WelcomeAgent): void;
   skip(): void;
   /** One tap: your computer's app opens the picked agent in your Inbox room. */
@@ -86,7 +86,7 @@ export function createWelcomeSession(
       return EMPTY_PROGRESS;
     }
   })();
-  const state = writable<WelcomeSnapshot>({
+  const state = createCell<WelcomeSnapshot>({
     progress: kept,
     live: NO_LIVE,
     connecting: "idle",
@@ -154,7 +154,7 @@ export function createWelcomeSession(
   return {
     state,
     pick(agent) {
-      const now = get(state).progress;
+      const now = state.peek().progress;
       // A second tap on the agent already picked keeps its time: a grant made since the first tap (your agent past the
       // consent page) still counts as yours (liveOf's `fresh`). A new time hid it, and the guide waited for an agent
       // that was already in (deco.chat thread 88c30e5a).
@@ -165,10 +165,10 @@ export function createWelcomeSession(
     // Conectar depois, on the picker or while waiting (the AI you picked stays picked): the product comes in
     // (revealOf), and the guide goes on to the rooms and the last step; the first run is over when you land in a room.
     skip() {
-      save({ ...get(state).progress, skipped: true });
+      save({ ...state.peek().progress, skipped: true });
     },
     async connect() {
-      const { progress, live } = get(state);
+      const { progress, live } = state.peek();
       if (!progress.pick || !live.machine || !inbox) return;
       state.update((s) => ({ ...s, connecting: "busy" }));
       try {
@@ -183,10 +183,10 @@ export function createWelcomeSession(
       }
     },
     created(room) {
-      save({ ...get(state).progress, created: room });
+      save({ ...state.peek().progress, created: room });
     },
     land(room, how) {
-      const { progress, live } = get(state);
+      const { progress, live } = state.peek();
       save({ ...progress, landed: room, finished: true });
       try {
         storage?.setItem(WELCOME_DONE_KEY, email);
@@ -261,7 +261,7 @@ export function createWelcomeSession(
         } catch {
           /* Offline or signed out: the next tick tries again. */
         }
-        if (!stop.signal.aborted && !get(state).live.online)
+        if (!stop.signal.aborted && !state.peek().live.online)
           timer = setTimeout(() => void tick(), every);
       };
       void tick();
