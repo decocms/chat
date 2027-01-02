@@ -246,12 +246,23 @@ async function run(width: number, scheme: "light" | "dark") {
   });
 
   // setOffline leaves the open sockets open: the drop closes them too.
-  let down = false;
+  let down = false,
+    late = 0;
   const sockets = new Set<WebSocketRoute>();
   await page.routeWebSocket(/.*/, (socket) => {
     if (down) return void socket.close();
     sockets.add(socket);
     const server = socket.connectToServer();
+    if (late) {
+      const ms = late;
+      server.onMessage((message) => {
+        setTimeout(() => {
+          try {
+            socket.send(message);
+          } catch {}
+        }, ms);
+      });
+    }
     socket.onClose((code, reason) => {
       sockets.delete(socket);
       void server.close({ code: code === 1000 ? 1000 : 3000, reason });
@@ -441,6 +452,49 @@ async function run(width: number, scheme: "light" | "dark") {
 
   /** What a press must not do, each from a clean room. One that fails does not stop the others. */
   let asks = 0;
+  /** The room's messages come late by `late` ms, so the answered request stays on screen for longer after a reload. */
+  async function late_presses() {
+    const open2 = page.locator('[data-ask-option="1"]');
+    for (const wait of [false, true])
+      for (const ms of [0, 300, 600, 800, 900, 1000, 1100, 1200, 1400, 1800])
+        for (let i = 0; i < 3; i++) {
+          const one: Record<string, unknown> = { wait, ms, i };
+          try {
+            late = ms;
+            await open([]);
+            if (wait) await expect(slot).toHaveCount(0);
+            const id = await ask(
+              `⏸ Seu Claude pede permissão: **Bash** · late-${++asks}\n\`bun run late\`\n\nSó vale a resposta da sua conta logada aqui.`,
+              ["Aprovar", "Negar"],
+            );
+            const opens = () =>
+              open2.waitFor({ timeout: 4_000 }).then(
+                () => true,
+                () => false,
+              );
+            await press(button("open"));
+            one.first = await opens();
+            if (!one.first) {
+              await page.screenshot({ path: `${output}/late-${ms}-${i}.png` });
+              await press(button("open"));
+              one.second = await opens();
+            }
+            await press(open2);
+            one.answer = await answer(id);
+          } catch (error) {
+            one.error = String(error).slice(0, 300);
+          }
+          one.log = await page
+            .evaluate(
+              () => (window as unknown as { pressLog: unknown }).pressLog,
+            )
+            .catch(String);
+          records.push(one);
+          await writeFile(`${output}/press.json`, JSON.stringify(records));
+          const { log: _, ...rest } = one;
+          console.log(`REPEAT ${JSON.stringify(rest)}`);
+        }
+  }
   async function trials() {
     const option = (n: number) => page.locator(`[data-ask-option="${n}"]`),
       ONE = phone ? "Pede permissão" : "Seu Claude pede permissão",
@@ -793,8 +847,7 @@ async function run(width: number, scheme: "light" | "dark") {
     const rate = Number(process.env.RATE);
     const cdp = await context.newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate });
-    const until = Date.now() + 13 * 60_000;
-    while (Date.now() < until) await trials();
+    await late_presses();
     console.log(
       `REPEAT rate ${rate}: ${records.length} steps, ${broken.length} failed`,
     );
