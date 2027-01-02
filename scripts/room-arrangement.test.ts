@@ -118,6 +118,10 @@ test("the phone's bar is under a list and a pane, not under a conversation or th
   expect(
     room(phone, { phoneBar: { ...phoneBar, composing: true, talk: true } }),
   ).toMatchObject({ bar: false, talk: true, searching: false });
+  // Nor where you cannot write: no field takes the bar's place there.
+  expect(
+    room(phone, { phoneBar: { ...phoneBar, talk: true, writes: false } }).bar,
+  ).toBe(false);
   expect(room(search, { phoneBar })).toMatchObject({
     bar: false,
     searching: true,

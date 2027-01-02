@@ -2,11 +2,16 @@
   let {
     src,
     name,
+    captions,
+    captionsLabel,
     onready,
     onerror,
   }: {
     src: string;
     name: string;
+    /** What is said in it, when the app has its words: a sound without them has no track, never an empty one. */
+    captions?: string;
+    captionsLabel: string;
     onready: () => void;
     onerror: () => void;
   } = $props();
@@ -32,4 +37,10 @@
   {onerror}
   aria-label={name}
   class="mx-auto block w-full max-w-xl"
-></audio>
+  >{#if captions}<track
+      kind="captions"
+      default
+      label={captionsLabel}
+      src={captions}
+    />{/if}</audio
+>

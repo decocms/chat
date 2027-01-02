@@ -44,7 +44,8 @@ export function createCell<T>(initial: T) {
  * object. `compute` must read its sources with `current` and change nothing.
  */
 export function computed<T>(compute: () => T): Reading<T> {
-  let read!: () => T;
+  // The server build of Svelte runs no effect, so there (HTML for a test) each read makes the value.
+  let read = compute;
   // Its own root: a `$derived` made while an effect runs (a session made in a component) keeps its last value for ever
   // once that effect is destroyed, and a session's value outlives the component that made it.
   $effect.root(() => {
