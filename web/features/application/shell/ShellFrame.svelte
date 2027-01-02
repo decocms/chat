@@ -33,7 +33,7 @@
     () =>
       $threadsBox && desk.landing !== "failed" && $inboxPage.phase !== "error",
   );
-  const arrival = new Arrival(place, () => $welcomeLanding);
+  const arrival = new Arrival(place, () => welcomeLanding.current);
   function onkeydown(event: KeyboardEvent) {
     const list = place.smartDesk && !event.defaultPrevented && shell.current();
     if (list && !stepKey(event)) moveKey(event);
