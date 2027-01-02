@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import type { RoomMutations } from "./session";
   import { failureText } from "../snackbar/model";
   import InlineFailure from "../../lib/components/InlineFailure.svelte";
@@ -8,9 +7,9 @@
    *  mudança."; the reason's code goes to the console. */
   let { owner, t }: { owner: RoomMutations; t: (text: string) => string } =
     $props();
-  const status = untrack(() => owner.state);
+  const status = $derived(owner.state.current);
 </script>
 
-{#if $status.phase === "error"}<InlineFailure
-    text={t(failureText($status.error, "Não deu para salvar a mudança."))}
+{#if status.phase === "error"}<InlineFailure
+    text={t(failureText(status.error, "Não deu para salvar a mudança."))}
   />{/if}

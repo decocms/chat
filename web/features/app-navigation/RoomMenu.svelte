@@ -44,7 +44,10 @@
       : (room.title ?? "deco.chat");
     return t("Ações de {name}", { name });
   };
-  const action = watchRoomAction(() => ({ issues: $mutations.issues, lang }));
+  const action = watchRoomAction(() => ({
+    issues: mutations.current.issues,
+    lang,
+  }));
   const hooks = createRoomHooks(() =>
     say(t("Não deu para abrir os webhooks.")),
   );

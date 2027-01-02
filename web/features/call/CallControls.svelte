@@ -24,8 +24,7 @@
     t(text: string, vars?: Record<string, string | number>): string;
   } = $props();
   const people = $derived(peopleIn(peers));
-  const view = $derived(call.state);
-  const inCall = $derived($view.phase !== "idle");
+  const inCall = $derived(call.state.current.phase !== "idle");
   const join = () => void call.join();
   const enter = () => {
     if (inCall) onopen();
