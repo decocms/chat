@@ -28,7 +28,7 @@
   const uid = $props.id();
   let element = $state.raw<HTMLFormElement | null>(null);
   const draft = untrack(() => form.state);
-  const view = $derived($draft);
+  const view = $derived(draft.current);
   const busy = $derived(
     view.pollPhase === "pending" || view.pollPhase === "unconfirmed",
   );

@@ -72,7 +72,7 @@ type Copy = (text: string, vars?: Record<string, string | number>) => string;
  *   > **Bruno Lima** · 14:35, 25/11/2026
  *   > More text
  */
-export function forwardText(
+function forwardText(
   items: readonly ForwardItem[],
   from: string,
   t: Copy,

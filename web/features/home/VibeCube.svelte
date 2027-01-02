@@ -9,6 +9,8 @@
   type Size = "3xs" | "2xs" | "xs" | "sm" | "base";
   let { size = "sm", class: className }: { size?: Size; class?: string } =
     $props();
+  // One read: the cube repeats in every list, and each read listens to the theme.
+  const picture = $derived(vibeCube.current);
   const box: Record<Size, string> = {
     "3xs": "size-3 text-[0.4375rem]",
     "2xs": "size-4 text-[0.5625rem]",
@@ -26,8 +28,8 @@
     box[size],
     className,
   )}
-  >{#if $vibeCube}<img
-      src={$vibeCube}
+  >{#if picture}<img
+      src={picture}
       alt=""
       draggable="false"
       class="pointer-events-none absolute -inset-1/6 size-4/3 max-w-none"

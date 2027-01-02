@@ -5,27 +5,17 @@
   import Button from "../../lib/studio/Button.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
   import { latestReleaseNotes } from "../user-center/releaseNotes";
+  import { newsCopy } from "./copy";
 
   let { open = $bindable(false), lang }: { open?: boolean; lang: "pt" | "en" } =
     $props();
-  const t = $derived(
-    lang === "en"
-      ? {
-          title: "What's new",
-          empty: "No notes for now.",
-          version: "Version",
-          close: "Close",
-        }
-      : {
-          title: "Novidades",
-          empty: "Sem novidades por enquanto.",
-          version: "Versão",
-          close: "Fechar",
-        },
-  );
-  let notes = $state<{ version: string; lines: string[] } | null | undefined>(
-    undefined,
-  );
+  const t = $derived(newsCopy(lang));
+  const close = () => {
+    open = false;
+  };
+  let notes = $state.raw<
+    { version: string; lines: string[] } | null | undefined
+  >(undefined);
   $effect(() => {
     if (!open) return;
     notes = undefined;
@@ -55,8 +45,7 @@
       <p class="m-0 text-sm text-muted-foreground">{t.empty}</p>
     {/if}
     <div class="flex justify-end">
-      <Button variant="outline" onclick={() => (open = false)}>{t.close}</Button
-      >
+      <Button variant="outline" onclick={close}>{t.close}</Button>
     </div>
   </div>
 </TitledDialog>
