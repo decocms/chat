@@ -4,7 +4,7 @@ import type { ComposerRest } from "../../composer/types";
 import type { ForwardSelection } from "../../forward/selection";
 import { closeField, leaveField } from "../../phone-bar/closeField";
 import { fieldPlace } from "../../phone-bar/layers";
-import type { RoomLayoutProps } from "../../room-layout/types";
+import type { RoomLayoutCells, RoomLayoutProps } from "../../room-layout/types";
 import { threadTitle } from "../../room-sidebar/model";
 import type { RoomArchive } from "./archive.svelte";
 import type { RoomKind } from "./kind.svelte";
@@ -31,10 +31,8 @@ export class RoomWriting {
   recording = $state(false);
   /** The composer's slot has something that waits for you. */
   waits = $state(false);
-  /** The composer's cell, once the layout is up. */
-  cell: HTMLElement | null = null;
-  /** The chat's cell, at the same time. */
-  chat: HTMLElement | null = null;
+  /** The layout's cells, once it is up (`Scene.attach`): together, so that none of the two is forgotten. */
+  cells: Pick<RoomLayoutCells, "composer" | "chat"> | null = null;
   /** Selection mode of "Encaminhar" in this thread: its bar takes the composer's place, as in WhatsApp. */
   forwarding = $derived.by(() => this.#picks());
   bar = $derived.by(() => this.#hasBar());
@@ -112,7 +110,7 @@ export class RoomWriting {
       const focused = document.activeElement;
       if (
         focused instanceof HTMLTextAreaElement &&
-        this.cell?.contains(focused)
+        this.cells?.composer.contains(focused)
       )
         focused.blur();
     });
@@ -120,7 +118,8 @@ export class RoomWriting {
   }
   /** No button closes the field: the keyboard, a tap on the conversation, a pull down. */
   #waysOut() {
-    const { field, cell: composer, chat } = this;
+    const { field } = this,
+      { composer, chat } = this.cells ?? {};
     if (!field || !composer || !chat) return;
     const close = () => {
       if (this.#room.current()) this.#room.layout.closeLayer();
@@ -214,6 +213,8 @@ export class RoomWriting {
   compose = () => {
     if (!this.#room.current()) return;
     flushSync(() => this.#room.layout.openLayer("compose"));
-    this.cell?.querySelector<HTMLTextAreaElement>(TEXT_FIELD)?.focus();
+    this.cells?.composer
+      ?.querySelector<HTMLTextAreaElement>(TEXT_FIELD)
+      ?.focus();
   };
 }
