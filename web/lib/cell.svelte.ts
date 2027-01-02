@@ -60,6 +60,13 @@ export function computed<T>(compute: () => T): Reading<T> {
 }
 
 /**
+ * Runs `run` now, and apart from the reader that asked for it: what it reads makes no reader run again, and it can write
+ * cells, which a `computed` or a template cannot do. For what is made when a component first asks for it while it draws
+ * (a draft of the composer), never for work that the drawing starts.
+ */
+export const apart = <T>(run: () => T): T => untrack(run);
+
+/**
  * Runs `run` with the latest value, once per flush, after it changed; and one time at the start. For work outside
  * components that only needs the latest value (draw a presentation again, a read that is due). It can skip values and
  * it is late by a microtask: what must see each change, or must run before the next line, is an event.

@@ -27,7 +27,7 @@
     if (notice === "poll-created") close();
   }
   $effect(() => {
-    const { notice } = $draft;
+    const { notice } = draft.current;
     untrack(() => closeWhenCreated(notice));
   });
 </script>

@@ -6,7 +6,6 @@
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
 import { Hono } from "hono";
-import { get } from "svelte/store";
 import type { Room } from "../shared/room";
 import type { FetchLike } from "../web/app/transport";
 import { createRoomApi } from "../web/app/transport";
@@ -227,7 +226,7 @@ function page(storage: Storage, inbox: Server, account = ANA) {
     close,
     closed,
     drafts,
-    unsent: () => get(dm.outbox.items),
+    unsent: () => dm.outbox.items.peek(),
     /** Every wait of the page ends: the 16 s for a room's copy too. */
     later: () => timers.splice(0).forEach((run) => run()),
     write(text: string) {
@@ -284,7 +283,7 @@ test("you leave the DM and come back before the answer: the message leaves and t
   here.close();
   await sending;
   expect(here.closed).toEqual(["closed"]);
-  expect(get(again.dm.outbox.items)).toEqual([]);
+  expect(again.dm.outbox.items.peek()).toEqual([]);
   expect(inbox.posts).toHaveLength(1);
   expect(inbox.stored()).toHaveLength(1);
 });
@@ -439,7 +438,7 @@ test("the account changes in an open page: the message on its way is not shown o
     roomId: DM_ROOM,
     thread: "main",
   });
-  expect(get(bia.outbox)).toEqual([]);
+  expect(bia.outbox.peek()).toEqual([]);
   expect(here.closed).toEqual([]);
 });
 

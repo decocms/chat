@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import type { MeResult } from "../shared/schemas";
-import { get } from "svelte/store";
 import { findPeople } from "../web/features/app-navigation/message/people";
 import {
   carryText,
@@ -50,7 +49,7 @@ describe("the draft of Nova thread", () => {
       roomId,
       thread: LAUNCHER_THREAD,
     });
-  const text = (roomId: string) => get(draft(roomId).state).text;
+  const text = (roomId: string) => draft(roomId).state.peek().text;
 
   test("the text goes with you to the next room", () => {
     draft("one").edit("oi");
