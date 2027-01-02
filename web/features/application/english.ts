@@ -1213,6 +1213,7 @@ export const EN: Readonly<Record<string, string>> = {
   "Fechar ações": "Close actions",
   Mostrar: "Show",
   "Nesta thread": "In this thread",
+  "Nesta conversa": "In this conversation",
   "Só quem está na sala escreve aqui.": "Only people in the room write here.",
   "Continuar o rascunho": "Continue the draft",
   "Escrever mensagem": "Write a message",

@@ -22,12 +22,13 @@
     filters={props.filters}
     label={props.t("Threads da sala")}
     onpicked={props.onpicked}
-  />{:else if props.epic}<div class="flex flex-col gap-1">
+  />{:else if props.epic}<div class="@container flex flex-col gap-1">
     <p class={MAP_LABEL}>{props.t("Status")}</p>
+    <!-- One under the other, each in as many lines as it needs, when large text leaves no room for two beside. -->
     <div
       role="radiogroup"
       aria-label={props.t("Status")}
-      class="grid grid-cols-2 gap-1 *:px-2 *:aria-checked:bg-muted"
+      class="grid grid-cols-2 gap-1 *:px-2 *:aria-checked:bg-muted @max-[16rem]:grid-cols-1 @max-[16rem]:[&_span]:whitespace-normal"
     >
       <EpicStatusChoices
         epic={props.epic}

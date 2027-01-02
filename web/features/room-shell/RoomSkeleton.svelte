@@ -14,6 +14,8 @@
     thread?: string;
     /** The thread of a room that is on this phone (keptThread.ts): the picture that slides in. */
     kept?: KeptThreadData;
+    /** The strip at the top with the phone's bar, of a room that is on this phone. */
+    strip?: Snippet;
     services: BrowserApplicationServices;
     onhome(event: MouseEvent): void;
   };
@@ -104,7 +106,9 @@
       {#if view.barOn}<div
           aria-hidden="true"
           class="relative z-20 shrink-0 bg-background pt-[env(safe-area-inset-top)] md:hidden"
-        ></div>{/if}
+        >
+          {@render props.strip?.()}
+        </div>{/if}
       <SkeletonPhoneHeader
         {view}
         kept={props.kept}

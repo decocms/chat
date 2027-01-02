@@ -1,11 +1,18 @@
+<script lang="ts" module>
+  const LINK = {
+    thread: "Copiar link da thread",
+    conversation: "Copiar link da conversa",
+    room: "Copiar link da sala",
+  } as const;
+</script>
+
 <script lang="ts">
   import type { Translate } from "../../../lib/translate";
   import MapAction from "./MapAction.svelte";
-  /** What you do to the open thread, or to the room in its own conversation and over its threads list. */
+  /** What you do to the open thread, to a DM or a group, or to the room in its own chat and over its threads list. */
   const props: {
     t: Translate;
-    /** In the room's own conversation. */
-    main: boolean;
+    about: keyof typeof LINK;
     /** How many things the room pinned; none: no row. */
     pinned: number;
     /** "Ligar para Ana", "Iniciar chamada". */
@@ -41,9 +48,7 @@
     />{/if}
   <MapAction
     id="link"
-    label={props.t(
-      props.main ? "Copiar link da sala" : "Copiar link da thread",
-    )}
+    label={props.t(LINK[props.about])}
     icon="link-01"
     onclick={props.oncopylink}
   />

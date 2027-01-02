@@ -6,7 +6,9 @@ import { dmPeer } from "../../room-scope/model";
 import { mapPlaces } from "../model";
 import type { PhoneRoomMapProps } from "./types";
 
-const isConversation = ({ book }: Room) => !!book.dm || isGroupBook(book);
+/** A DM or a group: a conversation, with no room around it. */
+export const isConversation = ({ book }: Room) =>
+  !!book.dm || isGroupBook(book);
 /** A DM, a group, the smart Inbox and the receive-only room have no threads list. */
 export const hasThreads = (room: Room, solo: boolean) =>
   !isConversation(room) && !solo && !isChatChannelId(room.id);
