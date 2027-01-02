@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { RichActions } from "../rich-text/types";
+  import { noticeWhile } from "../snackbar/noticeWhile.svelte";
   import { holdNotice } from "../snackbar/store";
   import { viewerText } from "./copy";
   import FileStage from "./fullscreen/FileStage.svelte";
@@ -37,9 +38,7 @@
       label: viewerText(lang, "reload"),
       run: () => location.reload(),
     });
-  $effect(() => {
-    if (view.closingUnconfirmed) return untrack(askReload);
-  });
+  noticeWhile(() => view.closingUnconfirmed, askReload);
   const leave = () => controller.closeNavigation();
   $effect(() => leave);
 </script>
