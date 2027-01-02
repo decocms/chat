@@ -311,11 +311,12 @@ async function run(width: number, scheme: "light" | "dark") {
       () => document.documentElement.scrollWidth - innerWidth,
     );
     assert(wide <= 0, `${id}: the page is ${wide}px wider than the screen`);
-    // Every button of the bar and of the map takes a finger. The drawer's own handle is the design system's.
+    // Every button of the bar and of the map takes a finger. The drawer's own handle is the design system's, and a filter
+    // is 36px to the eye and 44px to a finger (ListPills).
     const small = await page.evaluate(() =>
       [
         ...document.querySelectorAll<HTMLElement>(
-          "[data-phone-room-bar] button, [data-phone-tabs] button, [data-phone-map] button:not([data-drawer-handle]), [data-home-drawer] button:not([data-drawer-handle])",
+          "[data-phone-room-bar] button, [data-phone-tabs] button, [data-phone-map] button:not([data-drawer-handle]), [data-home-drawer] button:not([data-drawer-handle], [data-list-pill])",
         ),
       ]
         .filter((node) => node.checkVisibility())
