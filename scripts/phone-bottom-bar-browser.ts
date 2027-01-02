@@ -1633,14 +1633,23 @@ async function run(width: number, scheme: "light" | "dark") {
     await open(`/b/${room}?t=${thread}`);
     await press(field);
     await composing();
-    // Closed and opened again is a Back of the history: the field would take the focus after the tap ended.
+    // The sheet's own entry goes with one Back. The field must not wait for it: after the tap ended, an iPhone opens no
+    // keyboard.
+    const order = () =>
+      page.evaluate(() => Reflect.get(window, "order") as string[]);
     await page.evaluate(() => {
-      const native = history.back.bind(history);
-      Reflect.set(window, "backs", 0);
-      history.back = () => {
-        Reflect.set(window, "backs", Number(Reflect.get(window, "backs")) + 1);
-        native();
+      const seen: string[] = [];
+      Reflect.set(window, "order", seen);
+      addEventListener("popstate", () => seen.push("back"), true);
+      const note = (name: string) => (event: FocusEvent) => {
+        if (
+          event.target instanceof HTMLTextAreaElement &&
+          event.target.closest("[data-room-composer]")
+        )
+          seen.push(name);
       };
+      document.addEventListener("focusin", note("field"));
+      document.addEventListener("focusout", note("left"));
     });
     const said = page
       .locator("[data-chat-message]")
@@ -1658,13 +1667,23 @@ async function run(width: number, scheme: "light" | "dark") {
       type: "touchEnd",
       touchPoints: [],
     });
+    // From here on: the sheet is up, and the field left the focus to it.
+    await expect(page.locator("[data-message-sheet]")).toBeVisible();
+    await page.waitForTimeout(700);
+    await expect(field).not.toBeFocused();
+    await page.evaluate(() => {
+      (Reflect.get(window, "order") as string[]).length = 0;
+    });
     await press(page.locator("[data-sheet-reply]"));
     await composing();
-    assert.equal(
-      await page.evaluate(() => Reflect.get(window, "backs")),
-      0,
-      "the composer closed and opened again",
-    );
+    await expect
+      .poll(async () => (await order()).filter((one) => one === "back").length)
+      .toBe(1);
+    await page.waitForTimeout(500);
+    // The sheet had the focus: the field takes it once, in the tap, and keeps it while the sheet's entry goes. A composer
+    // that closes and opens again loses it, and takes it once more.
+    assert.deepEqual(await order(), ["field", "back"]);
+    await expect(field).toBeFocused();
     await expect(composer).toContainText("Fechamos o que entra");
     await shot("34-reply");
     const answer = `Combinado (${tag})`;

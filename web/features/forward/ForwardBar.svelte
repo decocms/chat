@@ -5,6 +5,7 @@
   import Spinner from "../../lib/studio/Spinner.svelte";
   import TooltipProvider from "../../lib/studio/TooltipProvider.svelte";
   import type { ChatBridge } from "../../app/chatTypes";
+  import { backCloses } from "../phone-bar/backCloses.svelte";
   import {
     COMPOSER_BOX,
     COMPOSER_FRAME,
@@ -33,6 +34,10 @@
     onforward: () => void;
     oncopy: () => Promise<boolean>;
   } = $props();
+  backCloses(
+    () => true,
+    () => oncancel(),
+  );
   let copying = $state(false),
     failed = $state(false);
   const picked = () =>

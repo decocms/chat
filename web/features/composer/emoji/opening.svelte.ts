@@ -36,6 +36,9 @@ export class EmojiOpening {
   set open(open: boolean) {
     this.#given.open = open;
   }
+  close = () => {
+    this.open = false;
+  };
   choose = (value: string) => {
     if (!this.#active || !this.open) return;
     this.#picked = true;
