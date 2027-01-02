@@ -17,9 +17,9 @@
   const mutations = $derived(props.controller.rooms.state);
   const t = $derived(createApplicationCopy(props.lang));
   const pending = (action: "agent" | "icon") =>
-    !!$mutations.pending[`${action}:${props.room.id}`];
+    !!mutations.current.pending[`${action}:${props.room.id}`];
   const issue = (action: "agent" | "icon") =>
-    $mutations.issues[`${action}:${props.room.id}`];
+    mutations.current.issues[`${action}:${props.room.id}`];
   // "Criar com o seu agent": the request on its way, and why it did not go.
   let asking = $state.raw(false),
     askIssue = $state.raw("");

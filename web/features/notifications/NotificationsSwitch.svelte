@@ -22,9 +22,8 @@
     row: string;
     hint: string;
   } = $props();
-  const view = $derived(owner.state),
-    push = $derived(owner.push);
-  const alerts = $derived(notificationAlerts($view, $push.status));
+  const view = $derived(owner.state.current);
+  const alerts = $derived(notificationAlerts(view, owner.push.current.status));
   const text = (key: PwaText) => pwaText(lang, key);
   const retry = () => owner.retry();
   const turn = (on: boolean) => void owner.setNotifications(on);

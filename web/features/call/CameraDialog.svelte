@@ -1,35 +1,12 @@
-<script lang="ts" module>
-  import { writable } from "svelte/store";
-  const MIRROR_KEY = "vb-call-mirror";
-  /** My own picture shown as in a mirror, for me only (the others get it as the camera takes it). Kept on this
-   *  device; off unless the person turned it on. */
-  export const mirrored = writable(
-    (() => {
-      try {
-        return localStorage.getItem(MIRROR_KEY) === "1";
-      } catch {
-        return false;
-      }
-    })(),
-  );
-  export function setMirrored(on: boolean) {
-    mirrored.set(on);
-    try {
-      localStorage.setItem(MIRROR_KEY, on ? "1" : "0");
-    } catch {
-      // Private mode: it lasts until the page closes.
-    }
-  }
-</script>
-
 <script lang="ts">
   import TitledDialog from "../../lib/components/TitledDialog.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Switch from "../../lib/studio/Switch.svelte";
   import CameraBlur from "./camera/CameraBlur.svelte";
   import CameraChoice from "./camera/CameraChoice.svelte";
+  import CameraView from "./camera/CameraView.svelte";
   import { createCameraPreview } from "./camera/cameraPreview.svelte";
-  import { stream } from "./stage/stream";
+  import { mirrored, setMirrored } from "./camera/mirror";
   /** Before the camera goes to the call: the person sees the picture that the others will get, chooses how much
    * of the background is out of focus, and confirms. */
   let {
@@ -71,15 +48,7 @@
   closeLabel={t("Fechar")}
 >
   <div data-camera-dialog class="space-y-4 font-sans text-sm text-foreground">
-    <!-- Muted: a camera's picture has no sound. -->
-    <video
-      use:stream={shown}
-      autoplay
-      playsinline
-      muted
-      aria-label={t("Prévia da sua câmera")}
-      class="aspect-video w-full rounded-lg bg-muted object-contain"
-    ></video>
+    <CameraView {preview} {t} />
     {#if preview.cameras.length > 1}<CameraChoice {preview} {t} />{/if}
     <CameraBlur {preview} {t} />
     <!-- The preview above is what the others get: the mirror is only for my own picture in the call. -->
@@ -87,7 +56,7 @@
       <Switch
         id={`${uid}-mirror`}
         data-camera-mirror
-        checked={$mirrored}
+        checked={mirrored.current}
         onCheckedChange={setMirrored}
       />
       <span>{t("Espelhar minha imagem na call (só para mim)")}</span>

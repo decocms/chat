@@ -25,13 +25,13 @@ import {
   type Standalone,
 } from "../chat/model";
 
-export const CHAT_WINDOW = 60,
-  /** A phone shows 3-5 messages: it draws 8, then 8 more while they do not fill the chat or the person scrolls up (Gimenes #6050, #6064). */
-  CHAT_WINDOW_PHONE = 8,
+const CHAT_WINDOW = 60;
+/** A phone shows 3-5 messages: it draws 8, then 8 more while they do not fill the chat or the person scrolls up (Gimenes #6050, #6064). */
+export const CHAT_WINDOW_PHONE = 8,
   /** A computer draws 20, then 20 more while they do not fill the chat or the person scrolls up, like a phone. 60 at
    *  once was about half of a room switch's longest frame (local profile: 150-180 ms with 60, 82-88 ms with 20). */
-  CHAT_WINDOW_DRAW = 20,
-  MESSAGE_SEARCH_PAGES = 15,
+  CHAT_WINDOW_DRAW = 20;
+const MESSAGE_SEARCH_PAGES = 15,
   /** How many rows a jump to a message draws after it. The window ends there: a jump to an old message drew every
    *  row from it to the newest, and a #m1 link in a room of 1,200 messages drew 1,200 rows (250k DOM nodes). */
   JUMP_AFTER = 20,
@@ -44,7 +44,7 @@ export type KeepChat = "stay" | "anchor" | boolean | undefined;
  *  newest message, with the number of messages that came below since they left it (not mentions). */
 export type ChatBelow = { show: boolean; count: number; mentions: number };
 /** How far from the newest message the reader is "far" (in chat heights): the ↓ button shows with no new message. */
-export const FAR_SCREENS = 1;
+const FAR_SCREENS = 1;
 /** The "N mensagens não lidas" line: over message `id`, `count` messages from there on are not yours. */
 export type ChatUnread = { id: number; count: number };
 /** Where the "N mensagens não lidas" line lands when a thread opens at its first unread message (px from the top). */
@@ -53,7 +53,7 @@ export const UNREAD_TOP = 48;
  *  folds into the row before them (a run of approvals or of system lines, chat/model.ts foldMessages) count as that one row, and the
  *  window never starts inside such a run. A run of 22 approvals is one row, not 22: else it filled the window and the
  *  chat drew one line. */
-export function windowStart<M>(
+function windowStart<M>(
   all: readonly M[],
   end: number,
   count: number,
@@ -68,8 +68,8 @@ export function windowStart<M>(
   }
   return start;
 }
-export type ScrollMetrics = { top: number; height: number; client: number };
-export type ScrollAnchor = { id: number; offset: number };
+type ScrollMetrics = { top: number; height: number; client: number };
+type ScrollAnchor = { id: number; offset: number };
 export type ScrollCapture = ScrollMetrics & {
   scope: number;
   anchor?: ScrollAnchor;
@@ -116,6 +116,8 @@ export function createChatViewport(options: {
   /** The server answered who you are: what `readPoint` says now is what it says of this open. False while the app has
    *  only the account's saved copy. */
   accountKnown?: () => boolean;
+  /** The phone's bottom bar is on: a chat that got shorter at its end is not a reader who scrolled up. */
+  followsShorter?: () => boolean;
 }) {
   const size = options.size ?? (() => CHAT_WINDOW);
   let active = true,
@@ -221,7 +223,9 @@ export function createChatViewport(options: {
     jump: { id: number; timer: unknown } | null = null,
     surface: ChatSurface | null = null,
     stop: (() => void) | null = null,
-    lastTop = 0;
+    lastTop = 0,
+    /** The height of the chat at its last scroll. */
+    lastClient = 0;
   const schedule =
     options.schedule ?? ((callback, ms) => setTimeout(callback, ms));
   const cancel =
@@ -966,7 +970,7 @@ export function createChatViewport(options: {
       if (!current() || surface === next) return;
       stop?.();
       surface = next;
-      lastTop = next.metrics().top;
+      ({ top: lastTop, client: lastClient } = next.metrics());
       const ticket = scope;
       stop = next.listen(
         () => {
@@ -984,7 +988,16 @@ export function createChatViewport(options: {
           }
           // At its unread line a thread can be this near to its end: only a scroll of the reader takes it to the end.
           if (atBottom && (pinned || value.top !== lastTop)) pin();
-          else if (value.top < lastTop - 2) {
+          // The chat got shorter at its end (a phone's keyboard, as the field's row changed its height): the browser moved
+          // the top before this event, not the reader. With the height that it had, it is at its end.
+          else if (
+            pinned &&
+            options.followsShorter?.() &&
+            value.client < lastClient &&
+            value.height - value.top - lastClient < 80
+          ) {
+            /* It follows its end: its resize is on the way (`growth`). */
+          } else if (value.top < lastTop - 2) {
             // The reader scrolls up: the chat does not land on the unread line any more.
             unpin();
             freezeWindow();
@@ -995,6 +1008,7 @@ export function createChatViewport(options: {
             value.height - value.top - value.client >
               value.client * FAR_SCREENS;
           lastTop = value.top;
+          lastClient = value.client;
           if (pinned && !wasPinned && windowEnd !== null) {
             // Back at the newest message: the rows that the reader drew above go (a window that fills the chat stays).
             windowEnd = null;

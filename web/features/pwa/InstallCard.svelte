@@ -26,14 +26,14 @@
     /** A row of the phone's user center, like NotifyOffer's `row` (docs/design.md, "The user center"). */
     row?: boolean;
   } = $props();
-  const view = $derived(owner.state);
+  const view = $derived(owner.state.current);
   const close = (event: { currentTarget: EventTarget & Element }) => {
     if (event.currentTarget.isConnected) owner.dismissInstall();
   };
   const text = (key: PwaText) => pwaText(lang, key);
 </script>
 
-{#if row}<Notice show={!!installOffer($view)}
+{#if row}<Notice show={!!installOffer(view)}
     ><div
       data-install="row"
       role="region"
@@ -62,7 +62,7 @@
         >
       </div>
     </div></Notice
-  >{:else if compact && installOffer($view)}
+  >{:else if compact && installOffer(view)}
   <section
     data-install
     data-compact

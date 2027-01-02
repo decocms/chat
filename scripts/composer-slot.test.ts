@@ -323,7 +323,7 @@ describe("an error of the field itself while you write the answer", () => {
 
 describe("the results", () => {
   const texts = (bar: ReturnType<typeof createSnackbar>) =>
-    get(bar.state).map((snack) => snack.text);
+    bar.state.peek().map((snack) => snack.text);
   test("the newest first; the one before comes back with the time it had", () => {
     const clock = fakeClock(),
       bar = createSnackbar(clock);
@@ -367,7 +367,7 @@ describe("the results", () => {
     done();
     done();
     expect(calls).toHaveLength(4);
-    expect(get(bar.state)).toHaveLength(1);
+    expect(bar.state.peek()).toHaveLength(1);
   });
   test("a failure takes away the line that said it was done", () => {
     const bar = createSnackbar(fakeClock());
@@ -434,10 +434,10 @@ describe("the results", () => {
     });
     bar.watch(id);
     clock.advance(60_000);
-    expect(get(bar.state)[0]).toMatchObject({ settled: true });
+    expect(bar.state.peek()[0]).toMatchObject({ settled: true });
     expect(clock.pending()).toBe(0);
     bar.dismiss({ id });
-    expect(get(bar.state)).toEqual([]);
+    expect(bar.state.peek()).toEqual([]);
   });
   test("a slot that went does not stop the watch of the next one", () => {
     const clock = fakeClock(),
@@ -447,7 +447,7 @@ describe("the results", () => {
     bar.watch(id, () => false);
     stop();
     clock.advance(1_000);
-    expect(get(bar.state)).toEqual([]);
+    expect(bar.state.peek()).toEqual([]);
   });
   test("the tone comes from the catalogue's own punctuation", () => {
     expect(noticeTone("Copiado")).toBe("done");
@@ -469,12 +469,12 @@ describe("what you marked and did not send", () => {
     marks.set(one, { answer: "Início · Contato" });
     marks.set(two, { picked: [1] });
     // A send that fails clears nothing: the question comes back with both.
-    expect(get(marks.state)[one]).toEqual({
+    expect(marks.state.peek()[one]).toEqual({
       picked: [0, 2],
       answer: "Início · Contato",
     });
     marks.clear(one);
-    expect(Object.keys(get(marks.state))).toEqual([two]);
+    expect(Object.keys(marks.state.peek())).toEqual([two]);
   });
 });
 
@@ -506,7 +506,7 @@ describe("a vote that did not go", () => {
       polls: { p1: poll },
     } as unknown as Room);
     await session.vote(0, async () => ({ ok: false, error: "boom" }));
-    const left = () => get(snackbar.state).map((snack) => snack.text);
+    const left = () => snackbar.state.peek().map((snack) => snack.text);
     expect(left()).toEqual(["Não deu para registrar o voto."]);
     session.dispose();
     expect(left()).toEqual([]);

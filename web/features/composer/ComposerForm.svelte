@@ -19,7 +19,10 @@
   import type { ComposerProps } from "./types";
   import { typingLine } from "./typing";
   import TypingLine from "./TypingLine.svelte";
-  /** The box of a thread, its draft and what you do with it (form/form.svelte.ts). It is made again for each thread. */
+  /**
+   * The box of a thread, its draft and what you do with it (form/form.svelte.ts). It takes its draft once, when it is
+   * made, so each host must make it again for another room or thread, with a {#key} around it.
+   */
   const props: ComposerProps = $props();
   const uid = $props.id();
   const entry = props.drafts.entry({
@@ -32,14 +35,14 @@
     props,
     entry,
     get draft() {
-      return $draft;
+      return draft.current;
     },
   });
   const { field, gate, suggest, voice } = form;
   const t: ComposerProps["vb"]["t"] = (text, vars) => props.vb.t(text, vars);
   const typing = () => typingLine(props.typing ?? [], props.vb.t);
   const sendsVoice = () =>
-    !!props.onvoiceback && $unsent.some((item) => item.voice);
+    !!props.onvoiceback && unsent.current.some((item) => item.voice);
   const notice = () =>
     form.resting && form.draft.notice !== "sent" ? "" : form.draft.notice;
   let files = $state.raw<HTMLInputElement | null>(null);
@@ -64,7 +67,7 @@
   hidden={props.hidden}
   class={formClass(props)}
 >
-  {#if props.rest && !form.resting && !props.hidden}<IconButton
+  {#if props.rest && !props.rest.docked && !form.resting && !props.hidden}<IconButton
       label={t("Fechar a caixa de mensagem")}
       size="icon"
       data-composer-close
@@ -92,23 +95,16 @@
         : "Refinando transcrição…"}
     />{/if}
   {#if sendsVoice()}<WaitLine
-      data-voice-sending
+      data-voice-sending=""
       text={t("Enviando mensagem de voz…")}
     />{/if}
   <ChatField
     bind:this={field.chat}
+    state={field}
     resting={form.resting}
     settles={!!props.rest}
-    closes={!!props.rest}
     onvoicestate={props.rest?.onvoice}
     account={props.room.me}
-    bind:textarea={field.textarea}
-    bind:caret={field.caret}
-    bind:selectionEnd={field.selectionEnd}
-    bind:dictating={field.dictating}
-    bind:refining={field.refining}
-    bind:waiting={field.waiting}
-    bind:voiceIssue={field.voiceIssue}
     value={form.draft.text}
     revision={form.draft.revision}
     onedit={form.edit}
@@ -123,7 +119,7 @@
     id="input"
     label={t("Mensagem…")}
     placeholder={props.placeholder ?? t("Mensagem…")}
-    disabled={!gate.allowed || props.hidden}
+    disabled={!gate.allowed || !!props.hidden}
     enabled={canSend}
     ready={hasContent(form.draft)}
     sendDisabled={!hasContent(form.draft) || uploads(form.draft)}
@@ -132,7 +128,7 @@
     transcribe={voice.transcribe}
     recordFactory={voice.record}
     onvoice={voice.send}
-    keptVoice={$keptVoice}
+    keptVoice={keptVoice.current}
     onkeepvoice={voice.keep}
     onrecordissue={sayIssue}
     inputProps={{
@@ -161,7 +157,7 @@
         allowed={gate.open}
       />
     {/snippet}
-    {#snippet menu(close, _trigger, dictate)}<ComposerMenuItems
+    {#snippet menu(close, dictate)}<ComposerMenuItems
         t={props.vb.t}
         {close}
         allowed={gate.open}
@@ -173,6 +169,7 @@
         schedule={form.send.menu}
       />{/snippet}
   </ChatField>
+  {@render props.rest?.tabs?.()}
   <input
     bind:this={files}
     type="file"

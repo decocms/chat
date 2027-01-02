@@ -104,8 +104,8 @@
       ),
     );
   });
-  const none = readable<readonly OutboxItem[]>([]);
-  const unsent = $derived(outbox?.items ?? none);
+  const none: readonly OutboxItem[] = [];
+  const unsent = $derived(outbox?.items.current ?? none);
   let now = $state(Date.now());
   onMount(() => {
     const timer = setInterval(() => {
@@ -134,7 +134,7 @@
           // A reminder with a reply or a thread keeps its own row; the others fold with the system lines around them.
           standaloneLines(room),
         ),
-        $unsent,
+        unsent,
         room.me,
       ),
       room.me,
@@ -150,7 +150,7 @@
     answeredByReader(
       optimisticReactions.apply(
         room.id,
-        withOutbox(list, $unsent, room.me),
+        withOutbox(list, unsent, room.me),
         room.me,
       ),
       room.me,
@@ -338,11 +338,11 @@
   const undoable = $derived(
     !!origin &&
       replyCount === 0 &&
-      $startedThread?.id === thread &&
-      Date.now() - $startedThread.at < THREAD_UNDO_MS,
+      startedThread.current?.id === thread &&
+      Date.now() - startedThread.current.at < THREAD_UNDO_MS,
   );
   $effect(() => {
-    const started = $startedThread;
+    const started = startedThread.current;
     if (!started || started.id !== thread) return;
     const timer = setTimeout(
       () => startedThread.update((s) => (s?.id === started.id ? null : s)),

@@ -27,6 +27,7 @@
     lang: HomeLanguage;
     onreload?: () => void;
     inRoom?: boolean;
+    noticeOverPhoneBar?: boolean;
     /** A computer's Inbox, a thread open beside its list: the place is the Inbox, not the thread's room (Pamela,
      *  deco.chat thread a2bc8406, mock "sidebar-box"). */
     inInbox?: boolean;
@@ -62,7 +63,7 @@
     controller: props.controller,
     books: me?.books,
     nav: $nav,
-    mutations: $mutations,
+    mutations: mutations.current,
   }));
   listenForShortcuts(() => ({
     controller: props.controller,
@@ -163,6 +164,10 @@
   loadDialogs={props.loadDialogs}
   {fallback}
 />
-<UnknownPeople controller={props.controller} lang={props.lang} />
+<UnknownPeople
+  controller={props.controller}
+  lang={props.lang}
+  overPhoneBar={props.noticeOverPhoneBar}
+/>
 
 <!-- A new version waits in the user center (UpdateRow), over your account, not over the chat box. -->
