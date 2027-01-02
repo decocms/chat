@@ -776,7 +776,7 @@ test("an app whose calls carry the Studio session asks first, but not from the r
   });
   /** What the app's frame asks before its first request (AppFrame.svelte). */
   const asked = () => {
-    const opened = get(a.view().apps.owner.state),
+    const opened = a.view().apps.owner.state.peek(),
       { target, chosen, requireOpeningConsent: always } = opened,
       connection = opened.connections!.find((c) => c.id === target!.connection);
     return questionBeforeOpening(t, target!, connection, { always, chosen });
@@ -827,7 +827,7 @@ test("an app whose calls carry the Studio session asks first, but not from the r
       a.view().apps.owner.back();
       await open(connection);
       await settle();
-      expect(get(a.view().apps.owner.state).target).toEqual({
+      expect(a.view().apps.owner.state.peek().target).toEqual({
         connection,
         tool: "move",
         args,
