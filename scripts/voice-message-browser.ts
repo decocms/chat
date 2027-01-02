@@ -1026,16 +1026,19 @@ try {
     const late = await person("bia@example.com");
     let cut = 0;
     await late.route(/\/api\/(rpc|books\/\w+\/messages)/, async (route) => {
-      const response = await route.fetch(),
-        body = await response.text();
-      if (!body.includes(SAID)) return route.fulfill({ response });
+      // The page can leave while it waits for an answer.
+      const response = await route.fetch().catch(() => null);
+      if (!response) return;
+      const body = await response.text();
+      if (!body.includes(SAID))
+        return route.fulfill({ response }).catch(() => {});
       const json: unknown = JSON.parse(body, (_, value) => {
         if (!Array.isArray(value)) return value;
         const kept = value.filter((one) => one?.text !== SAID);
         cut += value.length - kept.length;
         return kept;
       });
-      await route.fulfill({ response, json });
+      await route.fulfill({ response, json }).catch(() => {});
     });
     // Nor in a copy that the home kept on this device.
     await (
