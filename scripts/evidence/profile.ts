@@ -279,8 +279,9 @@ try {
         }
         await one.close();
       }
-    // The first room opened from the phone's home: at once, and after the idle moment.
-    if (profile.phone)
+  if (profile.phone)
+    for (let round = -1; round < 8; round++)
+      // The first room opened from the phone's home: at once, and after the idle moment.
       for (const wait of [0, 4000])
         for (const { name: side, browser } of round % 2
           ? [...sides].reverse()
@@ -307,7 +308,9 @@ try {
                 [
                   ...new Set(
                     [...document.querySelectorAll("*")].flatMap((node) =>
-                      node.getAttributeNames().filter((n) => n.startsWith("data-")),
+                      node
+                        .getAttributeNames()
+                        .filter((n) => n.startsWith("data-")),
                     ),
                   ),
                 ].join(" "),
