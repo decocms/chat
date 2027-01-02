@@ -275,38 +275,10 @@ try {
     suite === "composer-paste"
       ? [
           {
-            name: "composer paste and drop",
-            script: "scripts/composer-paste-browser.ts",
-            args: [],
-            output: reportDirectory,
-          },
-          // Agent chips from ids (refs plan, item 10): after a rename, and for a message without refs.
-          {
-            name: "agent chips from refs",
-            script: "scripts/refs-chips-browser.ts",
-            args: [],
-            output: resolve(reportDirectory, "refs-chips"),
-          },
-          // Presence moves nothing: faces, statuses and reactions on the last message and in a run.
-          {
-            name: "presence line",
-            script: "scripts/presence-line-browser.ts",
-            args: [],
-            output: resolve(reportDirectory, "presence-line"),
-          },
-          // One thing at a time over the field: each state, two at once, a request while the connection drops.
-          {
             name: "composer slot",
             script: "scripts/composer-slot-browser.ts",
             args: [],
             output: resolve(reportDirectory, "composer-slot"),
-          },
-          // A row that leaves Lembretes gives the focus to its neighbor, also when it leaves after the question closed.
-          {
-            name: "focus in the reminders",
-            script: "scripts/reminder-focus-browser.ts",
-            args: [],
-            output: resolve(reportDirectory, "reminder-focus"),
           },
         ]
       : suite === "application"

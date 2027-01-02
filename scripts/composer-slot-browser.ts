@@ -141,6 +141,80 @@ async function run(width: number, scheme: "light" | "dark") {
   ]);
   const page = await context.newPage();
   shown = page;
+  const said: string[] = [];
+  page.on("console", (one) => said.push(`${one.type()}: ${one.text()}`));
+  page.on("pageerror", (one) => said.push(`pageerror: ${one}`));
+  page.on("requestfailed", (one) => said.push(`failed: ${one.url()}`));
+  await page.addInitScript(() => {
+    const log: unknown[][] = [],
+      ids = new WeakMap<object, number>();
+    let n = 0;
+    const id = (node: object | null | undefined) =>
+      node ? (ids.get(node) ?? (ids.set(node, ++n), n)) : null;
+    const add = (what: string, ...more: unknown[]) =>
+      log.push([Math.round(performance.now()), what, ...more]);
+    Object.assign(window, { pressLog: log });
+    const where = (event: Event) => {
+      const node = event.target as Element | null;
+      return [
+        node
+          ?.closest?.("[data-slot-action]")
+          ?.getAttribute("data-slot-action") ?? node?.tagName,
+        id(node?.closest?.("[data-slot-row]")),
+      ];
+    };
+    for (const type of ["pointerdown", "pointerup", "click"]) {
+      addEventListener(type, (event) => add(type, ...where(event)), true);
+      addEventListener(type, (event) =>
+        add(`${type} came through`, event.defaultPrevented),
+      );
+    }
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      ...args: unknown[]
+    ) {
+      if (String(args[0]).includes("webgl")) add("webgl", this.width);
+      return (get as (...all: unknown[]) => unknown).apply(this, args);
+    } as never;
+    const idle = window.requestIdleCallback.bind(window);
+    window.requestIdleCallback = (run, options) =>
+      idle((deadline) => {
+        const at = performance.now();
+        run(deadline);
+        add("idle work ms", Math.round(performance.now() - at));
+      }, options);
+    new PerformanceObserver((list) => {
+      for (const one of list.getEntries())
+        add("long task", Math.round(one.startTime), Math.round(one.duration));
+    }).observe({ type: "longtask", buffered: true });
+    let before = "";
+    const look = () => {
+      const slot = document.querySelector(
+          "[data-room-composer] [data-composer] [data-composer-slot]",
+        ),
+        now = JSON.stringify({
+          slot: id(slot),
+          row: id(slot?.querySelector("[data-slot-row]")),
+          button: id(slot?.querySelector("[data-slot-action]")),
+          kind: slot?.getAttribute("data-composer-slot"),
+          waiting: slot?.getAttribute("data-slot-waiting"),
+          title: slot?.querySelector("[data-slot-title]")?.textContent,
+          detail: slot?.querySelector("[data-slot-detail]")?.textContent,
+          open: slot
+            ?.querySelector("[data-slot-action]")
+            ?.getAttribute("aria-expanded"),
+          card: id(slot?.querySelector("[data-ask-card]")),
+        });
+      if (now !== before) add("slot", JSON.parse((before = now)));
+    };
+    new MutationObserver(look).observe(document, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+  });
   let waits: Wait[] = [];
   await page.route(/\/api\/me(\?|$)/, async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
@@ -410,6 +484,77 @@ async function run(width: number, scheme: "light" | "dark") {
       for (const id of asked) await gone(id).catch(() => {});
     };
 
+    if (process.env.REPEAT) {
+      const all: unknown[] = [];
+      let failed = 0;
+      for (let i = 0; i < Number(process.env.REPEAT) * 2; i++) {
+        const whole = i % 2 === 0,
+          one: Record<string, unknown> = { i, whole };
+        said.length = 0;
+        try {
+          await open([]);
+          one.askedAt = await page.evaluate(() =>
+            Math.round(performance.now()),
+          );
+          const id = await permission("publicar");
+          await press(button("open"));
+          one.opened = await option(2)
+            .waitFor({ timeout: 5_000 })
+            .then(
+              () => true,
+              () => false,
+            );
+          if (!one.opened) {
+            failed++;
+            await page.screenshot({ path: `${output}/press-${i}.png` });
+            // Would a second press help the person?
+            await press(button("open"));
+            one.second = await option(2)
+              .waitFor({ timeout: 5_000 })
+              .then(
+                () => true,
+                () => false,
+              );
+          }
+          one.log = await page.evaluate(
+            () => (window as unknown as { pressLog: unknown }).pressLog,
+          );
+          if (whole) {
+            await press(option(2));
+            await expect(title).toHaveText(DENY);
+            await field.fill("roda os testes antes");
+            await drop(true);
+            await page.waitForTimeout(4_000);
+            await expect(title).toHaveText(DENY, { timeout: 1_000 });
+            await expect(button("back")).toBeVisible();
+            one.kept = await field.inputValue();
+            await page.mouse.move(5, 5);
+            await page.waitForTimeout(350);
+            await drop(false);
+            await press(button("back"));
+            await field.fill("");
+          }
+          await deny(id);
+        } catch (error) {
+          one.error = String(error).slice(0, 600);
+          await page
+            .screenshot({ path: `${output}/error-${i}.png` })
+            .catch(() => {});
+          await drop(false);
+          for (const id of made) await gone(id).catch(() => {});
+        }
+        made.length = 0;
+        one.said = [...said];
+        all.push(one);
+        await writeFile(`${output}/press.json`, JSON.stringify(all));
+        if (!one.opened || one.error)
+          console.log(`REPEAT ${i} ${JSON.stringify(one).slice(0, 3000)}`);
+      }
+      console.log(
+        `REPEAT presses ${all.length}: the card did not open ${failed} times, other errors ${all.filter((one) => (one as { error?: string }).error).length}`,
+      );
+      return;
+    }
     await trial("a double tap on Responder", async () => {
       const id = await permission("publicar");
       await expect(title).toHaveText(ONE);
@@ -689,6 +834,11 @@ async function run(width: number, scheme: "light" | "dark") {
     step = "after the trials";
     await open([]);
     await expect(slot).toHaveCount(0);
+  }
+  if (process.env.REPEAT) {
+    await trials();
+    await context.close();
+    return;
   }
 
   // Nothing: no row.
@@ -997,6 +1147,7 @@ try {
   ] as const) {
     await run(width, scheme);
     console.log(`composer slot ${scheme}-${width}: done`);
+    if (process.env.REPEAT) break;
   }
   assert.equal(broken.length, 0, `\n${broken.join("\n")}`);
 } catch (error) {
