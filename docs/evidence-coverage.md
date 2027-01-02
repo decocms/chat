@@ -316,11 +316,12 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/list-pills`
 
-| Feature                                            | Desktop                                 | Phone                                   |
-| -------------------------------------------------- | --------------------------------------- | --------------------------------------- |
-| Pills that filter a list                           | `inbox`, design-system-inbox-browser.ts | `inbox`, design-system-inbox-browser.ts |
-| The chosen pill stays after a reload, one per room | design-system-inbox-browser.ts          | design-system-inbox-browser.ts          |
-| Search field and + on top of a list                | `search in the list`                    | **none**                                |
+| Feature                                             | Desktop                                 | Phone                                   |
+| --------------------------------------------------- | --------------------------------------- | --------------------------------------- |
+| Pills that filter a list                            | `inbox`, design-system-inbox-browser.ts | `inbox`, design-system-inbox-browser.ts |
+| The chosen pill stays after a reload, one per room  | design-system-inbox-browser.ts          | design-system-inbox-browser.ts          |
+| Search field and + on top of a list                 | `search in the list`                    | **none**                                |
+| Next page of a room's list, refused and asked again | `next pages of a room list`             | `next pages of a room list`             |
 
 ## `features/navigation`
 
