@@ -330,10 +330,24 @@ async function run(width: number, scheme: "light" | "dark") {
       assert(one.title >= 80, `${tag} ${step}: the title has ${one.title}px`);
     }
   };
+  /** The row is in its place: a row that follows another one slides in (`step-in`), and the slot can still open. On a
+   *  busy machine that starts late, so its end is a state and not a time. */
+  const still = () =>
+    page.waitForFunction(() =>
+      [...document.querySelectorAll("[data-slot-row]")].every((row) => {
+        const slot = row.closest("[data-composer-slot]");
+        return [row, slot, slot?.parentElement].every((node) =>
+          (node?.getAnimations() ?? []).every(
+            (one) => one.playState !== "running",
+          ),
+        );
+      }),
+    );
   const shot = async (name: string) => {
     step = name;
     if (!phone) await page.mouse.move(5, 5);
     await page.waitForTimeout(350);
+    await still();
     await check();
     const picture = async (colors: "light" | "dark") => {
       const file = `${name}-${colors}-${width}`;
@@ -399,7 +413,7 @@ async function run(width: number, scheme: "light" | "dark") {
       } catch (error) {
         const line = String(error).replace(/\u001b\[\d+m/g, "");
         broken.push(
-          `${tag} ${name}: ${line.split("\n").slice(0, 6).join(" ")}`,
+          `${tag} ${name}: ${line.split("\n").slice(0, 20).join(" ")}`,
         );
         console.error(`composer slot ${broken.at(-1)}`);
         await page
