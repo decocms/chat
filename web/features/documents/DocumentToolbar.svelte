@@ -28,7 +28,7 @@
     exclude?: readonly DocumentPane[];
   } = $props();
   const ownerState = untrack(() => bar.owner.state);
-  const view = $derived($ownerState);
+  const view = $derived(ownerState.current);
   const en = $derived(bar.lang === "en");
   const compact = $derived(bar.compact === true);
   const epic = () =>

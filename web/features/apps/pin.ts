@@ -1,4 +1,4 @@
-import { writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import type { Room } from "../../../shared/room";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import { createAuthOwner, authClock, type AuthClock } from "../auth/owner";
@@ -6,7 +6,7 @@ export function createAppPinOwner(
   current: () => boolean,
   clock: AuthClock = authClock,
 ) {
-  const state = writable<{
+  const state = createCell<{
       phase: "idle" | "pending" | "waiting" | "unconfirmed";
       ref: string;
     }>({ phase: "idle", ref: "" }),

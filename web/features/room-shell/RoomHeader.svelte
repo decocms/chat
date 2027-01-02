@@ -26,11 +26,8 @@
   import WideTitle from "./top-bar/WideTitle.svelte";
 
   const props: RoomHeaderProps = $props();
-  const { geometry, pwa } = untrack(() => ({
-    pwa: props.presentation.services.pwa.state,
-    geometry: props.layout.state,
-  }));
-  const layout = $derived($geometry);
+  const pwa = untrack(() => props.presentation.services.pwa.state);
+  const layout = $derived(props.layout.state.current);
   const lang = $derived(
     props.presentation.services.language === "en" ? "en" : "pt",
   );
@@ -39,7 +36,7 @@
       return layout;
     },
     get listClosed() {
-      return $threadsBox;
+      return threadsBox.current;
     },
     get en() {
       return lang === "en";

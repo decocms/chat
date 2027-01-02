@@ -31,7 +31,8 @@
     state: nav,
   } = $derived(controller);
   const current = () =>
-    inInbox || atHome(personal.current.me, $nav.roomId, !!callbacks.smartInbox);
+    inInbox ||
+    atHome(personal.current.me, nav.current.roomId, !!callbacks.smartInbox);
   const working = $derived(
     agentsWorking(personal.current.me, personal.current.now),
   );

@@ -49,8 +49,8 @@
   const { layer, state: geometry } = untrack(() => props.layout);
   const at = new PhonePlace(
     props,
-    () => $geometry,
-    () => $docDecisionsOpen,
+    () => geometry.current,
+    () => docDecisionsOpen.current,
   );
   const turns = new BarTurns(
     () => props.composing,
@@ -92,7 +92,7 @@
       event.defaultPrevented ||
       !props.composing ||
       // A dialog over the composer has its own Escape.
-      $layer === "dialog" ||
+      layer.current === "dialog" ||
       !props.current()
     )
       return;

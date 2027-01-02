@@ -1,6 +1,5 @@
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
-  import { get } from "svelte/store";
   import { paneFocus } from "../room-layout/focus";
   import type { BrowserApplicationServices } from "./browser";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
@@ -38,11 +37,11 @@
       application: props.services.state,
       t: props.services.t,
     }));
-  const open = $derived(openThread($application.route));
+  const open = $derived(openThread(application.current.route));
   const thread = deskActions(owner, opening, services, () => ({
     open,
     facts: facts.current,
-    inbox: $inbox,
+    inbox: inbox.current,
     me: personal.current.me,
   }));
   function keys(event: KeyboardEvent) {
@@ -58,7 +57,7 @@
       return;
     // Esc: out of the full-screen thing first, then the open thread closes.
     if (event.key === "Escape") {
-      if (get(paneFocus)) {
+      if (paneFocus.peek()) {
         event.preventDefault();
         paneFocus.set(false);
       } else if (open) {

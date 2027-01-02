@@ -26,10 +26,10 @@
   $effect(() => stop);
 </script>
 
-{#if $view.component}{@const Card = $view.component}<Card
+{#if view.current.component}{@const Card = view.current.component}<Card
     {...props}
   />{:else}<DeferredViewStatus
-    phase={$view.phase}
+    phase={view.current.phase}
     label={lang === "en" ? "Document card" : "Card do documento"}
     {current}
     lang={lang === "en" ? "en" : "pt"}

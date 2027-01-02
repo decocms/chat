@@ -21,7 +21,7 @@
     rooms: { state: mutations },
     state: nav,
   } = $derived(props.controller);
-  const { renameId, renameDraft, renameBusy } = $derived($nav);
+  const { renameId, renameDraft, renameBusy } = $derived(nav.current);
   const room = $derived(
     personal.current.me?.books.find((room) => room.id === renameId),
   );

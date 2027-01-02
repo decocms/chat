@@ -1,4 +1,4 @@
-import { writable } from "svelte/store";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 import type { ViewerKind } from "./model";
 
 /** How a Markdown file shows: formatted or its source. */
@@ -18,13 +18,15 @@ function saved(): SourceMode {
   }
 }
 
+const mode = createCell<SourceMode>(saved());
 /** The last choice, for this tab's session: the next Markdown file opens the same way. */
-export const sourceMode = writable<SourceMode>(saved());
+export const sourceMode: Reading<SourceMode> = mode;
 
-sourceMode.subscribe((mode) => {
+export function chooseSourceMode(next: SourceMode) {
+  mode.set(next);
   try {
-    sessionStorage.setItem(KEY, mode);
+    sessionStorage.setItem(KEY, next);
   } catch {
     /* Storage off (private mode): the choice lasts until reload. */
   }
-});
+}

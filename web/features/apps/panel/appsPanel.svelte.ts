@@ -1,5 +1,4 @@
 import { untrack } from "svelte";
-import type { Readable } from "svelte/store";
 import { formatAppArgs } from "../../../../shared/appArgs";
 import type { Connection } from "../../../../shared/schemas";
 import { connected } from "../../documents/panel/connected";
@@ -8,9 +7,8 @@ import { appIdentity, roomApps, type AppTarget } from "../model";
 import type { AppsSession } from "../session";
 import type { AppsProps } from "../types";
 
-type ValueOf<Store> = Store extends Readable<infer Value> ? Value : never;
-type SessionView = ValueOf<AppsSession["state"]>;
-type PinView = ValueOf<AppsSession["pin"]["state"]>;
+type SessionView = AppsSession["state"]["current"];
+type PinView = AppsSession["pin"]["state"]["current"];
 
 /** How a pin names an app: `<tool>` of the room, or `<connection>/<tool>?<args>`. */
 function pinRefOf({ connection, tool, args }: AppTarget) {

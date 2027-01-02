@@ -25,8 +25,8 @@
     epic: string | null;
   } = $props();
   const en = $derived(props.lang === "en");
-  const list = $derived(versionsOf($docVersionList, epic ?? ""));
-  const open = $derived(openVersion($docVersionOpen, epic ?? ""));
+  const list = $derived(versionsOf(docVersionList.current, epic ?? ""));
+  const open = $derived(openVersion(docVersionOpen.current, epic ?? ""));
   const words = (pt: string, english: string) => (en ? english : pt);
   const back = () => docVersionOpen.set(null);
   const askList = () => {

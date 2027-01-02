@@ -1,7 +1,6 @@
-import { get, writable, type Readable } from "svelte/store";
 import { issueOf } from "../snackbar/errors";
 import type { ArchivedResult } from "../../../shared/schemas";
-import { watch } from "../../lib/cell.svelte";
+import { createCell, watch } from "../../lib/cell.svelte";
 import type { PersonalSession } from "./personal";
 import type { RoomTarget } from "./model";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
@@ -20,7 +19,7 @@ export function createNewRoomSession(
   navigate: (target: RoomTarget) => void,
   clock: AuthClock = authClock,
 ) {
-  const state = writable({
+  const state = createCell({
     open: false,
     inline: false,
     binding: null as NewRoomBinding | null,
@@ -34,8 +33,8 @@ export function createNewRoomSession(
   const owns = (binding: NewRoomBinding) =>
     active &&
     owner.active() &&
-    get(state).open &&
-    get(state).binding === binding &&
+    state.peek().open &&
+    state.peek().binding === binding &&
     personal.state.peek().identityRevision === binding.revision &&
     personal.peek()?.email === binding.account;
   const stopIdentity = personal.identified.on((now) => {
@@ -69,21 +68,21 @@ export function createNewRoomSession(
     state,
     owns,
     open() {
-      if (get(state).open && !get(state).inline) return;
+      if (state.peek().open && !state.peek().inline) return;
       activate(false);
     },
     openInline() {
-      const value = get(state);
+      const value = state.peek();
       if (value.open) return value.inline ? value.binding : null;
       return activate(true);
     },
     edit(text: string, expected?: NewRoomBinding) {
-      const binding = get(state).binding;
+      const binding = state.peek().binding;
       if (binding && owns(binding) && (!expected || expected === binding))
         personal.editCreate(text);
     },
     close(expected?: NewRoomBinding) {
-      if (expected && get(state).binding !== expected) return;
+      if (expected && state.peek().binding !== expected) return;
       owner.dispose();
       state.update((value) => ({
         ...value,
@@ -102,11 +101,11 @@ export function createNewRoomSession(
       priv?: boolean,
       made?: (id: string) => void,
     ) {
-      const binding = get(state).binding;
+      const binding = state.peek().binding;
       if (
         !binding ||
         !owns(binding) ||
-        get(state).busy ||
+        state.peek().busy ||
         (expected && expected !== binding)
       )
         return;
@@ -158,7 +157,7 @@ export function createArchivedSession(
   personal: PersonalSession,
   clock: AuthClock = authClock,
 ) {
-  const state = writable({
+  const state = createCell({
     books: [] as ArchivedResult["books"],
     /** Rooms archived for everyone (shared/roomArchive.ts): your company's, and the other rooms you are in. */
     org: [] as ArchivedResult["org"],
@@ -200,7 +199,7 @@ export function createArchivedSession(
   const failure = (error: unknown) =>
     state.update((s) => ({ ...s, loading: false, error: issue(error) }));
   function accept(result: ArchivedResult) {
-    const pending = get(state).pending,
+    const pending = state.peek().pending,
       complete =
         !!pending &&
         ![...result.books, ...result.org, ...result.rooms].some(
@@ -262,7 +261,7 @@ export function createArchivedSession(
       };
     },
     restore(id: string) {
-      const now = get(state),
+      const now = state.peek(),
         forAll = [...now.org, ...now.rooms].find((room) => room.id === id);
       // A room archived for everyone is restored for everyone, by a member; the rest only for you.
       if (
@@ -301,7 +300,11 @@ export function createArchivedSession(
             );
           timers.push(
             clock.schedule(() => {
-              if (active && ticket === sequence && get(state).pending === id) {
+              if (
+                active &&
+                ticket === sequence &&
+                state.peek().pending === id
+              ) {
                 cancelTimers();
                 state.update((s) => ({
                   ...s,
@@ -322,5 +325,4 @@ export function createArchivedSession(
 export type NewRoomSession = ReturnType<typeof createNewRoomSession>;
 type ArchivedSession = ReturnType<typeof createArchivedSession>;
 /** What the archived rooms page draws. */
-export type ArchivedView =
-  ArchivedSession["state"] extends Readable<infer View> ? View : never;
+export type ArchivedView = ArchivedSession["state"]["current"];

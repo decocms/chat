@@ -1,4 +1,9 @@
-import { get, writable, type Readable } from "svelte/store";
+import {
+  computed,
+  createCell,
+  watch,
+  type Reading,
+} from "../../lib/cell.svelte";
 import type { AppNavigationSession } from "./controller";
 import type { ClientClock } from "../../lib/client/clock";
 import { createDeferredModule } from "../deferred-view/module";
@@ -17,7 +22,7 @@ type NavigationDialogBindings = Readonly<
   Record<NavigationDialogKind, NavigationDialogIntent | null>
 >;
 export type NavigationDialogOwners = {
-  bindings: Readable<NavigationDialogBindings>;
+  bindings: Reading<NavigationDialogBindings>;
   owns(intent: NavigationDialogIntent): boolean;
   close(intent: NavigationDialogIntent): void;
   returnFocus(
@@ -49,31 +54,30 @@ export function createNavigationPresentation<T>(
   load: () => Promise<T>,
   clock?: ClientClock,
 ) {
-  let active = true,
-    revision = 0,
+  const alive = createCell(true);
+  let revision = 0,
     values = empty();
   let creatorBinding: object | null = null;
   const closedAt = new WeakMap<NavigationDialogIntent, number>();
-  const bindings = writable(values),
-    state = writable<NavigationDialogIntent | null>(null);
-  const module = createDeferredModule(load, { current: () => active, clock });
+  const module = createDeferredModule(load, { current: alive.peek, clock });
   const identity = () => controller.personal.state.peek();
   const owns = (intent: NavigationDialogIntent) => {
     const person = identity();
     return (
-      active &&
-      values[intent.kind] === intent &&
+      bindings.peek()[intent.kind] === intent &&
       person.me?.email === intent.account &&
       person.identityRevision === intent.identityRevision &&
-      get(controller.state).roomId === intent.scopeRoomId
+      controller.state.peek().roomId === intent.scopeRoomId
     );
   };
-  const sync = () => {
-    if (!active) return;
-    const person = identity(),
-      search = get(controller.search.state),
-      creator = get(controller.creator.state),
-      nav = get(controller.state);
+  // An opening keeps its identity while it lasts: `values` are the openings as they were read last, and a read with
+  // nothing new gives the same ones. No reader can see a dialog's owner changed and its opening not.
+  const bindings = computed((): NavigationDialogBindings => {
+    if (!alive.current) return (values = empty());
+    const person = controller.personal.state.current,
+      search = controller.search.state.current,
+      creator = controller.creator.state.current,
+      nav = controller.state.current;
     const open = {
       search: search.open && !search.inline,
       create: creator.open && !creator.inline && !!creator.binding,
@@ -127,31 +131,28 @@ export function createNavigationPresentation<T>(
       changed = true;
     }
     creatorBinding = open.create ? creator.binding : null;
-    if (!changed) return;
-    values = Object.freeze(next);
-    const published = values;
-    bindings.set(published);
-    if (!active || values !== published) return;
-    const newest =
-      Object.values(values)
-        .filter((value): value is NavigationDialogIntent => value !== null)
+    return changed ? (values = Object.freeze(next)) : values;
+  });
+  const state = computed(
+    () =>
+      Object.values(bindings.current)
+        .filter((value) => value !== null)
         .sort((a, b) => a.revision - b.revision)
-        .at(-1) ?? null;
-    if (get(state) !== newest) state.set(newest);
-    if (active && Object.values(values).some(Boolean)) void module.ensure();
-  };
-  const stops = [
-    controller.personal.identified.on(sync),
-    controller.search.state.subscribe(sync),
-    controller.creator.state.subscribe(sync),
-    controller.state.subscribe(sync),
-  ];
+        .at(-1) ?? null,
+  );
+  // Late is right: the code of the dialogs is asked for in the flush that draws the loading one.
+  const stop = watch(
+    () => state.current,
+    (newest) => {
+      if (newest) void module.ensure();
+    },
+  );
   return {
     state,
     bindings,
     module,
     /** The dialogs' code is not here yet: the loading dialog is the one on screen. */
-    loading: () => get(module.state).phase !== "ready",
+    loading: () => module.state.peek().phase !== "ready",
     owns,
     close(intent: NavigationDialogIntent) {
       if (!owns(intent)) return;
@@ -161,29 +162,26 @@ export function createNavigationPresentation<T>(
       else controller.closeSettings();
     },
     returnFocus(intent: NavigationDialogIntent, fallback: HTMLElement | null) {
-      const person = identity(),
-        epoch =
-          values[intent.kind] === intent ? revision : closedAt.get(intent);
-      return active &&
+      const now = bindings.peek(),
+        person = identity(),
+        epoch = now[intent.kind] === intent ? revision : closedAt.get(intent);
+      return alive.peek() &&
         epoch === revision &&
-        !Object.values(values).some(
+        !Object.values(now).some(
           (value) => value && value.revision > intent.revision,
         ) &&
         person.me?.email === intent.account &&
         person.identityRevision === intent.identityRevision &&
-        get(controller.state).roomId === intent.scopeRoomId
+        controller.state.peek().roomId === intent.scopeRoomId
         ? intent.trigger?.isConnected
           ? intent.trigger
           : fallback
         : null;
     },
     dispose() {
-      active = false;
-      values = empty();
+      alive.set(false);
       creatorBinding = null;
-      for (const stop of stops) stop();
-      bindings.set(values);
-      state.set(null);
+      stop();
       module.dispose();
     },
   };

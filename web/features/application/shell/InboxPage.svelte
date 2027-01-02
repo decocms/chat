@@ -8,7 +8,7 @@
   const props: { shell: Shell; room: RoomSnippet } = $props();
   const shell = untrack(() => props.shell),
     page = shell.pages.homeInbox.state;
-  const HomeInbox = $derived($page.component);
+  const HomeInbox = $derived(page.current.component);
   const retry = () => void shell.pages.homeInbox.retry();
 </script>
 
@@ -23,8 +23,8 @@
     services={shell.services}
     room={listRoom}
     {idle}
-  />{:else if !shell.listLoading || $page.phase === "error"}<DeferredRouteStatus
-    phase={$page.phase}
+  />{:else if !shell.listLoading || page.current.phase === "error"}<DeferredRouteStatus
+    phase={page.current.phase}
     lang={shell.services.language}
     label={shell.lang === "en" ? "Inbox" : "Caixa de entrada"}
     {retry}

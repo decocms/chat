@@ -38,7 +38,7 @@
     oninput={edit}
     aria-label={t("Sua primeira sala")}
     placeholder={t("Ex.: viagem de avião pra SP com os dogs, eu e a Alexia")}
-    disabled={$creator.busy || !ready}
+    disabled={creator.current.busy || !ready}
     onkeydown={create}
   />
 </div>

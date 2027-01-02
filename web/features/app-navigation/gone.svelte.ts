@@ -2,18 +2,12 @@ import type { RoomSummary } from "../home/model";
 import type { RoomsSession } from "../rooms/session";
 import type { AppNavigationSession } from "./controller";
 
-type ValueOf<T> = T extends {
-  subscribe(run: (value: infer V) => void, ...rest: never[]): unknown;
-}
-  ? V
-  : never;
-
 /** Closes the menu or the dialog of a room that you no longer have, and the edit dialog once its new name is saved. */
 export function closeWhatIsGone(
   now: () => {
     controller: AppNavigationSession;
     books: readonly RoomSummary[] | undefined;
-    nav: ValueOf<AppNavigationSession["state"]>;
+    nav: AppNavigationSession["state"]["current"];
     mutations: RoomsSession["state"]["current"];
   },
 ) {

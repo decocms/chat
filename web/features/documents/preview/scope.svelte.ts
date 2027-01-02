@@ -1,4 +1,3 @@
-import { get } from "svelte/store";
 import type { PanelProps } from "../../../app/panels";
 import type { AppTarget } from "../../apps/model";
 import type { RichActions } from "../../rich-text/types";
@@ -62,7 +61,7 @@ export function createDocumentScope(
     current,
     /** Whether the app with this key is still in the live text. */
     appCurrent: createDocumentAppAuthority(
-      () => get(owner.state).text,
+      () => owner.state.peek().text,
       current,
     ),
     actions,
