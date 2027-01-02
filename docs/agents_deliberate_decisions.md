@@ -11333,3 +11333,13 @@ an image somewhere else.
 - Risk: medium. The filters, a new conversation and your settings are one tap further. Without the flag nothing changes.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-02 · fix/mirror-history-cutoff · Resume the mirror at the requested cutoff
+
+- Agent: Codex
+- Context: A history request could finish a room at the old 90-day cutoff. The saved room could then look complete.
+- Decision: Compare the saved cutoff with the requested scope. Read the room again when the saved cutoff is too recent. Keep the SQLite schema and the rows already stored. This fill uses the existing round budget.
+- Other options: A schema change would refill the full file. A reset at command time would leave earlier incomplete caches as they are.
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
