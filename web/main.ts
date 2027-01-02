@@ -26,6 +26,8 @@ if (document.querySelector('meta[name="vb-page"]')) {
   if (!target) throw new Error("Missing application root");
   // The account's saved copy is read while the app's code loads: the first frame draws it (state/accountCache.ts).
   const copy = readAccountCopy(window);
+  // The app's code first: what comes after it in this list waits behind it for the network.
+  const app = import("./features/application/mount");
   // With a copy, the home's code too (the phone's home, the computer's Inbox): the first frame is the list, not a
   // loading state while that code comes (#1520: a skeleton only when nothing is saved).
   const home = copy.ready.then((saved) =>
@@ -62,7 +64,7 @@ if (document.querySelector('meta[name="vb-page"]')) {
     })
     .catch(() => {});
   const [{ mountApplication }] = await Promise.all([
-    import("./features/application/mount"),
+    app,
     Promise.race([
       home,
       new Promise((done) => setTimeout(done, ACCOUNT_COPY_WAIT_MS)),
