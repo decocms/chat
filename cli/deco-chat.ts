@@ -185,8 +185,8 @@ import {
   type HostChoice,
 } from "./terminalHost";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.233" */
-const VERSION = "1.10.233";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.234" */
+const VERSION = "1.10.234";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -5400,7 +5400,7 @@ async function main() {
             on: mirrorWanted(),
             file,
             bytes: ["", "-wal"].reduce((n, x) => n + (statSync(file + x, { throwIfNoEntry: false })?.size ?? 0), 0),
-            ...one("SELECT (SELECT count(*) FROM rooms) AS rooms, (SELECT count(*) FROM rooms WHERE live = 1) AS live_rooms, (SELECT count(*) FROM messages) AS messages, (SELECT count(*) FROM threads) AS threads, (SELECT count(*) FROM tasks) AS tasks, (SELECT min(ts) FROM messages) AS oldest_ts, (SELECT max(synced_at) FROM rooms) AS synced_at"),
+            ...one("SELECT (SELECT count(*) FROM rooms) AS rooms, (SELECT count(*) FROM rooms WHERE live = 1) AS live_rooms, (SELECT count(*) FROM rooms WHERE filled_at IS NULL) AS filling, (SELECT coalesce(json_array_length(value), 0) FROM meta WHERE key = 'pending') AS pending, (SELECT count(*) FROM messages) AS messages, (SELECT count(*) FROM threads) AS threads, (SELECT count(*) FROM tasks) AS tasks, (SELECT min(ts) FROM messages) AS oldest_ts, (SELECT max(synced_at) FROM rooms) AS synced_at"),
             hub_live: Date.now() - Number(rd.m.getMeta("hub_live_at") ?? 0) < 120_000,
           })}\n`,
         );

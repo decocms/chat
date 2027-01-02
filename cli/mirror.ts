@@ -28,6 +28,9 @@ export const MIRROR_PARALLEL = 4;
 /** HTTP requests one round may make; the rest waits for the next round. The server allows 600 calls a minute per
  *  person for the app and the hubs together: a round stays far under it. */
 export const MIRROR_ROUND_BUDGET = 40;
+/** While rooms are left to fill, the next round starts this long after one ends: 40 requests every 20 s at most
+ *  (about 120 a minute, a fifth of the person's 600). */
+export const MIRROR_PACE_MS = 20_000;
 
 export type MirrorStats = { requests: number; calls: number; rows: number; limited: number; dropped: number; filled: number; resumed: number; refilled: number };
 export const mirrorStats = (): MirrorStats => ({ requests: 0, calls: 0, rows: 0, limited: 0, dropped: 0, filled: 0, resumed: 0, refilled: 0 });
@@ -131,31 +134,40 @@ export function mirrorSync(deps: {
     return { messages, gone };
   };
 
-  /** Reads the room whole: its state, then every message from its newest id down to the cutoff. */
-  const fill = async (id: string, live: boolean, round: boolean) => {
-    const state = await stateOf(id, round);
-    const room = reduceRoom(null, state, id)!;
-    const from = cutoff();
-    let top = room.messages.reduce((n, m) => Math.max(n, m.id), 0);
-    const have = mirror.cursor(id);
-    const all: Message[] = [];
-    // From the newest down, 2000 ids per request; a range whose oldest message is older than the cutoff is the last.
-    while (top > 0) {
-      const low = Math.max(1, top - IDS_PER_CALL * CALLS_PER_BATCH + 1);
-      const ids = Array.from({ length: top - low + 1 }, (_, i) => low + i);
-      const { messages } = await byIds(id, ids, round);
-      all.push(...messages.filter((m) => m.ts >= from));
-      if (messages.some((m) => m.ts < from)) break;
-      top = low - 1;
+  /** Reads the room whole: its state, then every message from its newest id down to the cutoff. It goes on where it
+   *  stopped: each range read is written at once with the next id to read (`fill_next`), so a room larger than a
+   *  round's budget fills over several rounds instead of starting again each time. A refill corrects the rows it has
+   *  range by range (a message the server no longer sends is in `missing` and goes). */
+  const fill = async (id: string, live: boolean, round: boolean, given?: RoomStateEvent) => {
+    let c = mirror.cursor(id);
+    if (c?.fill_next == null) {
+      const state = given ?? (await stateOf(id, round));
+      const room = reduceRoom(null, state, id)!;
+      const from = cutoff();
+      const top = room.messages.reduce((n, m) => Math.max(n, m.id), 0);
+      if (c?.filled_at) stats.refilled++;
+      // The resume point is this state's: changes during the fill come as room events, or from a resume after it.
+      mirror.putRoom(room, { rev: room.rev ?? null, at: room.at ?? null, eh: room.eh ?? null, from_ts: from, filled_at: null, fill_next: top, synced_at: now(), live: live ? 1 : 0 });
+      mirror.putMessages(id, room.messages.filter((m) => m.ts >= from));
+      c = mirror.cursor(id)!;
     }
-    mirror.putRoom(room, { rev: room.rev ?? null, at: room.at ?? null, eh: room.eh ?? null, from_ts: from, filled_at: now(), synced_at: now(), live: live ? 1 : 0 });
-    // A refill replaces: a message the server no longer sends (deleted for good, now private) must not stay.
-    if (have) mirror.db.prepare(`DELETE FROM messages WHERE room_id = ? AND ts >= ?`).run(id, from);
-    mirror.putMessages(id, all);
+    const from = c.from_ts;
+    let next = c.fill_next ?? 0,
+      read = 0;
+    // From the newest down, 2000 ids per request; a range whose oldest message is older than the cutoff is the last.
+    while (next > 0) {
+      const low = Math.max(1, next - IDS_PER_CALL * CALLS_PER_BATCH + 1);
+      const ids = Array.from({ length: next - low + 1 }, (_, i) => low + i);
+      const { messages, gone } = await byIds(id, ids, round);
+      mirror.putMessages(id, messages.filter((m) => m.ts >= from), gone);
+      read += messages.length;
+      next = messages.some((m) => m.ts < from) ? 0 : low - 1;
+      mirror.setCursor(id, { fill_next: next });
+    }
+    mirror.setCursor(id, { fill_next: null, filled_at: now(), synced_at: now() });
     mirror.trim(id, from);
-    if (have) stats.refilled++;
-    else stats.filled++;
-    deps.note?.(`mirror ${have ? "refill" : "fill"} ${all.length}`, id);
+    stats.filled++;
+    deps.note?.(`mirror fill ${read}`, id);
   };
 
   /** One room brought up to date: resumed from its cursor, else filled. */
@@ -165,7 +177,7 @@ export function mirrorSync(deps: {
     const have = mirror.state(id);
     const resume = resumeOf(have && c.newest_id ? { messages: [{ id: c.newest_id } as Message], at: c.at ?? undefined, eh: c.eh ?? undefined, rev: c.rev ?? undefined } : null);
     const state = await stateOf(id, round, resume);
-    if (!state.resume && !c.live) return fill(id, live, round);
+    if (!state.resume && !c.live) return fill(id, live, round, state);
     const next = reduceRoom(have, state, id)!;
     // The window moves forward each day: what left it goes.
     const from = Math.max(c.from_ts, cutoff());
@@ -183,7 +195,11 @@ export function mirrorSync(deps: {
     notice(n: { book: string; ids: number[]; kind: string }, live = true): Promise<unknown> {
       return step(n.book, async () => {
         const c = mirror.cursor(n.book);
-        if (!c?.filled_at || n.kind === "state" || !n.ids.length) return sync(n.book, live, false);
+        if (!c) return sync(n.book, live, false);
+        // A fill in progress: its rounds finish it; a room event's messages still land, and a change of the room's
+        // lists makes the next round resume it from the fill's rev.
+        if (!c.filled_at && (n.kind === "state" || !n.ids.length)) return mirror.setLive(false, n.book);
+        if (n.kind === "state" || !n.ids.length) return sync(n.book, live, false);
         const { messages, gone } = await byIds(n.book, n.ids, false);
         mirror.putMessages(n.book, messages.filter((m) => m.ts >= c.from_ts), gone);
         mirror.db.prepare(`UPDATE rooms SET synced_at = ? WHERE id = ?`).run(now(), n.book);
@@ -245,7 +261,16 @@ export function mirrorRoom(mirror: Pick<Mirror, "cursor" | "room" | "getMeta">, 
 /** The hub's mirror (`deco-chat mirror on`): it writes every room event of the hub's socket into the file within a
  *  second, catches up after a reconnect with events.since (the Person's log of the last 200 room events), and runs a
  *  round every 5 minutes for the rooms that could not prove they are whole (a gap, a failed read, a new room). */
-export async function hubMirror(deps: { home: string; account: string; fetch: typeof fetch; url: string; note?: (what: string, room?: string) => void }) {
+export async function hubMirror(deps: {
+  home: string;
+  account: string;
+  fetch: typeof fetch;
+  url: string;
+  note?: (what: string, room?: string) => void;
+  /** The pause between two rounds while rooms are left to fill (default MIRROR_PACE_MS). */
+  paceMs?: number;
+  budget?: number;
+}) {
   const { openMirror } = await import("./mirrorDb");
   const { createContentRpcClient } = await import("../shared/contentRpc");
   const mirror = await openMirror(deps.home, deps.account);
@@ -253,25 +278,46 @@ export async function hubMirror(deps: { home: string; account: string; fetch: ty
   const stats = mirrorStats(),
     backoff = { until: 0 };
   const client = createContentRpcClient(countingFetch(deps.fetch, stats, backoff), deps.url);
-  const sync = mirrorSync({ mirror, client, stats, days: mirror.getMeta("days") === "all" ? Infinity : MIRROR_DAYS, note: deps.note });
+  const sync = mirrorSync({ mirror, client, stats, days: mirror.getMeta("days") === "all" ? Infinity : MIRROR_DAYS, note: deps.note, budget: deps.budget });
+  const pace = deps.paceMs ?? MIRROR_PACE_MS;
   let seq = Number(mirror.getMeta("seq")) || 0,
     live = false,
     running: Promise<{ synced: number; left: string[] }> | null = null,
     soon: ReturnType<typeof setTimeout> | undefined;
-  /** Rooms heard of that the mirror does not have yet: the next round fills them (within its budget). */
-  const wanted = new Set<string>();
-  const round = (rooms: readonly string[] = [], all = false) =>
-    (running ??= sync
-      .round([...wanted, ...rooms], { live, all })
+  /** Rooms to fill that have no row yet (a room event named them, or `mirror sync` listed them): kept in meta, so a
+   *  new hub goes on with them. */
+  const wanted = new Set<string>(JSON.parse(mirror.getMeta("pending") ?? "[]") as string[]);
+  const keepWanted = () => mirror.setMeta("pending", JSON.stringify([...wanted]));
+  /** Rooms still to fill: listed and not there yet, or there with a fill in progress. */
+  const unfilled = () => wanted.size + mirror.rooms().filter((c) => !c.filled_at).length;
+  const round = (rooms: readonly string[] = [], all = false): Promise<{ synced: number; left: string[] }> => {
+    for (const id of rooms) wanted.add(id);
+    keepWanted();
+    // A round that runs now takes the new rooms in its next pass: they are in `wanted`.
+    if (running) return running;
+    const asked = [...wanted];
+    return (running = sync
+      .round(asked, { live, all })
       .then((out) => {
-        for (const id of wanted) if (!out.left.includes(id)) wanted.delete(id);
+        // Done with: filled, or dropped (no access) or failed with no row (its next room event brings it back).
+        for (const id of asked) if (!out.left.includes(id) && (mirror.cursor(id)?.filled_at || !mirror.cursor(id))) wanted.delete(id);
+        keepWanted();
+        // The first fill goes on by itself, one round after another within the budget, until no room is left. A room
+        // that failed (not the budget, not a 429) waits for the 5-minute round instead.
+        if (out.left.length || wanted.size) later(pace);
+        try {
+          mirror.db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); // the WAL shrinks back (journal_size_limit) after a big fill
+        } catch {}
         return out;
       })
       .finally(() => (running = null)));
-  const later = () => {
-    clearTimeout(soon);
-    soon = setTimeout(() => void round(), 2_000);
   };
+  const later = (ms = 2_000) => {
+    clearTimeout(soon);
+    soon = setTimeout(() => void round(), ms);
+    soon.unref?.();
+  };
+  if (unfilled()) later();
   const timer = setInterval(() => void round(), 5 * 60_000);
   timer.unref?.();
   const setSeq = (n: number) => {
@@ -283,8 +329,9 @@ export async function hubMirror(deps: { home: string; account: string; fetch: ty
   const beats = setInterval(beat, 60_000);
   beats.unref?.();
   const apply = (n: { book: string; ids: number[]; kind: string }, isLive: boolean) => {
-    if (!mirror.cursor(n.book)?.filled_at) {
+    if (!mirror.cursor(n.book)) {
       wanted.add(n.book);
+      keepWanted();
       return later();
     }
     void sync.notice(n, isLive);
