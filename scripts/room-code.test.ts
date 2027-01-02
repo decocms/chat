@@ -1,7 +1,7 @@
 // The room's code as a part of its own (web/features/room-shell/code.ts, web/features/deferred-view/early.ts): when it
 // is asked for before a room opens, and what a room shows while it is not here or did not load.
 //   bun test scripts/room-code.test.ts
-import { beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { loadEarly, loadsEarly } from "../web/features/deferred-view/early";
 import { preloadedViews } from "../web/features/deferred-view/preloaded";
 import { createRoomCode } from "../web/features/room-shell/code";
@@ -164,6 +164,7 @@ test("a room that opens after a deploy, its old file gone, reloads the page; off
   expect(offline.scene.state.peek().phase).toBe("ready");
 });
 
+afterEach(() => void Reflect.deleteProperty(globalThis, "document"));
 let draw: Awaited<ReturnType<typeof svelteHtml>>;
 beforeAll(async () => {
   draw = await svelteHtml(["features/room-shell/RoomShell"]);
@@ -200,6 +201,8 @@ function shell(phase: "loading" | "error") {
     active: () => true,
     actions: {},
   };
+  // The list's pill is kept by account, and the cookie names the account.
+  Object.assign(globalThis, { document: { cookie: "" } });
   return draw("RoomShell", {
     presentation: { services },
     resources: { composer: { onsent: () => () => {} } },
