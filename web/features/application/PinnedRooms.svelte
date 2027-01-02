@@ -58,7 +58,7 @@
     data-open={pins.folderOpen || undefined}
     class={cn(
       "flex shrink-0 flex-col rounded-[1.0625rem] transition-colors duration-200 ease-out max-md:hidden motion-reduce:transition-none",
-      $railNames ? "w-full items-stretch" : "w-12 items-center",
+      railNames.current ? "w-full items-stretch" : "w-12 items-center",
       pins.folderOpen ? "bg-sidebar-accent py-1.5" : "bg-transparent",
     )}
   >
@@ -67,7 +67,7 @@
       current={!pins.folderOpen && rooms.some((room) => isHere(room.id))}
       aria-expanded={pins.folderOpen}
       data-pinned-star
-      name={$railNames ? t("Salas fixadas") : undefined}
+      name={railNames.current ? t("Salas fixadas") : undefined}
       muted
       onclick={toggle}
       ><Icon
@@ -82,7 +82,7 @@
         aria-label={t("Salas fixadas")}
         class={cn(
           "mt-1.5 flex flex-col gap-1.5",
-          $railNames ? "items-stretch" : "items-center",
+          railNames.current ? "items-stretch" : "items-center",
         )}
       >
         {#each rooms as room (room.id)}<PinnedRoom
@@ -92,7 +92,7 @@
             {pins}
             selected={isHere(room.id)}
             thread={thread()}
-            named={$railNames}
+            named={railNames.current}
             ago={props.ago}
           />{/each}
       </div>{/if}

@@ -21,14 +21,14 @@
     decisions?: Snippet;
   } = $props();
   const ownerState = untrack(() => owner.state);
-  const view = $derived($ownerState);
+  const view = $derived(ownerState.current);
   const t = (key: string) => props.taskProps.vb.t(key);
   // Primitive, so what follows it runs when the doc changes, not on each store update.
   const epic = $derived(view.target?.epicId ?? null);
   const docKey = () =>
     JSON.stringify([props.room.me, props.room.id, view.target?.epicId]);
   // The decision log in place of the doc (the doc bar's ⋯); only when the host gave it.
-  const decisionsShown = $derived(decisions ? $docDecisionsOpen : null);
+  const decisionsShown = $derived(decisions ? docDecisionsOpen.current : null);
   const editable = () =>
     !view.denied && props.room.members.includes(props.room.me);
   const collapse = () => paneFocus.set(false);
@@ -73,7 +73,7 @@
         {epic}
       />{/if}
     {#if !view.denied}<div
-        hidden={view.mode !== "preview" || !!$docVersionOpen}
+        hidden={view.mode !== "preview" || !!docVersionOpen.current}
         class="min-h-0 flex-1 flex-col [&:not([hidden])]:flex"
       >
         {#key docKey()}<DocumentPreview

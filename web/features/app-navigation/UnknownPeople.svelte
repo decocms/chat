@@ -22,7 +22,7 @@
   };
 </script>
 
-{#if draft.current.unknown && draft.current.unknown.roomId === $nav.roomId}<aside
+{#if draft.current.unknown && draft.current.unknown.roomId === nav.current.roomId}<aside
     data-view="home-notice"
     role="status"
     class="fixed bottom-4 right-4 z-30 flex max-w-[calc(100vw-2rem)] items-start gap-2 rounded-2xl bg-popover p-4 font-sans text-sm text-popover-foreground shadow-lg outline-1 outline-hairline"

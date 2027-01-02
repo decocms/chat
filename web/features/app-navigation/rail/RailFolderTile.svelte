@@ -30,7 +30,8 @@
   } = $derived(props.controller);
   const id = $derived(props.entry.folder.id);
   const open = $derived(openFolders.current.has(id));
-  const naming = () => ($nav.folderName?.id === id ? $nav.folderName : null);
+  const naming = () =>
+    nav.current.folderName?.id === id ? nav.current.folderName : null;
   const toggle = () => props.controller.toggleFolder(id);
   const openMenu = (trigger: HTMLElement, point?: MenuPoint) =>
     props.controller.openFolderMenu(id, trigger, point);

@@ -57,7 +57,7 @@
     },
     doc: {
       get decisions() {
-        return $docDecisionsOpen;
+        return docDecisionsOpen.current;
       },
     },
   };

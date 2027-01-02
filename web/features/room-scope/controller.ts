@@ -210,7 +210,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   /** The thread that the composer writes to: the chat on screen, or the doc's own thread while the doc hides the chat.
    *  The room's doc is the main thread's, also when you opened it from a thread (Gui #11950). */
   const composerThread = () =>
-    docHidesChat() && get(document.state).target?.epicId === null
+    docHidesChat() && document.state.peek().target?.epicId === null
       ? "main"
       : selected();
   function composerRequestFor(thread: string): RequestRoomCommand {
@@ -309,7 +309,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   let chatSurface: ReturnType<typeof createChatSurface> | null = null;
   let chatRevision = 0;
   /** The account and the facts that the last project() read. */
-  let drawnMe: unknown, drawnFacts: unknown;
+  let drawnMe: unknown, drawnFacts: unknown, drawnCompany: unknown;
+  /** What the composer reads of the doc, as drawn last. */
+  let drawnDoc = "";
+  const docAndExpand = () => {
+    const { target, mode } = document.state.peek();
+    return [target?.epicId === null, mode, get(paneFocus)].join("|");
+  };
   // The room's notices are the app's one snackbar (features/snackbar/, proposta of warnings pass 2): those shown
   // here go away with the room, so no button of theirs is in another one.
   const noticeIds: number[] = [];
@@ -898,7 +904,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (
       captured.connection === "room" &&
       document.authorized() &&
-      documentEmbedsApp(get(document.state).text, captured)
+      documentEmbedsApp(document.state.peek().text, captured)
     )
       setPane("doc", { open: true });
     else openApp(captured, { requireOpeningConsent: true });
@@ -1368,6 +1374,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         if (!snapshot || !value) break;
         drawnMe = me();
         drawnFacts = services.personal.facts.peek();
+        drawnCompany = services.navigation.company.peek();
+        drawnDoc = docAndExpand();
         const thread = snapshot.thread,
           owned = () => forThread(thread),
           writesTo = composerThread(),
@@ -1431,7 +1439,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             ),
           putInDocument: (target) => {
             if (!owned()) return;
-            const view = get(document.state),
+            const view = document.state.peek(),
               documentTarget = document.target();
             if (!documentTarget) return;
             const next = appendDocumentApp(view.text, target);
@@ -1782,7 +1790,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           knownRoomIcon(
             value.id,
             me()?.books,
-            get(services.navigation.company),
+            services.navigation.company.peek(),
           ),
         );
         const pre = suggestionAt(value, thread);
@@ -1945,7 +1953,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 hidden:
                   display.mobile &&
                   docHidesChat() &&
-                  get(document.state).mode === "edit",
+                  document.state.peek().mode === "edit",
                 vb: bridge,
                 drafts: resources.composer,
                 typing: typingIn(snapshot.typers, writesTo, value.me).map(name),
@@ -2351,13 +2359,14 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     ),
   );
   // A room opened from "Da sua empresa" takes its icon from that list (knownRoomIcon): it can arrive after the room.
-  let projectedCompany: unknown;
+  // Late is right: a draw that came first has the list already.
   track(
-    services.navigation.company.subscribe((value) => {
-      if (!current() || value === projectedCompany) return;
-      projectedCompany = value;
-      project("stay");
-    }),
+    watch(
+      () => services.navigation.company.current,
+      (value) => {
+        if (current() && value !== drawnCompany) project("stay");
+      },
+    ),
   );
   let lastPane = layout.read().pane;
   let layoutProjection = "";
@@ -2386,17 +2395,14 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     }),
   );
   // What the composer reads of the doc: the room's or the thread's, its mode, and Expand.
-  let composerProjection = "";
-  track(
-    derived([document.state, paneFocus], ([view, expanded]) =>
-      [view.target?.epicId === null, view.mode, expanded].join("|"),
-    ).subscribe((next) => {
-      const first = !composerProjection;
-      if (next === composerProjection) return;
-      composerProjection = next;
-      if (!first && current()) project("stay");
-    }),
-  );
+  drawnDoc ||= docAndExpand();
+  const followDoc = () => {
+    if (current() && docAndExpand() !== drawnDoc) project("stay");
+  };
+  // Late is right for the doc: what the click or the event changed draws in the same flush, and a draw of the room that
+  // came first has it already.
+  track(watch(() => document.state.current, followDoc));
+  track(paneFocus.subscribe(followDoc));
   track(
     services.state.subscribe((value) => {
       if (current() && value.pane !== layout.read().pane)

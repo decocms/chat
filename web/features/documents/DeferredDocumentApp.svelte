@@ -21,10 +21,10 @@
   $effect(() => stop);
 </script>
 
-{#if $view.component}{@const App = $view.component}<App
+{#if view.current.component}{@const App = view.current.component}<App
     {...props}
   />{:else}<DeferredViewStatus
-    phase={$view.phase}
+    phase={view.current.phase}
     label={props.marker.tool}
     current={() => active && owns(markerKey)}
     lang={props.props.lang === "en" ? "en" : "pt"}
