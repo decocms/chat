@@ -640,6 +640,20 @@ async function run(width: number, scheme: "light" | "dark") {
       await expect(title).toHaveText("O arquivo não fechou.");
       await expect(button("result")).toHaveText("Recarregar");
       await shot("26-reload");
+      // The room changes, and the state of the file with it: the row is the same one, and does not come in again.
+      const made = await row.elementHandle();
+      await post(
+        `/api/books/${room}/post`,
+        { text: "Mais uma linha.", thread: "main" },
+        CAIO,
+      );
+      await expect(page.getByText("Mais uma linha.").last()).toBeVisible();
+      await page.waitForTimeout(100);
+      await expect(title).toHaveText("O arquivo não fechou.");
+      assert(
+        await row.evaluate((now, before) => now === before, made),
+        "the row was made again",
+      );
       // After its 8 seconds what waits for you is first; then it comes back.
       await expect(title).toHaveText(FOR_YOU);
       await press(button("done"));
