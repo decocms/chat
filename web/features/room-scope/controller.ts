@@ -502,14 +502,14 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   const activePinApp = writable<AppTarget | null>(null);
   function markPinApp() {
     const view = layout.read(),
-      { target } = get(apps.state);
+      { target } = apps.state.peek();
     const next =
       target && view.pane === "apps" && (view.mobile || view.documentVisible)
         ? target
         : null;
     if (next !== get(activePinApp)) activePinApp.set(next);
   }
-  track(apps.state.subscribe(markPinApp));
+  track(watch(() => apps.state.current, markPinApp));
   track(layout.changed.on(markPinApp));
   track(
     authority.listen(() => {

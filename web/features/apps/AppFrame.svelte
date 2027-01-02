@@ -1,7 +1,6 @@
 <script lang="ts">
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { onMount, onDestroy, untrack } from "svelte";
-  import { get } from "svelte/store";
   import { appInput } from "../../../shared/appArgs";
   import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps/app-bridge";
   import type { AppsProps, AppBridgeModule } from "./types";
@@ -45,8 +44,7 @@
     inline?: boolean;
     requireOpeningConsent?: boolean;
   } = $props();
-  const view = untrack(() => props.owner.state),
-    requests = createAppRequests();
+  const requests = createAppRequests();
   let frame: HTMLIFrameElement | undefined = $state(),
     bridge: RoomAppBridge | null = null,
     protocol: AppBridgeModule | null = null,
@@ -55,41 +53,41 @@
     loading = $state(true),
     declined = $state(false),
     signinNeeded = $state(false);
-  const selected = untrack(() => get(props.owner.state).target),
+  const selected = untrack(() => props.owner.state.peek().target),
     initialKey = untrack(() =>
       selected
         ? appIdentity(
             props.room,
-            get(props.owner.state).connections || [],
+            props.owner.state.peek().connections || [],
             selected,
           )
         : null,
     ),
-    revision = untrack(() => get(props.owner.state).frameRevision),
-    chosen = untrack(() => get(props.owner.state).chosen),
+    revision = untrack(() => props.owner.state.peek().frameRevision),
+    chosen = untrack(() => props.owner.state.peek().chosen),
     connection = untrack(() =>
-      get(props.owner.state).connections?.find(
-        (item) => item.id === selected?.connection,
-      ),
+      props.owner.state
+        .peek()
+        .connections?.find((item) => item.id === selected?.connection),
     ),
     // As the question had it, so that no call carries a session that the person was not asked about.
     studio = !!connection?.studio_session,
     // Connection apps load through the sandbox proxy on *.apps.decocms.com; room apps (files) keep the opaque document host.
     proxied = !!selected && selected.connection !== "room";
-  const room = () => get(props.owner.state).room;
+  const room = () => props.owner.state.peek().room;
   const current = () =>
     active &&
     props.current() &&
     props.owner.current() &&
     !!frame?.isConnected &&
-    get(props.owner.state).frameRevision === revision &&
+    props.owner.state.peek().frameRevision === revision &&
     !!selected &&
-    get(props.owner.state).target?.connection === selected.connection &&
-    get(props.owner.state).target?.tool === selected.tool &&
+    props.owner.state.peek().target?.connection === selected.connection &&
+    props.owner.state.peek().target?.tool === selected.tool &&
     !!room() &&
     appIdentity(
       room() || props.room,
-      get(props.owner.state).connections || [],
+      props.owner.state.peek().connections || [],
       selected,
     ) === initialKey;
   const documentCurrent = () => current() && !!bridge?.active();
@@ -98,9 +96,9 @@
   const signin = $derived.by(() => {
     if (!signinNeeded || !selected || selected.connection === "room")
       return null;
-    const connection = get(props.owner.state).connections?.find(
-      (item) => item.id === selected.connection,
-    );
+    const connection = props.owner.state
+      .peek()
+      .connections?.find((item) => item.id === selected.connection);
     return {
       url: signinUrl(props.room.id, selected.connection),
       conn: connection?.title || selected.connection,
@@ -111,9 +109,10 @@
   // A document marker is another person's content, not this reader's Open action.
   // This opening question deliberately precedes any private document capability.
   const openingConsent = createAppConsent(current),
-    openingQuestion = openingConsent.question,
     consent = createAppConsent(documentCurrent),
-    question = consent.question;
+    asked = $derived(
+      openingConsent.question.current || consent.question.current,
+    );
   const ask = consent.ask;
   function choose(intent: AppQuestion, answer: boolean) {
     if (!openingConsent.choose(intent, answer)) consent.choose(intent, answer);
@@ -411,9 +410,7 @@
         }}>{props.t("Reabrir")}</Button
       >
     </div>{/if}
-  {#if $openingQuestion || $question}{#key $openingQuestion || $question}<Snapshot
-        value={($openingQuestion || $question)!}
-      >
+  {#if asked}{#key asked}<Snapshot value={asked}>
         {#snippet children(intent)}
           <section
             aria-label={props.t("Permissão do app")}
@@ -456,6 +453,9 @@
     class={inline
       ? "min-h-0 w-full flex-1 border-0 bg-background"
       : "min-h-80 w-full flex-1 border-0 bg-background"}
-    hidden={!!signin || !!error || declined || !!$openingQuestion}
+    hidden={!!signin ||
+      !!error ||
+      declined ||
+      !!openingConsent.question.current}
   ></iframe>
 </div>

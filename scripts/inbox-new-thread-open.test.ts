@@ -892,7 +892,7 @@ test("a room app's question names the server's host, and says when its text was 
       arguments: args,
     });
     await settle();
-    const question = get(consent.question)!;
+    const question = consent.question.peek()!;
     expect(question).toEqual({
       what: "usar move em Board (board.example.test)",
       detail: JSON.stringify(args).slice(0, 600),
