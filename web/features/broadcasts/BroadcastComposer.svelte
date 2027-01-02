@@ -37,7 +37,7 @@
   // "Comunicado para a sala" (a room's menu): that room's chip joins the draft, once. It runs before the effects of
   // the parts below: the search tells the server where the screen was opened from.
   $effect(() => {
-    const room = $broadcastComposerRoom;
+    const room = broadcastComposerRoom.current;
     if (!open || !room) return;
     broadcastComposerRoom.set(null);
     search.openedFromRoom();

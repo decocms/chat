@@ -12,6 +12,7 @@
     "allowImportingTsExtensions": true
   },
   "include": [
+    "scripts/evidence/**/*.ts",
     "shared/**/*.ts",
     "web/build/**/*.ts",
     "web/vite.config.ts",
@@ -97,6 +98,9 @@
     "scripts/versions.ts",
     "scripts/release-gate.ts",
     "scripts/bare-rune-rule.ts",
-    "scripts/bare-rune-rule.test.ts"
+    "scripts/bare-rune-rule.test.ts",
+    "scripts/svelte-doctor-check.ts",
+    "scripts/svelte-doctor-check.test.ts",
+    "scripts/svelte-doctor-branches.ts"
   ]
 }

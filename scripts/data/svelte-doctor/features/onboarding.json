@@ -1,0 +1,8 @@
+{
+  "web/features/onboarding/session.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/onboarding/tour.ts": {
+    "prefer-runes": 1
+  }
+}

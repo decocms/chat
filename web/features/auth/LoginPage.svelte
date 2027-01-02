@@ -35,7 +35,9 @@
     return () => session.dispose();
   };
   $effect(() => untrack(start));
-  const next = $derived(authContinuation($view.context?.next ?? "/", origin));
+  const next = $derived(
+    authContinuation(view.current.context?.next ?? "/", origin),
+  );
   const studio = $derived(
     `/auth/studio/start?next=${encodeURIComponent(next)}`,
   );
@@ -89,11 +91,11 @@
           class="hidden size-12 dark:block"
         /></a
       >
-      <LoginWelcome loading={$view.loading} start={studio} {lang} />
+      <LoginWelcome loading={view.current.loading} start={studio} {lang} />
     </Card>
-    {#if $view.error}<LoginError
+    {#if view.current.error}<LoginError
         bind:details
-        view={$view}
+        view={view.current}
         start={studio}
         {lang}
         {load}

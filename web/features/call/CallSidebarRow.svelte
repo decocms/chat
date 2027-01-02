@@ -22,12 +22,11 @@
     name(email: string): string;
     t(text: string, vars?: Record<string, string | number>): string;
   } = $props();
-  const view = $derived(call.state);
   const people = $derived(peopleIn(peers));
   const join = () => void call.join();
 </script>
 
-{#if people.length && $view.phase === "idle"}<div
+{#if people.length && call.state.current.phase === "idle"}<div
     data-call-row
     class="flex h-9 shrink-0 items-center gap-2 rounded-lg bg-sidebar-accent px-2 text-sidebar-foreground"
     title={namesOf(people, name)}

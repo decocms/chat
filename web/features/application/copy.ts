@@ -1224,6 +1224,7 @@ const EN: Readonly<Record<string, string>> = {
   // The phone's bottom bar (web/features/phone-bar).
   "Barra da sala": "Room bar",
   "Abrir o mapa da sala": "Open the room map",
+  "Só quem está na sala escreve aqui.": "Only people in the room write here.",
   "Continuar o rascunho": "Continue the draft",
   "Escrever mensagem": "Write a message",
   "Rascunho: {text}": "Draft: {text}",
@@ -1504,6 +1505,16 @@ const EN: Readonly<Record<string, string>> = {
     "This is how the other people will see you.",
   "Prévia da sua câmera": "Preview of your camera",
   "Sem acesso à câmera.": "No camera access.",
+  "Ligando a câmera…": "Turning the camera on…",
+  "Câmera ligada.": "The camera is on.",
+  "Câmera ligada: {name}.": "The camera is on: {name}.",
+  "A câmera parou de enviar imagem.": "The camera stopped sending a picture.",
+  "Nenhuma imagem nova da câmera.": "No new picture from the camera.",
+  "Imagem quase toda preta. Veja se a câmera está tampada.":
+    "The picture is almost all black. Check if the camera is covered.",
+  "Preparando o desfoque…": "Preparing the blur…",
+  "Fundo com desfoque leve.": "Background lightly blurred.",
+  "Fundo com desfoque forte.": "Background strongly blurred.",
   "Desfoque indisponível neste navegador.":
     "Blur isn't available in this browser.",
   Fundo: "Background",
@@ -1875,6 +1886,8 @@ const EN: Readonly<Record<string, string>> = {
   "Selecionar mensagem": "Select message",
   "1 mensagem selecionada": "1 message selected",
   "{n} mensagens selecionadas": "{n} messages selected",
+  "1 selecionada": "1 selected",
+  "{n} selecionadas": "{n} selected",
   "Shift+clique seleciona um intervalo": "Shift+click selects a range",
   "Encaminhar para…": "Forward to…",
   "Escolha a sala, a conversa ou a thread.":
