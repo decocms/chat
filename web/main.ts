@@ -42,9 +42,9 @@ if (document.querySelector('meta[name="vb-page"]')) {
         )
       : undefined,
   );
-  // A page that opens with a room asks for the room's code now, beside the app's. It runs after the app's first
-  // frame, the loading room (RoomShell), so that frame does not wait for it. A computer opens a room beside its Inbox too; a phone's home asks for the code later
-  // (Application.svelte).
+  // A page that opens with a room asks for the room's code now, beside the app's. It runs after the app's first frame,
+  // the loading room (RoomShell), so that frame does not wait for it. A computer opens a room beside its Inbox too; a
+  // phone's home asks for the code later (Application.svelte).
   if (location.pathname.startsWith("/b/") || !matchMedia(MOBILE_QUERY).matches)
     preloadRoom(document);
   // a room page this browser asked to open in the desktop app (Settings → This device); this page stays behind it.

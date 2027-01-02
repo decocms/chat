@@ -3,9 +3,12 @@
 //   bun test scripts/room-code.test.ts
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { loadEarly, loadsEarly } from "../web/features/deferred-view/early";
-import { preloadedViews } from "../web/features/deferred-view/preloaded";
-import { lazyChunkFiles } from "../web/build/lazyChunks";
+import { lazyChunkFiles, roomChunkFiles } from "../web/build/lazyChunks";
 import { createRoomCode } from "../web/features/room-shell/code";
+import {
+  preloadRoom,
+  ROOM_CHUNKS_ID,
+} from "../web/features/room-shell/preload";
 import { svelteHtml } from "./svelte-html";
 
 const settle = async () => {
@@ -47,7 +50,6 @@ function page({ idle = true } = {}) {
 }
 const leads = (target: unknown) => (target as FakeElement).room;
 beforeEach(() => {
-  preloadedViews.set("room", undefined);
   Object.assign(globalThis, { Element: FakeElement });
 });
 
@@ -107,15 +109,26 @@ test("loaded early, a room opens with its code: no loading state in between", as
   expect(code.scene.state.peek()).toEqual({ phase: "ready", component: View });
 });
 
-test("the page's own preload (web/main.ts) is enough: nothing is loaded again", async () => {
-  preloadedViews.set("room", View);
-  let loads = 0;
-  const code = createRoomCode(() => true, {
-    load: async () => (loads++, View),
-  });
-  expect(code.scene.state.peek().phase).toBe("ready");
-  await code.scene.ensure();
-  expect(loads).toBe(0);
+test("a page that opens with a room asks for the files of its code, without running them", () => {
+  const links: unknown[] = [];
+  preloadRoom({
+    getElementById: (id: string) =>
+      id === ROOM_CHUNKS_ID
+        ? {
+            textContent:
+              '["/assets/room.js","/assets/chat.js","//x.test/a.js"]',
+          }
+        : null,
+    createElement: () => ({}),
+    head: { append: (link: unknown) => links.push(link) },
+  } as never);
+  expect(links).toEqual(
+    ["/assets/room.js", "/assets/chat.js"].map((href) => ({
+      rel: "modulepreload",
+      crossOrigin: "",
+      href,
+    })),
+  );
 });
 
 test("an early load that fails (offline, or an old file after a deploy) shows nothing and reloads nothing; the next press tries again", async () => {
@@ -178,9 +191,10 @@ test("the room's file is in the list that every tab puts in the browser's cache,
     imports,
     dynamicImports,
   });
+  // web/main.ts has the files of a room from a list, and the app has the import().
   const chunks = [
-    chunk("main.js", "main.ts", [], ["mount.js", "room.js"]),
-    chunk("mount.js", "features/application/mount.ts", ["lib.js"]),
+    chunk("main.js", "main.ts", [], ["mount.js"]),
+    chunk("mount.js", "features/application/mount.ts", ["lib.js"], ["room.js"]),
     chunk("lib.js", "lib/lib.ts"),
     chunk("room.js", "features/room-shell/RoomScene.svelte", [
       "lib.js",
@@ -188,12 +202,17 @@ test("the room's file is in the list that every tab puts in the browser's cache,
     ]),
     chunk("chat.js", "features/chat/chat.ts"),
   ];
-  expect(
-    lazyChunkFiles(
-      Object.fromEntries(chunks.map((one) => [one.fileName, one])),
-      "main.js",
-    ),
-  ).toEqual(["chat.js", "room.js"]);
+  const bundle = {
+    ...Object.fromEntries(chunks.map((one) => [one.fileName, one])),
+    "doc.js": chunk("doc.js", "features/documents/Doc.svelte"),
+  };
+  expect(lazyChunkFiles(bundle, "main.js")).toEqual([
+    "chat.js",
+    "doc.js",
+    "room.js",
+  ]);
+  // Only what a room adds to the start.
+  expect(roomChunkFiles(bundle, "main.js")).toEqual(["chat.js", "room.js"]);
 });
 
 afterEach(() => void Reflect.deleteProperty(globalThis, "document"));

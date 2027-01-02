@@ -15,7 +15,7 @@ type BundleItem =
 
 /** What web/main.ts loads early on some pages only: a tab that began on another page still needs these files later. */
 const SOME_PAGES =
-  /\/web\/features\/(room-shell\/RoomScene|home\/HomePanel|application\/HomeInbox)\.svelte$/;
+  /\/web\/features\/(home\/HomePanel|application\/HomeInbox)\.svelte$/;
 
 const ROOM = /\/web\/features\/room-shell\/RoomScene\.svelte$/;
 
