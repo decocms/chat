@@ -42,6 +42,7 @@ function foot(view: RoomLayoutState, { tabbar, phoneBar }: Given) {
   // with the composer's row (what waits for you, or the open composer). A pane ends above it. Where you can write, an
   // open pane leaves the composer's row free: its slot shows there, and you write from the pane.
   const bar = view.mobile ? phoneBar : undefined,
+    rowInConversation = !!bar?.rowInConversation,
     doc = view.sheet === "doc",
     // The room's search on a phone with the bar: its field is at the top with its own way back, and no bar is at the foot.
     searching = !!bar && doc && view.pane === "search",
@@ -53,9 +54,14 @@ function foot(view: RoomLayoutState, { tabbar, phoneBar }: Given) {
     writes: !!bar?.writes,
     composing: !!bar?.composing,
     talk: !!bar?.talk,
+    rowInConversation,
     searching,
     /** The row at the foot is drawn: a conversation has its field there, and the open composer takes its place. */
-    bar: tabs && !searching && !bar?.composing && !bar?.talk,
+    bar:
+      tabs &&
+      !searching &&
+      !bar?.composing &&
+      (!bar?.talk || rowInConversation),
     underPane: !!bar?.writes && doc,
     overComposer,
     /** The doc is open now, and the message box is under it. */

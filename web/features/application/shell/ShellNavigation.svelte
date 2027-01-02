@@ -27,6 +27,7 @@
 {#if shell.account.me}<AppNavigation
     controller={shell.services.navigation}
     inRoom={shell.place.roomPage}
+    noticeOverPhoneBar={shell.place.roomPage && shell.home.pill}
     inInbox={props.inInbox}
     accountCurrent={shell.place.settings}
     away={shell.welcome.reveal === 0 || shell.phoneWelcome}
