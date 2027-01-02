@@ -1,5 +1,6 @@
 // Runs the script of a component of web/ with no page: its effects and derived values work as in the browser, and its
-// markup is left out. For a test of what an effect does, and when.
+// markup is left out, but for what it hears on the window (`<svelte:window>`). For a test of what an effect or a key
+// does, and when.
 import { rmSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,11 +16,16 @@ const operations = join(
 const ts = new Bun.Transpiler({ loader: "ts", deadCodeElimination: false });
 /** A component without its markup: its script runs as in the browser, and needs no page. */
 function scriptOf(source: string, filename: string) {
-  const { module, instance } = parse(source, { modern: true });
-  const scripts = [module, instance].map((part) =>
+  const { module, instance, fragment } = parse(source, { modern: true });
+  const heard = fragment.nodes.filter(({ type }) => type === "SvelteWindow");
+  const parts = [module, instance, ...heard].map((part) =>
     part ? source.slice(part.start, part.end) : "",
   );
-  return compile(scripts.join("\n"), { filename, generate: "client" }).js.code;
+  // Svelte finds the window when it mounts an app; here it is the one that the test gives.
+  return compile(parts.join("\n"), {
+    filename,
+    generate: "client",
+  }).js.code.replaceAll("$.window", "globalThis.window");
 }
 /** Another component draws nothing. What its module exports stays. */
 function emptyOf(source: string) {
