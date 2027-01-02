@@ -1,5 +1,4 @@
 import { untrack } from "svelte";
-import type { Readable } from "svelte/store";
 import { appInput } from "../../../../shared/appArgs";
 import type { Attachment } from "../../../../shared/room";
 import { connected } from "../../documents/panel/connected";
@@ -21,8 +20,7 @@ import { uploadMessage } from "../uploadMessage";
 import { createAppCalls } from "./appCalls";
 import { hostContext } from "./hostContext";
 
-type SessionView =
-  AppsSession["state"] extends Readable<infer Value> ? Value : never;
+type SessionView = AppsSession["state"]["current"];
 
 /**
  * One opened app, from the question before it to the end of its document. It belongs to the target, the identity and

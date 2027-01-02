@@ -11,7 +11,7 @@
 </script>
 
 {#if forwarding.port}<ForwardPicker
-    bind:open={$forwardPicking}
+    bind:open={() => forwardPicking.current, forwardPicking.set}
     port={forwarding.port}
     messages={forwarding.picked}
     ranged={forwarding.ranged}

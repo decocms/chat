@@ -21,11 +21,11 @@
     view = untrack(() => props.owner.state);
   const app = createAppFrame(
     () => props,
-    () => $view,
+    () => view.current,
     untrack(() => ({ inline, requireOpeningConsent })),
   );
   const { openingQuestion, question } = app;
-  const asked = $derived($openingQuestion || $question);
+  const asked = $derived(openingQuestion.current || question.current);
   const reopen = (event: Event) => {
     if (app.pressed(event)) props.owner.reload();
   };
@@ -66,6 +66,9 @@
     class={inline
       ? "min-h-0 w-full flex-1 border-0 bg-background"
       : "min-h-80 w-full flex-1 border-0 bg-background"}
-    hidden={!!app.signIn || !!app.error || app.declined || !!$openingQuestion}
+    hidden={!!app.signIn ||
+      !!app.error ||
+      app.declined ||
+      !!openingQuestion.current}
   ></iframe>
 </div>

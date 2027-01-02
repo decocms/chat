@@ -51,9 +51,9 @@
   const { personal } = services;
   const level = new MapLevel(
     () => props.layout,
-    () => $layer,
+    () => layer.current,
   );
-  const travel = new MapTravel(props, () => $application.route);
+  const travel = new MapTravel(props, () => application.current.route);
   const thread = new MapThread(props);
   const lang = () => (services.language === "en" ? "en" : "pt");
   const me = () => personal.state.current.me;

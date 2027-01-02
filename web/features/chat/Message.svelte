@@ -22,7 +22,7 @@
    *  here: a part of its own costs each row more nodes and more work. The rare parts are components. */
   const props: MessageProps = $props();
   const view = createMessageView(() => props, {
-    selection: () => $forwardSelection,
+    selection: () => forwardSelection.current,
     editing: () => editingMessage.current,
   });
   const { toolbar, attention } = view;
