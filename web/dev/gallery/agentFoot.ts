@@ -1,7 +1,7 @@
 import type { ComponentProps } from "svelte";
-import { writable } from "svelte/store";
 import type { AgentsResult } from "../../../shared/schemas";
 import type AgentFoot from "../../features/agents/AgentFoot.svelte";
+import { createCell } from "../../lib/cell.svelte";
 
 const row = (
   id: string,
@@ -113,7 +113,7 @@ export function agentFoot(some: boolean, computers: boolean) {
       ...(computers ? COMPUTERS : []),
     ],
   };
-  const state = writable<{
+  const state = createCell<{
     data: AgentsResult | null;
     now: number;
     askedAt: number;

@@ -15,7 +15,7 @@ type InboxPriority = "high" | "medium" | "low";
  *  asks (with choices), m someone asks you (Jev read the message as a reply, decision, approval, review or action
  *  for you), t your task is in review, c a broadcast to mark done or read (shared/broadcast.ts), e your open thread
  *  is ready to close or stood still. */
-export type InboxAskKind =
+type InboxAskKind =
   "blocked" | "question" | "ask" | "review" | "broadcast" | "close" | "stale";
 export type InboxAsk = {
   kind: InboxAskKind;
@@ -114,7 +114,7 @@ export function dismissSeenId(
   return draft ? 0 : (row.lastId ?? 0);
 }
 
-export type AskView = {
+type AskView = {
   reason: string;
   text: string;
   next: string;

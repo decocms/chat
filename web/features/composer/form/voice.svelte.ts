@@ -52,7 +52,7 @@ export class FormVoice {
     };
   }
   keep = (recording: VoiceRecording | null) =>
-    this.#given.entry.keptVoice.set(recording);
+    this.#given.entry.keepVoice(recording);
   /** Not fenced by the gate: a recording that ends after you left the thread is kept, never dropped. */
   send = (recording: VoiceRecording) => {
     const { entry, gate, props } = this.#given,

@@ -1,11 +1,11 @@
-import { writable } from "svelte/store";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 /** The tour's place: the stop on screen (an index of TOUR_STOPS), or null when it is not running. One per page: the
  * onboarding starts it at its end, and the rail's guide menu ("Ver o tour") starts it again. AppShell draws it. */
 type TourState = { stop: number | null; run: number };
 function createTour() {
-  const state = writable<TourState>({ stop: null, run: 0 });
+  const state = createCell<TourState>({ stop: null, run: 0 });
   return {
-    state: { subscribe: state.subscribe },
+    state: state as Reading<TourState>,
     start() {
       state.update((value) => ({ stop: 0, run: value.run + 1 }));
     },

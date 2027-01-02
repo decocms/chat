@@ -1,4 +1,3 @@
-import { writable, type Readable } from "svelte/store";
 import { CALL_THREAD } from "../../../shared/call";
 import type { RoomTarget } from "../home/model";
 
@@ -186,10 +185,6 @@ export function createRoomVisits(
   let visits: Visits = {};
   let places: RecentPlace[] = [];
   let conversation: LastConversation | null = null;
-  const state = writable<{ account: string | null; visits: Visits }>({
-    account,
-    visits,
-  });
   function load(next: string) {
     if (account === next) return;
     account = next;
@@ -210,7 +205,6 @@ export function createRoomVisits(
     } catch {
       conversation = null;
     }
-    state.set({ account, visits });
   }
   /** The place goes to the top of the account's list, once. */
   function place(next: RecentPlace) {
@@ -246,10 +240,8 @@ export function createRoomVisits(
     } catch {
       // Without device storage the visits last until the tab closes.
     }
-    state.set({ account, visits });
   }
   return {
-    state: state as Readable<{ account: string | null; visits: Visits }>,
     /** A thread of the room is on screen; `names` are the room's and the thread's titles, for the list of places. */
     enter(
       owner: string,

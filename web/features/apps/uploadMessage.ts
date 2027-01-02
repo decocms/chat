@@ -1,7 +1,7 @@
 import type { Readable } from "svelte/store";
 import type { Room } from "../../../shared/room";
 
-export const UPLOAD_MESSAGE_WAIT_MS = 5000;
+const UPLOAD_MESSAGE_WAIT_MS = 5000;
 type UploadMessage = { id: number; thread: string };
 /** The upload's message is in the room: the one fileAdd named (Room.fileMsgs), any message that carries the file,
  *  or, with no name, any message as new as the file (its message was posted after it was stored). */

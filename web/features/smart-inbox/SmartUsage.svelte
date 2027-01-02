@@ -15,9 +15,9 @@
     onopen: () => void;
   } = $props();
   const id = $props.id();
-  const agents = $derived(props.owner.state);
+  const agents = $derived(props.owner.state.current);
   const words = $derived(usageWords(props.lang));
-  const lines = $derived(usageLines($agents.data?.mine, $agents.now));
+  const lines = $derived(usageLines(agents.data?.mine, agents.now));
   const renews = () => weekReset(lines);
   const said = () => (renews() ? `${id}-renews ${id}-plans` : `${id}-plans`);
 </script>

@@ -16,14 +16,15 @@ type InboxTask = InboxResult["tasks"][number];
  * web no longer draws them (its Inbox is the threads that are for you,
  * threadInbox.ts). Kept, pure, as the reference reading of /api/inbox for the
  * native apps (chat-desktop's bench/inbox-ref.ts imports it) until they move to
- * /api/inbox/threads; then this file and /api/inbox go.
+ * /api/inbox/threads; then this file and /api/inbox go. What that bench reads
+ * is fixed in scripts/native-inbox-contract.test.ts.
  * "Pra você": everything that needs you, newest first (asks and @mentions,
  * your tasks in review, your Claude's questions, answers to what you sent
  * from the ask box, your threads ready to close). "Menções": every @ of you.
  * "Tarefas": your open threads and tasks.
  */
-export type HomeInboxTab = "foryou" | "mentions" | "tasks";
-export type HomeInboxKind =
+type HomeInboxTab = "foryou" | "mentions" | "tasks";
+type HomeInboxKind =
   | "ask"
   | "mention"
   | "claude"
@@ -60,14 +61,8 @@ export type HomeInboxCard = {
    *  row clears them too (homeInboxThreadRows). */
   folded?: HomeInboxCard[];
 };
-/** The tabs in order; the labels are the application copy's keys. */
-export const HOME_INBOX_TABS: readonly { id: HomeInboxTab; label: string }[] = [
-  { id: "foryou", label: "Pra você" },
-  { id: "mentions", label: "Menções" },
-  { id: "tasks", label: "Tarefas" },
-];
 /** Your first name and your email's handle, folded: what an @ of you looks like. */
-export const homeInboxHandles = (me: MeResult | null) =>
+const homeInboxHandles = (me: MeResult | null) =>
   [me?.name?.split(" ")[0] ?? "", me?.email.split("@")[0] ?? ""]
     .map(fold)
     .filter(Boolean);
@@ -226,9 +221,7 @@ const LEAD: Partial<Record<HomeInboxKind, number>> = {
  * count of everything, the rest in `folded`. Your Claude's questions (a/b) stay apart: each one is answered by its own
  * buttons, now.
  */
-export function homeInboxThreadRows(
-  feed: readonly HomeInboxCard[],
-): HomeInboxCard[] {
+function homeInboxThreadRows(feed: readonly HomeInboxCard[]): HomeInboxCard[] {
   const groups = new Map<string, HomeInboxCard[]>();
   const order: (HomeInboxCard | HomeInboxCard[])[] = [];
   for (const card of feed) {
@@ -279,7 +272,7 @@ export function homeInboxCleared(cards: readonly HomeInboxCard[]) {
 }
 
 /** Your own Claude: a/b waits, and an answer posted by your agent (its author is you). */
-export const homeInboxYourClaude = (card: HomeInboxCard, me: MeResult | null) =>
+const homeInboxYourClaude = (card: HomeInboxCard, me: MeResult | null) =>
   card.kind === "claude" ||
   (card.kind === "reply" && card.author === me?.email);
 /** Who the item is from, as its row names them. */
