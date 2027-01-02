@@ -37,11 +37,7 @@
     return !hidden && !room.members.includes(room.me);
   };
   const offer = () => scene.services.pwa.offerOnSend();
-  const rest = $derived(
-    writing.rest && writing.tabsPage === "chat" && writing.field === "docked"
-      ? { ...writing.rest, tabs: joinedRoomTabs }
-      : writing.rest,
-  );
+  const rest = $derived(writing.restWithTabs(joinedRoomTabs));
 </script>
 
 {#snippet joinedRoomTabs()}<PhoneRoomTabs
