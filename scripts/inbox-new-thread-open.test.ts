@@ -908,7 +908,7 @@ test("the doc's mode and Expand draw the room again one time each, and the same 
     drawn = a.view().chatRevision;
     return times;
   };
-  const doc = a.view().document.owner;
+  const doc = a.view().documentPane.owner;
   const seen = [
     await draws(() => doc.mode("edit")),
     await draws(() => doc.mode("edit")),

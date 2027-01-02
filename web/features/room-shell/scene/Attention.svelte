@@ -36,7 +36,10 @@
     />{/if}
   {#if archive.on}<ArchivedNotice {archive} t={scene.services.t} />{/if}
   <!-- "Abrir links de sala no app?" (approved mock, thread 93ce4320): a computer only, once. -->
-  {#if !scene.phone}<DesktopAsk desktop={desktopApp.current} lang={kind.lang} />{/if}
+  {#if !scene.phone}<DesktopAsk
+      desktop={desktopApp.current}
+      lang={kind.lang}
+    />{/if}
   <WelcomeHere {scene} {view} chat={view.chat} />
   {#if iconless() && view.sidebar.appNavigation}<IconHint
       {scene}
