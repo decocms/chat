@@ -191,6 +191,19 @@ export function createRoomMutations(
       );
       return outcome !== "refused";
     },
+    /** A command with nothing drawn before the room answers ("Liberar conversa" and its Parar): null when it went,
+     *  else the refusal's text. */
+    async command(command: RoomCommand): Promise<string | null> {
+      if (!active || !room || !request) return "offline";
+      const go = request;
+      const { outcome, answer, error } = await attempt(() => go(command));
+      if (outcome !== "refused") return null;
+      return answer && !answer.ok
+        ? answer.error
+        : error instanceof Error
+          ? error.message
+          : "failed";
+    },
     order(ids: string[]) {
       return send({ t: "epic.order", ids }, { kind: "order", ids });
     },

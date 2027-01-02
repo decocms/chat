@@ -10,6 +10,7 @@
     killThread,
     toggleThreadDone,
   } from "../threadActions";
+  import { canDebate, openDebate } from "../../debate/form";
   import ThreadMenu from "../ThreadMenu.svelte";
   import type { SidebarPanel } from "./panel.svelte";
   /** The menu of one thread's row, and what each item does here. */
@@ -61,6 +62,7 @@
   onread={at.vb.markRead ? read : undefined}
   ondismiss={canDismiss() ? dismiss : undefined}
   onstatus={status}
+  ondebate={canDebate(at.room, epic) ? () => openDebate(epic.id) : undefined}
   onhooks={isSmartInboxId(at.room.id) ? undefined : hooks}
   onkill={canKillThread(epic, at.room.me) ? kill : undefined}
 />

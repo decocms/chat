@@ -6,6 +6,7 @@ import {
   renameThread,
   toggleThreadDone,
 } from "../../room-sidebar/threadActions";
+import { canDebate, openDebate } from "../../debate/form";
 import type { HeaderPlace } from "./place.svelte";
 import type { RoomHeaderProps } from "./types";
 
@@ -41,6 +42,14 @@ export class HeaderThread {
       this.#notice,
       header.vb.t,
     );
+  };
+  /** "Liberar conversa" in ⋮: the open thread can have a debate. */
+  get debatable() {
+    return canDebate(this.#props.header.room, this.#place.epic);
+  }
+  debate = () => {
+    const { epic } = this.#place;
+    if (this.#props.current() && epic) openDebate(epic.id);
   };
   kill = () => {
     const { back, current, header } = this.#props,

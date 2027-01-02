@@ -54,6 +54,12 @@
       class="[@media(hover:hover)]:hidden"
       onSelect={thread.openRename}
       ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
-    ></DropdownMenuContent
+    >{#if thread.debatable}<DropdownMenuItem
+        data-desktop-more-item="debate"
+        onSelect={thread.debate}
+        ><Icon icon="message-dots-square" />{t(
+          "Liberar conversa",
+        )}</DropdownMenuItem
+      >{/if}</DropdownMenuContent
   ></DropdownMenu
 >

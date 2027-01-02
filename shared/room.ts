@@ -117,6 +117,12 @@ export const TaskSchema = z.object({
   ),
 });
 export type Task = z.infer<typeof TaskSchema>;
+/** A debate's default limits, and the most that one can ask for (a cap on what the loop rule gives up). */
+export const DEBATE_MESSAGES = 40;
+export const DEBATE_MINUTES = 30;
+export const DEBATE_MAX_MESSAGES = 200;
+export const DEBATE_MAX_MINUTES = 240;
+export const DEBATE_GOAL_MAX = 500;
 /** "Liberar conversa": a debate of agents on a thread (src/agentRun.ts Debate; docs/architecture.md, "Agent debate").
  *  `agents` and `judge` are `a_` ids (the roster's agent_id), `used` the agent messages so far, `at` when it opened
  *  (the time limit is `at` + `minutes`). `end` is there once it ended: the bar is only for an open one. */

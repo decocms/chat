@@ -17,6 +17,8 @@
     ondismiss?: () => void;
     /** Done, or open again. None: no status item (the thread's card in the chat). */
     onstatus?: () => void;
+    /** "Liberar conversa": the debate's form (web/features/debate). None: no item (done, or a debate is open). */
+    ondebate?: () => void;
     /** Open the thread's webhooks (HooksDialog). None: no Webhooks item. */
     onhooks?: () => void;
     /** "Deletar thread" (shared/threadKill.ts). None: you can't kill this thread, and the item is not there. */
@@ -97,6 +99,12 @@
         )}
         keys={threadDoneKeys()}
         onSelect={props.onstatus}
+      />{/if}
+    {#if props.ondebate}<ThreadMenuItem
+        data-thread-menu-debate
+        icon="message-dots-square"
+        label={props.t("Liberar conversa")}
+        onSelect={props.ondebate}
       />{/if}
     {#if props.onhooks}<ThreadMenuItem
         data-thread-menu-hooks

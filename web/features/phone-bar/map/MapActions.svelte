@@ -4,6 +4,7 @@
   import IconButton from "../../../lib/studio/IconButton.svelte";
   import SheetTitle from "../../../lib/studio/SheetTitle.svelte";
   import type { Translate } from "../../../lib/translate";
+  import { canDebate, openDebate } from "../../debate/form";
   import EpicStatusChoices from "../../room-sidebar/EpicStatusChoices.svelte";
   import type { ThreadHeaderProps } from "../../room-sidebar/types";
   import { MAP_LABEL } from "./look";
@@ -25,6 +26,11 @@
     onplaincall?: () => void;
     onkill?: () => void;
   } = $props();
+  /** "Liberar conversa": its form opens over the room, and the map closes. */
+  const debate = () => {
+    if (props.epic) openDebate(props.epic.id);
+    props.onpicked();
+  };
 </script>
 
 <div class="flex min-w-0 items-center gap-2">
@@ -68,6 +74,12 @@
       label={props.t("Renomear thread")}
       icon="pencil-01"
       onclick={props.onrename}
+    />{/if}
+  {#if props.epic && canDebate(props.header.room, props.epic)}<MapAction
+      id="debate"
+      label={props.t("Liberar conversa")}
+      icon="message-dots-square"
+      onclick={debate}
     />{/if}
   {#if props.oncall}<MapAction
       id="call"

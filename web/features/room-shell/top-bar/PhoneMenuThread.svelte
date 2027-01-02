@@ -30,10 +30,16 @@
       data-phone-more-item="rename"
       onSelect={thread.openRename}
       ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
-    >{#if killable}<DropdownMenuItem
-        data-phone-more-item="kill"
-        variant="destructive"
-        onSelect={thread.kill}
-        ><Icon icon="trash-01" />{t("Deletar thread")}</DropdownMenuItem
-      >{/if}{/if}</PhoneMenuSection
+    >{/if}{#if !main && thread.debatable}<DropdownMenuItem
+      data-phone-more-item="debate"
+      onSelect={thread.debate}
+      ><Icon icon="message-dots-square" />{t(
+        "Liberar conversa",
+      )}</DropdownMenuItem
+    >{/if}{#if renamable && killable}<DropdownMenuItem
+      data-phone-more-item="kill"
+      variant="destructive"
+      onSelect={thread.kill}
+      ><Icon icon="trash-01" />{t("Deletar thread")}</DropdownMenuItem
+    >{/if}</PhoneMenuSection
 >

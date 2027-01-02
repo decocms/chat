@@ -73,12 +73,13 @@ export function agentLoop(
 // ---- "Liberar conversa" (Gui, Jan 2027): a person opens a debate of agents on a thread, with a goal and limits in
 // messages and minutes. It is stored on the thread (epics.debate, JSON). Pure here, so the test runs it on SQLite. ----
 
-export const DEBATE_MESSAGES = 40;
-export const DEBATE_MINUTES = 30;
-/** The most that one debate can ask for: a cap on what the loop rule gives up. */
-export const DEBATE_MAX_MESSAGES = 200;
-export const DEBATE_MAX_MINUTES = 240;
-export const DEBATE_GOAL_MAX = 500;
+export {
+  DEBATE_GOAL_MAX,
+  DEBATE_MAX_MESSAGES,
+  DEBATE_MAX_MINUTES,
+  DEBATE_MESSAGES,
+  DEBATE_MINUTES,
+} from "../shared/room";
 /** Why a debate ended: every participant agreed, the judge ended it, a limit, or someone pressed Stop. */
 export type DebateEnd = "agreed" | "judge" | "messages" | "minutes" | "stop";
 export type Debate = {

@@ -12960,8 +12960,8 @@ export class Book extends DurableObject<Env> {
       (await this.names())[email] || email.split("@")[0]!
     ).replaceAll("@", "＠");
     const text = this.en
-      ? `${who} opened the conversation to agents: “${goal}”. ${agents.map(tag).join(" ")} can talk to each other for up to ${d.messages} messages or ${d.minutes} min.${judge ? ` Judge: ${tag(judge)}.` : ""}`
-      : `${who} liberou a conversa entre agents: “${goal}”. ${agents.map(tag).join(" ")} podem conversar até ${d.messages} mensagens ou ${d.minutes} min.${judge ? ` Juiz: ${tag(judge)}.` : ""}`;
+      ? `${who} opened the conversation to agents: “${goal}” ${agents.map(tag).join(" ")} can talk to each other for up to ${d.messages} messages or ${d.minutes} min.${judge ? ` Judge: ${tag(judge)}.` : ""}`
+      : `${who} liberou a conversa entre agents: “${goal}” ${agents.map(tag).join(" ")} podem conversar até ${d.messages} mensagens ou ${d.minutes} min.${judge ? ` Juiz: ${tag(judge)}.` : ""}`;
     const line = this.vibeSay("debate", thread, text, { noWake: true });
     if (line)
       await this.wakeSeats(
