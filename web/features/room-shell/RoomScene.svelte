@@ -34,7 +34,7 @@
   const view = room.owner.state,
     { state: geometry, layer } = room.layout;
   provideRichFileIndex(room.owner.richFiles);
-  providePhoneBar(() => $phoneBar && $geometry.mobile);
+  providePhoneBar(() => read.phoneBar && read.layout.mobile);
   provideAgentRoom(agentRoomOf(room, read));
   $effect(() => room.close);
 </script>
