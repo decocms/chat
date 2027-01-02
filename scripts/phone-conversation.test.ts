@@ -159,7 +159,7 @@ describe("the rows of the @ list", () => {
   });
 });
 
-test("the row at the top says Feito at once, before the room answers", async () => {
+test("the row at the top and the map say Feito at once, before the room answers", async () => {
   const { PhonePlace } = await import("../web/features/phone-bar/place.svelte");
   const open = { ...epic(), done: false, status: "doing" };
   const at = (drawn: object) =>
@@ -182,10 +182,13 @@ test("the row at the top says Feito at once, before the room answers", async () 
           ConstructorParameters<typeof PhonePlace>[1]
         >,
       () => false,
-    ).topLine(false);
-  expect(at({ ...open, status: "done" })).toEqual({
+    );
+  const done = at({ ...open, status: "done" });
+  expect(done.topLine(false)).toEqual({
     kind: "done",
     text: "Feito · Produto",
   });
-  expect(at(open).kind).toBe("normal");
+  expect(done.mapLine).toBe("Feito");
+  expect(at(open).topLine(false).kind).toBe("normal");
+  expect(at(open).mapLine).not.toBe("Feito");
 });
