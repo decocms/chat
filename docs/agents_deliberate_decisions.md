@@ -11287,3 +11287,18 @@ an image somewhere else.
 - Risk: medium. The search and New thread are harder to find. Without the flag nothing changes.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-02 · feat/phone-home · The phone's home has the search in its bar, and its filters in the drawer
+
+- Agent: claude-opus-5-6
+- Context: The owner approved a mock with one bar and a drawer on each page, and nothing fixed at the top. The home had the search's field and the filters fixed at the top, and Você and the + in its bar.
+- Decision:
+  - Only with the flag `phone_bar`, on a phone. `PhoneTabs`, `PhoneBar`, `NewMessage` and the floating + are for everybody else again, with no second shape in them.
+  - The search takes Você's place in the bar, because it is used more. Você is Configurações, the last row of the drawer.
+  - The home's drawer and its "Nova conversa" have one history entry together, so Back closes the two at once.
+  - The search has its history entry when it opens, not at the first letter: with no field on the page, Back must have something to close.
+  - The mock also had "Salas da empresa" and "Pessoas" in the drawer. The first stays at the start of the list, with its dialog. The second is what "Nova conversa" shows.
+- Other options: Keep the field at the top and only move the filters (the owner asked for no top bar).
+- Risk: medium. The filters, a new conversation and your settings are one tap further. Without the flag nothing changes.
+- Undo: Revert the pull request.
+- Status: open

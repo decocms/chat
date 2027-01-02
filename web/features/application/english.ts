@@ -1203,6 +1203,8 @@ export const EN: Readonly<Record<string, string>> = {
   DMs: "DMs",
   "Lista da barra lateral": "Sidebar list",
   "Abas do início": "Home tabs",
+  "Nova conversa": "New conversation",
+  Configurações: "Settings",
   // The phone's bottom bar (web/features/phone-bar).
   "Barra da sala": "Room bar",
   "Apps fixados na sala": "Apps pinned in the room",

@@ -1,7 +1,7 @@
 import type { PhoneLayer } from "../layers";
 import type { RoomLayoutController } from "../../room-layout/types";
 import { recordSettingsUsage } from "../../account/api";
-import { BAR_GUARD_MS } from "../model";
+import { Quiet } from "../quiet";
 
 /** Which level of the map is drawn: what belongs to this page, or the room's pins. Made while the component
  *  starts (it has an effect). */
@@ -12,7 +12,8 @@ export class MapLevel {
   more = $state.raw(false);
   #layout: () => RoomLayoutController;
   #layer: () => PhoneLayer | null;
-  #quietUntil = 0;
+  #quiet = new Quiet();
+  guard = this.#quiet.guard;
   constructor(
     layout: () => RoomLayoutController,
     layer: () => PhoneLayer | null,
@@ -23,19 +24,13 @@ export class MapLevel {
       const level = layer();
       if (level !== "map" && level !== "pins") return;
       this.shown = level;
-      this.#quietUntil = performance.now() + BAR_GUARD_MS;
+      this.#quiet.start();
     });
   }
   get open() {
     const layer = this.#layer();
     return layer === "map" || layer === "pins";
   }
-  /** A second tap of the finger that opened a level is not a press on what came up under it. */
-  guard = (event: MouseEvent) => {
-    if (event.detail === 0 || performance.now() >= this.#quietUntil) return;
-    event.preventDefault();
-    event.stopPropagation();
-  };
   pins = () => {
     recordSettingsUsage({ section: "phone_bar", kind: "pins" });
     this.#layout().openLayer("pins");

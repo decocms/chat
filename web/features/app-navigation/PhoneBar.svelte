@@ -5,16 +5,12 @@
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import { cn } from "../../lib/studio/cn";
-  import { PILL_TABS } from "../phone-bar/look";
   let {
-    pill = false,
     class: className,
     children,
     ...rest
   }: Omit<HTMLAttributes<HTMLElement>, "class" | "children"> & {
     class?: string;
-    /** It floats over the page, as the room's bar of the flag `phone_bar` (phone-bar/look.ts). */
-    pill?: boolean;
     children: Snippet;
   } = $props();
 </script>
@@ -23,9 +19,7 @@
   data-phone-bar
   {...rest}
   class={cn(
-    pill
-      ? PILL_TABS
-      : "fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-background pt-0.5 pb-[env(safe-area-inset-bottom)] md:hidden",
+    "fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-background pt-0.5 pb-[env(safe-area-inset-bottom)] md:hidden",
     className,
   )}
 >

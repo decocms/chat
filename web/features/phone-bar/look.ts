@@ -32,18 +32,18 @@ export const PILL_JOINED =
 
 /** The bar itself, in a room and on the home: the same size and surface, and the same place on the screen. */
 const PILL_BASE = `h-15 px-1.5 font-sans select-none ${PILL} ${PILL_GLASS} ${PILL_WIDTH}`;
-const PILL_BAR = `items-center gap-1 ${PILL_BASE}`;
 
 /** From one page to the next the pages slide, and the bar stays and changes its content (navigation/slide.ts). While the
  *  picture of a room slides in, the bar is the one in the picture. Under the home's open sheet it goes with its page, or
  *  it would be drawn over the sheet. */
 export const PILL_STAYS =
-  "[:root:not(:has([data-page-preview],[data-new-message-sheet]))_&]:[view-transition-name:phone-bar] [[data-page-preview]_&]:[view-transition-name:phone-bar]";
+  "[:root:not(:has([data-page-preview],[data-home-drawer]))_&]:[view-transition-name:phone-bar] [[data-page-preview]_&]:[view-transition-name:phone-bar]";
 
 export const PILL_ROOM = `pointer-events-auto relative flex touch-none items-end gap-0.5 pb-1 ${PILL_BASE} ${PILL_STAYS}`;
 
-/** The home's tabs (PhoneBar) in it. The open one is its filled icon and its name: the bar has no other mark. */
-export const PILL_TABS = `fixed inset-x-0 bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))] z-40 flex md:hidden [:root[data-keyboard]_&]:hidden *:h-12 *:rounded-3xl **:data-rail-pill:hidden ${PILL_BAR} ${PILL_STAYS}`;
+/** The home's tabs in it, with the search. The open one is its filled icon and its name: the bar has no other mark. */
+export const PILL_HOME = `fixed inset-x-0 bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.375rem))] z-40 flex touch-none items-end gap-0.5 pb-1 md:hidden [:root[data-keyboard]_&]:hidden ${PILL_BASE} ${PILL_STAYS}`;
+export const PILL_HOME_TAB = "h-12 rounded-3xl **:data-rail-pill:hidden";
 
 /** One of the room's tabs in it, and Back: 44px at least, and narrower with very large text. */
 export const PILL_TAB =

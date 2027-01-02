@@ -315,7 +315,7 @@ async function run(width: number, scheme: "light" | "dark") {
     const small = await page.evaluate(() =>
       [
         ...document.querySelectorAll<HTMLElement>(
-          "[data-phone-room-bar] button, [data-phone-tabs] button, [data-phone-map] button:not([data-drawer-handle])",
+          "[data-phone-room-bar] button, [data-phone-tabs] button, [data-phone-map] button:not([data-drawer-handle]), [data-home-drawer] button:not([data-drawer-handle])",
         ),
       ]
         .filter((node) => node.checkVisibility())
@@ -855,12 +855,27 @@ async function run(width: number, scheme: "light" | "dark") {
   await trial("the home's bar", async () => {
     const tabs = page.locator("[data-phone-tabs]"),
       tab = (id: string) => tabs.locator(`[data-phone-tab="${id}"]`),
-      plus = page.locator("[data-home-new]"),
-      sheet = page.locator("[data-new-message-sheet]");
+      grip = tabs.locator("[data-phone-bar-grip]"),
+      drawer = page.locator("[data-home-drawer]"),
+      sheet = page.locator('[data-home-drawer="new"]'),
+      action = (id: string) =>
+        drawer.locator(`[data-phone-map-action="${id}"]`);
+    const pull = async () => {
+      await grip.waitFor();
+      await page.waitForTimeout(700);
+      const box = (await grip.boundingBox())!;
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + 8);
+      await expect(drawer).toHaveAttribute("data-home-drawer", "page");
+    };
     await seed.say(dm, `Viu a mensagem nova? ${tag}`, seed.bia);
     await page.goto(`${base}/`);
     await expect(tabs).toBeVisible();
-    await expect(plus).toBeVisible();
+    await expect(tabs.locator("[data-phone-tab]")).toHaveText([
+      /Inbox/,
+      /Salas/,
+      /DMs/,
+      /Buscar/,
+    ]);
     const box = (await tabs.boundingBox())!,
       screen = page.viewportSize()!;
     assert.deepEqual(
@@ -881,9 +896,12 @@ async function run(width: number, scheme: "light" | "dark") {
     // The browser keeps the list of the trial before.
     await tab("inbox").tap();
     await expect(tab("inbox")).toHaveAttribute("aria-current", "page");
-    // The round button is where a room has its pencil, and nothing floats over the list.
-    await expect(tabs.locator("[data-home-new]")).toHaveCount(1);
-    await expect(page.locator("[data-home-fab]")).toHaveCount(0);
+    // The filters, the + and the search field of everybody else are not over the list.
+    await expect(
+      page.locator(
+        "[data-home-new], [data-home-fab], [data-home-search]:visible, [data-list-pill]:visible",
+      ),
+    ).toHaveCount(0);
     await shot("26-home-inbox");
     await tab("dms").tap();
     await expect(tab("dms")).toHaveAttribute("aria-current", "page");
@@ -952,35 +970,105 @@ async function run(width: number, scheme: "light" | "dark") {
       await keyboard(0);
       await page.locator(keyboardField).evaluate((input) => input.remove());
     }
-    // The + grows from the bar, and Back closes it and stays here.
-    await plus.tap();
-    await expect(sheet).toBeVisible();
+    // The drawer grows from the bar, and Back closes it and stays here.
+    await pull();
     await page.waitForTimeout(500);
-    const grown = (await sheet.boundingBox())!;
+    const grown = (await drawer.boundingBox())!;
     assert.deepEqual(
       [grown.x, grown.width, Math.round(grown.y + grown.height)],
       [box.x, box.width, box.y + box.height],
-      "the sheet's place",
+      "the drawer's place",
     );
-    await shot("29-home-new");
+    await shot("47-home-drawer");
     await page.goBack();
-    await expect(sheet).toHaveCount(0);
+    await expect(drawer).toHaveCount(0);
     await at("/");
     await expect(tabs).toBeVisible();
-    // Closed on the scrim, it leaves no entry: the page before is one Back away.
-    await plus.tap();
+    // A pull up does the same, and a short one goes back.
+    await page.waitForTimeout(700);
+    const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await swipe(middle, -40, true);
+    await expect(drawer).toHaveCount(0);
+    await page.waitForTimeout(700);
+    await swipe(middle, -140, true);
+    await expect(drawer).toBeVisible();
+    // Another list, from the bar at its foot.
+    await press(drawer.locator('[data-phone-tab="rooms"]'));
+    await expect(drawer).toHaveCount(0);
+    await expect(tab("rooms")).toHaveAttribute("aria-current", "page");
+    await pull();
+    await expect(drawer.locator("[data-list-pill]")).toHaveCount(0);
+    await expect(action("room")).toBeVisible();
+    await page.goBack();
+    await expect(drawer).toHaveCount(0);
+    await press(tab("inbox"));
+    // The filters of the Inbox.
+    await expect(page.locator("[data-home-filter]")).toHaveText("Pra você");
+    await pull();
+    await press(drawer.locator('[data-list-pill="unread"]'));
+    await expect(drawer).toHaveCount(0);
+    await expect(page.locator("[data-home-filter]")).toHaveText("Não lidas");
+    await pull();
+    await press(drawer.locator('[data-list-pill="all"]'));
+    await expect(drawer).toHaveCount(0);
+    await at("/");
+    // The search: its field has the focus in the tap, and Back, ← and another list close it.
+    const words = page.locator("[data-home-search] input");
+    await press(tab("search"));
+    await expect(words).toBeFocused();
+    await expect(tab("search")).toHaveAttribute("aria-current", "page");
+    await page.goBack();
+    await expect(words).toBeHidden();
+    await at("/");
+    await press(tab("search"));
+    await words.fill("lancamento");
+    await expect(
+      page.locator("[data-home-search-results]:visible"),
+    ).toContainText("Lançamento de janeiro");
+    await shot("48-home-search");
+    await press(page.locator("[data-home-search-back]"));
+    await expect(words).toBeHidden();
+    await expect(tab("inbox")).toHaveAttribute("aria-current", "page");
+    await press(tab("search"));
+    await words.fill("lancamento");
+    await press(tab("rooms"));
+    await expect(words).toBeHidden();
+    await expect(page.locator(`[data-home-chat="${room}"]`)).toBeVisible();
+    await pull();
+    await press(drawer.locator('[data-phone-tab="search"]'));
+    await expect(drawer).toHaveCount(0);
+    await expect(words).toBeFocused();
+    await page.goBack();
+    await expect(words).toBeHidden();
+    await press(tab("inbox"));
+    // You are in the drawer.
+    await pull();
+    await press(action("settings"));
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/settings");
+    await page.goBack();
+    await at("/");
+    await expect(tabs).toBeVisible();
+    await expect(drawer).toHaveCount(0);
+    // "Nova conversa" is one level in, with its own way back.
+    await pull();
+    await press(action("new"));
     await expect(sheet).toBeVisible();
     await page.waitForTimeout(500);
+    await shot("29-home-new");
+    await press(sheet.locator("[data-home-drawer-back]"));
+    await expect(drawer).toHaveAttribute("data-home-drawer", "page");
+    // Closed on the scrim, it leaves no entry: the page before is one Back away.
+    await page.waitForTimeout(500);
     await page.touchscreen.tap(screen.width / 2, 20);
-    await expect(sheet).toHaveCount(0);
+    await expect(drawer).toHaveCount(0);
     // What each of its rows opens stays there. A page that it opens is one Back from the home, and Forward goes to it
     // again: no entry of the sheet is between the two.
     const field = sheet.getByRole("textbox"),
       more = async (act: () => Promise<void>) => {
-        await page.waitForTimeout(700);
-        await plus.tap();
+        await pull();
+        await press(action("new"));
         await expect(sheet).toBeVisible();
-        await page.waitForTimeout(400);
+        await page.waitForTimeout(700);
         await act();
         await expect(sheet).toHaveCount(0);
       },
@@ -2446,6 +2534,48 @@ async function routes() {
           .catch(() => {});
       }
     }
+    for (const [route, tab] of [
+      ["56-home-inbox", "inbox"],
+      ["57-home-rooms", "rooms"],
+      ["58-home-dms", "dms"],
+    ] as const) {
+      const id = `${route}-${scheme}-${width}`,
+        bar = page.locator("[data-phone-tabs]"),
+        drawer = page.locator("[data-home-drawer]");
+      try {
+        await page.goto(`${base}/`);
+        await bar.locator(`[data-phone-tab="${tab}"]`).tap();
+        await expect(bar.locator("[data-state-badge]").first()).toBeVisible();
+        await page.waitForTimeout(900);
+        assert.equal(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - innerWidth,
+          ),
+          0,
+          "wider than the screen",
+        );
+        const take = async (state: string) => {
+          const file = `${route}-${state}-${scheme}-${width}.png`;
+          await page.screenshot({ path: `${output}/${file}` });
+          pictures.push(file);
+        };
+        await take("closed");
+        const grip = (await bar
+          .locator("[data-phone-bar-grip]")
+          .boundingBox())!;
+        await page.touchscreen.tap(grip.x + grip.width / 2, grip.y + 8);
+        await expect(drawer).toBeVisible();
+        await page.waitForTimeout(700);
+        await take("open");
+      } catch (error) {
+        broken.push(
+          `${id}: ${String(error).split("\n").slice(0, 8).join(" ")}`,
+        );
+        await page
+          .screenshot({ path: `${output}/broken-${id}.png` })
+          .catch(() => {});
+      }
+    }
     await context.close();
   }
 }
@@ -2542,6 +2672,12 @@ async function off() {
     const tabs = page.locator("[data-phone-tabs]");
     await expect(tabs).toBeVisible();
     await expect(page.locator("[data-home-new]")).toBeVisible();
+    await expect(page.locator("[data-home-search]")).toBeVisible();
+    await expect(tabs.locator("[data-phone-tab]")).toHaveCount(4);
+    await expect(tabs.locator('[data-phone-tab="profile"]')).toBeVisible();
+    await expect(
+      page.locator("[data-phone-bar-grip], [data-home-drawer]"),
+    ).toHaveCount(0);
     const flat = (await tabs.boundingBox())!;
     assert.deepEqual([flat.x, flat.width, flat.y + flat.height], [0, 390, 844]);
     const entries = await page.evaluate(() => history.length);
