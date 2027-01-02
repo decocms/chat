@@ -15991,10 +15991,6 @@ async function phoneClsScreens(
     assert.equal(problems.length, 0, `phone-cls:\n${problems.join("\n")}`);
 }
 
-/** --back: the top bar's back (← on a phone, the room's crumb on a computer) pops the history when the page before is in the app (Gimenes, thread df22340d). At 1440 px
- *  and 390 px: Home → room → thread → ← (the room comes back with its sidebar's scroll, and no entry is added),
- *  Inbox → thread → ← (the Inbox, not the room), and a link straight to a thread → ← (the room's main chat). The run
- *  fails if a step lands on another page or if ← adds a history entry. */
 /** ← → of the history in a computer's top bar (navigation/HistoryButtons.svelte, Hugo msg 10382): room → thread A →
  *  thread B, then ← goes to A (→ turns on), → to B, and ⌘[ (a Mac, also in the composer) to A again. At 1440 px in light
  *  and dark, with the tooltip of each. A phone has no pair. Fails if a button goes to the wrong place or is on when there
@@ -16097,6 +16093,10 @@ async function historyButtonsScreens(
   await phone.close();
 }
 
+/** --back: the top bar's back (← on a phone, the room's crumb on a computer) pops the history when the page before is in the app (Gimenes, thread df22340d). At 1440 px
+ *  and 390 px: Home → room → thread → ← (the room comes back with its sidebar's scroll, and no entry is added),
+ *  Inbox → thread → ← (the Inbox, not the room), and a link straight to a thread → ← (the room's main chat). The run
+ *  fails if a step lands on another page or if ← adds a history entry. */
 async function backScreens(
   browser: import("playwright").Browser,
   shots: string[],
