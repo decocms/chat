@@ -370,15 +370,16 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/profile`
 
-| Feature                              | Desktop                                | Phone                                  |
-| ------------------------------------ | -------------------------------------- | -------------------------------------- |
-| Person's card from an avatar or name | `people`, refs-chips-browser.ts        | `people`, refs-chips-browser.ts        |
-| Agent's card: owner, status, usage   | `agents` (seen), refs-chips-browser.ts | `agents` (seen), refs-chips-browser.ts |
-| Send a message from a person's card  | `agent cards`                          | `agent cards`, refs-chips-browser.ts   |
-| Bot's card                           | `agent cards`                          | `agent cards`, refs-chips-browser.ts   |
-| Profile page of a person             | `other pages` (seen)                   | `other pages` (seen)                   |
-| Page of an agent                     | **none**                               | **none**                               |
-| Your title and public page switch    | `profile settings`                     | `profile settings`                     |
+| Feature                                       | Desktop                                          | Phone                                            |
+| --------------------------------------------- | ------------------------------------------------ | ------------------------------------------------ |
+| Person's card from an avatar or name          | `people`, refs-chips-browser.ts                  | `people`, refs-chips-browser.ts                  |
+| Agent's card: owner, status, usage            | `agents` (seen), refs-chips-browser.ts           | `agents` (seen), refs-chips-browser.ts           |
+| Send a message from a person's card           | `agent cards`                                    | `agent cards`, refs-chips-browser.ts             |
+| Bot's card                                    | `agent cards`                                    | `agent cards`, refs-chips-browser.ts             |
+| Profile page of a person                      | `other pages` (seen)                             | `other pages` (seen)                             |
+| Page of an agent                              | **none**                                         | **none**                                         |
+| Your title and public page switch             | `profile settings`                               | `profile settings`                               |
+| The @ you type when the account is read again | `the @ you type and a new answer of the account` | `the @ you type and a new answer of the account` |
 
 ## `features/pwa`
 
