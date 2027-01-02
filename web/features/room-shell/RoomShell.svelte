@@ -4,16 +4,19 @@
   import type { RoomResources } from "../application/roomResources";
   import type { RoomScopeBrowser } from "../room-scope/types";
   import type { RoomLayoutBrowser } from "../room-layout/types";
-  import RoomScene from "./RoomScene.svelte";
+  import type { RoomCode } from "./code";
   import RoomStatus from "./RoomStatus.svelte";
   let {
     presentation,
     resources,
+    code,
     browser,
     layoutBrowser,
   }: {
     presentation: ApplicationRoomPresentation;
     resources: RoomResources;
+    /** An open room's code (code.ts): until it is here, the room looks as it does while it connects. */
+    code: RoomCode["scene"];
     browser?: RoomScopeBrowser;
     layoutBrowser?: RoomLayoutBrowser;
   } = $props();
@@ -26,6 +29,9 @@
       presentation.services.personal.sent(scope.roomId, scope.thread),
     ),
   );
+  const scene = untrack(() => code.state);
+  const RoomScene = $derived(scene.current.component);
+  $effect(() => void untrack(() => code.ensure()));
   const authorized = $derived.by(() => {
     // `roomScope` only peeks at the two.
     void root.current;
@@ -34,7 +40,7 @@
   });
 </script>
 
-{#if authorized}{#key JSON.stringify( [authorized.roomId, authorized.account, authorized.identityRevision, authorized.roomGeneration] )}
+{#if authorized && RoomScene}{#key JSON.stringify( [authorized.roomId, authorized.account, authorized.identityRevision, authorized.roomGeneration] )}
     <RoomScene
       {presentation}
       {resources}
@@ -45,4 +51,7 @@
   {/key}{:else}<RoomStatus
     snapshot={root.current}
     services={presentation.services}
+    onretrycode={scene.current.phase === "error"
+      ? () => void code.retry()
+      : undefined}
   />{/if}
