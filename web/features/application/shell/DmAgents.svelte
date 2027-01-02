@@ -7,7 +7,9 @@
 <!-- One node for the whole DM visit (and for a thread the Inbox opened beside its list), DM → DM too: the open DM's
   agents (dmFoot.ts), or their skeleton while the next DM's land, never nothing (Gimenes: the section blinked). -->
 <div data-dm-agents>
-  {#if $dmFoot}{@render $dmFoot()}{:else}<div data-document-pane="agents">
+  {#if dmFoot.current}{@render dmFoot.current()}{:else}<div
+      data-document-pane="agents"
+    >
       <AgentFootSkeleton lang={props.lang} summary={props.summary} />
     </div>{/if}
 </div>
