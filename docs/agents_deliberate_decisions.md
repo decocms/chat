@@ -11080,7 +11080,7 @@ an image somewhere else.
   - The threads list and the panes keep the search in the map. The design took it out everywhere because it expected a search field in the list, and a phone's list has none.
   - While the room's search is open there is no bar at the foot, also when it was opened from the list or from a pane: ← beside its field is the one way back. The coordinator asked for this in a conversation; the search is one page, so it is the same everywhere.
   - An answer with a tap (a permission, a question) does not put the focus in the field of a conversation. The keyboard would cover what you just answered.
-  - With the phone's bottom bar on, a scroll position that the browser changed because the chat got shorter is not a person who scrolled up. The chat viewport compares the distance to the end with the height that the chat had.
+  - A scroll position that the browser changed because the chat got shorter is not a person who scrolled up. The chat viewport compares the distance to the end with the height that the chat had. This is for everyone, not only for the flag.
 - Other options: The bar changes into the field (the version before). Tabs in the room's chat and in the list (they come in another pull request).
 - Risk: medium. Tested with a simulated keyboard, not with a phone's real one.
 - Undo: Revert the pull request.
