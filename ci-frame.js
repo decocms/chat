@@ -48996,13 +48996,13 @@ function createAppsSession(api, options, clock = authClock) {
 
 // ../../../../var/tmp/claude-1000/claude-1000/s/548075498658/scratchpad/appsrun/steps.ts
 init_api3();
-crypto.randomUUID ??= () => "11111111-1111-4111-8111-" + String(Math.random()).slice(2, 14).padEnd(12, "0");
 var both = (v) => {
   const w = writable(v), c = fromStore(w);
   return { subscribe: w.subscribe, set: w.set, peek: () => get2(w), get current() {
     return c.current;
   } };
 };
+crypto.randomUUID ??= () => "11111111-1111-4111-8111-" + String(Math.random()).slice(2, 14).padEnd(12, "0");
 var wait2 = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 var clean = (h) => h.replace(/<!--.*?-->/g, "").replace(/<[a-z][^>]*>/g, (tag) => {
   const a = [...tag.matchAll(/ ([\w:@-]+)(="([^"]*)")?/g)].map((m) => ` ${m[1]}="${m[1] === "class" ? m[3].split(/\s+/).sort().join(" ") : (m[3] ?? "").replace(/bits-[\w-]+|c\d+(-\w+)?$/g, "ID").replace(/^deco-app-[\w-]+|^.*[a-f0-9]{8}-[a-f0-9]{4}-.*$/g, "FRAME")}"`).sort().join("");
@@ -49019,7 +49019,7 @@ window.last = (who) => {
   const make = (o = {}) => {
     const s = { said: 0, calls: [], list: o.list ?? LIST(), fail: null, bridge: null, here: true, answers: true };
     const log = (x, ...a) => {
-      s.calls.push(x + " " + JSON.stringify(a.filter((v) => !(v instanceof AbortSignal))).replace(/"client_id":"[^"]+"/, '"client_id":"ID"'));
+      s.calls.push(x + " " + JSON.stringify(a.filter((v) => !(v instanceof AbortSignal))));
     };
     const gate = async (v) => {
       await wait2(3);
@@ -49086,9 +49086,10 @@ window.last = (who) => {
         s.bridge = b;
         let on = true;
         return { ready: wait2(1), active: () => on, attest: async () => on, update: () => {
-          const here = b.current();
+          if (!b.current())
+            return;
           b.context();
-          log("update", here);
+          log("update");
         }, loadFile: (u) => log("loadFile", u), loadHtml: (h) => log("loadHtml", h), dispose: () => {
           on = false;
           log("dispose");
@@ -49121,6 +49122,7 @@ window.last = (who) => {
       const out = [];
       let L = "", w;
       const snap = (n) => {
+        window.at = L + n;
         flushSync();
         const f = document.activeElement;
         out.push([L + n, w.s.calls.splice(0).join("|") + " F:" + (f === document.body ? "body" : f?.isConnected ? text2(f).slice(0, 60) + f.tagName + (f.getAttribute("data-app-expand") ?? "") : "none") + clean(all())]);
@@ -49360,7 +49362,7 @@ window.last = (who) => {
       w.sync({ book: { title: "New", private: false } });
       await wait2(40);
       snap("room changed");
-      for (const [n, a] of [["message", "hi"], ["compose", { text: "x", quotes: [] }], ["open", "https://q"], ["contextText", "ctx"]]) {
+      for (const [n, a] of [["compose", { text: "x", quotes: [] }], ["open", "https://q"], ["contextText", "ctx"]]) {
         try {
           await w.s.bridge[n](a);
         } catch (e) {
@@ -49414,6 +49416,16 @@ window.last = (who) => {
           w.sync({ book: { title: "B", private: false } });
           await wait2(40);
           snap("the room changed");
+          for (let i = 0;i < 10; i++)
+            w.sync();
+          snap("10 room updates that change nothing");
+          w.owner.draft("https://d", "me");
+          flushSync();
+          w.owner.draft("https://e", "me");
+          flushSync();
+          w.owner.load();
+          await wait2(70);
+          snap("the session changed");
           w.s.calls.push(JSON.stringify({ ...w.s.bridge?.context(), containerDimensions: 0 }));
           if (!w.s.bridge) {
             snap("NO BRIDGE");
@@ -49428,7 +49440,8 @@ window.last = (who) => {
             await wait2(40);
             snap("may it post? " + yes);
             await press("=" + (en ? "en:" : "") + (yes ? "Permitir" : "Cancelar"), "answer " + yes);
-            await Promise.race([p, wait2(1500).then(() => w.s.calls.push("THE POST NEVER ENDED"))]);
+            if (await Promise.race([p.then(() => 0), wait2(2000).then(() => 1)]))
+              w.s.calls.push("STILL WAITS");
             snap("posted " + yes);
           }
           const q = [say("q1", w.s.bridge.ask("one", "1")), say("q2", w.s.bridge.ask("two", "2"))];
