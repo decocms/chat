@@ -28,8 +28,8 @@
     confirmWords(props.kind, room, personal.current.me, props.lang),
   );
   const key = () => `${props.kind}:${room?.id}`;
-  const pending = () => !!$mutations.pending[key()];
-  const issue = () => $mutations.issues[key()];
+  const pending = () => !!mutations.current.pending[key()];
+  const issue = () => mutations.current.issues[key()];
   let cancelButton = $state.raw<HTMLButtonElement | null>(null);
   const closed = (open: boolean) => {
     if (!open && props.live()) props.controller.closeSettings();

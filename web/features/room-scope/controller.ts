@@ -2035,7 +2035,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 vb: bridge,
               }
             : null,
-          document: {
+          documentPane: {
             owner: document,
             props: {
               room: value,

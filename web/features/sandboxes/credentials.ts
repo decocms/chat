@@ -1,4 +1,4 @@
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import {
   AgentsFailure,
   agentsUnauthenticated,
@@ -35,7 +35,7 @@ export function createSandboxCredentials(
 ) {
   const clock = options.clock ?? agentClock,
     lease = createAgentLease(clock),
-    state = writable<CredentialState>(blank());
+    state = createCell<CredentialState>(blank());
   let active = true,
     denied = false,
     sequence = 0,
@@ -48,7 +48,7 @@ export function createSandboxCredentials(
   }
   function settle() {
     if (!pending) return;
-    const value = get(state),
+    const value = state.peek(),
       removing = pending.kind.startsWith("remove-"),
       present = pending.kind.endsWith("key") ? value.connected : value.claude;
     if (
@@ -152,7 +152,7 @@ export function createSandboxCredentials(
       }
     },
     review() {
-      if (!active || get(state).phase !== "unconfirmed") return;
+      if (!active || state.peek().phase !== "unconfirmed") return;
       sequence++;
       pending = null;
       clearWait();

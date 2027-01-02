@@ -25,13 +25,13 @@ import {
   type Standalone,
 } from "../chat/model";
 
-export const CHAT_WINDOW = 60,
-  /** A phone shows 3-5 messages: it draws 8, then 8 more while they do not fill the chat or the person scrolls up (Gimenes #6050, #6064). */
-  CHAT_WINDOW_PHONE = 8,
+const CHAT_WINDOW = 60;
+/** A phone shows 3-5 messages: it draws 8, then 8 more while they do not fill the chat or the person scrolls up (Gimenes #6050, #6064). */
+export const CHAT_WINDOW_PHONE = 8,
   /** A computer draws 20, then 20 more while they do not fill the chat or the person scrolls up, like a phone. 60 at
    *  once was about half of a room switch's longest frame (local profile: 150-180 ms with 60, 82-88 ms with 20). */
-  CHAT_WINDOW_DRAW = 20,
-  MESSAGE_SEARCH_PAGES = 15,
+  CHAT_WINDOW_DRAW = 20;
+const MESSAGE_SEARCH_PAGES = 15,
   /** How many rows a jump to a message draws after it. The window ends there: a jump to an old message drew every
    *  row from it to the newest, and a #m1 link in a room of 1,200 messages drew 1,200 rows (250k DOM nodes). */
   JUMP_AFTER = 20,
@@ -44,7 +44,7 @@ export type KeepChat = "stay" | "anchor" | boolean | undefined;
  *  newest message, with the number of messages that came below since they left it (not mentions). */
 export type ChatBelow = { show: boolean; count: number; mentions: number };
 /** How far from the newest message the reader is "far" (in chat heights): the ↓ button shows with no new message. */
-export const FAR_SCREENS = 1;
+const FAR_SCREENS = 1;
 /** The "N mensagens não lidas" line: over message `id`, `count` messages from there on are not yours. */
 export type ChatUnread = { id: number; count: number };
 /** Where the "N mensagens não lidas" line lands when a thread opens at its first unread message (px from the top). */
@@ -53,7 +53,7 @@ export const UNREAD_TOP = 48;
  *  folds into the row before them (a run of approvals or of system lines, chat/model.ts foldMessages) count as that one row, and the
  *  window never starts inside such a run. A run of 22 approvals is one row, not 22: else it filled the window and the
  *  chat drew one line. */
-export function windowStart<M>(
+function windowStart<M>(
   all: readonly M[],
   end: number,
   count: number,
@@ -68,8 +68,8 @@ export function windowStart<M>(
   }
   return start;
 }
-export type ScrollMetrics = { top: number; height: number; client: number };
-export type ScrollAnchor = { id: number; offset: number };
+type ScrollMetrics = { top: number; height: number; client: number };
+type ScrollAnchor = { id: number; offset: number };
 export type ScrollCapture = ScrollMetrics & {
   scope: number;
   anchor?: ScrollAnchor;
