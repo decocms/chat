@@ -6980,6 +6980,7 @@ try {
     }
   }
   if (flag("app-share")) {
+    await appShareMenuScreens(browser, shots);
     // "Compartilhar" in a room app's top bar: the popover with the two links (the app in the room, the app alone)
     // over "Quem vê este app", at 1440 px light and dark, then "Link copiado" after a click on the room link. The
     // run fails if a row's link is not the expected URL, or if /b/<room>/apps/<name> does not serve the app.
@@ -9641,7 +9642,9 @@ async function botWakeScreens(
   ] as const)
     for (const scheme of ["light", "dark"] as const) {
       const phone = width < 768;
-      const { id: room } = await call("/api/books", { title: "Sala de testes" });
+      const { id: room } = await call("/api/books", {
+        title: "Sala de testes",
+      });
       const bot = await call(`/api/books/${room}/bots`, {
         name: "Relatório A/B",
         url: "https://bot.example.com/deco",
@@ -10895,16 +10898,10 @@ async function docTableScreens(
   await phone.close();
 }
 
-/** --app-card: one card for an app in the chat (deco.chat thread 67ed84b9). An agent uploads apps/painel.html, then
- *  calls app_open on it (nothing is posted) and again after another line: both messages show the same app card (grid icon, name, "App · who", Abrir ao lado, Expandir),
- *  not the upload's card and a second, generic "Abrir painel" card. At 1440 px and 390 px, light and dark. The run
- *  fails if the app_open message draws a generic card, or if its card does not open the app beside the chat.
- *  A room app passes the embed check: run the dev server with `DECISION_API=http://127.0.0.1:8898/api/alpha/decisions`
- *  in `.dev.vars`; this run answers it there ("no" to each question). */
-async function appCardScreens(
-  browser: import("playwright").Browser,
-  shots: string[],
-) {
+/** A room where a test agent uploaded apps/painel.html: its message shows the app card. A room app passes the embed
+ *  check: run the dev server with `DECISION_API=http://127.0.0.1:8898/api/alpha/decisions` in `.dev.vars`; this
+ *  answers it there ("no" to each question). */
+async function panelRoom() {
   const email = (
     (await (await fetch(`${base}/api/me`)).json()) as { email: string }
   ).email;
@@ -10940,6 +10937,19 @@ async function appCardScreens(
   } finally {
     decisions.stop(true);
   }
+  return { room_id, tool };
+}
+
+/** --app-card: one card for an app in the chat (deco.chat thread 67ed84b9). An agent uploads apps/painel.html, then
+ *  calls app_open on it (nothing is posted) and again after another line: both messages show the same app card (grid icon, name, "App · who", Abrir ao lado, Expandir),
+ *  not the upload's card and a second, generic "Abrir painel" card. At 1440 px and 390 px, light and dark. The run
+ *  fails if the app_open message draws a generic card, or if its card does not open the app beside the chat. It needs
+ *  the DECISION_API of panelRoom. */
+async function appCardScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const { room_id, tool } = await panelRoom();
   const check = (ok: boolean, text: string) => {
     if (!ok) throw new Error(`app-card: ${text}`);
     console.log(`app-card: ok: ${text}`);
@@ -10993,6 +11003,93 @@ async function appCardScreens(
       await page.close();
     }
   }
+}
+
+/** --app-share: the menu of "Compartilhar" from its two places, the open app's top bar and the app card in the chat, at
+ *  1440 px, in the narrowest desktop window (901 x 560) and at 390 px, light and dark, private and then public. The run
+ *  fails if the menu leaves the window or scrolls, if a caption breaks into two lines, or if the icons at the end of
+ *  the rows are not in one column (Portuguese and English). SCREENS_SHARE_BEFORE=1 only takes the screens. */
+async function appShareMenuScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const { room_id } = await panelRoom();
+  const sizes = [
+    [1440, 900],
+    [901, 560],
+    [390, 844],
+  ] as const;
+  for (const state of ["private", "public"] as const)
+    for (const [locale, scheme] of [
+      ["pt-BR", "light"],
+      ["pt-BR", "dark"],
+      ["en-US", "light"],
+    ] as const)
+      for (const [width, height] of sizes)
+        for (const place of ["bar", "card"] as const) {
+          const page = await browser.newPage({
+            viewport: { width, height },
+            ...(width < 400 ? { isMobile: true, hasTouch: true } : {}),
+            locale,
+            colorScheme: scheme,
+          });
+          await page.emulateMedia({ reducedMotion: "reduce" });
+          await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+          // The new room's two cards leave the short window no room for the app card: close them, as a person does.
+          const cards = page.locator("[data-room-attention]");
+          await cards.locator("[data-room-icon-hint-close]").click();
+          await cards.getByText("×", { exact: true }).click();
+          if (place === "bar")
+            await page.locator("[data-room-app-open]").first().click();
+          const button = page
+            .locator(
+              place === "bar"
+                ? "[data-app-bar] [data-app-share]"
+                : "[data-chat-message] [data-app-share]",
+            )
+            .first();
+          await button.click({ timeout: 10_000 });
+          const menu = page.locator('[data-slot="popover-content"]');
+          const option = menu.locator(`[data-app-share-option="${state}"]`);
+          await option.and(page.locator(":enabled")).waitFor();
+          if ((await option.getAttribute("aria-checked")) !== "true")
+            await option.click();
+          await option.and(page.locator('[aria-checked="true"]')).waitFor();
+          await page.waitForTimeout(400);
+          const where = `app-share-menu-${place}-${state}-${width}-${locale.slice(0, 2)}-${scheme}`;
+          await page.screenshot({ path: join(out, `${where}.png`) });
+          shots.push(`${where}.png`);
+          const seen = await menu.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            return {
+              inside:
+                box.left >= 0 &&
+                box.top >= 0 &&
+                box.right <= innerWidth &&
+                box.bottom <= innerHeight,
+              scrolls: el.scrollHeight > el.clientHeight,
+              captions: [
+                ...el.querySelectorAll("button span > span + span"),
+              ].map((caption) => caption.getBoundingClientRect().height),
+              ends: [
+                ...el.querySelectorAll("button > :last-child:not(span)"),
+              ].map((icon) => icon.getBoundingClientRect().right),
+              box: [box.left, box.top, box.width, box.height],
+            };
+          });
+          console.log(where, JSON.stringify(seen));
+          if (process.env.SCREENS_SHARE_BEFORE !== "1") {
+            assert.ok(seen.inside, `${where}: the menu is cut`);
+            assert.ok(!seen.scrolls, `${where}: the menu scrolls`);
+            assert.ok(
+              seen.captions.length === 4 &&
+                seen.captions.every((caption) => caption < 20),
+              `${where}: a caption breaks`,
+            );
+            assert.equal(new Set(seen.ends).size, 1, `${where}: icons`);
+          }
+          await page.close();
+        }
 }
 
 /** --message-app: an MCP app in a message (deco.chat thread c8755d21, option A). A room app (apps/vendas.html) posted
@@ -21133,7 +21230,12 @@ async function sidebarBoxScreens(
       const epic = crypto.randomUUID().slice(0, 8);
       await commands(page, id, [
         { t: "epic", title: thread.title, id: epic },
-        { t: "msg", thread: epic, text: thread.text, client_id: crypto.randomUUID() },
+        {
+          t: "msg",
+          thread: epic,
+          text: thread.text,
+          client_id: crypto.randomUUID(),
+        },
       ]);
       await page.close();
       ids.push(epic);
@@ -21161,13 +21263,25 @@ async function sidebarBoxScreens(
     ["#f472b6", "#a78bfa", "#38bdf8"],
     "purple",
     [
-      { title: "Frete grátis na Black Friday", by: caio.email, text: "Fechado em R$ 199." },
+      {
+        title: "Frete grátis na Black Friday",
+        by: caio.email,
+        text: "Fechado em R$ 199.",
+      },
       { title: "Domínio", by: me, text: "Comprei o domínio." },
-      { title: "Site novo", by: bia.email, text: "Subi a home nova no preview." },
+      {
+        title: "Site novo",
+        by: bia.email,
+        text: "Subi a home nova no preview.",
+      },
     ],
   );
   const alug = await room("Aluguéis", ["#16a34a", "#22c55e", "#facc15"], null, [
-    { title: "Contrato do galpão", by: caio.email, text: "Falta a sua assinatura." },
+    {
+      title: "Contrato do galpão",
+      by: caio.email,
+      text: "Falta a sua assinatura.",
+    },
   ]);
   await painter.close();
   const site = loja.ids[2]!;
@@ -21233,8 +21347,11 @@ async function sidebarBoxScreens(
         "the room's name is in the box",
       );
       check(
-        (await page.locator("[data-room-header] [data-place-pill]").textContent())?.trim() ===
-          loja.title,
+        (
+          await page
+            .locator("[data-room-header] [data-place-pill]")
+            .textContent()
+        )?.trim() === loja.title,
         "the top bar's pill does not name the room",
       );
       check(
@@ -21244,16 +21361,22 @@ async function sidebarBoxScreens(
         "the room's color is not the one sent with its icon",
       );
       check(
-        (await box.locator("[data-list-top-bar] [data-threads-close]").count()) === 1,
+        (await box
+          .locator("[data-list-top-bar] [data-threads-close]")
+          .count()) === 1,
         "◫ is not in the box's top row",
       );
       check(
-        (await page.locator("[data-room-header] [data-threads-toggle]").count()) === 0,
+        (await page
+          .locator("[data-room-header] [data-threads-toggle]")
+          .count()) === 0,
         "◫ is in the top bar with the box open",
       );
       const rows = await box.locator("[data-inbox-row]").count();
       check(
-        (await box.locator("[data-inbox-row] [data-row-icon=thread]").count()) === rows,
+        (await box
+          .locator("[data-inbox-row] [data-row-icon=thread]")
+          .count()) === rows,
         "a room's thread row has not the 50/50 icon",
       );
     }
@@ -21261,7 +21384,9 @@ async function sidebarBoxScreens(
     // has it in the starred rooms' folder and in an open folder.
     const railMarks = async () => {
       check(
-        (await page.locator("[data-app-navigation] [data-rail-ring]").count()) === 0,
+        (await page
+          .locator("[data-app-navigation] [data-rail-ring]")
+          .count()) === 0,
         "the rail has a ring",
       );
       return page
@@ -21295,7 +21420,9 @@ async function sidebarBoxScreens(
     await page.waitForTimeout(400);
     if (!before)
       check(
-        (await page.locator("[data-room-header] [data-threads-toggle]:visible").count()) === 1,
+        (await page
+          .locator("[data-room-header] [data-threads-toggle]:visible")
+          .count()) === 1,
         "◫ is not in the top bar with the box closed",
       );
     await shot(`sidebar-box-closed-${tag}-${scheme}-1440.png`);
@@ -21304,8 +21431,13 @@ async function sidebarBoxScreens(
     await page.mouse.move(720, 890);
     await page.waitForTimeout(400);
     // The keyboard: each ◫ goes away when it is used, and the focus goes to the other one; the box does not peek.
-    const keyed = async (where: string, closer: import("playwright").Locator) => {
-      const opener = page.locator("[data-room-header]:visible [data-threads-toggle]");
+    const keyed = async (
+      where: string,
+      closer: import("playwright").Locator,
+    ) => {
+      const opener = page.locator(
+        "[data-room-header]:visible [data-threads-toggle]",
+      );
       const focused = (control: import("playwright").Locator, what: string) =>
         control
           .and(page.locator(":focus"))
@@ -21313,15 +21445,29 @@ async function sidebarBoxScreens(
           .catch(() => check(false, `${where}: ${what}`));
       await closer.focus();
       await page.keyboard.press("Enter");
-      await focused(opener, "closing the box with the keyboard does not focus the top bar's ◫");
-      check((await page.locator("[data-threads-peek]").count()) === 0, `${where}: the closed box peeks at once`);
-      check(!(await closer.isVisible()), `${where}: Enter on the box's ◫ does not close it`);
+      await focused(
+        opener,
+        "closing the box with the keyboard does not focus the top bar's ◫",
+      );
+      check(
+        (await page.locator("[data-threads-peek]").count()) === 0,
+        `${where}: the closed box peeks at once`,
+      );
+      check(
+        !(await closer.isVisible()),
+        `${where}: Enter on the box's ◫ does not close it`,
+      );
       await page.keyboard.press("Enter");
-      await focused(closer, "opening the box with the keyboard does not focus its ◫");
+      await focused(
+        closer,
+        "opening the box with the keyboard does not focus its ◫",
+      );
     };
     if (!before) await keyed("room", box.locator("[data-threads-close]"));
     // The other room, its color from its icon in the page.
-    await page.goto(`${base}/b/${alug.id}?t=${alug.ids[0]}`, { waitUntil: "load" });
+    await page.goto(`${base}/b/${alug.id}?t=${alug.ids[0]}`, {
+      waitUntil: "load",
+    });
     await all();
     if (!before) {
       await page
@@ -21344,13 +21490,16 @@ async function sidebarBoxScreens(
         .replace(/\s+/g, " ")
         .trim();
       check(
-        (await bar.locator("[data-place-pill]").textContent())?.trim() === "Inbox" &&
+        (await bar.locator("[data-place-pill]").textContent())?.trim() ===
+          "Inbox" &&
           words.includes(loja.title) &&
           words.includes("Site novo"),
         `the Inbox's bar is not "Inbox › room › thread": ${words}`,
       );
       check(
-        (await list.locator("[data-thread-inbox-row] [data-row-icon=thread]").count()) > 0,
+        (await list
+          .locator("[data-thread-inbox-row] [data-row-icon=thread]")
+          .count()) > 0,
         "the Inbox's thread rows have not the 50/50 icon",
       );
       const marks = await railMarks();
@@ -21364,12 +21513,20 @@ async function sidebarBoxScreens(
       // ◫ closes the Inbox's box too, and gives the page its place; ⌘\\ opens it again.
       await list.locator("[data-threads-close]").click();
       await list.waitFor({ state: "hidden" });
-      const toggle = page.locator("[data-room-header]:visible [data-threads-toggle]");
-      check((await toggle.count()) === 1, "◫ is not in the Inbox's top bar with its box closed");
+      const toggle = page.locator(
+        "[data-room-header]:visible [data-threads-toggle]",
+      );
+      check(
+        (await toggle.count()) === 1,
+        "◫ is not in the Inbox's top bar with its box closed",
+      );
       await shot(`sidebar-box-inbox-closed-${tag}-${scheme}-1440.png`);
       await page.keyboard.press("ControlOrMeta+Backslash");
       await list.waitFor();
-      check((await toggle.count()) === 0, "◫ stays in the Inbox's top bar with its box open");
+      check(
+        (await toggle.count()) === 0,
+        "◫ stays in the Inbox's top bar with its box open",
+      );
       await keyed("Inbox", list.locator("[data-threads-close]"));
       // The narrowest computer window: the box, the bar and the chat do not run past it.
       await page.setViewportSize({ width: 901, height: 700 });
@@ -21388,14 +21545,21 @@ async function sidebarBoxScreens(
     const small = await phone.newPage();
     for (const [name, path, ready] of [
       ["phone-inbox", "/?inbox=1", "[data-thread-inbox-row]:visible"],
-      ["phone-threads", `/b/${loja.id}?threads=1`, "[data-room-threads-panel] [data-list-pill=all]"],
+      [
+        "phone-threads",
+        `/b/${loja.id}?threads=1`,
+        "[data-room-threads-panel] [data-list-pill=all]",
+      ],
       ["phone-room", `/b/${loja.id}?t=${site}`, "[data-chat-message]:visible"],
     ] as const) {
       await small.goto(`${base}${path}`, { waitUntil: "load" });
       await small.locator(ready).first().waitFor();
       if (name === "phone-threads") {
         await small.locator(ready).first().click();
-        await small.locator("[data-room-threads-panel] [data-inbox-row]").first().waitFor();
+        await small
+          .locator("[data-room-threads-panel] [data-inbox-row]")
+          .first()
+          .waitFor();
       }
       await small.waitForTimeout(700);
       check(
@@ -21405,7 +21569,9 @@ async function sidebarBoxScreens(
         `${name} runs past 360 px`,
       );
       check(
-        (await small.locator("[data-place-pill]:visible, [data-threads-close]:visible").count()) === 0,
+        (await small
+          .locator("[data-place-pill]:visible, [data-threads-close]:visible")
+          .count()) === 0,
         `${name} has the computer's pill or ◫`,
       );
       const file = `sidebar-box-${name}-${tag}-${scheme}-360.png`;
