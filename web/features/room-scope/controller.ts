@@ -133,7 +133,7 @@ import {
   callableOf,
 } from "../agents/model";
 import { agentMarkLabel } from "../agents/roomCopy";
-import type { RoomAgentSession } from "../agents/room";
+import type { RoomAgentSession, RoomAgentState } from "../agents/room";
 import type { RichActions, RichNavigation } from "../rich-text/types";
 import type { AppLink } from "../../../shared/inline/urls";
 import type { ComposerUpload } from "../composer/types";
@@ -1152,7 +1152,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   /** Your agent row in this room that acked: its switch (shared/callable.ts), by its id, else its @name. */
   function ownAgentRow(ack: Ack) {
     const me = room()?.me,
-      data = agent ? get(agent.state).data : null;
+      data = agent ? agent.state.peek().data : null;
     if (!me || !data || ack.email !== me) return undefined;
     return callableOf(data, me).find(
       (row) =>
@@ -1170,19 +1170,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     // project() reads only the agents list and the status from this state. The session's clock changes `now` every
     // 10 s, and a project() of a big room takes hundreds of ms: do it only when what it reads changes.
     let projected: { data: unknown; status: string } | null = null;
-    const stop =
-      agent?.state.subscribe((value) => {
-        const status = agentStatus(
-          agentPresence(value.data, room()?.me ?? "", value.now),
-          value.hasAgent,
-          value.askedAt,
-          value.now,
-        );
-        if (projected?.data === value.data && projected.status === status)
-          return;
-        projected = { data: value.data, status };
-        if (!synchronizing) project("stay");
-      }) ?? (() => {});
+    const follow = (value: RoomAgentState) => {
+      const status = agentStatus(
+        agentPresence(value.data, room()?.me ?? "", value.now),
+        value.hasAgent,
+        value.askedAt,
+        value.now,
+      );
+      if (projected?.data === value.data && projected.status === status) return;
+      projected = { data: value.data, status };
+      if (!synchronizing) project("stay");
+    };
+    const stop = agent?.changed.on(follow) ?? (() => {});
+    if (agent) follow(agent.state.peek());
     if (active && agent === next) stopAgent = stop;
     else stop();
   }
@@ -1373,7 +1373,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             snapshot?.room &&
             rosterRoom(
               snapshot.room,
-              agent ? rosterAll(get(agent.state).data) : undefined,
+              agent ? rosterAll(agent.state.peek().data) : undefined,
               reportOffRoster,
             );
         if (!snapshot || !value) break;
@@ -1710,7 +1710,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 .length
             : visible.length;
         }
-        const metadata = agent ? get(agent.state) : null;
+        const metadata = agent ? agent.state.peek() : null;
         const queue = agentQueue(value, Date.now()),
           data = metadata?.data;
         // The roster's agents by id and by full form (the chat's chips), and the composer's @ list and tint: one
@@ -2022,7 +2022,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   const row = ownAgentRow(ack);
                   const mine =
                     agent &&
-                    get(agent.state).data?.mine?.find((p) => p.id === row?.id);
+                    agent.state
+                      .peek()
+                      .data?.mine?.find((p) => p.id === row?.id);
                   return {
                     machine: mine?.machine_name
                       ? machineLabel(mine.machine_name, lang)

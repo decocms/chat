@@ -30,10 +30,11 @@
     composer: Snippet<[string | undefined]>;
   } = $props();
   const view = untrack(() => props.owner.state);
-  const mode = $derived(smartComposer($view.data, props.owner.account));
+  const mode = $derived(smartComposer(view.current.data, props.owner.account));
   $effect(() =>
     props.onwrites?.(
-      mode.kind !== "off" && (mode.kind !== "unknown" || !!$view.readError),
+      mode.kind !== "off" &&
+        (mode.kind !== "unknown" || !!view.current.readError),
     ),
   );
   let adding = $state(false);
@@ -68,15 +69,15 @@
       >
     </div>
   </div>
-  {#if $view.data}<AgentAddWizard
+  {#if view.current.data}<AgentAddWizard
       bind:open={adding}
       owner={props.owner}
-      data={$view.data}
+      data={view.current.data}
       lang={props.lang}
       phone={props.phone}
       origin={props.origin}
       ago={props.ago}
-    />{/if}{:else if mode.kind === "unknown" && !$view.readError}<div
+    />{/if}{:else if mode.kind === "unknown" && !view.current.readError}<div
     data-smart-composer-wait
     aria-hidden="true"
     class="mx-3 mb-3 h-[60px] md:mx-4"

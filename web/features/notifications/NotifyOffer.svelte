@@ -24,7 +24,7 @@
     row?: boolean;
   } = $props();
   type Pressed = { currentTarget: EventTarget & Element };
-  const view = $derived(owner.state);
+  const view = $derived(owner.state.current);
   const text = (key: PwaText) => pwaText(lang, key);
   const ask = (event: Pressed) => {
     if (event.currentTarget.isConnected) owner.askNotifications();
@@ -34,7 +34,7 @@
   };
 </script>
 
-{#if row}<Notice show={!!notificationOffer($view)}
+{#if row}<Notice show={!!notificationOffer(view)}
     ><div
       data-notify-offer="row"
       role="region"
@@ -58,7 +58,7 @@
         onclick={notNow}><Icon icon="x" /></IconButton
       ><Button size="xs" onclick={ask}>{text("offerOn")}</Button>
     </div></Notice
-  >{:else if notificationOffer($view)}<div
+  >{:else if notificationOffer(view)}<div
     data-notify-offer
     role="region"
     aria-label={text("notifications")}

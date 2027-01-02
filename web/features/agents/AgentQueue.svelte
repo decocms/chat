@@ -32,8 +32,8 @@
   let shown = $state.raw(FEW_ITEMS);
   const removal = createRuleRemoval(() => owner);
   const text = (key: RoomAgentCopyKey) => roomAgentText(lang, key);
-  const queue = $derived(waitingItems($view));
-  const rules = $derived($view.room?.approveRules);
+  const queue = $derived(waitingItems(view.current));
+  const rules = $derived(view.current.room?.approveRules);
   function navigate(id: number, thread: string) {
     if (
       owner.current() &&
@@ -70,8 +70,8 @@
           <QueueItems
             items={queue}
             bind:shown
-            room={$view.room}
-            phase={$view.dismissPhase}
+            room={view.current.room}
+            phase={view.current.dismissPhase}
             {owner}
             {vb}
             {lang}

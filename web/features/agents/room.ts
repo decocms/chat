@@ -1,6 +1,7 @@
 import { createAction, type Phase } from "../optimistic";
 import { agentIdentityRead } from "./authority";
-import { get, writable } from "svelte/store";
+import { createCell, type Reading } from "../../lib/cell.svelte";
+import { createEvent, type Occurrence } from "../../lib/event";
 import type { Room } from "../../../shared/room";
 import type { AgentsResult } from "../../../shared/schemas";
 import { agentStage, STAGE_PENDING } from "../../../shared/agentStage";
@@ -70,7 +71,7 @@ export function createRoomAgentSession(
       return false;
     }
   };
-  const state = writable<RoomAgentState>({
+  const state = createCell<RoomAgentState>({
     room: null,
     thread: "main",
     waits: [],
@@ -91,6 +92,12 @@ export function createRoomAgentSession(
     listeningFeedback: false,
     pane: false,
   });
+  const changed = createEvent<RoomAgentState>();
+  function update(change: (value: RoomAgentState) => RoomAgentState) {
+    const before = state.peek();
+    state.update(change);
+    if (state.peek() !== before) changed.tell(state.peek());
+  }
   let active = true,
     attached = false,
     visible = true,
@@ -106,7 +113,7 @@ export function createRoomAgentSession(
     phase === "error" ? code : phase === "unconfirmed" ? "unconfirmed" : "";
   const toggling = createAction(
     (phase) =>
-      state.update((value) => ({
+      update((value) => ({
         ...value,
         togglePhase: phase,
         toggleError: failure(phase, "toggle-failed"),
@@ -115,7 +122,7 @@ export function createRoomAgentSession(
   );
   const dismissing = createAction(
     (phase) =>
-      state.update((value) => ({
+      update((value) => ({
         ...value,
         dismissPhase: phase,
         dismissError: failure(phase, "dismiss-failed"),
@@ -153,12 +160,12 @@ export function createRoomAgentSession(
     milliseconds: number,
   ) {
     cancelTimer(kind);
-    state.update((value) => ({ ...value, [kind]: true }));
+    update((value) => ({ ...value, [kind]: true }));
     timers.set(
       kind,
       clock.schedule(() => {
         timers.delete(kind);
-        if (active) state.update((value) => ({ ...value, [kind]: false }));
+        if (active) update((value) => ({ ...value, [kind]: false }));
       }, milliseconds),
     );
   }
@@ -178,8 +185,8 @@ export function createRoomAgentSession(
   function tick() {
     cancelTimer("clock");
     if (!current() || !visible) return;
-    state.update((value) => ({ ...value, now: clock.now() }));
-    const value = get(state);
+    update((value) => ({ ...value, now: clock.now() }));
+    const value = state.peek();
     void runner.probe(
       roomId,
       value.room?.book.title ?? "",
@@ -216,7 +223,7 @@ export function createRoomAgentSession(
   }
   function settleDismiss() {
     if (!dismissing.busy()) return;
-    const { room, dismissId } = get(state);
+    const { room, dismissId } = state.peek();
     if (
       room &&
       !agentQueue(room, clock.now()).some(
@@ -234,7 +241,7 @@ export function createRoomAgentSession(
       readPromise = null;
     }
     const ticket = ++readTicket;
-    state.update((value) => ({ ...value, loading: true, readError: "" }));
+    update((value) => ({ ...value, loading: true, readError: "" }));
     const job = reader
       .run(
         (signal) =>
@@ -248,12 +255,12 @@ export function createRoomAgentSession(
           if (!scoped() || ticket !== readTicket) return;
           denied = false;
           identityRequired = false;
-          const previous = get(state),
+          const previous = state.peek(),
             before = agentPresence(previous.data, account, clock.now()),
             after = agentPresence(data, account, clock.now());
           if (before.on && !before.around && after.around)
             feedback("listeningFeedback", 5000);
-          state.update((value) => ({
+          update((value) => ({
             ...value,
             data,
             loading: false,
@@ -274,7 +281,7 @@ export function createRoomAgentSession(
             deny(agentsUnauthenticated(error));
             if (agentsUnauthenticated(error)) options.onUnauthorized?.();
           }
-          state.update((value) => ({
+          update((value) => ({
             ...value,
             loading: false,
             readError: refusal ? "denied" : "read-failed",
@@ -290,11 +297,11 @@ export function createRoomAgentSession(
   const onAccount = (value: AgentAccountState) => {
     if (!active) return;
     const next = value.grants === null ? null : !!value.grants.agents.length,
-      previous = get(state).hasAgent;
+      previous = state.peek().hasAgent;
     if (previous === false && next === true && attached)
       feedback("setupFeedback", 6000);
     if (previous !== next)
-      state.update((current) => ({ ...current, hasAgent: next }));
+      update((current) => ({ ...current, hasAgent: next }));
   };
   onAccount(accountOwner.state.peek());
   const unsubscribeSource = accountOwner.changed.on(onAccount);
@@ -310,7 +317,7 @@ export function createRoomAgentSession(
     for (const name of ["clock", "setupFeedback", "listeningFeedback"])
       cancelTimer(name);
     runner.cancel();
-    state.update((value) => ({
+    update((value) => ({
       ...value,
       room: null,
       waits: [],
@@ -330,13 +337,20 @@ export function createRoomAgentSession(
   return {
     account,
     roomId,
-    state,
+    state: state as Reading<RoomAgentState>,
+    /** Each change, in its tick: the room's page draws the agents from it at once. */
+    changed: changed as Occurrence<RoomAgentState>,
     runner,
     /** The agent dialog opened: read this computer's runner now, so the browser asks for the local network permission
      *  at that click and not on page load (web/features/agents/runner.ts `ask`). */
     askRunner() {
       if (!current()) return;
-      void runner.probe(roomId, get(state).room?.book.title ?? "", false, true);
+      void runner.probe(
+        roomId,
+        state.peek().room?.book.title ?? "",
+        false,
+        true,
+      );
     },
     current,
     deny,
@@ -351,7 +365,7 @@ export function createRoomAgentSession(
       if (!active || room.id !== roomId || room.me !== account) return;
       const first = !attached,
         wasMember = member,
-        before = get(state);
+        before = state.peek();
       attached = true;
       visible = isVisible;
       member = room.members.includes(account);
@@ -361,7 +375,7 @@ export function createRoomAgentSession(
         before.waits !== waits ||
         before.pane !== pane
       )
-        state.update((value) => ({
+        update((value) => ({
           ...value,
           room: denied || !member ? null : room,
           thread,
@@ -382,7 +396,7 @@ export function createRoomAgentSession(
             !options.storage.getItem(key)
           ) {
             options.storage.setItem(key, "1");
-            state.update((value) => ({ ...value, welcome: true }));
+            update((value) => ({ ...value, welcome: true }));
           }
         } catch {
           /* The existing no-storage behavior skips guided onboarding. */
@@ -405,14 +419,14 @@ export function createRoomAgentSession(
         void runner.probe(
           roomId,
           room.book.title,
-          !!get(state).data?.claude_on,
+          !!state.peek().data?.claude_on,
         );
     },
     async toggle() {
-      const before = get(state);
+      const before = state.peek();
       if (!mutable() || !before.data || toggling.busy()) return;
       const wanted = !before.data.claude_on;
-      if (wanted) state.update((value) => ({ ...value, askedAt: clock.now() }));
+      if (wanted) update((value) => ({ ...value, askedAt: clock.now() }));
       const { outcome, answer, error, own } = await toggling.run(
         () =>
           toggleLease.run((signal) => {
@@ -430,7 +444,7 @@ export function createRoomAgentSession(
       if (error instanceof AgentsFailure && error.status === 403) return deny();
       if (answer)
         // The toggle endpoint returns this authoritative member field after its UPDATE; the other agent rows are unchanged.
-        state.update((value) => ({
+        update((value) => ({
           ...value,
           data: value.data
             ? { ...value.data, claude_on: answer.claude_on }
@@ -448,12 +462,12 @@ export function createRoomAgentSession(
       target: { machine: string } | { agent: string } | { all: true },
       on: boolean,
     ) {
-      const before = get(state);
+      const before = state.peek();
       if (!mutable() || !before.data) return;
       const hit = (id: string | undefined, key: "machine" | "agent") =>
         "all" in target ||
         (key in target && (target as Record<string, string>)[key] === id);
-      state.update((value) =>
+      update((value) =>
         value.data
           ? {
               ...value,
@@ -536,7 +550,7 @@ export function createRoomAgentSession(
      *  (`removing`) until its runner reports it killed (src/desiredState.ts); the server's read confirms either. */
     async removeAgent(id: string): Promise<number | null> {
       const at = clock.now();
-      state.update((value) => {
+      update((value) => {
         if (!value.data) return value;
         const p = value.data.mine?.find((x) => x.id === id);
         const removing = p?.managed
@@ -567,12 +581,12 @@ export function createRoomAgentSession(
       return agentCall(() => api.removeAgent(roomId, id));
     },
     reviewToggle() {
-      if (!active || get(state).togglePhase !== "unconfirmed") return;
+      if (!active || state.peek().togglePhase !== "unconfirmed") return;
       toggleLease.cancel();
       toggling.reset();
     },
     async dismiss(id: number) {
-      const room = get(state).room,
+      const room = state.peek().room,
         send = request;
       if (
         !mutable() ||
@@ -582,14 +596,14 @@ export function createRoomAgentSession(
         !agentQueue(room, clock.now()).some((item) => item.message.id === id)
       )
         return;
-      state.update((value) => ({ ...value, dismissId: id }));
+      update((value) => ({ ...value, dismissId: id }));
       await dismissing.run(
         () => {
           if (!current()) throw new Error("offline");
           return send({ t: "ack.dismiss", id });
         },
         () =>
-          !agentQueue(get(state).room ?? room, clock.now()).some(
+          !agentQueue(state.peek().room ?? room, clock.now()).some(
             (item) => item.message.id === id,
           ),
       );
@@ -606,7 +620,7 @@ export function createRoomAgentSession(
       return active && result.ok;
     },
     reviewDismiss() {
-      if (active && get(state).dismissPhase === "unconfirmed")
+      if (active && state.peek().dismissPhase === "unconfirmed")
         dismissing.reset();
     },
     setRequest(send: RequestRoomCommand) {
@@ -620,13 +634,13 @@ export function createRoomAgentSession(
       } catch {
         /* In-memory dismissal remains available. */
       }
-      state.update((value) => ({
+      update((value) => ({
         ...value,
         startDismissed: true,
       }));
     },
     closeWelcome() {
-      if (active) state.update((value) => ({ ...value, welcome: false }));
+      if (active) update((value) => ({ ...value, welcome: false }));
     },
     hasPending() {
       return toggling.busy() || dismissing.busy();
@@ -643,7 +657,7 @@ export function createRoomAgentSession(
       unsubscribeAccount = null;
       for (const name of ["clock", "setupFeedback", "listeningFeedback"])
         cancelTimer(name);
-      state.update((value) => ({
+      update((value) => ({
         ...value,
         room: null,
         waits: [],
@@ -669,7 +683,7 @@ export function createRoomAgentSession(
       unsubscribeSource();
       for (const timer of timers.values()) clock.cancel(timer);
       timers.clear();
-      state.update((value) => ({
+      update((value) => ({
         ...value,
         room: null,
         waits: [],
