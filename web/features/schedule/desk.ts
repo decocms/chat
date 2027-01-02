@@ -1,6 +1,6 @@
-import { get, writable, type Readable } from "svelte/store";
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import type { ScheduledItem } from "../../../shared/schedule";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 
 type Command = Extract<RoomCommand, { t: `schedule.${string}` }>;
 /** What is open over the composer: the list, or the picker of a new message or of `item`'s new time. */
@@ -28,7 +28,7 @@ export function createScheduleDesk(options: {
   schedule?: (run: () => void, ms: number) => unknown;
   cancel?: (timer: unknown) => void;
 }) {
-  const state = writable<DeskState>({
+  const state = createCell<DeskState>({
     sheet: null,
     undo: null,
     busy: new Set(),
@@ -50,14 +50,14 @@ export function createScheduleDesk(options: {
     command: Command,
     action: string,
   ): Promise<boolean> {
-    if (!active || get(state).busy.has(id)) return false;
-    patch({ busy: new Set([...get(state).busy, id]), problem: null });
+    if (!active || state.peek().busy.has(id)) return false;
+    patch({ busy: new Set([...state.peek().busy, id]), problem: null });
     const out = await options
       .request(command)
       .catch(() => ({ ok: false as const, error: "failed" }));
     if (!active) return false;
     patch({
-      busy: new Set([...get(state).busy].filter((one) => one !== id)),
+      busy: new Set([...state.peek().busy].filter((one) => one !== id)),
     });
     if (out.ok) return true;
     patch({ problem: { reason: out, action } });
@@ -66,11 +66,11 @@ export function createScheduleDesk(options: {
     return false;
   }
   return {
-    state: { subscribe: state.subscribe } as Readable<DeskState>,
+    state: state as Reading<DeskState>,
     open: (sheet: ScheduleSheet) => patch({ sheet, problem: null }),
     /** Closes what is open. The picker of an item goes back to the list. */
     close() {
-      const { sheet } = get(state);
+      const { sheet } = state.peek();
       patch({
         sheet: sheet?.kind === "when" && sheet.item ? { kind: "list" } : null,
         problem: null,
@@ -119,7 +119,7 @@ export function createScheduleDesk(options: {
       return true;
     },
     async undo() {
-      const item = get(state).undo;
+      const item = state.peek().undo;
       if (!item) return false;
       const ok = await run(
         item.id,
@@ -127,7 +127,7 @@ export function createScheduleDesk(options: {
         "Não deu para desfazer.",
       );
       // Another one can be cancelled while this goes.
-      if (get(state).undo === item) forget();
+      if (state.peek().undo === item) forget();
       if (ok) options.say("Voltou");
       return ok;
     },

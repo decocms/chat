@@ -15,8 +15,7 @@ import type { TriageRoomPort } from "../smart-inbox/triageReply";
 import { loadLauncherRoom } from "../app-navigation/newThreadRoom";
 import { classify } from "../optimistic";
 import { untrack } from "svelte";
-import { derived, get, readonly, writable } from "svelte/store";
-import { computed, watch } from "../../lib/cell.svelte";
+import { computed, createCell, watch } from "../../lib/cell.svelte";
 import type {
   Ack,
   Attachment,
@@ -133,7 +132,7 @@ import {
   callableOf,
 } from "../agents/model";
 import { agentMarkLabel } from "../agents/roomCopy";
-import type { RoomAgentSession } from "../agents/room";
+import type { RoomAgentSession, RoomAgentState } from "../agents/room";
 import type { RichActions, RichNavigation } from "../rich-text/types";
 import type { AppLink } from "../../../shared/inline/urls";
 import type { ComposerUpload } from "../composer/types";
@@ -171,7 +170,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   if (!initialScope)
     throw Error("RoomScope requires an authorized room snapshot");
   const scope: ApplicationRoomScope = initialScope;
-  const state = writable<RoomScopePresentation | null>(null);
+  const state = createCell<RoomScopePresentation | null>(null);
   let active = true,
     synchronizing = false,
     projecting = false,
@@ -204,13 +203,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       view.pane === "doc" &&
       (view.mobile
         ? view.sheet === "doc"
-        : view.documentVisible && get(paneFocus))
+        : view.documentVisible && paneFocus.peek())
     );
   };
   /** The thread that the composer writes to: the chat on screen, or the doc's own thread while the doc hides the chat.
    *  The room's doc is the main thread's, also when you opened it from a thread (Gui #11950). */
   const composerThread = () =>
-    docHidesChat() && get(document.state).target?.epicId === null
+    docHidesChat() && document.state.peek().target?.epicId === null
       ? "main"
       : selected();
   function composerRequestFor(thread: string): RequestRoomCommand {
@@ -309,7 +308,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   let chatSurface: ReturnType<typeof createChatSurface> | null = null;
   let chatRevision = 0;
   /** The account and the facts that the last project() read. */
-  let drawnMe: unknown, drawnFacts: unknown;
+  let drawnMe: unknown, drawnFacts: unknown, drawnCompany: unknown;
+  /** What the composer reads of the doc, as drawn last. */
+  let drawnDoc = "";
+  const docAndExpand = () => {
+    const { target, mode } = document.state.peek();
+    return [target?.epicId === null, mode, paneFocus.peek()].join("|");
+  };
   // The room's notices are the app's one snackbar (features/snackbar/, proposta of warnings pass 2): those shown
   // here go away with the room, so no button of theirs is in another one.
   const noticeIds: number[] = [];
@@ -326,7 +331,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   let detachApplication = () => {};
   const clock = browser.clock;
   // The ↓ button over the composer, the same on a phone and a computer (chat-viewport/controller.ts ChatBelow).
-  const below = writable<ChatBelow>({
+  const below = createCell<ChatBelow>({
     show: false,
     count: 0,
     mentions: 0,
@@ -348,7 +353,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     readPoint: (roomId, thread) =>
       services.stateModule.openedReadPoint(roomId, thread),
     accountKnown: () => services.stateModule.accountKnown(),
-    followsShorter: () => get(services.phoneBar),
+    followsShorter: () => services.phoneBar.peek(),
     send,
     render: (value) => project(value),
     selectThread: (thread) => {
@@ -493,13 +498,18 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     clock,
   );
   // The app showing in the right pane, for the sidebar's pinned-app highlight.
-  const activePinApp = derived([apps.state, layout.state], ([value, view]) =>
-    value.target &&
-    view.pane === "apps" &&
-    (view.mobile || view.documentVisible)
-      ? value.target
-      : null,
-  );
+  const activePinApp = createCell<AppTarget | null>(null);
+  function markPinApp() {
+    const view = layout.read(),
+      { target } = apps.state.peek();
+    const next =
+      target && view.pane === "apps" && (view.mobile || view.documentVisible)
+        ? target
+        : null;
+    if (next !== activePinApp.peek()) activePinApp.set(next);
+  }
+  track(watch(() => apps.state.current, markPinApp));
+  track(layout.changed.on(markPinApp));
   track(
     authority.listen(() => {
       direct.dispose();
@@ -551,8 +561,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       layout,
       {
         current,
-        fileOpen: () => get(viewer.state).open,
-        layer: () => get(layout.layer),
+        fileOpen: () => viewer.state.peek().open,
+        layer: () => layout.layer.peek(),
         keepComposer,
       },
       run,
@@ -582,7 +592,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   /** Closes the open sheet before a navigation; true: the navigation takes its history entry. The
    *  phone's threads list is the page that slides away: it stays until the route changes, which closes it. */
   function leaveSheet() {
-    const { route } = get(services.state),
+    const { route } = services.state.peek(),
       list =
         route.kind === "room" &&
         !!route.target.threads &&
@@ -909,7 +919,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (
       captured.connection === "room" &&
       document.authorized() &&
-      documentEmbedsApp(get(document.state).text, captured)
+      documentEmbedsApp(document.state.peek().text, captured)
     )
       setPane("doc", { open: true });
     else openApp(captured, { requireOpeningConsent: true });
@@ -958,7 +968,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     fill(entry);
     if (layout.read().sheet) layout.closeSheet();
     // The phone's bottom bar: the pane was over the threads list, which comes back. The prompt waits in the chat, a draft.
-    if (get(services.phoneBar) && layout.read().sheet === "side")
+    if (services.phoneBar.peek() && layout.read().sheet === "side")
       services.actions.navigate({ roomId: scope.roomId, thread }, true);
     else entry.focus();
   }
@@ -1152,7 +1162,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   /** Your agent row in this room that acked: its switch (shared/callable.ts), by its id, else its @name. */
   function ownAgentRow(ack: Ack) {
     const me = room()?.me,
-      data = agent ? get(agent.state).data : null;
+      data = agent ? agent.state.peek().data : null;
     if (!me || !data || ack.email !== me) return undefined;
     return callableOf(data, me).find(
       (row) =>
@@ -1170,19 +1180,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     // project() reads only the agents list and the status from this state. The session's clock changes `now` every
     // 10 s, and a project() of a big room takes hundreds of ms: do it only when what it reads changes.
     let projected: { data: unknown; status: string } | null = null;
-    const stop =
-      agent?.state.subscribe((value) => {
-        const status = agentStatus(
-          agentPresence(value.data, room()?.me ?? "", value.now),
-          value.hasAgent,
-          value.askedAt,
-          value.now,
-        );
-        if (projected?.data === value.data && projected.status === status)
-          return;
-        projected = { data: value.data, status };
-        if (!synchronizing) project("stay");
-      }) ?? (() => {});
+    const follow = (value: RoomAgentState) => {
+      const status = agentStatus(
+        agentPresence(value.data, room()?.me ?? "", value.now),
+        value.hasAgent,
+        value.askedAt,
+        value.now,
+      );
+      if (projected?.data === value.data && projected.status === status) return;
+      projected = { data: value.data, status };
+      if (!synchronizing) project("stay");
+    };
+    const stop = agent?.changed.on(follow) ?? (() => {});
+    if (agent) follow(agent.state.peek());
     if (active && agent === next) stopAgent = stop;
     else stop();
   }
@@ -1194,6 +1204,12 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     }
     if (!room()?.filesAll) apps.loadFiles(request);
   }
+  /** What changed beside the room while it took its news in (a thread's Doc opens): first the news is drawn, then this. */
+  const afterNews = new Set<() => void>();
+  const inTurn = (follow: () => void) => () => {
+    if (synchronizing) afterNews.add(follow);
+    else follow();
+  };
   function sync(snapshot: RootRoomSnapshot) {
     if (!current() || !snapshot.room) {
       dispose();
@@ -1354,6 +1370,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           ? "anchor"
           : "stay",
     );
+    for (const follow of [...afterNews]) {
+      afterNews.delete(follow);
+      follow();
+    }
   }
   function project(nextKeep?: KeepChat) {
     if (synchronizing) return;
@@ -1373,17 +1393,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             snapshot?.room &&
             rosterRoom(
               snapshot.room,
-              agent ? rosterAll(get(agent.state).data) : undefined,
+              agent ? rosterAll(agent.state.peek().data) : undefined,
               reportOffRoster,
             );
         if (!snapshot || !value) break;
         drawnMe = me();
         drawnFacts = services.personal.facts.peek();
+        drawnCompany = services.navigation.company.peek();
+        drawnDoc = docAndExpand();
         const thread = snapshot.thread,
           owned = () => forThread(thread),
           writesTo = composerThread(),
           waits = me()?.waits ?? [],
-          display = get(layout.state);
+          display = layout.read();
         if (nextKeep !== "stay" && nextKeep !== "anchor" && nextKeep !== true)
           viewport.followLatest();
         chatPresentation.capture(nextKeep, true);
@@ -1442,7 +1464,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             ),
           putInDocument: (target) => {
             if (!owned()) return;
-            const view = get(document.state),
+            const view = document.state.peek(),
               documentTarget = document.target();
             if (!documentTarget) return;
             const next = appendDocumentApp(view.text, target);
@@ -1710,7 +1732,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 .length
             : visible.length;
         }
-        const metadata = agent ? get(agent.state) : null;
+        const metadata = agent ? agent.state.peek() : null;
         const queue = agentQueue(value, Date.now()),
           data = metadata?.data;
         // The roster's agents by id and by full form (the chat's chips), and the composer's @ list and tint: one
@@ -1793,7 +1815,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           knownRoomIcon(
             value.id,
             me()?.books,
-            get(services.navigation.company),
+            services.navigation.company.peek(),
           ),
         );
         const pre = suggestionAt(value, thread);
@@ -1956,7 +1978,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 hidden:
                   display.mobile &&
                   docHidesChat() &&
-                  get(document.state).mode === "edit",
+                  document.state.peek().mode === "edit",
                 vb: bridge,
                 drafts: resources.composer,
                 typing: typingIn(snapshot.typers, writesTo, value.me).map(name),
@@ -2022,7 +2044,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   const row = ownAgentRow(ack);
                   const mine =
                     agent &&
-                    get(agent.state).data?.mine?.find((p) => p.id === row?.id);
+                    agent.state
+                      .peek()
+                      .data?.mine?.find((p) => p.id === row?.id);
                   return {
                     machine: mine?.machine_name
                       ? machineLabel(mine.machine_name, lang)
@@ -2344,7 +2368,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     chatSurface = null;
     state.set(null);
   }
-  track(services.rootRoom.state.subscribe((snapshot) => sync(snapshot)));
+  sync(services.rootRoom.read());
+  track(services.rootRoom.published.on(sync));
   // project() reads `me` and the state module's facts (needsYouIn's red numbers): a change of them that it did not draw
   // yet draws again. The clock of the personal state changes `now` up to every 60 s, and draws nothing here.
   track(
@@ -2362,58 +2387,57 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     ),
   );
   // A room opened from "Da sua empresa" takes its icon from that list (knownRoomIcon): it can arrive after the room.
-  let projectedCompany: unknown;
+  // Late is right: a draw that came first has the list already.
   track(
-    services.navigation.company.subscribe((value) => {
-      if (!current() || value === projectedCompany) return;
-      projectedCompany = value;
-      project("stay");
-    }),
+    watch(
+      () => services.navigation.company.current,
+      (value) => {
+        if (current() && value !== drawnCompany) project("stay");
+      },
+    ),
   );
   let lastPane = layout.read().pane;
   let layoutProjection = "";
-  track(
-    layout.state.subscribe((value) => {
-      if (!current()) return;
-      const projected = [
-        value.pane,
-        value.sheet,
-        value.documentVisible,
-        value.sidebarCollapsed,
-        value.mobile,
-        value.active,
-      ].join("|");
-      if (projected === layoutProjection) return;
-      layoutProjection = projected;
-      if (value.pane !== lastPane) {
-        lastPane = value.pane;
-        if (get(services.state).pane !== value.pane)
-          services.actions.selectPane(value.pane);
-        if (value.pane === "files") void files.load(request);
-        if (value.pane === "apps") activateApps();
-        syncAgent();
-      }
-      project("stay");
-    }),
-  );
+  function followLayout() {
+    if (!current()) return;
+    const value = layout.read();
+    const projected = [
+      value.pane,
+      value.sheet,
+      value.documentVisible,
+      value.sidebarCollapsed,
+      value.mobile,
+      value.active,
+    ].join("|");
+    if (projected === layoutProjection) return;
+    layoutProjection = projected;
+    if (value.pane !== lastPane) {
+      lastPane = value.pane;
+      if (services.state.peek().pane !== value.pane)
+        services.actions.selectPane(value.pane);
+      if (value.pane === "files") void files.load(request);
+      if (value.pane === "apps") activateApps();
+      syncAgent();
+    }
+    project("stay");
+  }
+  followLayout();
+  track(layout.changed.on(inTurn(followLayout)));
   // What the composer reads of the doc: the room's or the thread's, its mode, and Expand.
-  let composerProjection = "";
-  track(
-    derived([document.state, paneFocus], ([view, expanded]) =>
-      [view.target?.epicId === null, view.mode, expanded].join("|"),
-    ).subscribe((next) => {
-      const first = !composerProjection;
-      if (next === composerProjection) return;
-      composerProjection = next;
-      if (!first && current()) project("stay");
-    }),
-  );
-  track(
-    services.state.subscribe((value) => {
-      if (current() && value.pane !== layout.read().pane)
-        layout.setPane(value.pane);
-    }),
-  );
+  drawnDoc ||= docAndExpand();
+  const followDoc = () => {
+    if (current() && docAndExpand() !== drawnDoc) project("stay");
+  };
+  // Late is right for the doc: what the click or the event changed draws in the same flush, and a draw of the room that
+  // came first has it already.
+  track(watch(() => document.state.current, followDoc));
+  track(paneFocus.changed.on(inTurn(followDoc)));
+  const followPane = () => {
+    const { pane } = services.state.peek();
+    if (current() && pane !== layout.read().pane) layout.setPane(pane);
+  };
+  followPane();
+  track(services.changed.on(followPane));
   track(
     browser.listenVisibility(() => {
       if (current()) {
@@ -2448,7 +2472,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     onTerminal: dispose,
   });
   return {
-    state: readonly(state),
+    state,
     viewer,
     richFiles,
     current,

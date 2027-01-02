@@ -5,6 +5,7 @@ import type { RequestRoomCommand } from "./roomConnection";
 import type { SendRoomCommand } from "../../shared/commands";
 import type { PinsSession } from "../features/pins/session";
 import type { PinAppTarget } from "../features/pins/model";
+import type { Reading } from "../lib/cell.svelte";
 
 /** Formatting and canonical status data only; the sidebar never accepts HTML. */
 export type SidebarBridge = {
@@ -40,7 +41,8 @@ export type SidebarBridge = {
 
 export type SidebarProps = {
   scopedForYou?: import("../features/room-sidebar/inbox").ScopedForYou;
-  appNavigation?: { controller: AppNavigationSession; lang: HomeLanguage };
+  /** A direct message's sidebar is its list of conversations, which needs it. */
+  appNavigation: { controller: AppNavigationSession; lang: HomeLanguage };
   room: Room;
   thread: string;
   roomIcon?: string;
@@ -82,7 +84,7 @@ export type SidebarProps = {
   onopenpinfile: (file: Attachment) => void;
   onopenpinapp: (app: PinAppTarget) => void;
   /** The app shown in the right pane right now, so its pin can read as selected. */
-  activePinApp?: import("svelte/store").Readable<{
+  activePinApp?: Reading<{
     connection: string;
     tool: string;
   } | null>;

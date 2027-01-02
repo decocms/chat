@@ -35,7 +35,9 @@
   // announcements, which stay drawn under them (hidden), so Back finds them as they were.
   const search = untrack(() => props.home.search?.state);
   const found = $derived(
-    !!$search?.open && $search.inline && !!$search.query.trim(),
+    !!search?.current.open &&
+      search.current.inline &&
+      !!search.current.query.trim(),
   );
   const list = () => ({
     me: props.me,

@@ -1,6 +1,7 @@
+import { createCell, type Reading } from "../../lib/cell.svelte";
+import { createEvent, type Occurrence } from "../../lib/event";
 import { smartInboxId } from "../smart-inbox/inboxId";
 import { restingPane } from "../room-layout/restingPane";
-import { get, readonly, writable } from "svelte/store";
 import { createHomeApi, type HomeApi } from "../home/api";
 import { createPersonalSession } from "../state/account";
 import { createState } from "../state";
@@ -117,7 +118,7 @@ type PagePreview = {
   /** The room's threads list. */
   list?: Room;
 };
-export type ApplicationPwa = Pick<
+type ApplicationPwa = Pick<
   PwaService,
   "account" | "beforeLogout" | "dispose" | "alert"
 >;
@@ -154,7 +155,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
 }) {
   const browser = options.browser;
   const visits = options.visits ?? createRoomVisits(null);
-  const state = writable<ApplicationState>({
+  const state = createCell<ApplicationState>({
     route: applicationRoute(browser.href()),
     href: browser.href(),
     navigationGeneration: 0,
@@ -164,6 +165,13 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     sessionDenied: false,
     lifecycle: "idle",
   });
+  /** Each change of it, in the command that made it: the list of the page that you leave closes before the next page
+   *  opens its own. */
+  const changed = createEvent<ApplicationState>();
+  function change(patch: Partial<ApplicationState>) {
+    state.update((value) => ({ ...value, ...patch }));
+    changed.tell(state.peek());
+  }
   let active = true,
     started = false,
     epoch = 0,
@@ -241,18 +249,15 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     onVersion(version) {
       if (!active) return;
       const mine = browser.shellVersion;
-      const changed =
+      const newer =
         !!version &&
         !!mine &&
         mine !== "development" &&
         version !== "development" &&
         mine !== version;
-      personal.updateAvailable(changed);
+      personal.updateAvailable(newer);
       if (!active) return;
-      state.update((value) => ({
-        ...value,
-        availableVersion: changed ? version : null,
-      }));
+      change({ availableVersion: newer ? version : null });
     },
     onUnauthorized: denySession,
     onIdentityChange: resetIdentity,
@@ -307,7 +312,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       : rememberedDataflow(browser.storage);
   };
   /** The phone's bottom bar (web/features/phone-bar): the server's flag, and the last answer until /api/me comes. */
-  const phoneBar = writable(
+  const phoneBar = createCell(
     rememberedPhoneBar(browser.storage, options.accountCopy?.key ?? null),
   );
   // Whose answer the bar has now: "email revision on". Another account starts without it, until its own answer.
@@ -538,9 +543,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         prior?.adapter.onTerminal(snapshot);
     },
   });
-  const stopRoomFacts = root.state.subscribe((snapshot) => {
-    stateModule.setRoom(snapshot.room);
-  });
+  // The first listener: who hears the room after it reads the facts of this room.
+  const stopRoomFacts = root.published.on((snapshot) =>
+    stateModule.setRoom(snapshot.room),
+  );
   const navigation = createAppNavigationSession(
     personal,
     rooms,
@@ -552,7 +558,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       smartInbox: openSmartInbox,
       cube: async () => {
         const me = personal.state.peek().me ?? null,
-          route = get(state).route,
+          route = state.peek().route,
           here = route.kind === "room" ? route.target : null;
         const back = me
           ? resumeConversation(visits.lastConversation(me.email), {
@@ -704,7 +710,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   });
   /** The picture of the page that slides in, over the page on screen, until the page itself is built under it. It is
    *  only drawn: it opens no room and marks nothing as read. */
-  const pagePreview = writable<PagePreview | null>(null);
+  const pagePreview = createCell<PagePreview | null>(null);
   /** The picture of a thread's chat, or of a room's threads list, when the room is on this phone. Null: the page slides once it is built. */
   function previewOf(to: ApplicationRoute): PagePreview | null {
     if (to.kind !== "room") return null;
@@ -753,7 +759,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     still = false,
   ) {
     const intent = ++transitions;
-    const { route: from, href: shown } = get(state);
+    const { route: from, href: shown } = state.peek();
     const run = () => {
       leaving = null;
       try {
@@ -874,17 +880,17 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   }
   /** Settles once the room's state is in (or it is refused, or left). */
   function roomReady(roomId: string) {
+    const ready = (snapshot: RootRoomSnapshot) =>
+      snapshot.roomId !== roomId ||
+      !!snapshot.room ||
+      snapshot.phase === "removed" ||
+      snapshot.phase === "unavailable";
+    if (ready(root.read())) return Promise.resolve();
     return new Promise<void>((resolve) => {
-      const stop = root.state.subscribe((snapshot) => {
-        if (
-          snapshot.roomId !== roomId ||
-          snapshot.room ||
-          snapshot.phase === "removed" ||
-          snapshot.phase === "unavailable"
-        ) {
-          resolve();
-          browser.enqueue(() => stop());
-        }
+      const stop = root.published.on((snapshot) => {
+        if (!ready(snapshot)) return;
+        stop();
+        resolve();
       });
     });
   }
@@ -1167,12 +1173,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   function publishRoute() {
     const href = browser.href();
     navigation.syncPath(href);
-    state.update((value) => ({
-      ...value,
+    change({
       href,
       route: applicationRoute(href),
       navigationGeneration: router.generation(),
-    }));
+    });
   }
   function activateRoute(route = applicationRoute(browser.href())) {
     if (!active || sessionDenied) return;
@@ -1186,7 +1191,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     if (!active || epoch !== intent) return;
     root.leave();
     if (!active || epoch !== intent) return;
-    state.update((value) => ({ ...value, pane: restingPane(browser.storage) }));
+    change({ pane: restingPane(browser.storage) });
     publishRoute();
     if (!active || epoch !== intent) return;
     if (route.kind === "document") {
@@ -1230,7 +1235,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       return;
     // Only the cube's own target keeps its mark; roomHome marks a room it reopens.
     if (value !== resumed) resumed = null;
-    value = keepListFlag(get(state).route, roomHome(value));
+    value = keepListFlag(state.peek().route, roomHome(value));
     const to =
       typeof value === "string"
         ? applicationRoute(new URL(value, browser.href()).href)
@@ -1328,7 +1333,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       snapshot.room,
       snapshot.thread,
       personal.peek()?.waits ?? [],
-      get(state).pane === "people",
+      state.peek().pane === "people",
       browser.visible(),
       (command) =>
         owns(scope)
@@ -1373,7 +1378,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     navigation.dispose();
     options.device?.cancel();
     disposePwa();
-    state.update((value) => ({ ...value, sessionDenied: true }));
+    change({ sessionDenied: true });
     if (active)
       browser.navigateDocument(
         `/login?next=${encodeURIComponent(new URL(browser.href()).pathname + new URL(browser.href()).search + new URL(browser.href()).hash)}`,
@@ -1382,7 +1387,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   return {
     active: () => active && started && !sessionDenied,
     checkSession,
-    state: readonly(state),
+    state: state as Reading<ApplicationState>,
+    changed: { on: changed.on } as Occurrence<ApplicationState>,
     personal,
     /** The state module (web/features/state/). The views read its facts through `personal.facts`. */
     stateModule,
@@ -1410,10 +1416,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     pwa,
     agents,
     personalChannel: channel,
-    phoneBar: readonly(phoneBar),
+    phoneBar: phoneBar as Reading<boolean>,
     leavingPage,
     rootRoom: {
-      state: readonly(root.state),
+      state: root.state,
+      published: root.published,
       read: root.read,
       cache: { delete: (id: string) => root.cache.delete(id) },
       send: root.send,
@@ -1445,7 +1452,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       return authority.owner;
     },
     /** The picture of the page that slides in on a phone, null when no page slides (AppShell draws it). */
-    pagePreview: readonly(pagePreview),
+    pagePreview: pagePreview as Reading<PagePreview | null>,
     /** The rows that the picture of a thread had on screen, for the first frame of the room that takes its place. */
     keptThread: {
       shown: null as { roomId: string; thread: string; rows: number } | null,
@@ -1555,7 +1562,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       selectPane(pane: DocumentPane) {
         const scope = roomScope();
         if (!scope) return;
-        state.update((value) => ({ ...value, pane }));
+        change({ pane });
         queueTarget(
           { roomId: scope.roomId, thread: root.read().thread },
           scope.roomGeneration,
@@ -1581,7 +1588,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         options.device?.visibility(!browser.visible());
         if (browser.visible()) syncAgents();
       });
-      state.update((value) => ({ ...value, lifecycle: "started" }));
+      change({ lifecycle: "started" });
       channel.start();
       // "Tentar de novo" of the connection snackbar (snackbar/connection.ts): the realtime socket again, now.
       stopReconnect = setRealtimeReconnect(() => {
@@ -1617,9 +1624,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       options.device?.dispose();
       disposePwa();
       prior?.adapter.reset("dispose");
-      state.update((value) => ({ ...value, lifecycle: "disposed" }));
+      change({ lifecycle: "disposed" });
     },
   };
 }
-export type ApplicationServices<Pwa extends ApplicationPwa = PwaService> =
-  ReturnType<typeof createApplicationServices<Pwa>>;

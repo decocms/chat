@@ -27,10 +27,10 @@
     personal: { state: personal },
     state: nav,
   } = $derived(controller);
-  const anchor = $derived($nav.folderMenu);
+  const anchor = $derived(nav.current.folderMenu);
   const open = $derived(folderById(personal.current.me, anchor?.id, lang));
   offerUndo(() => ({
-    gone: $nav.folderGone,
+    gone: nav.current.folderGone,
     lang,
     undo: () => controller.undoDelete(),
   }));
@@ -45,7 +45,7 @@
   const giveFocusBack = (event: Event) => {
     event.preventDefault();
     // The name field takes the focus itself.
-    if ($nav.folderName) return;
+    if (nav.current.folderName) return;
     controller.returnFocus(null)?.focus({ preventScroll: true });
   };
 </script>

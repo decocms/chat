@@ -2,7 +2,7 @@
 // NewThreadLauncher once), a bottom drawer on a phone. The Inbox's + menu and ⌥⌘N open it with a room picker in its
 // header; a room's + opens it in that room, with no picker. Its composer is the room's ChatField. Enter makes the thread
 // with the text as its first message and opens it; ⌘Enter makes it and keeps you where you are.
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import type { RunRoomCommand } from "./newThread";
 import { newThreadId, threadTitle } from "../chat/model";
 import { createComposerDrafts } from "../composer/drafts";
@@ -24,7 +24,7 @@ export type NewThreadTarget =
       onopen: (thread: string) => void;
     }>;
 
-export const newThreadTarget = writable<NewThreadTarget | null>(null);
+export const newThreadTarget = createCell<NewThreadTarget | null>(null);
 export const openNewThread = (target: NewThreadTarget) =>
   newThreadTarget.set(target);
 
@@ -157,7 +157,7 @@ export function textBack(account: string, roomId: string, clientId?: string) {
 }
 
 /** Where the launcher is open now. */
-export const openTarget = () => get(newThreadTarget);
+export const openTarget = () => newThreadTarget.peek();
 
 /** The composer's commands for a new thread: its message (`msg`, with its files, mentions and invites, as the room
  *  composer sends it) or its poll (`poll.create`) to `LAUNCHER_THREAD` first makes the thread (`epic`, titled by the

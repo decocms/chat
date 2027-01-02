@@ -3,12 +3,14 @@
 // when these sessions were Svelte stores.
 //   bun test scripts/agent-order.test.ts
 import { expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { AgentGrantsResult, AgentsResult } from "../shared/schemas";
 import type { Room } from "../shared/room";
 import { createAgentAccountSession } from "../web/features/agents/account";
 import { AgentsFailure, type AgentsApi } from "../web/features/agents/api";
-import { createRoomAgentSession } from "../web/features/agents/room";
+import {
+  createRoomAgentSession,
+  type RoomAgentState,
+} from "../web/features/agents/room";
 import {
   createLocalRunner,
   runnerStateOf,
@@ -235,10 +237,12 @@ test("account and room: the room hears each change of the account in its tick", 
     },
   );
   const seen: unknown[] = [];
-  const stop = session.state.subscribe((value) => {
+  const look = (value: RoomAgentState) => {
     const last = [value.hasAgent, value.setupFeedback, value.readError];
     if (JSON.stringify(seen.at(-1)) !== JSON.stringify(last)) seen.push(last);
-  });
+  };
+  look(now(session.state));
+  const stop = session.changed.on(look);
   session.sync(
     {
       id: "r",
@@ -258,25 +262,25 @@ test("account and room: the room hears each change of the account in its tick", 
     claude_on: false,
   } as unknown as AgentsResult);
   await read.yes(grants());
-  expect(get(session.state).hasAgent).toBe(false);
+  expect(now(session.state).hasAgent).toBe(false);
   // The first agent: the account's list arrives, and the room says it before anyone else's turn.
   let at: unknown = null;
-  const grant = session.state.subscribe((value) => {
+  const grant = session.changed.on((value) => {
     if (value.hasAgent && at === null) at = now(account.state).grants;
   });
   await clock.pass(4000);
   await read.yes(grants("a"));
   grant();
   expect(at).toEqual(grants("a"));
-  expect(get(session.state).setupFeedback).toBe(true);
+  expect(now(session.state).setupFeedback).toBe(true);
   await clock.pass(6000);
   // The room refuses you: its copy is empty until the account's next change, that gives it back.
   void session.refresh(true);
   await settle();
   await room.no(new AgentsFailure("forbidden", 403));
-  expect(get(session.state).hasAgent).toBe(null);
+  expect(now(session.state).hasAgent).toBe(null);
   void account.refresh();
-  expect(get(session.state).hasAgent).toBe(true);
+  expect(now(session.state).hasAgent).toBe(true);
   await settle();
   await read.yes(grants("a"));
   // A room made when the account has its answer already knows it.
@@ -284,11 +288,11 @@ test("account and room: the room hears each change of the account in its tick", 
     origin: "https://x.test",
     clock,
   });
-  expect(get(late.state).hasAgent).toBe(true);
+  expect(now(late.state).hasAgent).toBe(true);
   session.dispose();
   account.dispose();
-  expect(get(session.state).hasAgent).toBe(true);
-  expect(get(late.state).hasAgent).toBe(null);
+  expect(now(session.state).hasAgent).toBe(true);
+  expect(now(late.state).hasAgent).toBe(null);
   stop();
   expect(seen).toEqual([
     [null, false, ""],

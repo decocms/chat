@@ -3,7 +3,7 @@ import type { Room } from "../../../shared/room";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type { AppMetric, AppMetricFilter, AppsApi } from "./api";
 import type { AppsSession } from "./session";
-import type { Readable } from "svelte/store";
+import type { Reading } from "../../lib/cell.svelte";
 import type { ConnectionMode } from "./directTypes";
 import type { AppDraft } from "./model";
 import type { AppShare } from "./share";
@@ -19,7 +19,7 @@ export type AppsProps = {
   compose?: (draft: AppDraft) => void;
   owner: AppsSession;
   api: AppsApi;
-  connectionModes?: Readable<ReadonlyMap<string, ConnectionMode>>;
+  connectionModes?: Reading<ReadonlyMap<string, ConnectionMode>>;
   room: Room;
   request: RequestRoomCommand;
   current(): boolean;

@@ -1,6 +1,6 @@
 import { issueOf } from "../snackbar/errors";
 import { createAppPinOwner } from "./pin";
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type { Room } from "../../../shared/room";
 import type { Connection } from "../../../shared/schemas";
@@ -17,7 +17,7 @@ export function createAppsSession(
   },
   clock: AuthClock = authClock,
 ) {
-  const state = writable<{
+  const state = createCell<{
     room: Room | null;
     denied: boolean;
     connections: Connection[] | null;
@@ -59,7 +59,7 @@ export function createAppsSession(
     filesRequested = false,
     generation = 0;
   const current = () => {
-    const room = get(state).room;
+    const room = state.peek().room;
     return active && options.current() && !!room?.members.includes(room.me);
   };
   const pin = createAppPinOwner(current, clock);
@@ -72,7 +72,7 @@ export function createAppsSession(
     writes.cancel();
     files.cancel();
     state.set({
-      ...get(state),
+      ...state.peek(),
       room: null,
       denied: true,
       connections: null,
@@ -98,7 +98,7 @@ export function createAppsSession(
       return;
     }
     initialRead =
-      source && get(state).connections === null ? source : undefined;
+      source && state.peek().connections === null ? source : undefined;
     if (initialRead) queueMicrotask(() => (initialRead = undefined));
     reads.cancel();
     const ticket = generation;
@@ -133,7 +133,7 @@ export function createAppsSession(
     run: (signal: AbortSignal) => Promise<T>,
     success?: (value: T) => void,
   ) {
-    if (!current() || get(state).pending || get(state).unconfirmed) return;
+    if (!current() || state.peek().pending || state.peek().unconfirmed) return;
     const ticket = generation;
     state.update((s) => ({ ...s, pending: true, error: "" }));
     void writes.run(
@@ -168,10 +168,14 @@ export function createAppsSession(
     pin,
     ownsTarget: (target: AppTarget, revision: number) =>
       current() &&
-      get(state).target === target &&
-      get(state).frameRevision === revision,
+      state.peek().target === target &&
+      state.peek().frameRevision === revision,
     loadFiles(request: RequestRoomCommand, retry = false) {
-      if (!current() || get(state).room?.filesAll || (filesRequested && !retry))
+      if (
+        !current() ||
+        state.peek().room?.filesAll ||
+        (filesRequested && !retry)
+      )
         return;
       files.cancel();
       filesRequested = true;
@@ -180,7 +184,7 @@ export function createAppsSession(
         () => request({ t: "files.get" }),
         (result) => {
           if (!current() || ticket !== generation) return;
-          if (!result.ok || !get(state).room?.filesAll)
+          if (!result.ok || !state.peek().room?.filesAll)
             state.update((s) => ({
               ...s,
               error: result.ok
@@ -197,11 +201,11 @@ export function createAppsSession(
         },
       );
     },
-    connectionCount: () => get(state).connections?.length || 0,
+    connectionCount: () => state.peek().connections?.length || 0,
     sync(room: Room, freshSnapshot = false) {
       if (!active || denied) return;
       if (freshSnapshot) filesRequested = false;
-      const previous = get(state).room;
+      const previous = state.peek().room;
       if (previous && (previous.id !== room.id || previous.me !== room.me))
         throw Error("Apps session cannot change account/room");
       if (!room.members.includes(room.me)) {
@@ -219,11 +223,11 @@ export function createAppsSession(
       if (current()) state.update((s) => ({ ...s, url, scope }));
     },
     connect() {
-      const value = get(state);
+      const value = state.peek();
       mutate(
         (signal) => api.create(value.url.trim(), value.scope, signal),
         (result) => {
-          const room = get(state).room;
+          const room = state.peek().room;
           if (result.connection?.needs_sign_in && room)
             options.navigate(signinUrl(room.id, result.connection.id));
           else state.update((s) => ({ ...s, form: false, url: "" }));
@@ -233,9 +237,11 @@ export function createAppsSession(
     refresh: (cid: string) => mutate((signal) => api.refresh(cid, signal)),
     remove: (cid: string) => {
       if (
-        get(state).connections?.some(
-          (connection) => connection.id === cid && connection.mine,
-        )
+        state
+          .peek()
+          .connections?.some(
+            (connection) => connection.id === cid && connection.mine,
+          )
       )
         mutate(
           (signal) => api.remove(cid, signal),
@@ -267,7 +273,7 @@ export function createAppsSession(
       options?: { requireOpeningConsent?: boolean; chosen?: boolean },
     ) {
       if (!current()) return;
-      const value = get(state);
+      const value = state.peek();
       if (!value.room) return;
       const known =
         value.connections && appIdentity(value.room, value.connections, target);

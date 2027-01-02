@@ -33,7 +33,7 @@
   show={!!services.personal.state.current.updateAvailable}
   {lang}
 /><NotifyOffer owner={services.pwa} lang={services.language} row /><AppOffer
-  installed={$appInstalled}
+  installed={appInstalled.current}
   {lang}
 />{#if me}<Requests
     center

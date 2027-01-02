@@ -1,5 +1,3 @@
-import { readable } from "svelte/store";
-
 /**
  * Side panel preview, Equipe in a wide column (Valls). The column has one width for every pane (Gimenes msg 3035):
  * option A, where Equipe narrowed the column, is gone.
@@ -37,4 +35,4 @@ function initial(): TeamWide {
   }
 }
 
-export const teamWide = readable<TeamWide>(initial());
+export const teamWide = initial();

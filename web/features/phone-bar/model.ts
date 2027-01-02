@@ -1,4 +1,5 @@
 import { composerError } from "../composer/model";
+import type { ComposerProps } from "../composer/types";
 import type { DocumentPane } from "../documents/types";
 import { paneIcons, paneLabel } from "../documents/paneIcons";
 import { epicStatus, epicStatusLook } from "../room-sidebar/model";
@@ -69,21 +70,34 @@ export function draftText(input: {
   return input.voice || input.quotes ? "" : null;
 }
 
-/** The same, of a draft as the composer has it now. */
-export const unsentText = (
-  draft: {
-    text: string;
-    quotes: readonly unknown[];
-    attachments: readonly { name: string }[];
-  },
-  voice: boolean,
-) =>
-  draftText({
-    text: draft.text,
-    quotes: draft.quotes.length,
-    attachments: draft.attachments,
-    voice,
-  });
+/** What the bar reads of a composer's draft. */
+export type Unsent = {
+  text: string;
+  quotes: readonly unknown[];
+  attachments: readonly { name: string; phase: string; error?: string }[];
+};
+/** What the composer has that you did not send, on one line. `voice`: a voice message waits in it. */
+export const unsentText = (draft: Unsent | undefined, voice: boolean) =>
+  draft
+    ? draftText({
+        text: draft.text,
+        quotes: draft.quotes.length,
+        attachments: draft.attachments,
+        voice,
+      })
+    : null;
+/** The draft of the thread that the composer writes to. */
+export const draftOf = ({ drafts, room, thread }: ComposerProps) =>
+  drafts.entry({ account: room.me, roomId: room.id, thread }).state;
+/** The pencil of the bar: what it does, and the dot of what you left unsent. */
+export function pencilLook(threads: boolean, unsent: string | null, t: T) {
+  const draft = unsent !== null;
+  if (threads) return { label: t("Nova thread"), draft };
+  return {
+    label: t(draft ? "Continuar o rascunho" : "Escrever mensagem"),
+    draft,
+  };
+}
 
 /** The file of the draft that did not go: why, then its name. */
 export function failedFile(

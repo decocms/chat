@@ -1,4 +1,4 @@
-import { readonly, writable } from "svelte/store";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 import type {
   Connection,
   ConnectionIdentityResult,
@@ -64,7 +64,7 @@ export function createDirectMcp(options: {
   now?: () => number;
   load?: () => Promise<DirectSdkModule>;
 }) {
-  const state = writable<ReadonlyMap<string, ConnectionMode>>(new Map());
+  const state = createCell<ReadonlyMap<string, ConnectionMode>>(new Map());
   const clock = options.clock ?? clientClock,
     now = options.now ?? Date.now,
     load = options.load ?? (() => import("./directSdk"));
@@ -100,15 +100,10 @@ export function createDirectMcp(options: {
   function mode(entry: Entry, value: ConnectionMode) {
     if (!owns(entry)) throw new DirectCancelled();
     entry.mode = value;
-    const next = new Map(stateValue());
+    const next = new Map(state.peek());
     next.set(entry.connection.id, value);
     state.set(next);
   }
-  let modes: ReadonlyMap<string, ConnectionMode> = new Map();
-  const stopModes = state.subscribe((value) => {
-    modes = value;
-  });
-  const stateValue = () => modes;
   const signature = (connection: Connection) => JSON.stringify(connection);
   function invalidate(cid: string) {
     const ticket = ++revision;
@@ -116,7 +111,7 @@ export function createDirectMcp(options: {
     const entry = entries.get(cid);
     if (entry) close(entry);
     if (!active || revision !== ticket) return;
-    const next = new Map(stateValue());
+    const next = new Map(state.peek());
     next.delete(cid);
     state.set(next);
   }
@@ -127,7 +122,6 @@ export function createDirectMcp(options: {
     for (const entry of [...entries.values()]) close(entry);
     catalog.clear();
     state.set(new Map());
-    stopModes();
   }
   async function ensure(
     entry: Entry,
@@ -219,7 +213,7 @@ export function createDirectMcp(options: {
     }
   }
   return {
-    state: readonly(state),
+    state: state as Reading<ReadonlyMap<string, ConnectionMode>>,
     sync(connections: readonly Connection[]) {
       if (!active) return;
       if (!options.current()) {
@@ -230,7 +224,7 @@ export function createDirectMcp(options: {
         connections.map((connection) => [connection.id, connection]),
       );
       const ticket = ++revision,
-        nextModes = new Map(stateValue());
+        nextModes = new Map(state.peek());
       for (const [id, entry] of [...entries]) {
         const connection = next.get(id);
         if (!connection || signature(connection) !== entry.signature) {

@@ -17,7 +17,7 @@
   import Self from "./Avatar.svelte";
   import BotAvatar from "./BotAvatar.svelte";
   import { AGENT_TILES } from "./agent";
-  import { avatarOf, type AvatarSubject } from "./avatar";
+  import { createAvatarLook, type AvatarSubject } from "./avatar";
   import { beam, marble } from "./boring";
 
   /**
@@ -47,7 +47,8 @@
     surface?: "sidebar" | "background";
     class?: string;
   } = $props();
-  const look = $derived(avatarOf(subject));
+  const lookOf = createAvatarLook();
+  const look = $derived(lookOf(subject));
   const uid = $props.id();
   // Typed loosely on the way through: the tile's prop union is too large for TypeScript to re-check after a spread.
   const passthrough = $derived<Record<string, unknown>>(rest);
@@ -140,7 +141,7 @@
   <AvatarTile
     {...passthrough}
     shape={look.shape}
-    data-avatar={subject.kind === "chat" ? "chat" : undefined}
+    data-avatar={look.fallback.chat ? "chat" : undefined}
     {size}
     url={look.picture}
     fallback={look.fallback.name}

@@ -100,6 +100,68 @@ export function libraryScenarios(stories: Stories): Scenario[] {
           );
       },
     }),
+    scenario({
+      name: "next pages of a room list",
+      gallery: true,
+      covers: ["features/room-sidebar"],
+      // The real list over a slow, fake server whose second answer is refused (web/dev/gallery/InboxPagesFixture.svelte).
+      async run(t) {
+        const probe = t.page.locator("[data-inbox-pages-probe]"),
+          retry = probe.getByRole("button", { name: "Tentar de novo" }),
+          foot = probe.locator("[data-inbox-more]");
+        const answered = () =>
+          t.page.locator('[data-inbox-pages-probe][data-flying="0"]').waitFor();
+        /** Goes to the end of the list again and again, as each page makes it longer, until `there`. */
+        const scrollUntil = async (there: () => Promise<boolean>) => {
+          for (let look = 0; look < 80; look++) {
+            if (await there()) return;
+            await probe.evaluate((page) => {
+              for (const one of page.querySelectorAll("*"))
+                if (one.scrollHeight > one.clientHeight)
+                  one.scrollTop = one.scrollHeight;
+            });
+            await t.page.waitForTimeout(150);
+          }
+          throw new Error("The list did not come to its end");
+        };
+        await t.open(
+          `/dev/gallery.html?probe=inbox-pages&list=room&pins=3&total=90&delay=200&fail=2&theme=${t.dark ? "dark" : "light"}${t.phone ? "&phone=1" : ""}`,
+          "the first page",
+        );
+        await t.step("scroll until a page is refused", async () => {
+          await scrollUntil(() => retry.isVisible());
+          await answered();
+        });
+        await t.step("try again", async () => {
+          await t.press(retry);
+          // Else a row comes under the pointer, and its tip opens in some runs only.
+          if (!t.phone) await t.page.mouse.move(900, 400);
+          await retry.waitFor({ state: "hidden" });
+          await answered();
+        });
+        await t.step("scroll to the last page", async () => {
+          const last = probe.locator("[data-inbox-row]", {
+            hasText: "Thread 90",
+          });
+          await scrollUntil(
+            async () => (await last.isVisible()) && !(await foot.count()),
+          );
+          await answered();
+        });
+        await t.step("back to the top", () =>
+          probe.evaluate((page) => {
+            for (const one of page.querySelectorAll("*")) one.scrollTop = 0;
+          }),
+        );
+        await t.step("close Fixados", () =>
+          t.press(probe.locator("[data-inbox-pinned-toggle]")),
+        );
+        await t.step("its + opens it and adds", async () => {
+          await t.press(probe.locator("[data-inbox-pinned-add]"));
+          await probe.locator("[data-pin-added]").waitFor();
+        });
+      },
+    }),
     ...Object.entries(stories).map(([component, names]) =>
       scenario({
         name: `story ${component}`,

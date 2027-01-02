@@ -64,6 +64,7 @@
   bind:input={cards.picture.input}
   label={t("Trocar imagem")}
   onchoose={sendPicture}
+  data-hook-file=""
 />
 
 <!-- The room's main thread: the text says "the room's main conversation", not "this thread". -->

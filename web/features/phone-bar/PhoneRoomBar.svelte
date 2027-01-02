@@ -1,18 +1,36 @@
-<script lang="ts">
-  import { tick, untrack, type ComponentProps, type Snippet } from "svelte";
-  import type { ApplicationRoomPresentation } from "../application/shellTypes";
-  import { recordSettingsUsage } from "../account/api";
+<script lang="ts" module>
   import type { ComposerProps } from "../composer/types";
+  import type { Snippet } from "svelte";
+  import type { PhoneRoomMapProps } from "./map/types";
+  import type { PhonePlaceProps } from "./place.svelte";
+
+  type PhoneRoomBarProps = PhonePlaceProps &
+    Omit<PhoneRoomMapProps, "at"> & {
+      composer: ComposerProps | null;
+      /** The composer can open here. */
+      writes: boolean;
+      composing: boolean;
+      /** A voice message waits in the composer. */
+      recording: boolean;
+      /** The composer's slot has something that waits for you. */
+      waits: boolean;
+      oncompose(): void;
+      /** Over the threads list, the pencil starts a thread. */
+      onnewthread?: () => void;
+      /** The room's tabs, in the place of the bar's row. */
+      roomTabs?: Snippet;
+    };
+</script>
+
+<script lang="ts">
+  import { untrack } from "svelte";
+  import { recordSettingsUsage } from "../account/api";
   import { docDecisionsOpen } from "../documents/decisionsInDoc";
-  import type { DocumentPane } from "../documents/types";
-  import type { RoomLayoutController } from "../room-layout/types";
-  import type { SidePanelItem } from "../room-shell/sidePanel";
-  import type { ThreadHeaderProps } from "../room-sidebar/types";
-  import { BAR_GUARD_MS, barLine, failedFile, unsentText } from "./model";
+  import { BarTurns } from "./barTurns.svelte";
+  import { draftOf, pencilLook, unsentText } from "./model";
   import PhoneBarRow from "./PhoneBarRow.svelte";
   import { PhonePlace } from "./place.svelte";
   import PhoneRoomMap from "./PhoneRoomMap.svelte";
-  import { closedByKey } from "./rowFocus";
   /**
    * The phone's bar at the foot of a room's list and of its panes (docs/design.md, "The phone's bottom bar"): Back, where
    * you are (a tap opens the map), and the pencil. It takes the place of the room's top bar and of its foot bar, for the
@@ -20,238 +38,92 @@
    * has its field there, and its names and Back are at the top (PhoneRoomTop). The search has only its field at the top
    * (RoomHeader). The map of all is here.
    */
-  let {
-    presentation,
-    header,
-    layout,
-    current,
-    back,
-    panes,
-    composer,
-    writes,
-    composing,
-    recording,
-    waits,
-    solo,
-    agentsOnline,
-    oncompose,
-    onnewthread,
-    onPane,
-    onagents,
-    onstartcall,
-    onstartcallplain,
-    roomTabs,
-  }: {
-    presentation: ApplicationRoomPresentation;
-    header: ThreadHeaderProps;
-    layout: RoomLayoutController;
-    current(): boolean;
-    back(expectedThread: string): void;
-    panes: readonly SidePanelItem[];
-    composer: ComposerProps | null;
-    /** The composer can open here. */
-    writes: boolean;
-    composing: boolean;
-    /** A voice message waits in the composer. */
-    recording: boolean;
-    /** The composer's slot has something that waits for you. */
-    waits: boolean;
-    /** The smart Inbox. */
-    solo: boolean;
-    agentsOnline: number;
-    oncompose(): void;
-    /** Over the threads list, the pencil starts a thread. */
-    onnewthread?: () => void;
-    onPane(pane: DocumentPane): void;
-    onagents?: () => void;
-    roomTabs?: Snippet;
-  } & Pick<
-    ComponentProps<typeof PhoneRoomMap>,
-    "onstartcall" | "onstartcallplain"
-  > = $props();
-  const layer = untrack(() => layout.layer);
-  const geometry = untrack(() => layout.state);
+  const props: PhoneRoomBarProps = $props();
+  const { layer, state: geometry } = untrack(() => props.layout);
   const at = new PhonePlace(
-    {
-      get presentation() {
-        return presentation;
-      },
-      get header() {
-        return header;
-      },
-      get layout() {
-        return layout;
-      },
-      get panes() {
-        return panes;
-      },
-      get solo() {
-        return solo;
-      },
-      get agentsOnline() {
-        return agentsOnline;
-      },
-    },
-    () => $geometry,
-    () => $docDecisionsOpen,
+    props,
+    () => geometry.current,
+    () => docDecisionsOpen.current,
   );
-  const t = at.t;
-  const here = $derived(at.here);
+  const turns = new BarTurns(
+    () => props.composing,
+    () => at.here === "search",
+    () => props.current(),
+  );
 
-  // What waits for you and what you left unsent, in the thread that the composer writes to.
-  const draft = $derived(
-    composer
-      ? composer.drafts.entry({
-          account: composer.room.me,
-          roomId: composer.room.id,
-          thread: composer.thread,
-        }).state
-      : null,
-  );
+  // What you left unsent, in the thread that the composer writes to.
+  const draft = $derived(props.composer ? draftOf(props.composer) : undefined);
   const unsent = $derived(
-    draft && writes && here !== "threads"
-      ? unsentText(draft.current, recording)
+    props.writes && at.here !== "threads"
+      ? unsentText(draft?.current, props.recording)
       : null,
   );
-  const line = $derived(
-    barLine(
-      {
-        waiting: waits && here !== "threads",
-        failed: draft ? failedFile(draft.current.attachments, t) : null,
-        draft: unsent,
-        normal: at.normal,
-      },
-      t,
-    ),
-  );
+  const line = $derived(at.barLine(props.waits, unsent, draft?.current));
 
-  // Back in the composer's place, under the same finger: its second tap is not a press.
-  let quietUntil = 0,
-    wasComposing = untrack(() => composing),
-    returns = $state.raw(false);
-  $effect(() => {
-    if (wasComposing && !composing) {
-      quietUntil = performance.now() + BAR_GUARD_MS;
-      returns = true;
-    }
-    wasComposing = composing;
-  });
-  // Closed with the keyboard, the composer and the search leave the focus on what opens them again.
-  let root = $state<HTMLElement | null>(null),
-    byKey = false,
-    focusFrom = untrack(() => ({ composing, searching: here === "search" }));
-  function noteKey(event: KeyboardEvent) {
-    byKey = closedByKey(event);
-  }
-  /** A finger has no such button: a screen reader or a keyboard pressed it. */
-  function noteClose(event: MouseEvent) {
-    if (
-      event.target instanceof Element &&
-      event.target.closest("[data-composer-close]")
-    )
-      byKey = true;
-  }
-  $effect(() => {
-    const now = { composing, searching: here === "search" },
-      to =
-        focusFrom.composing && !now.composing
-          ? "[data-phone-bar-write]"
-          : focusFrom.searching && !now.searching
-            ? "[data-phone-bar-place]"
-            : null;
-    focusFrom = now;
-    if (!to || !byKey) return;
-    byKey = false;
-    void tick().then(() => {
-      const focused = document.activeElement;
-      if (
-        current() &&
-        (!focused ||
-          focused === document.body ||
-          // Voltar closed the pane: it is still there, but it does not open it again.
-          focused.closest("[data-phone-bar-back]"))
-      )
-        root?.querySelector<HTMLElement>(to)?.focus({ preventScroll: true });
-    });
-  });
-  const press = (run: () => void) => () => {
-    if (current() && performance.now() >= quietUntil) run();
-  };
   // The page before: a pane's own entry closes to where it opened, the rest is the history's back (RoomScene `back`).
-  const goBack = press(() => {
-    const threadsPage = here === "threads" && header.thread === "main";
-    if (here !== "chat" && !threadsPage) layout.closeSheet();
-    else back(header.thread);
+  const goBack = turns.press(() => {
+    const { thread } = props.header;
+    const threadsPage = at.here === "threads" && thread === "main";
+    if (at.here !== "chat" && !threadsPage) props.layout.closeSheet();
+    else props.back(thread);
   });
-  const openMap = press(() => {
+  const openMap = turns.press(() => {
     recordSettingsUsage({ section: "phone_bar", kind: "map" });
-    layout.openLayer("map");
+    props.layout.openLayer("map");
   });
-  const write = $derived(
-    here === "threads" ? onnewthread : writes ? oncompose : undefined,
-  );
-  const pencil = press(() => {
+  const write = () => {
+    if (at.here === "threads") return props.onnewthread;
+    return props.writes ? props.oncompose : undefined;
+  };
+  const pencil = turns.press(() => {
     recordSettingsUsage({ section: "phone_bar", kind: "compose" });
-    write?.();
+    write()?.();
   });
-</script>
-
-<svelte:window
-  onkeydowncapture={noteKey}
-  onpointerdowncapture={() => (byKey = false)}
-  onclickcapture={noteClose}
-  onkeydown={(event) => {
+  function closeComposer(event: KeyboardEvent) {
     if (
       event.key !== "Escape" ||
       event.defaultPrevented ||
-      !composing ||
+      !props.composing ||
       // A dialog over the composer has its own Escape.
-      $layer === "dialog" ||
-      !current()
+      layer.current === "dialog" ||
+      !props.current()
     )
       return;
     event.preventDefault();
-    layout.closeLayer();
-  }}
+    props.layout.closeLayer();
+  }
+</script>
+
+<svelte:window
+  onkeydowncapture={turns.noteKey}
+  onpointerdowncapture={turns.notePointer}
+  onclickcapture={turns.noteClose}
+  onkeydown={closeComposer}
 />
 
-{#if roomTabs}{@render roomTabs()}{:else if here !== "chat" && here !== "search"}<PhoneBarRow
-    bind:root
-    {t}
+{#if props.roomTabs}{@render props.roomTabs()}{:else if at.here !== "chat" && at.here !== "search"}<PhoneBarRow
+    bind:root={turns.root}
+    t={at.t}
     title={at.title}
     {line}
-    place={here}
+    place={at.here}
     onback={goBack}
     onplace={openMap}
-    pencil={write
-      ? {
-          label:
-            here === "threads"
-              ? t("Nova thread")
-              : unsent !== null
-                ? t("Continuar o rascunho")
-                : t("Escrever mensagem"),
-          draft: unsent !== null,
-        }
-      : null}
+    pencil={write() ? pencilLook(at.here === "threads", unsent, at.t) : null}
     onwrite={pencil}
-    {returns}
+    returns={turns.returns}
   />{/if}
 <PhoneRoomMap
-  {presentation}
-  {header}
-  {layout}
-  {current}
-  {back}
-  {panes}
-  {here}
-  {solo}
-  roomTitle={at.roomTitle}
-  threadName={at.threadName}
-  tasks={at.tasks}
-  subtitle={at.subtitle}
-  {onPane}
-  {onagents}
-  {onstartcall}
-  {onstartcallplain}
+  {at}
+  presentation={props.presentation}
+  header={props.header}
+  layout={props.layout}
+  current={props.current}
+  back={props.back}
+  panes={props.panes}
+  solo={props.solo}
+  onPane={props.onPane}
+  onagents={props.onagents}
+  onstartcall={props.onstartcall}
+  onstartcallplain={props.onstartcallplain}
 />

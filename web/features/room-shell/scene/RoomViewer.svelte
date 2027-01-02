@@ -12,8 +12,8 @@
     file: room.owner.viewer.state,
     code: room.views.viewer.state,
   }));
-  const shown = $derived($file);
-  const loaded = $derived($code);
+  const shown = $derived(file.current);
+  const loaded = $derived(code.current);
   const read = {
     get file() {
       return shown;

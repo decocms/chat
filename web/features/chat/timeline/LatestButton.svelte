@@ -16,9 +16,9 @@
 </script>
 
 <JumpToLatest
-  show={$below?.show ?? false}
-  count={$below?.count ?? 0}
-  mentions={$below?.mentions ?? 0}
+  show={below?.current.show ?? false}
+  count={below?.current.count ?? 0}
+  mentions={below?.current.mentions ?? 0}
   {vb}
   onclick={onlatest}
   {onmention}

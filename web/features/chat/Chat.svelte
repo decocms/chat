@@ -20,8 +20,8 @@
   const unsent = $derived(props.outbox?.items);
   const view = createChatView(() => props, {
     unsent: () => unsent?.current ?? [],
-    selection: () => $forwardSelection,
-    picking: () => $forwardPicking,
+    selection: () => forwardSelection.current,
+    picking: () => forwardPicking.current,
     started: () => startedThread.current,
   });
   const copy = (event: ClipboardEvent) =>
