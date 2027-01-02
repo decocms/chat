@@ -76,7 +76,7 @@ regressions.scroll = {
       // The unread line is one row too low.
       file: "web/features/chat/Chat.svelte",
       from: "unread={i === view.rows.unreadAt ? props.unread : null}",
-      to: `unread={i - Number(${during("scroll: unread line")}) === view.rows.unreadAt ? props.unread : null}`,
+      to: `unread={i - Number(${during("scroll: unread line", "scroll: unread line, late copy")}) === view.rows.unreadAt ? props.unread : null}`,
     },
     {
       // The chat does not follow its end when its own size changes.
