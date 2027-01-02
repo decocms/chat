@@ -13,6 +13,7 @@
   import Icon from "../../../lib/studio/Icon.svelte";
   import SlotRow from "../../composer/SlotRow.svelte";
   import { PILL_LINE } from "../../phone-bar/look";
+  import PhoneRoomTabs from "../../phone-bar/PhoneRoomTabs.svelte";
   import type { RoomSkeletonView } from "./view.svelte";
   /** The field of a conversation on a phone, for the people who have the phone's bar: as ChatField draws it with no
    *  text. */
@@ -46,4 +47,5 @@
         >
       </div>
     </div>{/if}
+  {#if view.roomTabs}<PhoneRoomTabs t={view.t} active="chat" joined />{/if}
 </div>

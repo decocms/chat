@@ -1063,6 +1063,7 @@
     {#if personal.current.me}<AppNavigation
         controller={services.navigation}
         inRoom={roomPage}
+        noticeOverPhoneBar={roomPage && $phoneBar}
         inInbox={listBeside}
         accountCurrent={settings}
         away={reveal === 0 || phoneWelcome}

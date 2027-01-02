@@ -1,5 +1,6 @@
 <script lang="ts">
   import PhoneRoomBar from "../../phone-bar/PhoneRoomBar.svelte";
+  import PhoneRoomTabs from "../../phone-bar/PhoneRoomTabs.svelte";
   import type { Scene } from "./scene.svelte";
   import type { SceneView } from "./types";
 
@@ -13,6 +14,11 @@
   };
 </script>
 
+{#snippet roomTabs()}{#if writing.tabsPage}<PhoneRoomTabs
+      t={scene.services.t}
+      active={writing.tabsPage}
+      onpick={scene.pickRoomTab}
+    />{/if}{/snippet}
 <PhoneRoomBar
   presentation={scene.props.presentation}
   header={view.header}
@@ -23,6 +29,7 @@
   composer={view.composer}
   writes={writing.writes}
   composing={writing.composing}
+  roomTabs={writing.tabsPage ? roomTabs : undefined}
   recording={writing.recording}
   waits={writing.waits}
   solo={kind.smart}
