@@ -55,7 +55,7 @@ Hugo asked for Back and Forward buttons and keys, as other chats have (deco.chat
 
 1. Computer: ← and → are in a room's top bar (`RoomHeader`, `navigation/HistoryButtons.svelte`), after ◧ (first when there is no ◧: a DM, a group, the smart Inbox, a thread beside the Inbox's list). Their tooltips say "Voltar (Alt+←)" and "Avançar (Alt+→)", "⌘[" and "⌘]" on a Mac. They are most useful in the installed app, which has no browser bar.
 2. Where the browser has the Navigation API, a button is off when there is no page to go to (`navigation.canGoBack`, `canGoForward`). Elsewhere both stay on.
-3. Keys: Alt+← and Alt+→ are the browser's and the app does not take them. ⌘[ and ⌘] on a Mac go back and forward from anywhere, the composer too (`navigation/historyKeys.ts`). In the doc's editor, ⌘[ ⌘] (indent) and, on Windows and Linux, Alt+←/→ stay the editor's.
+3. Keys: Alt+← and Alt+→ are the browser's and the app does not take them. ⌘[ and ⌘] on a Mac go back and forward from anywhere, the composer too (`navigation/historyKeys.ts`). In the doc's editor, ⌘[ ⌘] (indent) stay the editor's. On Windows and Linux, Alt+←/→ stay the editor's while they move the caret; at the edge of the doc the browser goes Back or Forward.
 4. A phone has no ← → pair: its top bar has ← (`data-phone-back`) and the system has its back gesture.
 
 ## Obvious before clean
