@@ -26,10 +26,13 @@ export function createMessageRemoval(
     busy = false;
     // The room's reason in the person's words (snackbar/refusals.ts: "Você só pode apagar…"), never its own text.
     if (answer.ok) asking = false;
-    else
+    else {
+      // The question is closed if Back left it while it waited: it comes back with the reason.
+      asking = true;
       error = props().vb.t(
         failureText(answer, "Não deu para apagar a mensagem."),
       );
+    }
   }
   return {
     get asking() {

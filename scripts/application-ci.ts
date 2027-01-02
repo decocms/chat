@@ -338,6 +338,13 @@ try {
               args: [],
               output: resolve(reportDirectory, "phone-bottom-bar"),
             },
+            // With the same flag: a done thread, a message's editor and sheet, and the @ list.
+            {
+              name: "phone conversation",
+              script: "scripts/phone-conversation-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "phone-conversation"),
+            },
           ]
         : [
             {

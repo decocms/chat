@@ -26,3 +26,19 @@ export function stopEditing(id: number) {
   editingMessage.set(null);
   if (current.returnTo?.isConnected) current.returnTo.focus();
 }
+
+/** The words of a message that the phone's Back left while you edited it, for the next time, until the page loads again.
+ *  `from` is the text that you started from: an edit from somewhere else makes the words old. */
+const left = new Map<string, { from: string; text: string }>();
+type Edited = { room: string; id: number; me: string };
+const keyOf = ({ room, id, me }: Edited) => JSON.stringify([me, room, id]);
+
+export function keepEdit(edited: Edited, from: string, text: string) {
+  if (text !== from && text.trim()) left.set(keyOf(edited), { from, text });
+}
+/** Gives the words once: Cancelar after that leaves nothing. */
+export function takeEdit(edited: Edited, from: string) {
+  const kept = left.get(keyOf(edited));
+  left.delete(keyOf(edited));
+  return kept?.from === from ? kept.text : null;
+}

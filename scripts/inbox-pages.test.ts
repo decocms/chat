@@ -16,7 +16,17 @@ const ME = "ana@example.test";
 const thread = (at: number, book = "room"): InboxThread =>
   ({ book_id: book, thread: `t${at}`, ts: 100_000 - at }) as InboxThread;
 
+const inRoom = (roomId: string, thread = "main") => ({
+  kind: "room",
+  target: { roomId, thread },
+});
+
 function setup(total: number, room?: string, opaque = false) {
+  const route = createCell<{ route: object; navigationGeneration: number }>({
+      route: { kind: "home" },
+      navigationGeneration: 1,
+    }),
+    changed = createEvent<unknown>();
   let threads = Array.from({ length: total }, (_, at) => thread(at + 1));
   const reads: { limit: number; cursor?: string }[] = [];
   const me = { email: ME, waits: [] as unknown[] };
@@ -78,8 +88,8 @@ function setup(total: number, room?: string, opaque = false) {
   const owner = createApplicationInbox(
     {
       active: () => true,
-      state: createCell({ route: { kind: "home" }, navigationGeneration: 1 }),
-      changed: createEvent(),
+      state: route,
+      changed,
       stateModule: { setThreads() {}, act: async () => ({ outcome: "ok" }) },
       personal: account.personal,
       actions: { sessionLost() {} },
@@ -104,6 +114,14 @@ function setup(total: number, room?: string, opaque = false) {
     rest,
     view: () => owner.state.peek(),
     ids: () => owner.state.peek().threads.map((row) => row.thread),
+    /** Another page opens. */
+    go(to: object) {
+      route.update((now) => ({
+        route: to,
+        navigationGeneration: now.navigationGeneration + 1,
+      }));
+      changed.tell(route.peek());
+    },
     async more(long = true) {
       owner.loadMore(owner.state.peek().binding!, long);
       await rest();
@@ -273,6 +291,46 @@ function footOf(
     },
   };
 }
+
+// As the room opens it (room-shell/scene/threads.svelte.ts): for its own page, whatever the thread.
+test("a room's list while its second page loads: another thread keeps it, another room closes it", async () => {
+  const list = setup(25, "room");
+  const open = () =>
+    list.owner.open(
+      undefined,
+      (to) => to.kind === "room" && to.target.roomId === "room",
+    );
+  list.go(inRoom("room"));
+  open();
+  await list.rest();
+  let land = () => {};
+  list.hold(() => new Promise((done) => (land = done)));
+  await list.more(false);
+  list.go(inRoom("room", "t3"));
+  land();
+  await list.rest();
+  expect(list.ids()).toHaveLength(20);
+
+  await list.more(false);
+  expect(list.view().more).toBe(true);
+  list.go(inRoom("other"));
+  const closed = { binding: null, threads: [], next: null, more: false };
+  expect(list.view()).toMatchObject(closed);
+  land();
+  await list.rest();
+  expect(list.view()).toMatchObject(closed);
+
+  // Back in the room: from its first page to the last one.
+  list.hold(async () => {});
+  list.go(inRoom("room"));
+  open();
+  await list.rest();
+  expect(list.ids()).toHaveLength(10);
+  await list.more(false);
+  await list.more(false);
+  expect(new Set(list.ids()).size).toBe(25);
+  expect(list.view().next).toBeNull();
+});
 
 for (const room of [undefined, "room"])
   describe(room ? "a room's Pra você" : "the Inbox", () => {

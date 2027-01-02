@@ -70,13 +70,15 @@
     >{:else if loading}{@render loading("subtitle")}{/if}{/snippet}
 
 <nav data-phone-room-top aria-label={t("Barra da sala")} class={TOP_ROW}>
-  <IconButton
-    label={t("Voltar")}
+  <!-- The focus comes to these two by itself (rowTurns.svelte.ts), and a tooltip opens on any focus: they have none. -->
+  <Button
+    variant="ghost"
+    aria-label={t("Voltar")}
     size="icon"
     data-phone-bar-back
     class={TOP_ROUND}
     onclick={onback}
-    ><Icon icon="arrow-left" size={22} class="size-5.5" /></IconButton
+    ><Icon icon="arrow-left" size={22} class="size-5.5" /></Button
   >
   {#if onplace}<Button
       variant="ghost"
@@ -88,14 +90,15 @@
       class={NAME}
       onclick={onplace}>{@render name()}</Button
     >{:else}<span class={NAME_ONLY}>{@render name()}</span>{/if}
-  <IconButton
+  <Button
+    variant="ghost"
     bind:ref={searchButton}
-    label={searchLabel}
+    aria-label={searchLabel}
     size="icon"
     data-phone-top-search
     class={TOP_ROUND}
     onclick={onsearch}
-    ><Icon icon="search-md" size={22} class="size-5.5" /></IconButton
+    ><Icon icon="search-md" size={22} class="size-5.5" /></Button
   >
   {#if newThread}
     <IconButton

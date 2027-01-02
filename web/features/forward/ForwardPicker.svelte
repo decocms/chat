@@ -5,6 +5,7 @@
   import CommandInput from "../../lib/studio/CommandInput.svelte";
   import CommandList from "../../lib/studio/CommandList.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
+  import { backCloses } from "../phone-bar/backCloses.svelte";
   import type { ChatBridge, ChatMessage } from "../../app/chatTypes";
   import type { ForwardDestination } from "./destinations";
   import DestinationRow from "./picker/DestinationRow.svelte";
@@ -31,6 +32,12 @@
     vb: Pick<ChatBridge, "t" | "locale">;
     ondone: () => void;
   } = $props();
+  backCloses(
+    () => open,
+    () => {
+      open = false;
+    },
+  );
   const lang = $derived(vb.locale?.startsWith("en") ? "en" : "pt");
   let query = $state.raw("");
   const search = createThreadSearch(
