@@ -1,4 +1,4 @@
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import type { Decision } from "../../../shared/room";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 
@@ -64,7 +64,7 @@ export function decisionDays(
 
 /** One mounted room owns pending commands; late replies never mutate another mount. */
 export function createDecisionsSession(roomId: string, clock = defaultClock) {
-  const state = writable<DecisionsState>({ pending: {}, issues: {} });
+  const state = createCell<DecisionsState>({ pending: {}, issues: {} });
   let active = true;
   let decisions: readonly Decision[] = [];
   const operations = new Map<number, { token: symbol; timer?: unknown }>();
@@ -89,7 +89,7 @@ export function createDecisionsSession(roomId: string, clock = defaultClock) {
       // Canonical removal also covers deletion by somebody else, before or after our ACK.
       for (const id of operations.keys())
         if (!decisions.some((d) => d.id === id)) finish(id);
-      for (const id of Object.keys(get(state).issues).map(Number))
+      for (const id of Object.keys(state.peek().issues).map(Number))
         if (!decisions.some((d) => d.id === id)) finish(id);
     },
     async remove(
