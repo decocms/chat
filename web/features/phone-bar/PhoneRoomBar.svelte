@@ -1,19 +1,10 @@
 <script lang="ts" module>
   import type { ComposerProps } from "../composer/types";
-  import type { ComponentProps } from "svelte";
-  import PhoneRoomMap from "./PhoneRoomMap.svelte";
+  import type { PhoneRoomMapProps } from "./map/types";
   import type { PhonePlaceProps } from "./place.svelte";
 
   type PhoneRoomBarProps = PhonePlaceProps &
-    Pick<
-      ComponentProps<typeof PhoneRoomMap>,
-      | "current"
-      | "back"
-      | "onPane"
-      | "onagents"
-      | "onstartcall"
-      | "onstartcallplain"
-    > & {
+    Omit<PhoneRoomMapProps, "at"> & {
       composer: ComposerProps | null;
       /** The composer can open here. */
       writes: boolean;
@@ -36,6 +27,7 @@
   import { draftOf, pencilLook, unsentText } from "./model";
   import PhoneBarRow from "./PhoneBarRow.svelte";
   import { PhonePlace } from "./place.svelte";
+  import PhoneRoomMap from "./PhoneRoomMap.svelte";
   /**
    * The phone's bar at the foot of a room's list and of its panes (docs/design.md, "The phone's bottom bar"): Back, where
    * you are (a tap opens the map), and the pencil. It takes the place of the room's top bar and of its foot bar, for the
@@ -119,11 +111,7 @@
     returns={turns.returns}
   />{/if}
 <PhoneRoomMap
-  here={at.here}
-  roomTitle={at.roomTitle}
-  threadName={at.threadName}
-  tasks={at.tasks}
-  subtitle={at.subtitle}
+  {at}
   presentation={props.presentation}
   header={props.header}
   layout={props.layout}
