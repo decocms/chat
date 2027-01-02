@@ -2,7 +2,8 @@
 // NewThreadLauncher once), a bottom drawer on a phone. The Inbox's + menu and ⌥⌘N open it with a room picker in its
 // header; a room's + opens it in that room, with no picker. Its composer is the room's ChatField. Enter makes the thread
 // with the text as its first message and opens it; ⌘Enter makes it and keeps you where you are.
-import { get, writable } from "svelte/store";
+import { get } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import type { RunRoomCommand } from "./newThread";
 import { newThreadId, threadTitle } from "../chat/model";
 import { createComposerDrafts } from "../composer/drafts";
@@ -24,7 +25,7 @@ export type NewThreadTarget =
       onopen: (thread: string) => void;
     }>;
 
-export const newThreadTarget = writable<NewThreadTarget | null>(null);
+export const newThreadTarget = createCell<NewThreadTarget | null>(null);
 export const openNewThread = (target: NewThreadTarget) =>
   newThreadTarget.set(target);
 
@@ -120,7 +121,7 @@ const draftOf = (account: string, roomId: string) =>
 
 /** Esc: the Inbox's launcher comes back on this room while its draft has text. */
 export function keepDraft(account: string, roomId: string | null) {
-  const text = roomId ? get(draftOf(account, roomId).state).text : "";
+  const text = roomId ? draftOf(account, roomId).state.peek().text : "";
   rememberRoom(text.trim() ? roomId : null);
 }
 
@@ -130,8 +131,8 @@ export function carryText(account: string, from: string | null, to: string) {
   if (!from || from === to) return;
   const before = draftOf(account, from),
     after = draftOf(account, to);
-  const text = get(before.state).text;
-  if (!text || get(after.state).text) return;
+  const text = before.state.peek().text;
+  if (!text || after.state.peek().text) return;
   after.edit(text);
   before.edit("");
 }
@@ -148,16 +149,16 @@ export const dropSent = (account: string, roomId: string, clientId: string) =>
 export function textBack(account: string, roomId: string, clientId?: string) {
   const entry = draftOf(account, roomId);
   const item = clientId
-    ? get(entry.outbox).find((one) => one.clientId === clientId)
+    ? entry.outbox.peek().find((one) => one.clientId === clientId)
     : undefined;
   // A voice message comes back by itself (voiceBack).
   if (!item || item.voice) return;
-  if (!get(entry.state).text) entry.edit(item.text);
+  if (!entry.state.peek().text) entry.edit(item.text);
   entry.discard(item.clientId);
 }
 
 /** Where the launcher is open now. */
-export const openTarget = () => get(newThreadTarget);
+export const openTarget = () => newThreadTarget.peek();
 
 /** The composer's commands for a new thread: its message (`msg`, with its files, mentions and invites, as the room
  *  composer sends it) or its poll (`poll.create`) to `LAUNCHER_THREAD` first makes the thread (`epic`, titled by the

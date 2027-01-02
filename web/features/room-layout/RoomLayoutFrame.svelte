@@ -23,18 +23,17 @@
 
   /** The room's cells: what each one holds comes from RoomScene, and how they stand from frame/arrange.ts. */
   const props: RoomLayoutProps = $props();
-  const owner = untrack(() => props.controller),
-    layout = owner.state;
-  const view = $derived($layout);
+  const owner = untrack(() => props.controller);
+  const view = $derived(owner.state.current);
   const frame = new RoomFrame(props, {
     get view() {
       return view;
     },
     get expanded() {
-      return $paneFocus;
+      return paneFocus.current;
     },
     get listClosed() {
-      return $threadsBox;
+      return threadsBox.current;
     },
   });
   const { cells, peek } = frame;
@@ -129,14 +128,14 @@
       drawn={frame.documentDrawn}
       panelHeader={props.panelHeader}
       launcher={props.launcher}
-      children={frame.pane}
+      children={props.documentPane}
     />
     {#if now.tabs}<div
         bind:offsetHeight={frame.barHeight}
         data-room-tabbar
         class={[
           "pointer-events-none z-30 col-start-2 row-start-6 min-w-0 [:root[data-keyboard]_&]:hidden",
-          now.composing && "hidden",
+          !now.bar && "hidden",
         ]}
       >
         {@render (props.phoneBar?.row ?? props.tabbar)?.()}

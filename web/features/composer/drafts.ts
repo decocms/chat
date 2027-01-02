@@ -12,7 +12,6 @@ import { roomHasThread } from "../../../shared/call";
 import { moveWords } from "../../../shared/voiceWords";
 import { visibleMessage } from "../chat/privacy";
 import { askReplyText } from "./asks";
-import { get, writable, type Readable, type Writable } from "svelte/store";
 import type { Room, Message, Attachment, Poll } from "../../../shared/room";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type { CommandOutcome } from "../../../shared/commands";
@@ -39,7 +38,9 @@ import {
   type UnsentVoice,
 } from "./outbox";
 import { answeredBy, optimisticWaits } from "../waits/optimistic";
+import { apart, createCell, type Reading } from "../../lib/cell.svelte";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
+import { createEvent, type Occurrence } from "../../lib/event";
 import { attempt, CONFIRM_MS, createAction } from "../optimistic";
 import { clipText } from "../../../shared/inline/flatten";
 import { browserVoices, type VoiceStore } from "../voice/store";
@@ -122,7 +123,7 @@ type PollOperation = {
 };
 export interface ComposerEntry {
   scope: ComposerScope;
-  state: Writable<ComposerState>;
+  state: Reading<ComposerState>;
   available(): boolean;
   /** `live`: the room's socket is live (not the copy from IndexedDB). A change to live retries, once, the unsent
    *  messages that were sending at a reload or failed on the connection. Left out: the liveness does not change. */
@@ -174,9 +175,13 @@ export interface ComposerEntry {
     },
   ): boolean;
   /** A recording that waits for this thread's composer: you left while you recorded it, or its send failed (`back`). */
-  keptVoice: Writable<VoiceRecording | null>;
+  keptVoice: Reading<VoiceRecording | null>;
+  /** Keeps a recording for this composer (null: it is used or thrown away). The page asks before it closes meanwhile. */
+  keepVoice(recording: VoiceRecording | null): void;
   /** Your unsent messages of this thread (composer/outbox.ts), oldest first. */
-  outbox: Readable<readonly OutboxItem[]>;
+  outbox: Reading<readonly OutboxItem[]>;
+  /** Each change of `outbox`, after the browser has it. */
+  unsent: Occurrence<readonly OutboxItem[]>;
   /** Sends a failed message again with the same client_id (a new one only after "idempotency conflict"). */
   retry(clientId: string): void;
   /** Removes a failed message from this device. */
@@ -315,12 +320,11 @@ export function createComposerDrafts(
     uploads = 0;
   const entries = new Map<string, ComposerEntry>();
   // Every change of a draft or an outbox (each keystroke too).
-  const changes = writable(0);
+  const changes = createCell(0);
   // Only what a room's thread list shows (Sidebar.svelte): `unsent` and `sending`. A keystroke in an open composer
   // costs the list nothing; a big room drew its ~600 rows again on each one (80 ms a key).
-  const unsentChanges = writable(0);
-  const sendingChanges = writable(0);
-  const subscriptions = new Map<string, () => void>();
+  const unsentChanges = createCell(0);
+  const sendingChanges = createCell(0);
   const changed = () => changes.update((value) => value + 1);
   // Who hears of each message you send, when it shows in its thread (onsent): the DM list and the Inbox move it up.
   const sentListeners = new Set<(scope: ComposerScope) => void>();
@@ -334,7 +338,7 @@ export function createComposerDrafts(
   const marks = new Map<string, string>();
   const onScreen = new Set<string>();
   const markOf = (id: string, entry: ComposerEntry) => {
-    const s = get(entry.state);
+    const s = entry.state.peek();
     if (!onScreen.has(id)) return draftLine(s.text, s.quotes, s.attachments);
     return s.text.trim() || s.quotes.length || s.attachments.length
       ? "\u0000"
@@ -424,13 +428,30 @@ export function createComposerDrafts(
     inputScope: ComposerScope,
     storageAvailable = true,
     saved: readonly OutboxItem[] = [],
-    /** A composer came on screen for this draft (`true`) or left it. */
-    onscreen?: (shown: boolean) => void,
+    /** What the browser kept of the typed text, its quotes and its reply. */
+    typed: Partial<ComposerState> = {},
+    /** Who keeps the draft: called in the same call as each change, so a page that goes then loses nothing. */
+    keeper?: {
+      draft(state: ComposerState): void;
+      outbox(items: readonly OutboxItem[]): void;
+      /** A composer came on screen for this draft (`true`) or left it. */
+      onscreen(shown: boolean): void;
+    },
   ): ComposerEntry {
     const scope = Object.freeze({ ...inputScope });
-    const state = writable<ComposerState>(
-      storageAvailable ? blank() : { ...blank(), error: "draft-limit" },
+    const state = createCell<ComposerState>(
+      storageAvailable
+        ? { ...blank(), ...typed }
+        : { ...blank(), error: "draft-limit" },
     );
+    /** The one way to change the draft: the same one is no change, and a new one is saved here, never by a listener. */
+    function change(make: (now: ComposerState) => ComposerState) {
+      const was = state.peek(),
+        next = make(was);
+      if (next === was) return;
+      state.set(next);
+      if (alive) keeper?.draft(next);
+    }
     let alive = true,
       room: Room | undefined,
       request: RequestRoomCommand | undefined,
@@ -442,13 +463,21 @@ export function createComposerDrafts(
     let pollOperation: PollOperation | undefined;
     // The unsent messages (outbox.ts). A message that was sending at a reload is sending again once the room is live
     // (one automatic retry); one that already used it is a failure to retry by hand.
-    const outbox = writable<OutboxItem[]>(
+    const outbox = createCell<OutboxItem[]>(
       saved.map((item) =>
         item.status === "sending" && item.retried
           ? { ...item, status: "failed", error: "unconfirmed" }
           : item,
       ),
     );
+    const unsent = createEvent<readonly OutboxItem[]>();
+    /** The one way to change the unsent messages: saved here, before anything after it (the send) runs. */
+    function changeOutbox(make: (now: OutboxItem[]) => OutboxItem[]) {
+      const next = make(outbox.peek());
+      outbox.set(next);
+      if (alive) keeper?.outbox(next);
+      unsent.tell(next);
+    }
     // The send in flight of each unsent message: `ack` once the room answered ok, `timer` the wait for its copy.
     const sends = new Map<
       string,
@@ -459,7 +488,11 @@ export function createComposerDrafts(
     let converting = false;
     /** The last "Programar envio" that has no clear answer yet. */
     let planned: { same: string; id: string } | undefined;
-    const keptVoice = writable<VoiceRecording | null>(null);
+    const keptVoice = createCell<VoiceRecording | null>(null);
+    function keepVoice(recording: VoiceRecording | null) {
+      keptVoice.set(recording);
+      holdPage(keptVoice, !!recording);
+    }
     /** The room and its ports as they were when you left the thread: a voice message that you sent closes its file
      *  first, and you can be in another thread by then. */
     let left: VoiceRoom | undefined;
@@ -467,7 +500,6 @@ export function createComposerDrafts(
     const spoken = new Map<string, Transcript>();
     const pendingTranscripts = new Map<string, Promise<Transcript>>();
     const backs = new Map<string, () => void>();
-    keptVoice.subscribe((value) => holdPage(keptVoice, !!value));
     const uploadOwners = new Map<number, AbortController>();
     const valid = () =>
       storageAvailable &&
@@ -484,11 +516,11 @@ export function createComposerDrafts(
     };
     const polling = createAction(
       (phase, error) =>
-        state.update((s) => ({ ...s, pollPhase: phase, pollError: error })),
+        change((s) => ({ ...s, pollPhase: phase, pollError: error })),
       clock,
     );
     const patch = (clientId: string, change: Partial<OutboxItem>) =>
-      outbox.update((list) =>
+      changeOutbox((list) =>
         list.map((item) =>
           item.clientId === clientId ? { ...item, ...change } : item,
         ),
@@ -527,9 +559,9 @@ export function createComposerDrafts(
     }
     function settleMessage(snapshot = room, legacy = true) {
       if (!snapshot) return;
-      const echoed = get(outbox).filter((item) =>
-        echoOf(item, snapshot, legacy),
-      );
+      const echoed = outbox
+        .peek()
+        .filter((item) => echoOf(item, snapshot, legacy));
       if (!echoed.length) return;
       const ids = new Set(echoed.map((item) => item.clientId));
       for (const item of echoed) {
@@ -537,9 +569,9 @@ export function createComposerDrafts(
         forget(item.clientId);
         dropVoice(item);
       }
-      outbox.update((list) => list.filter((item) => !ids.has(item.clientId)));
+      changeOutbox((list) => list.filter((item) => !ids.has(item.clientId)));
       // A plain send needs no line under the chat (its row says it): "Enviado" is for screen readers only.
-      state.update((s) => (s.notice ? s : { ...s, notice: "sent" }));
+      change((s) => (s.notice ? s : { ...s, notice: "sent" }));
     }
     function pollCandidate(op: PollOperation): Poll | undefined {
       return Object.values(room?.polls || {}).find(
@@ -563,7 +595,7 @@ export function createComposerDrafts(
       const op = pollOperation;
       if (!op || !room) return;
       const candidate = pollCandidate(op);
-      state.update((s) =>
+      change((s) =>
         s.pollCandidate === candidate?.id
           ? s
           : { ...s, pollCandidate: candidate?.id },
@@ -571,7 +603,7 @@ export function createComposerDrafts(
       if (!op.ack || !candidate) return;
       pollOperation = undefined;
       polling.confirm();
-      state.update((s) => ({
+      change((s) => ({
         ...s,
         poll: s.poll.revision === op.form.revision ? blankPoll() : s.poll,
         pollCandidate: undefined,
@@ -582,7 +614,7 @@ export function createComposerDrafts(
      *  filter too) and even with the box empty: never back in the composer, which stays as it is (the warnings
      *  standard, Pamela #4624). The reason's code goes to the console; the row's hint has its known sentence (refusals.ts). */
     function fail(clientId: string, error: string) {
-      const item = get(outbox).find((one) => one.clientId === clientId);
+      const item = outbox.peek().find((one) => one.clientId === clientId);
       if (!item) return;
       metrics.failed(clientId, error);
       log.warn("message not sent", {
@@ -595,19 +627,19 @@ export function createComposerDrafts(
     }
     /** A failed voice message goes back into the box, and so does the message it answers. */
     async function takeBackVoice(clientId: string) {
-      const item = get(outbox).find((one) => one.clientId === clientId),
+      const item = outbox.peek().find((one) => one.clientId === clientId),
         heard = backs.get(clientId);
       if (!item?.voice) return;
       const { voice, replyId } = item,
         blob = await voices.store.read(clientId);
       if (!blob || !alive) return;
-      keptVoice.set({
+      keepVoice({
         blob,
         ms: voice.ms,
         levels: voice.wave.map((level) => level / 100),
       });
       if (replyId !== undefined)
-        state.update((s) => ({ ...s, replyId: s.replyId ?? replyId }));
+        change((s) => ({ ...s, replyId: s.replyId ?? replyId }));
       entry.discard(clientId);
       heard?.();
     }
@@ -786,7 +818,7 @@ export function createComposerDrafts(
     }
     /** Sends an unsent message (again) with its client_id: the room answers a retry with the first copy. */
     async function deliver(clientId: string, at = here()) {
-      let item = get(outbox).find((one) => one.clientId === clientId);
+      let item = outbox.peek().find((one) => one.clientId === clientId);
       if (!item || !alive || !active) return;
       cancel(sends.get(clientId));
       const op: { token: symbol; ack: boolean; timer?: unknown } = {
@@ -802,7 +834,7 @@ export function createComposerDrafts(
       if (item.voice && !item.voice.said) {
         if (!(await prepareVoice({ ...item, voice: item.voice }, own, at)))
           return;
-        item = get(outbox).find((one) => one.clientId === clientId);
+        item = outbox.peek().find((one) => one.clientId === clientId);
         if (!item) return;
       }
       const { thread, text, files, replyId, invite, ts } = item;
@@ -896,7 +928,7 @@ export function createComposerDrafts(
         live = nextLive;
         if (!back || !valid()) return;
         // Live again (a reload, a reconnect): what was sending, or failed on the connection, goes once more.
-        for (const item of get(outbox))
+        for (const item of outbox.peek())
           if (
             !item.retried &&
             !sends.has(item.clientId) &&
@@ -925,8 +957,8 @@ export function createComposerDrafts(
         if (!storageAvailable || !alive || !active) return;
         // A phone keyboard can fire an input event with the same text after Enter (autocorrect commits the last
         // word). That is not an edit: a new revision here kept the sent text in the box, and people sent it again.
-        if (get(state).text === text) return;
-        state.update((s) => ({
+        if (state.peek().text === text) return;
+        change((s) => ({
           ...s,
           text,
           revision: s.revision + 1,
@@ -935,7 +967,7 @@ export function createComposerDrafts(
       },
       quote(quote: ComposerQuote) {
         if (!storageAvailable || !alive || !active) return;
-        state.update((s) =>
+        change((s) =>
           s.quotes.length >= MAX_COMPOSER_QUOTES ||
           s.quotes.some((item) => item.text === quote.text)
             ? s
@@ -948,8 +980,8 @@ export function createComposerDrafts(
         );
       },
       removeQuote(index: number) {
-        if (!alive || !active || !get(state).quotes[index]) return;
-        state.update((s) => ({
+        if (!alive || !active || !state.peek().quotes[index]) return;
+        change((s) => ({
           ...s,
           quotes: s.quotes.filter((_, at) => at !== index),
           revision: s.revision + 1,
@@ -966,7 +998,7 @@ export function createComposerDrafts(
           !visibleMessage(room!, canonical)
         )
           return;
-        state.update((s) => {
+        change((s) => {
           const next =
             text === undefined ? s.text : withChoice(s.text, choice, text);
           if (text !== undefined) choice = text;
@@ -982,7 +1014,7 @@ export function createComposerDrafts(
       },
       clearReply() {
         if (alive && active)
-          state.update((s) => ({
+          change((s) => ({
             ...s,
             replyId: undefined,
             revision: s.revision + 1,
@@ -995,10 +1027,10 @@ export function createComposerDrafts(
         const token = Symbol();
         focusToken = token;
         focus = callback;
-        onscreen?.(true);
+        keeper?.onscreen(true);
         return () => {
           if (focusToken === token) {
-            onscreen?.(false);
+            keeper?.onscreen(false);
             focus = undefined;
             focusToken = undefined;
             left = here() ?? left;
@@ -1014,15 +1046,15 @@ export function createComposerDrafts(
       addFiles(files: readonly File[]) {
         if (!valid() || !upload) return;
         for (const input of files) {
-          const current = get(state);
+          const current = state.peek();
           if (current.attachments.length >= MESSAGE_FILE_LIMIT) {
-            state.update((s) => ({ ...s, error: "attachments-limit" }));
+            change((s) => ({ ...s, error: "attachments-limit" }));
             break;
           }
           const file = normalizeFile(input),
             issue = fileIssue(file);
           if (issue) {
-            state.update((s) => ({
+            change((s) => ({
               ...s,
               error: `file-${issue}: ${file.name}`,
             }));
@@ -1036,7 +1068,7 @@ export function createComposerDrafts(
             file,
             phase: "queued",
           };
-          state.update((s) => ({
+          change((s) => ({
             ...s,
             attachments: [...s.attachments, item],
             revision: s.revision + 1,
@@ -1050,7 +1082,7 @@ export function createComposerDrafts(
         if (!alive || !active) return;
         uploadOwners.get(id)?.abort();
         uploadOwners.delete(id);
-        state.update((s) => ({
+        change((s) => ({
           ...s,
           attachments: s.attachments.filter((item) => item.id !== id),
           revision: s.revision + 1,
@@ -1058,9 +1090,9 @@ export function createComposerDrafts(
       },
       retryUpload(id: number) {
         if (!valid() || !upload) return;
-        const item = get(state).attachments.find((item) => item.id === id);
+        const item = state.peek().attachments.find((item) => item.id === id);
         if (!item?.file || item.phase !== "error") return;
-        state.update((s) => ({
+        change((s) => ({
           ...s,
           attachments: s.attachments.map((item) =>
             item.id === id
@@ -1073,13 +1105,13 @@ export function createComposerDrafts(
       },
       item(id: number) {
         return alive
-          ? get(state).attachments.find((item) => item.id === id)
+          ? state.peek().attachments.find((item) => item.id === id)
           : undefined;
       },
       uploading(id: number, controller: AbortController) {
         if (!alive) return;
         uploadOwners.set(id, controller);
-        state.update((s) => ({
+        change((s) => ({
           ...s,
           attachments: s.attachments.map((item) =>
             item.id === id ? { ...item, phase: "uploading" } : item,
@@ -1093,7 +1125,7 @@ export function createComposerDrafts(
           return;
         }
         uploadOwners.delete(id);
-        state.update((s) => ({
+        change((s) => ({
           ...s,
           attachments: s.attachments.map((item) =>
             item.id === id
@@ -1111,7 +1143,7 @@ export function createComposerDrafts(
       uploadError(id: number, error: string) {
         if (!alive || !uploadOwners.has(id)) return;
         uploadOwners.delete(id);
-        state.update((s) => ({
+        change((s) => ({
           ...s,
           attachments: s.attachments.map((item) =>
             item.id === id ? { ...item, phase: "error", error } : item,
@@ -1120,14 +1152,14 @@ export function createComposerDrafts(
       },
       async submit(o?: { invite?: readonly string[]; fileName?: string }) {
         if (!valid() || !request || converting) return;
-        const draft = get(state),
+        const draft = state.peek(),
           text = composedText(draft);
         if (
           draft.attachments.some(
             (item) => item.phase === "queued" || item.phase === "uploading",
           )
         ) {
-          state.update((s) => ({ ...s, error: "attachments-pending" }));
+          change((s) => ({ ...s, error: "attachments-pending" }));
           return;
         }
         const files = draft.attachments.flatMap((item) =>
@@ -1143,7 +1175,7 @@ export function createComposerDrafts(
             )
           : undefined;
         if (draft.replyId && !reply) {
-          state.update((s) => ({ ...s, error: "reply-missing" }));
+          change((s) => ({ ...s, error: "reply-missing" }));
           return;
         }
         // A typed reply to your Claude's permission or plan goes as a deny ("Negar: <text>"), never as an approval.
@@ -1152,11 +1184,11 @@ export function createComposerDrafts(
         // file and the message has no text. The room keeps its limit and cuts a longer text, so it never gets one.
         if (goesAsFile(sendText)) {
           if (files.length >= MESSAGE_FILE_LIMIT) {
-            state.update((s) => ({ ...s, error: "attachments-limit" }));
+            change((s) => ({ ...s, error: "attachments-limit" }));
             return;
           }
           converting = true;
-          state.update((s) => ({ ...s, error: "" }));
+          change((s) => ({ ...s, error: "" }));
           const meta = await uploadText(
             sendText,
             o?.fileName || LONG_MESSAGE_FILE,
@@ -1164,11 +1196,11 @@ export function createComposerDrafts(
           converting = false;
           if (!valid()) return;
           if (typeof meta === "string") {
-            state.update((s) => ({ ...s, error: meta }));
+            change((s) => ({ ...s, error: meta }));
             return;
           }
           // Changed while it uploaded: that text is not the one in the file. The next Enter sends the new one.
-          if (get(state).revision !== draft.revision) return;
+          if (state.peek().revision !== draft.revision) return;
           files.push(meta);
           sendText = "";
         }
@@ -1186,9 +1218,9 @@ export function createComposerDrafts(
           baseline: maxMessageId(room!),
           status: "sending",
         };
-        outbox.update((list) => [...list, item]);
+        changeOutbox((list) => [...list, item]);
         sent(scope);
-        state.update((s) => ({
+        change((s) => ({
           ...s,
           text: "",
           quotes: [],
@@ -1202,7 +1234,7 @@ export function createComposerDrafts(
       },
       async schedule(at: number, o?: { invite?: readonly string[] }) {
         if (!valid() || !request || converting) return "offline";
-        const draft = get(state),
+        const draft = state.peek(),
           text = composedText(draft);
         if (!text || draft.attachments.length || goesAsFile(text))
           return "failed";
@@ -1229,7 +1261,7 @@ export function createComposerDrafts(
         planned = undefined;
         if (!valid()) return null;
         // Typed while it went: that text stays.
-        state.update((s) =>
+        change((s) =>
           s.revision === draft.revision
             ? {
                 ...s,
@@ -1244,10 +1276,11 @@ export function createComposerDrafts(
         return null;
       },
       keptVoice,
+      keepVoice,
       sendVoice(recording, o) {
         const at = here() ?? left;
         if (!at || !storageAvailable || !alive || !active) return false;
-        const { replyId } = get(state),
+        const { replyId } = state.peek(),
           clientId = crypto.randomUUID(),
           type = mediaType(recording.blob.type);
         voices.store.write(clientId, recording.blob);
@@ -1274,9 +1307,9 @@ export function createComposerDrafts(
             lang: o.lang,
           },
         };
-        outbox.update((list) => [...list, item]);
+        changeOutbox((list) => [...list, item]);
         sent(scope);
-        state.update((s) => ({
+        change((s) => ({
           ...s,
           replyId: undefined,
           revision: replyId === undefined ? s.revision : s.revision + 1,
@@ -1285,17 +1318,18 @@ export function createComposerDrafts(
         void deliver(clientId, at);
         return true;
       },
-      outbox: { subscribe: outbox.subscribe },
+      outbox,
+      unsent,
       retry(clientId: string) {
         if (!valid()) return;
-        const item = get(outbox).find((one) => one.clientId === clientId);
+        const item = outbox.peek().find((one) => one.clientId === clientId);
         if (!item || item.status !== "failed") return;
         // The room took this id for another text: a new id is a new send (nothing was stored under it).
         let id = clientId;
         if (item.error === "idempotency conflict") {
           id = crypto.randomUUID();
           forget(clientId);
-          outbox.update((list) =>
+          changeOutbox((list) =>
             list.map((one) =>
               one.clientId === clientId ? { ...one, clientId: id } : one,
             ),
@@ -1307,18 +1341,16 @@ export function createComposerDrafts(
       },
       discard(clientId: string) {
         if (!alive || !active) return;
-        const item = get(outbox).find((one) => one.clientId === clientId);
+        const item = outbox.peek().find((one) => one.clientId === clientId);
         if (!item || item.status !== "failed") return;
         metrics.discard(clientId);
         forget(clientId);
         dropVoice(item);
-        outbox.update((list) =>
-          list.filter((one) => one.clientId !== clientId),
-        );
+        changeOutbox((list) => list.filter((one) => one.clientId !== clientId));
       },
       editPoll(patch: Partial<Omit<PollDraft, "revision">>) {
         if (!storageAvailable || !alive || !active) return;
-        state.update((s) => ({
+        change((s) => ({
           ...s,
           poll: { ...s.poll, ...patch, revision: s.poll.revision + 1 },
           notice: "",
@@ -1326,10 +1358,10 @@ export function createComposerDrafts(
       },
       async createPoll() {
         if (!valid() || !request || polling.busy()) return;
-        const raw = get(state).poll,
+        const raw = state.peek().poll,
           clean = cleanPoll(raw);
         if (!clean) {
-          state.update((s) => ({ ...s, pollError: "poll-invalid" }));
+          change((s) => ({ ...s, pollError: "poll-invalid" }));
           return;
         }
         const form = { ...clean, revision: raw.revision };
@@ -1340,7 +1372,7 @@ export function createComposerDrafts(
           ack: false,
         };
         pollOperation = op;
-        state.update((s) => ({ ...s, pollCandidate: undefined, notice: "" }));
+        change((s) => ({ ...s, pollCandidate: undefined, notice: "" }));
         sent(scope);
         const send = request;
         const { outcome, own } = await polling.run(() =>
@@ -1359,11 +1391,15 @@ export function createComposerDrafts(
         settlePoll();
       },
       reviewPoll() {
-        if (!alive || !polling.busy() || get(state).pollPhase !== "unconfirmed")
+        if (
+          !alive ||
+          !polling.busy() ||
+          state.peek().pollPhase !== "unconfirmed"
+        )
           return;
         polling.reset(null);
         pollOperation = undefined;
-        state.update((s) => ({
+        change((s) => ({
           ...s,
           pollPhase: "idle",
           pollError: "",
@@ -1375,8 +1411,8 @@ export function createComposerDrafts(
         alive = false;
         for (const op of sends.values()) cancel(op);
         sends.clear();
-        outbox.set([]);
-        keptVoice.set(null);
+        changeOutbox(() => []);
+        keepVoice(null);
         spoken.clear();
         pendingTranscripts.clear();
         for (const id of backs.keys()) holdPage(id, false);
@@ -1395,6 +1431,86 @@ export function createComposerDrafts(
     };
     return entry;
   }
+  /** Keeps one draft in the browser, and tells the lists what changed in it. */
+  function keep(id: string, kept: string) {
+    let last = kept;
+    return {
+      draft(s: ComposerState) {
+        const now = JSON.stringify([s.text, s.quotes, s.replyId]);
+        if (now !== last) {
+          last = now;
+          if (s.text || s.quotes.length || s.replyId !== undefined)
+            store.write(id, {
+              text: s.text,
+              quotes: s.quotes,
+              replyId: s.replyId,
+            });
+          else store.remove(id);
+        }
+        changed();
+        remark(id);
+      },
+      // The unsent messages are kept too (outbox.ts): a reload draws them again and sends what was sending.
+      outbox(items: readonly OutboxItem[]) {
+        outboxStore.write(id, items);
+        changed();
+        sendingChanged();
+      },
+      onscreen(shown: boolean) {
+        if (shown) onScreen.add(id);
+        else onScreen.delete(id);
+        remark(id);
+      },
+    };
+  }
+  /** An open draft with nothing in it: a new one can take its place. */
+  const isEmpty = (entry: ComposerEntry) => {
+    const s = entry.state.peek();
+    return (
+      !s.text &&
+      !s.quotes.length &&
+      !s.replyId &&
+      !s.attachments.length &&
+      !entry.outbox.peek().length &&
+      !entry.keptVoice.peek() &&
+      !s.poll.question &&
+      !s.poll.options.some((value) => value) &&
+      !s.poll.multi &&
+      (s.pollPhase === "idle" || s.pollPhase === "error")
+    );
+  };
+  function open(scope: ComposerScope) {
+    const id = key(scope);
+    if (entries.size >= MAX_COMPOSER_DRAFTS) {
+      const empty = [...entries.values()].find(isEmpty);
+      if (!empty) return makeEntry(scope, false);
+      const old = key(empty.scope);
+      empty.dispose();
+      entries.delete(old);
+      onScreen.delete(old);
+      remark(old);
+    }
+    const saved = store.read(id);
+    const typed = {
+      text: saved?.text ?? "",
+      quotes: saved?.quotes ?? [],
+      replyId: saved?.replyId,
+    };
+    const entry = makeEntry(
+      scope,
+      true,
+      outboxStore.read(id),
+      typed,
+      keep(id, JSON.stringify([typed.text, typed.quotes, typed.replyId])),
+    );
+    entries.set(id, entry);
+    // What the list showed for this thread (from the browser's copy) stays: no change to tell.
+    const mark = markOf(id, entry);
+    if (mark) marks.set(id, mark);
+    else marks.delete(id);
+    changed();
+    return entry;
+  }
   return {
     /** Calls `listener` each time you send a message (submit, retry, a poll), in the same tick that it shows in its
      *  thread, before the room answers. A send that then fails is not told again. Returns the unsubscribe. */
@@ -1402,13 +1518,13 @@ export function createComposerDrafts(
       sentListeners.add(listener);
       return () => sentListeners.delete(listener);
     },
-    changes: { subscribe: changes.subscribe },
-    unsentChanges: { subscribe: unsentChanges.subscribe },
-    sendingChanges: { subscribe: sendingChanges.subscribe },
+    changes: changes as Reading<number>,
+    unsentChanges: unsentChanges as Reading<number>,
+    sendingChanges: sendingChanges as Reading<number>,
     orphans(room: Room): OrphanDraft[] {
       return [...entries.values()]
         .filter((entry) => {
-          const s = get(entry.state);
+          const s = entry.state.peek();
           return (
             orphaned(entry.scope, room) &&
             !!(
@@ -1422,7 +1538,7 @@ export function createComposerDrafts(
             )
           );
         })
-        .map((entry) => ({ scope: entry.scope, state: get(entry.state) }));
+        .map((entry) => ({ scope: entry.scope, state: entry.state.peek() }));
     },
     discardOrphan(snapshot: OrphanDraft, room: Room): boolean {
       const id = key(snapshot.scope);
@@ -1431,11 +1547,9 @@ export function createComposerDrafts(
         !active ||
         !entry ||
         !orphaned(snapshot.scope, room) ||
-        get(entry.state) !== snapshot.state
+        entry.state.peek() !== snapshot.state
       )
         return false;
-      subscriptions.get(id)?.();
-      subscriptions.delete(id);
       entries.delete(id);
       entry.dispose();
       // Its unsent messages go with it, also from the browser.
@@ -1475,7 +1589,7 @@ export function createComposerDrafts(
       for (const entry of entries.values()) {
         if (entry.scope.account !== account || entry.scope.roomId !== roomId)
           continue;
-        const s = get(entry.state);
+        const s = entry.state.peek();
         add(entry.scope.thread, draftLine(s.text, s.quotes, s.attachments));
       }
       const at = JSON.stringify([account, roomId]);
@@ -1491,7 +1605,7 @@ export function createComposerDrafts(
       for (const entry of entries.values()) {
         if (entry.scope.account !== account || entry.scope.roomId !== roomId)
           continue;
-        for (const item of get(entry.outbox))
+        for (const item of entry.outbox.peek())
           out.set(item.thread, Math.max(out.get(item.thread) ?? 0, item.ts));
       }
       const at = JSON.stringify([account, roomId]);
@@ -1509,101 +1623,17 @@ export function createComposerDrafts(
           entry.scope.roomId === room.id &&
           entry.scope.account === room.me &&
           entry.scope.thread !== selected &&
-          get(entry.outbox).length
+          entry.outbox.peek().length
         )
           entry.observeEcho(room);
     },
-    entry(scope: ComposerScope) {
-      const id = key(scope);
-      let entry = entries.get(id);
-      if (!entry) {
-        if (entries.size >= MAX_COMPOSER_DRAFTS) {
-          const empty = [...entries.values()].find((candidate) => {
-            const s = get(candidate.state);
-            return (
-              !s.text &&
-              !s.quotes.length &&
-              !s.replyId &&
-              !s.attachments.length &&
-              !get(candidate.outbox).length &&
-              !get(candidate.keptVoice) &&
-              !s.poll.question &&
-              !s.poll.options.some((value) => value) &&
-              !s.poll.multi &&
-              (s.pollPhase === "idle" || s.pollPhase === "error")
-            );
-          });
-          if (empty) {
-            subscriptions.get(key(empty.scope))?.();
-            subscriptions.delete(key(empty.scope));
-            empty.dispose();
-            entries.delete(key(empty.scope));
-            onScreen.delete(key(empty.scope));
-            remark(key(empty.scope));
-          } else return makeEntry(scope, false);
-        }
-        entry = makeEntry(scope, true, outboxStore.read(id), (shown) => {
-          if (shown) onScreen.add(id);
-          else onScreen.delete(id);
-          remark(id);
-        });
-        entries.set(id, entry);
-        const saved = store.read(id);
-        if (
-          saved &&
-          (saved.text || saved.quotes.length || saved.replyId !== undefined)
-        )
-          entry.state.update((s) => ({
-            ...s,
-            text: saved.text,
-            quotes: saved.quotes,
-            replyId: saved.replyId,
-          }));
-        let last = JSON.stringify([
-          saved?.text ?? "",
-          saved?.quotes ?? [],
-          saved?.replyId,
-        ]);
-        // What the list showed for this thread (from the browser's copy) stays: no change to tell.
-        marks.set(id, markOf(id, entry));
-        if (!marks.get(id)) marks.delete(id);
-        const unsubscribe = entry.state.subscribe((s) => {
-          changed();
-          remark(id);
-          const now = JSON.stringify([s.text, s.quotes, s.replyId]);
-          if (now === last) return;
-          last = now;
-          if (s.text || s.quotes.length || s.replyId !== undefined)
-            store.write(id, {
-              text: s.text,
-              quotes: s.quotes,
-              replyId: s.replyId,
-            });
-          else store.remove(id);
-        });
-        // The unsent messages are kept too (outbox.ts): a reload draws them again and sends what was sending.
-        let first = true;
-        const unsubscribeOutbox = entry.outbox.subscribe((items) => {
-          if (first) {
-            first = false;
-            return;
-          }
-          changed();
-          sendingChanged();
-          outboxStore.write(id, items);
-        });
-        subscriptions.set(id, () => {
-          unsubscribe();
-          unsubscribeOutbox();
-        });
-      }
-      return entry;
-    },
+    /** The draft of a thread, made when it is asked for the first time. A `$derived` can ask for it, so what this changes
+     *  is not a part of that read. */
+    entry: (scope: ComposerScope) =>
+      entries.get(key(scope)) ?? apart(() => open(scope)),
     reset() {
       epoch++;
       uploads = 0;
-      for (const unsubscribe of subscriptions.values()) unsubscribe();
-      subscriptions.clear();
       for (const entry of entries.values()) entry.dispose();
       entries.clear();
       uploadQueue.length = 0;

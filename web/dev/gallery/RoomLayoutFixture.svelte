@@ -48,7 +48,7 @@
       controller={page.owner}
       {labels}
       overlayOpen={page.inboxOpen}
-      document={surface}
+      documentPane={surface}
     >
       {#snippet overlay()}<section
           data-layout-inbox
@@ -60,7 +60,7 @@
             use:overlayWidth
             class={[
               "min-h-0 overflow-auto bg-card p-4",
-              $view.sidebarCollapsed
+              view.current.sidebarCollapsed
                 ? "md:animate-room-document-width-closed"
                 : "md:animate-room-document-width",
             ]}

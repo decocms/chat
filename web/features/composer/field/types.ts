@@ -73,10 +73,9 @@ export type ChatFieldProps = {
   /** The phone's composer at rest (ComposerForm `rest`): the row of controls is not on screen. */
   resting: boolean;
   /** The microphone takes no press right after a send or after the box opens: a second tap of the same finger would
-   *  start a recording (ComposerForm `rest`). */
+   *  start a recording (ComposerForm `rest`). It is also the field of the phone's pill: 40px controls with 22px glyphs,
+   *  in a row of 60px. */
   settles: boolean;
-  /** The button that closes the composer is at the left of the line (ComposerForm). */
-  closes: boolean;
   /** A recording is on or waits here. */
   onvoicestate?: (waiting: boolean) => void;
 };

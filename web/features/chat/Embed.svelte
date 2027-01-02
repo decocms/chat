@@ -56,8 +56,8 @@
       {file.name}
     </p>{/if}
   <div hidden={compact} class={compact ? "hidden" : undefined}>
-    {#if $question}{#key $question}<EmbedQuestion
-          question={$question}
+    {#if question.current}{#key question.current}<EmbedQuestion
+          question={question.current}
           {choose}
           {vb}
         />{/key}{/if}

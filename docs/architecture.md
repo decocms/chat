@@ -171,7 +171,7 @@ The web app on a phone moves between its pages as Android and iOS do, and a page
 
 A room replica is a copy of a room that a client builds from room events. The language-neutral specification, for the native clients too, is [replica.md](replica.md). The browser and the CLI use the same code for it, in `shared/replica/`. This code is isomorphic: it has no Svelte, no DOM and no `node:` imports.
 
-- `reduce.ts`: `reduceRoom`, the pure reducer (a room and one room event give the next room). `web/app/roomStore.ts` keeps only the Svelte store and calls it.
+- `reduce.ts`: `reduceRoom`, the pure reducer (a room and one room event give the next room). `web/features/root-room/session.ts` keeps the room that it gave in a cell, and `published` tells each snapshot one time, in the command that made it; `web/app/roomStore.ts` keeps one for the browser tests.
 - `sync.ts`: `readByIds` (`messages.getMany` over the content API) and `messageEvents`/`batchEvents` (a read as room events). The ws-me data flow uses them.
 - `storage.ts`: the `ReplicaStorage` interface (`load`, `save`, `drop`, `keep`, `clear`, scoped to the account that saved the room) and its rules: the newest 400 messages, no typing and edit history, 7 days of age, one batched write for each quiet second.
 

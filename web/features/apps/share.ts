@@ -9,7 +9,7 @@ import {
   ShareResult,
   ShareState,
 } from "../../../shared/schemas";
-import { writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import { appRouteHash } from "./model";
 import { copyChatText } from "../chat/clipboard";
 import type { NoticeAction } from "../room-sidebar/threadActions";
@@ -33,7 +33,7 @@ async function answer<T>(
   return schema.parse(value);
 }
 
-export const createShareApi = (fetcher?: FetchLike) => {
+const createShareApi = (fetcher?: FetchLike) => {
   const share = client("/", fetcher).api.share;
   return {
     /** Your live link to the app, or null: what the top bar's "Privado / Público" shows. */
@@ -61,7 +61,7 @@ export const createShareApi = (fetcher?: FetchLike) => {
 
 /** Makes (or gets again) the link, copies it and says so. A browser that refuses the copy after the request (Safari
  *  wants a fresh click) gets "Copiar link" on the notice instead. The link, or null when none was made. */
-export async function shareRoomApp(
+async function shareRoomApp(
   roomId: string,
   fileId: string,
   ports: {
@@ -124,6 +124,30 @@ export function appShareLinks(
     app: publicLink?.url ?? `${room}/apps/${encodeURIComponent(tool)}`,
   };
 }
+
+/** The two rows that copy a link. */
+export const appShareCopies = (
+  links: ReturnType<typeof appShareLinks>,
+  isPublic: boolean,
+  t: (text: string) => string,
+) => [
+  {
+    value: "room" as const,
+    icon: "layout-right" as const,
+    label: t("Link do app na sala"),
+    hint: t("Abre a sala com o app ao lado"),
+    url: links.room,
+  },
+  {
+    value: "app" as const,
+    icon: "link-external-01" as const,
+    label: t("Link direto do app"),
+    hint: isPublic
+      ? t("Só o app, para qualquer pessoa com o link")
+      : t("Só o app, para quem está na sala"),
+    url: links.app,
+  },
+];
 
 /** The "Privado / Público" select in a room app's top bar: reads the state, Público makes and copies the link,
  *  Privado turns it off (the public page then shows "Ops, nada aqui ainda"). */
@@ -195,7 +219,7 @@ export const appShareVisibility = (
 
 /** Each app's public link as last seen in this tab, by file id: the card's and the top bar's link buttons read and
  *  write it, so switching one updates the other. `undefined`: not known yet. */
-export const shareLinks = writable<Record<string, ShareResult | null>>({});
+export const shareLinks = createCell<Record<string, ShareResult | null>>({});
 export const setShareLink = (fileId: string, link: ShareResult | null) =>
   shareLinks.update((all) => ({ ...all, [fileId]: link }));
 

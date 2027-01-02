@@ -35,14 +35,14 @@
     props,
     entry,
     get draft() {
-      return $draft;
+      return draft.current;
     },
   });
   const { field, gate, suggest, voice } = form;
   const t: ComposerProps["vb"]["t"] = (text, vars) => props.vb.t(text, vars);
   const typing = () => typingLine(props.typing ?? [], props.vb.t);
   const sendsVoice = () =>
-    !!props.onvoiceback && $unsent.some((item) => item.voice);
+    !!props.onvoiceback && unsent.current.some((item) => item.voice);
   const notice = () =>
     form.resting && form.draft.notice !== "sent" ? "" : form.draft.notice;
   let files = $state.raw<HTMLInputElement | null>(null);
@@ -67,7 +67,7 @@
   hidden={props.hidden}
   class={formClass(props)}
 >
-  {#if props.rest && !form.resting && !props.hidden}<IconButton
+  {#if props.rest && !props.rest.docked && !form.resting && !props.hidden}<IconButton
       label={t("Fechar a caixa de mensagem")}
       size="icon"
       data-composer-close
@@ -103,7 +103,6 @@
     state={field}
     resting={form.resting}
     settles={!!props.rest}
-    closes={!!props.rest}
     onvoicestate={props.rest?.onvoice}
     account={props.room.me}
     value={form.draft.text}
@@ -129,7 +128,7 @@
     transcribe={voice.transcribe}
     recordFactory={voice.record}
     onvoice={voice.send}
-    keptVoice={$keptVoice}
+    keptVoice={keptVoice.current}
     onkeepvoice={voice.keep}
     onrecordissue={sayIssue}
     inputProps={{
@@ -170,6 +169,7 @@
         schedule={form.send.menu}
       />{/snippet}
   </ChatField>
+  {@render props.rest?.tabs?.()}
   <input
     bind:this={files}
     type="file"

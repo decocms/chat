@@ -1,5 +1,6 @@
 import type { Snippet } from "svelte";
-import type { Readable } from "svelte/store";
+import type { Reading } from "../../lib/cell.svelte";
+import type { Occurrence } from "../../lib/event";
 import type { DocumentPane } from "../documents/types";
 import type { PhoneLayer } from "../phone-bar/layers";
 
@@ -41,9 +42,12 @@ export type RoomLayoutCells = {
   documentContent?: HTMLElement;
 };
 export type RoomLayoutController = {
-  readonly state: Readable<RoomLayoutState>;
+  readonly state: Reading<RoomLayoutState>;
+  /** Each change, in its own tick: the room measures the chat and draws before the page moves. What only draws reads
+   *  `state`. */
+  readonly changed: Occurrence<RoomLayoutState>;
   /** The phone's bottom bar (web/features/phone-bar): its map, the map's actions or its composer, over the room. */
-  readonly layer: Readable<PhoneLayer | null>;
+  readonly layer: Reading<PhoneLayer | null>;
   openLayer(layer: PhoneLayer): void;
   /** Closes every layer, then runs `then`. */
   closeLayer(then?: () => void): void;
@@ -120,13 +124,18 @@ export type RoomLayoutProps = {
   phoneBar?: {
     /** The bar at rest, in the row of `tabbar`. */
     row: Snippet;
+    /** A read-only main conversation can still show its room tabs in this row. */
+    rowInConversation?: boolean;
     /** The composer is open: it takes the bar's place. */
     composing: boolean;
+    /** A conversation: its field, or what has its place, is at the foot, and no bar. */
+    talk: boolean;
     /** The composer stays on screen under an open pane, with what it has to say (its slot) and to write from there. */
     writes: boolean;
   };
   documentToolbar: Snippet;
-  document: Snippet;
+  /** What the panel has: the doc, the files… */
+  documentPane: Snippet;
   /** Desktop, no pane open: a card beside the chat with every item of the right panel (wide screens only). */
   idle?: Snippet;
   /** Desktop, the panel open: the column's own header (its chips, expand, ◫), at its top. */

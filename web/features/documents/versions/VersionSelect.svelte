@@ -16,8 +16,8 @@
    *  cramped by "Atual (ao vivo)"): the trigger says only "Ao vivo" or "v3"; the list keeps each version's full line. */
   let { props, epic }: { props: DocumentProps; epic: string | null } = $props();
   const t = (key: string) => props.taskProps.vb.t(key);
-  const list = $derived(versionsOf($docVersionList, epic ?? ""));
-  const open = $derived(openVersion($docVersionOpen, epic ?? ""));
+  const list = $derived(versionsOf(docVersionList.current, epic ?? ""));
+  const open = $derived(openVersion(docVersionOpen.current, epic ?? ""));
   const lines = $derived(
     versionLines(list, props.room, props.lang === "en", t("Atual (ao vivo)")),
   );

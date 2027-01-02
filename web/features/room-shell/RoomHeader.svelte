@@ -26,11 +26,8 @@
   import WideTitle from "./top-bar/WideTitle.svelte";
 
   const props: RoomHeaderProps = $props();
-  const { geometry, pwa } = untrack(() => ({
-    pwa: props.presentation.services.pwa.state,
-    geometry: props.layout.state,
-  }));
-  const layout = $derived($geometry);
+  const pwa = untrack(() => props.presentation.services.pwa.state);
+  const layout = $derived(props.layout.state.current);
   const lang = $derived(
     props.presentation.services.language === "en" ? "en" : "pt",
   );
@@ -39,13 +36,13 @@
       return layout;
     },
     get listClosed() {
-      return $threadsBox;
+      return threadsBox.current;
     },
     get en() {
       return lang === "en";
     },
     get pwa() {
-      return $pwa;
+      return pwa.current;
     },
   };
   const t = (text: string, vars?: Record<string, string | number>) =>
@@ -91,13 +88,17 @@
   hidden={(props.bare && !sheet.searching) || undefined}
   class={[
     // With the phone's bottom bar, the search is the only thing up here: its field, over the results.
-    props.bare && (sheet.searching ? "px-4 pt-3 pb-1" : "hidden!"),
+    props.bare && (sheet.searching ? "min-h-13 px-3 py-1" : "hidden!"),
     HEADER_CONTAINER,
     "flex min-w-0 flex-1 flex-wrap items-center gap-1 font-sans text-sm text-foreground md:flex-nowrap",
   ]}
 >
   <PhoneBack bar={props} {place} {sheet} {notices} {t} />
-  {#if sheet.searching}<PhoneSearch header={props.header} {t} />{/if}
+  {#if sheet.searching}<PhoneSearch
+      header={props.header}
+      pill={!!props.bare}
+      {t}
+    />{/if}
   <PhoneTitle
     {place}
     {sheet}

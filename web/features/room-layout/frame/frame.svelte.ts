@@ -11,7 +11,7 @@ import { arrange } from "./arrange";
 import { FrameCells } from "./cells.svelte";
 import { ThreadsPeek } from "./peek.svelte";
 
-/** What the frame reads from the stores. */
+/** What the frame reads. */
 type Read = {
   readonly view: RoomLayoutState;
   readonly expanded: boolean;
@@ -106,10 +106,6 @@ export class RoomFrame {
       focused = pane;
       paneFocus.set(false);
     });
-  }
-  /** What the panel has: the doc, the files… */
-  get pane() {
-    return this.#props.document;
   }
   get #documentRequested() {
     return this.now.docLive || this.now.docPresented;

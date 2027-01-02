@@ -1,4 +1,4 @@
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import type { Attachment, Room } from "../../../shared/room";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type { FileViewer } from "./session";
@@ -30,7 +30,7 @@ export function createSideFileSession(
   let active = true,
     room: Room | null = null,
     revision = 0;
-  const state = writable<SideFileTarget | null>(null);
+  const state = createCell<SideFileTarget | null>(null);
   const current = () =>
     active && options.current() && !!room?.members.includes(room.me);
   function show(target: SideFileTarget) {
@@ -55,7 +55,7 @@ export function createSideFileSession(
   return {
     state,
     viewer,
-    target: () => (current() ? get(state) : null),
+    target: () => (current() ? state.peek() : null),
     open(file: SideFileInput) {
       if (
         !current() ||
@@ -85,7 +85,7 @@ export function createSideFileSession(
           file.ts > versions[0]!.ts,
       });
       state.set(target);
-      if (!current() || get(state) !== target) return false;
+      if (!current() || state.peek() !== target) return false;
       const opened = show(target);
       options.changed();
       return opened;
@@ -97,14 +97,14 @@ export function createSideFileSession(
         close();
         return;
       }
-      const previousFile = get(viewer.state).file?.id;
+      const previousFile = viewer.state.peek().file?.id;
       room = next;
       viewer.sync(next, request, fresh);
       if (!current()) {
         close();
         return;
       }
-      const target = get(state);
+      const target = state.peek();
       if (!target) return;
       const versions = fileVersions(next, target.name),
         latest = versions[0],
@@ -122,7 +122,7 @@ export function createSideFileSession(
           witness: fileWitness(latest),
         });
         state.set(updated);
-        if (current() && get(state) === updated) show(updated);
+        if (current() && state.peek() === updated) show(updated);
       } else if (
         previousFile !== target.id &&
         knownViewerFiles(next).some(
@@ -132,7 +132,7 @@ export function createSideFileSession(
         show(target);
     },
     select(expected: SideFileTarget, id: string) {
-      if (!current() || !room || get(state) !== expected) return;
+      if (!current() || !room || state.peek() !== expected) return;
       const versions = fileVersions(room, expected.name),
         file = versions.find((file) => file.id === id);
       if (!file) return;
@@ -144,7 +144,7 @@ export function createSideFileSession(
         witness: fileWitness(file),
       });
       state.set(target);
-      if (current() && get(state) === target) show(target);
+      if (current() && state.peek() === target) show(target);
       options.changed();
     },
     close,

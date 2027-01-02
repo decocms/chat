@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Readable } from "svelte/store";
+  import type { Reading } from "../../lib/cell.svelte";
   import type { ChatBridge, ChatProps } from "../../app/chatTypes";
   import Icon from "../../lib/studio/Icon.svelte";
   import type { OutboxItem } from "../composer/outbox";
@@ -22,7 +22,7 @@
     me: string;
     vb: Pick<ChatBridge, "t" | "name">;
     /** Your unsent messages of `thread` (composer/outbox.ts). */
-    outbox: Readable<readonly OutboxItem[]>;
+    outbox: Reading<readonly OutboxItem[]>;
     onopen: () => void;
   } = $props();
   const peek = new FocusPeek({
@@ -39,7 +39,9 @@
       return me;
     },
   });
-  const failed = $derived($outbox.find((item) => item.status === "failed"));
+  const failed = $derived(
+    outbox.current.find((item) => item.status === "failed"),
+  );
   const line = $derived(peek.line(failed, vb));
 </script>
 

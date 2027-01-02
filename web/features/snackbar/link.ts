@@ -1,4 +1,5 @@
-import { readable } from "svelte/store";
+import { createSubscriber } from "svelte/reactivity";
+import type { Reading } from "../../lib/cell.svelte";
 import {
   listenRealtime,
   realtimeOpened,
@@ -11,13 +12,11 @@ import {
   type ConnectionPhase,
 } from "./connection";
 
-let retry = () => {};
+const status = createConnectionStatus({ reconnect: reconnectRealtime });
 /** "Tentar de novo" of "Sem conexão": connects now. */
-export const retryConnection = () => retry();
-/** The app's connection, for the composer's slot: the realtime socket and the browser's online state. */
-export const connection = readable<ConnectionPhase>("hidden", (set) => {
-  const status = createConnectionStatus({ reconnect: reconnectRealtime });
-  retry = () => status.retry();
+export const retryConnection = () => status.retry();
+/** From the first slot that reads the connection to the last one that goes. */
+const listen = createSubscriber(() => {
   const online = () =>
     typeof navigator === "undefined" || navigator.onLine !== false;
   const check = () =>
@@ -25,17 +24,22 @@ export const connection = readable<ConnectionPhase>("hidden", (set) => {
       connectionDown(realtimeState(), realtimeOpened(), online()),
       !online(),
     );
-  const stopState = status.state.subscribe(set),
-    stopRealtime = listenRealtime(check);
+  const stopRealtime = listenRealtime(check);
   window.addEventListener("online", check);
   window.addEventListener("offline", check);
   check();
   return () => {
-    retry = () => {};
     window.removeEventListener("online", check);
     window.removeEventListener("offline", check);
     stopRealtime();
     status.dispose();
-    stopState();
   };
 });
+/** The app's connection, for the composer's slot: the realtime socket and the browser's online state. */
+export const connection: Reading<ConnectionPhase> = {
+  get current() {
+    listen();
+    return status.state.current;
+  },
+  peek: status.state.peek,
+};

@@ -41,8 +41,8 @@
     /** The rooms' composer drafts: a row with an unsent draft shows it, as the room's list does (Gimenes #12809). */
     drafts?: ComposerDrafts;
   } = $props();
-  const { owner, services, inbox, personal, facts, application, t, changes } =
-    untrack(() => ({
+  const { owner, services, inbox, personal, facts, application, t } = untrack(
+    () => ({
       owner: props.owner,
       services: props.services,
       inbox: props.owner.state,
@@ -50,10 +50,10 @@
       facts: props.services.personal.facts,
       application: props.services.state,
       t: props.services.t,
-      changes: props.drafts?.unsentChanges,
-    }));
-  const view = () => $inbox;
-  const route = () => $application.route;
+    }),
+  );
+  const view = () => inbox.current;
+  const route = () => application.current.route;
   const me = () => personal.current.me ?? null;
   const lang = () => (services.language === "en" ? "en" : "pt");
   /** The row open beside the list. */
@@ -66,7 +66,7 @@
   );
   // Read again only when a draft starts or ends.
   const unsent = $derived.by(() => {
-    void $changes;
+    void props.drafts?.unsentChanges.current;
     const email = me()?.email;
     return props.drafts && email
       ? unsentDrafts(props.drafts, email, rows, openKey())

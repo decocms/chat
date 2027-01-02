@@ -1,6 +1,12 @@
 import type { ClassValue } from "svelte/elements";
 import { COMPOSER_SLOT } from "../../composer/shape";
-import { PILL_CARD, PILL_CLEAR, PILL_FOOT } from "../../phone-bar/look";
+import {
+  PILL_CARD,
+  PILL_CLEAR,
+  PILL_FOOT,
+  PILL_FOOT_CARD,
+  PILL_SOLID,
+} from "../../phone-bar/look";
 import type { Arrangement } from "./arrange";
 
 /** The chat's cells beside the call's stage: a column of their own at the right, or none. */
@@ -130,6 +136,8 @@ export const attentionClass = (now: Arrangement): ClassValue => [
       ? "px-2"
       : "mr-2 px-2",
   beside(now),
+  // Under a list or a pane the row at the top is not drawn: its 52px stay free, so the conversation does not move.
+  now.phoneBar && !now.talk && !now.searching && "mt-13",
   (now.overlay || now.focus) && "hidden",
 ];
 
@@ -157,6 +165,9 @@ export const chatClass = (now: Arrangement): ClassValue =>
 /** The composer's row with the phone's bottom bar. */
 const barComposer = ({
   composing,
+  rowInConversation,
+  searching,
+  talk,
   underPane,
   writes,
 }: Arrangement): ClassValue => [
@@ -165,7 +176,13 @@ const barComposer = ({
   // Around what floats here, the conversation is to touch.
   "pointer-events-none [&>*]:pointer-events-auto",
   !writes && PILL_CARD,
-  composing && [PILL_FOOT, "[:root[data-keyboard]_&]:pb-2"],
+  rowInConversation && "has-[[data-archived-composer]]:pb-2",
+  (composing || (talk && !rowInConversation)) && [
+    PILL_FOOT,
+    "[:root[data-keyboard]_&]:pb-2",
+  ],
+  talk && PILL_SOLID,
+  searching && !composing && PILL_FOOT_CARD,
 ];
 function rowComposer(now: Arrangement): ClassValue {
   if (now.phoneBar) return barComposer(now);
@@ -244,6 +261,8 @@ export const documentClass = (
   now.mobile && "bg-background",
   now.columnShown ? "flex" : "hidden",
   paneClass(now, view.sidebarCollapsed),
+  now.searching &&
+    "[&_[data-room-search]>ol]:pb-[calc(0.5rem+env(safe-area-inset-bottom))]",
   // Desktop, ◫: translate and opacity only, so the compositor runs it and the chat has no layout on each frame. It
   // comes in from @starting-style; on close it stays drawn until this transition ends (geometry.ts).
   !now.mobile && [

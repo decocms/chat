@@ -46,7 +46,7 @@
       <a href="/" class={backLook} onclick={back}>{homeText(lang, "back")}</a>
     </header>
     <ArchivedLists
-      archived={$view}
+      archived={view.current}
       me={personal.state.current.me?.email}
       {lang}
       {ago}

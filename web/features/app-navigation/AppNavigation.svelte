@@ -27,6 +27,7 @@
     lang: HomeLanguage;
     onreload?: () => void;
     inRoom?: boolean;
+    noticeOverPhoneBar?: boolean;
     /** A computer's Inbox, a thread open beside its list: the place is the Inbox, not the thread's room (Pamela,
      *  deco.chat thread a2bc8406, mock "sidebar-box"). */
     inInbox?: boolean;
@@ -53,7 +54,7 @@
   const phone = new MediaQuery(MOBILE_QUERY);
   const desktop = () => !phone.current;
   // The rail with names (railNames.ts, the deco.chat app's ⌘⇧D): a computer only; a phone's bar does not change.
-  const named = $derived($railNames && desktop());
+  const named = $derived(railNames.current && desktop());
   // Kept here, so a window that is narrow for a moment does not fold the rooms again.
   const unfolded = createUnfolded();
   let homeButton = $state.raw<HTMLButtonElement | null>(null),
@@ -61,7 +62,7 @@
   closeWhatIsGone(() => ({
     controller: props.controller,
     books: me?.books,
-    nav: $nav,
+    nav: nav.current,
     mutations: mutations.current,
   }));
   listenForShortcuts(() => ({
@@ -163,6 +164,10 @@
   loadDialogs={props.loadDialogs}
   {fallback}
 />
-<UnknownPeople controller={props.controller} lang={props.lang} />
+<UnknownPeople
+  controller={props.controller}
+  lang={props.lang}
+  overPhoneBar={props.noticeOverPhoneBar}
+/>
 
 <!-- A new version waits in the user center (UpdateRow), over your account, not over the chat box. -->

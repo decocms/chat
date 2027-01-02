@@ -74,12 +74,7 @@ describe("searchRows", () => {
     search.edit("deploy");
     // The session asks the server 250 ms after the last letter.
     await new Promise((done) => setTimeout(done, 400));
-    let view = {
-      query: "",
-      result: null as SearchResult | null,
-      inline: false,
-    };
-    search.state.subscribe((value) => (view = value))();
+    const view = search.state.peek();
     expect(view.inline).toBe(true);
     expect(view.result).toEqual(result);
     const rows = searchRows({

@@ -56,7 +56,7 @@
     label={props.vb.t("Ouvir")}
     t={props.vb.t}
     locale={props.vb.locale}
-    unheard={!props.mine && !$heardVoices.has(props.file.id)}
+    unheard={!props.mine && !heardVoices.current.has(props.file.id)}
     onplay={heard}
     text={props.text ||
       props.vb.t(props.transcribing ? "Transcrevendo…" : "Sem transcrição.")}
