@@ -35,7 +35,7 @@
   const app = createAppLink(
     () => share,
     () => fileId,
-    () => $shareLinks[fileId],
+    () => shareLinks.current[fileId],
   );
   const close = () => {
     open = false;

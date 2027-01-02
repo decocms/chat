@@ -28,18 +28,14 @@
     /** Out of sight but kept: the search shows its results. */
     hidden: boolean;
   } = $props();
-  // The services' stores: the same ones for the app's life.
-  const { pwa, company, orgs } = untrack(() => ({
-    pwa: props.home.pwa.state,
-    company: props.home.company,
-    orgs: props.home.orgs,
-  }));
+  // The service's store: the same one for the app's life.
+  const pwa = untrack(() => props.home.pwa.state);
   const update = () => props.home.personal.state.current.updateAvailable;
   // How many rows the user center has (the bar's avatar shows the number).
   const count = () =>
-    userCenterCount({ update: update(), pwa: $pwa, me: props.me });
-  const rooms = $derived($company ?? NO_ROOMS);
-  const places = $derived($orgs);
+    userCenterCount({ update: update(), pwa: pwa.current, me: props.me });
+  const rooms = $derived(props.home.company?.current ?? NO_ROOMS);
+  const places = $derived(props.home.orgs?.current);
   const open = $derived(
     companyRooms(props.me, rooms, places?.list.length ?? 0),
   );

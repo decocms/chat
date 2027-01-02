@@ -22,7 +22,7 @@
       createInteractivePresentation(() => ({ room, message }), load),
     ),
     view = owner.state;
-  const Loaded = $derived($view.component);
+  const Loaded = $derived(view.current.component);
   const authorized = $derived(owner.current());
   // Keep the same delegated action object across receipt refreshes. Existing
   // sessions still own ACK/canonical uncertainty; this fence is pre-dispatch only.
@@ -53,10 +53,13 @@
 </script>
 
 {#if authorized}
-  <div data-interactive-state={$view.phase} aria-busy={$view.phase !== "ready"}>
+  <div
+    data-interactive-state={view.current.phase}
+    aria-busy={view.current.phase !== "ready"}
+  >
     {#if Loaded}<Loaded {room} {message} actions={guarded} {vb} />{:else}
       <DeferredViewStatus
-        phase={$view.phase}
+        phase={view.current.phase}
         lang={vb.locale?.startsWith("en") ? "en" : "pt"}
         label={vb.locale?.startsWith("en")
           ? "Interactive message"

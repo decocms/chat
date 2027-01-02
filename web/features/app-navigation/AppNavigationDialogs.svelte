@@ -31,9 +31,9 @@
     state: nav,
   } = $derived(controller);
   const bindings = $derived(presentation.bindings);
-  const openings = $derived(openDialogs($bindings));
+  const openings = $derived(openDialogs(bindings.current));
   const iconRoom = () =>
-    personal.current.me?.books.find((room) => room.id === $nav.iconId);
+    personal.current.me?.books.find((room) => room.id === nav.current.iconId);
   const opening = (intent: NavigationDialogIntent) => ({
     controller,
     lang,
@@ -51,7 +51,7 @@
           me={personal.current.me}
         />
       {:else if intent.kind === "create"}
-        {@const binding = $creator.binding}
+        {@const binding = creator.current.binding}
         {#if binding}<NewRoomDialog {...dialog} {binding} />{/if}
       {:else if intent.kind === "icon"}
         {@const room = iconRoom()}

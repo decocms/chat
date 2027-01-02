@@ -25,7 +25,11 @@
   // Expand ends with the file: Esc, closing it, or leaving the pane.
   $effect(() => collapse);
   const escape = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && $paneFocus && !event.defaultPrevented) {
+    if (
+      event.key === "Escape" &&
+      paneFocus.current &&
+      !event.defaultPrevented
+    ) {
       // Handled: the same Esc must not also close what is under it (the Home's list closes its room on Esc).
       event.preventDefault();
       collapse();
@@ -42,13 +46,13 @@
 
 <svelte:window onkeydown={escape} />
 
-{#if $view}
+{#if view.current}
   <section
     data-side-file
-    data-file-id={$view.id}
+    data-file-id={view.current.id}
     class="flex h-full min-h-0 flex-col"
   >
-    {#key $view}<Snapshot value={$view}
+    {#key view.current}<Snapshot value={view.current}
         >{#snippet children(target)}<SideFileBar
             {owner}
             {target}

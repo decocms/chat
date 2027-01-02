@@ -46,14 +46,14 @@
     openThread: (room: string, thread: string) => void;
   } = $props();
   const choice = createRoomChoice(() => ({
-    target: $newThreadTarget,
+    target: newThreadTarget.current,
     me: props.me,
     onScreen: props.onScreen,
   }));
   let host = $state.raw<HTMLElement | null>(null);
   const focusText = () => void focusField(() => host);
   const bound = createBoundRoom(() => ({
-    target: $newThreadTarget,
+    target: newThreadTarget.current,
     room: choice.room,
     account: props.me.email,
     readRoom: props.readRoom,
@@ -61,7 +61,7 @@
     onready: focusText,
   }));
   const sending = createThreadSend(() => ({
-    target: $newThreadTarget,
+    target: newThreadTarget.current,
     room: choice.room,
     title: choice.title,
     account: props.me.email,
@@ -96,7 +96,7 @@
   />{/snippet}
 
 {#if props.phone}
-  <Drawer open={!!$newThreadTarget} onOpenChange={closed}>
+  <Drawer open={!!newThreadTarget.current} onOpenChange={closed}>
     <DrawerContent
       side="bottom"
       closeLabel={props.t("Fechar")}
@@ -109,7 +109,7 @@
     </DrawerContent>
   </Drawer>
 {:else}
-  <Dialog open={!!$newThreadTarget} onOpenChange={closed}>
+  <Dialog open={!!newThreadTarget.current} onOpenChange={closed}>
     <DialogContent
       data-new-thread-launcher="dialog"
       closeLabel={props.t("Fechar")}

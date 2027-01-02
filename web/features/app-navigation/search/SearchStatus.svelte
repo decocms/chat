@@ -18,7 +18,7 @@
     live: () => boolean;
   } = $props();
   const view = $derived(search.state);
-  const { query, loading, result, error } = $derived($view);
+  const { query, loading, result, error } = $derived(view.current);
   const nothing = () =>
     homeText(lang, query.trim().length >= 2 ? "noConversations" : "noMatches");
   const retry = (event: MouseEvent & { currentTarget: HTMLElement }) => {

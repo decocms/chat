@@ -46,17 +46,17 @@
     },
     inbox: {
       get now() {
-        return $threads;
+        return threads.current;
       },
     },
     forward: {
       get selection() {
-        return $forwardSelection;
+        return forwardSelection.current;
       },
     },
     doc: {
       get decisions() {
-        return $docDecisionsOpen;
+        return docDecisionsOpen.current;
       },
     },
   };

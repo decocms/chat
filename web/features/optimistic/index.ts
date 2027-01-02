@@ -80,7 +80,7 @@ type Entry<V> = { value: V; acked: number | null; timer?: unknown };
  *
  * What is drawn is made from `values()` where it is read (a `computed`, a component's `$derived`): the overlay tells
  * nobody, and a read in the tick of a change already has it. `changed` is only for an owner that still copies what it
- * draws into a store (root-room/session.ts): called at once after each change.
+ * draws into its snapshot (root-room/session.ts): called at once after each change.
  */
 export function createOverlay<V>(
   options: {

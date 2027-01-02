@@ -27,7 +27,7 @@
   );
   const opening = presentation.state,
     module = presentation.module.state;
-  const Dialogs = $derived($module.component);
+  const Dialogs = $derived(module.current.component);
   $effect(() => () => {
     presentation.dispose();
     controller.pageLeft();
@@ -39,11 +39,12 @@
     {lang}
     {presentation}
     {fallback}
-  />{:else if $opening}{#key $opening}<Snapshot value={$opening}
+  />{:else if opening.current}{#key opening.current}<Snapshot
+      value={opening.current}
       >{#snippet children(intent)}<NavigationDialogLoading
           {intent}
           {presentation}
-          phase={$module.phase}
+          phase={module.current.phase}
           {lang}
           {fallback}
         />{/snippet}</Snapshot

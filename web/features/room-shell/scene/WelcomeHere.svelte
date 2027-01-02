@@ -13,7 +13,9 @@
     chat,
   }: { scene: Scene; view: SceneView; chat: ChatProps | null } = $props();
   const landing = $derived(
-    $welcomeLanding?.room === scene.room.id ? $welcomeLanding : null,
+    welcomeLanding.current?.room === scene.room.id
+      ? welcomeLanding.current
+      : null,
   );
   const name = $derived(
     (scene.kind.me?.name || scene.kind.me?.email || "").split(/\s+/)[0] ?? "",

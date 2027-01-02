@@ -7,7 +7,7 @@ import type { OpenedRoom } from "./openRoom";
 
 type ViewerRead = {
   /** The file that the viewer has. */
-  readonly file: Parameters<Parameters<FileViewer["state"]["subscribe"]>[0]>[0];
+  readonly file: FileViewer["state"]["current"];
   readonly module: DeferredModuleState<unknown>;
 };
 /** How long the viewer's code can take before its loading dialog shows. */

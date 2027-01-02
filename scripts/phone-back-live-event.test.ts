@@ -97,7 +97,7 @@ function app(bar = false) {
       scopeKey: "room",
       current: () => services.ownsRoom(scope),
       onDocumentClosed() {},
-      phoneBar: () => get(services.phoneBar),
+      phoneBar: () => services.phoneBar.peek(),
       leaving: () => services.leavingPage(),
       browser: {
         href: () => href,
@@ -204,10 +204,10 @@ for (const [name, bar, open] of taps)
     back();
     expect(services.leavingPage()).toBe(true);
     open(layout);
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect(layout.read().sheet).toBeNull();
     slide();
-    expect(get(services.state).route.kind).toBe("home");
+    expect(services.state.peek().route.kind).toBe("home");
     expect(services.roomScope()).toBeNull();
     expect(services.leavingPage()).toBe(false);
     services.dispose();

@@ -17,7 +17,7 @@
     state: nav,
   } = $derived(controller);
   const waiting = $derived(badge(facts.current, "threads"));
-  const selected = $derived(phonePlace($nav));
+  const selected = $derived(phonePlace(nav.current));
 </script>
 
 <li class="md:hidden">

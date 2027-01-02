@@ -1,19 +1,15 @@
-import { derived, get, type Readable } from "svelte/store";
 import { viewerKind } from "./model";
 import type { ViewerState } from "./session";
 
 /** While the dialog animates out, it keeps the file it showed: closing resets the session at once, and the dialog would
- *  empty and take the large viewer's place (top left) as it goes (Gimenes #5629). Inline, the live state. */
-export function keepLast(
-  live: Readable<ViewerState>,
-  inline: () => boolean,
-): Readable<ViewerState> {
-  let last = get(live);
-  return derived(live, (value) =>
-    value.open || inline()
-      ? (last = value)
-      : { ...last, open: false, closingUnconfirmed: value.closingUnconfirmed },
-  );
+ *  empty and take the large viewer's place (top left) as it goes (Gimenes #5629). Inline, the live state.
+ *  Gives what to draw for each state of the session, which starts at `first`. */
+export function keepLast(first: ViewerState, inline: () => boolean) {
+  let last = first;
+  return (now: ViewerState): ViewerState =>
+    now.open || inline()
+      ? (last = now)
+      : { ...last, open: false, closingUnconfirmed: now.closingUnconfirmed };
 }
 /** The file's kind, known from its metadata, so the stage's layout does not jump when the content arrives. */
 export const kindOf = ({ file, content }: ViewerState) =>
