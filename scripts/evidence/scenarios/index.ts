@@ -1,3 +1,4 @@
+import apps from "./apps";
 import chat from "./chat";
 import composer from "./composer";
 import account from "./account";
@@ -11,6 +12,7 @@ import places from "./places";
 import tasks from "./tasks";
 
 export const allScenarios = (stories: Stories) => [
+  ...apps,
   ...chat,
   ...composer,
   ...places,
