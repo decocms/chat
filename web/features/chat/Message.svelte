@@ -837,6 +837,7 @@
               mine={m.author === room.me}
               clientId={outgoing?.clientId}
               transcribing={outgoing?.transcribing}
+              text={m.text}
               transcript={m.text && !editing ? transcript : undefined}
               {editing}
               {vb}

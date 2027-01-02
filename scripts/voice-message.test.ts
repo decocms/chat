@@ -6,6 +6,7 @@ import { compile } from "svelte/compiler";
 import type { RoomCommand } from "../shared/commands";
 import { RoomCommandSchema } from "../shared/commands";
 import { VOICE_MAX_MS, VOICE_WAVE } from "../shared/composition";
+import { voiceWords } from "../shared/voiceWords";
 import type { Room } from "../shared/room";
 import {
   createComposerDrafts,
@@ -458,6 +459,7 @@ async function messageHtml(props: Record<string, unknown>) {
       who: "Marina",
       mine: false,
       vb: { t: (key: string) => key, locale: "pt-BR" },
+      text: text ?? "",
       ...(text
         ? {
             transcript: createRawSnippet(() => ({
@@ -549,7 +551,7 @@ function sending(
         transcripts++;
         return over.transcribe
           ? over.transcribe(...args)
-          : Promise.resolve(" oi, tudo bem? ");
+          : Promise.resolve({ text: " oi, tudo bem? ", words: [10, 30, 25] });
       },
       away: over.away,
     },
@@ -617,7 +619,7 @@ test("a voice message is one msg: the sound, its levels, and the transcript as i
     t: "msg",
     text: "oi, tudo bem?",
     files: ["f1"],
-    voice: { file: "f1", ms: 4000, wave: [20, 80] },
+    voice: { file: "f1", ms: 4000, wave: [20, 80], words: [10, 30, 25] },
   });
   expect(s.entry.state.peek().text).toBe("typed, not sent");
   // The room has it: the sound kept on the device goes.
@@ -666,8 +668,8 @@ test("a failed upload keeps the sound, and the retry asks for no second transcri
   expect(s.commands).toHaveLength(1);
 });
 test("an upload retry waits for the transcript already in progress", async () => {
-  let finishTranscript!: (text: string) => void;
-  const pending = new Promise<string>((resolve) => {
+  let finishTranscript!: (said: { text: string }) => void;
+  const pending = new Promise<{ text: string }>((resolve) => {
     finishTranscript = resolve;
   });
   const s = sending({ transcribe: () => pending });
@@ -684,7 +686,7 @@ test("an upload retry waits for the transcript already in progress", async () =>
   expect(s.transcripts()).toBe(1);
   expect(s.commands).toHaveLength(0);
 
-  finishTranscript("the original transcript");
+  finishTranscript({ text: "the original transcript" });
   await s.time.pass(10);
   expect(s.commands).toHaveLength(1);
   expect(s.commands[0]).toMatchObject({
@@ -760,7 +762,12 @@ test("in a composer with no chat, a failed voice message comes back to the box",
   expect(s.entry.keptVoice.peek()).toMatchObject({ ms: 4000 });
 });
 test("a transcript over the limit goes whole as a file", async () => {
-  const s = sending({ transcribe: async () => "palavra ".repeat(700) });
+  const s = sending({
+    transcribe: async () => ({
+      text: "palavra ".repeat(700),
+      words: Array(700).fill(40),
+    }),
+  });
   s.send();
   await s.time.pass(10);
   const [command] = s.commands;
@@ -768,4 +775,50 @@ test("a transcript over the limit goes whole as a file", async () => {
   expect(command.files).toEqual(["f1", "f2"]);
   expect(command.text!.length).toBeLessThanOrEqual(4000);
   expect(command.text!.endsWith("…")).toBe(true);
+  // The times of the words that are in the message, not of the whole transcript.
+  expect(command.voice!.words).toHaveLength(voiceWords(command.text!).length);
+});
+
+test("a tap on a word before the file is known plays from that word", async () => {
+  const { createPlayback } =
+      await import("../web/features/voice/playback.svelte"),
+    page = globalThis as unknown as Record<string, unknown>,
+    before = [page.requestAnimationFrame, page.cancelAnimationFrame];
+  let frame: (() => void) | undefined;
+  page.requestAnimationFrame = (run: () => void) => ((frame = run), 1);
+  page.cancelAnimationFrame = () => (frame = undefined);
+  try {
+    const playback = createPlayback(
+        () => ({ source: () => "/sound", ms: 9000 }) as never,
+      ),
+      audio = {
+        paused: true,
+        seeking: false,
+        readyState: 0,
+        currentTime: 0,
+        pause() {},
+        async play() {
+          audio.paused = false;
+        },
+      };
+    playback.element(audio as unknown as HTMLAudioElement);
+    playback.playFrom(5830);
+    playback.onplay();
+    // The browser changes `readyState` first, and a frame can come before its event.
+    audio.readyState = 1;
+    frame?.();
+    playback.onmetadata();
+    expect(audio.currentTime).toBe(5.83);
+    audio.currentTime = 6;
+    frame?.();
+    expect(playback.pos).toBe(6000);
+    // A word with a time after the end of the sound.
+    playback.playFrom(9000);
+    expect([audio.currentTime, playback.pos]).toEqual([6, 6000]);
+    audio.paused = true;
+    playback.playFrom(9500);
+    expect([audio.paused, audio.currentTime]).toEqual([true, 6]);
+  } finally {
+    [page.requestAnimationFrame, page.cancelAnimationFrame] = before;
+  }
 });

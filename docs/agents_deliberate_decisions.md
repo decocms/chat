@@ -10997,6 +10997,22 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2027-01-01 · feat/voice-words · The words of a voice message follow the sound
+
+- Agent: claude-opus-5-6
+- Context: Gimenes approved the marked word and the click on a word (mock "captions-mock", part 1, option "Palavra", message 12738). Each new message keeps the times; old messages stay as they are.
+- Decision:
+  - The model gives the time of each word (its documentation, and two real answers with a synthetic voice, in Portuguese and English). There is no second request and no added cost.
+  - A phrase with no good word times is marked whole: all its words have the time of the phrase. Gimenes was told this before the approval.
+  - The room stores numbers only, one for each word of the text, and moves them on the server when the author edits. The edited-out words stay nowhere.
+  - The mark is drawn behind the text, and the words to come are lighter with the CSS Custom Highlight API. The text has no new element, so links, mentions, the selection and the copy stay as they are. A browser without that API shows the mark only.
+  - The mark follows the position of the sound, not the cues of its track: a browser can tell a cue up to 250 ms late.
+  - The track of each player has true captions: the phrases with the time of each word, or the whole text. No browser shows the captions of a sound today. They are the sound's own text alternative, for a tool that reads it.
+- Other options: An element for each word (hundreds in a long message, and they cut links and names). A list of words with their times (larger, and an edit would leave the old words in the room). The transcript before you send (not in the approval: it stays as it is).
+- Risk: low. Not tested with a real screen reader, nor in Safari or Firefox.
+- Undo: Revert the pull request. The stored lists are ignored.
+- Status: open
+
 ### 2027-01-01 · fix/camera-stream-left-open · The camera dialog turns off every camera it opened
 
 - Agent: claude-opus-5-6
@@ -11162,4 +11178,15 @@ an image somewhere else.
 - Other options: The dialog that stays open when the browser refuses the camera (in the mock, not in the approval: today's message stays). Say if the face is in the frame (it loads a model of 16 MB; not approved). An event for each warning (the browser has no way to send one; call events are counted on the server).
 - Risk: low. The limit for "nearly all black" is not measured with many cameras. A virtual camera that moved and then shows a still picture gets "Nenhuma imagem nova da câmera.", which is true.
 - Undo: Revert the pull request.
+
+### 2027-01-01 · refactor/svelte-doctor-audio-file · A voice message opened as a file has its captions
+
+- Agent: claude-opus-5-6
+- Context: The browser's player of the file viewer had no captions (`media-has-caption`).
+- Decision:
+  - The track has the text of the voice message that the file belongs to, from the messages that the room has loaded. The viewer asks the server for nothing more.
+  - A sound whose words the app does not have gets no track: an attached audio file, a voice message with no transcript, or a message that is not loaded. The text beside an attached file is not what the file says.
+- Other options: An empty track (false). A transcription when the file opens (a new AI cost). The transcript as text under the player (a new element on the screen: a decision for a person).
+- Risk: low. In Chrome, the "more" menu of the player gets an entry for the captions.
+- Undo: Revert the pull request. It stores nothing.
 - Status: open

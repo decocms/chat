@@ -1,6 +1,7 @@
 import * as z from "zod/mini";
 import type { ErrorCode } from "./errorCodes";
 import { VOICE_MAX_MS, VOICE_WAVE } from "./composition";
+import { VOICE_WORD_STEP, VOICE_WORDS_MAX } from "./voiceWords";
 import { EPIC_STATUSES, TASK_STATUSES, SuggestionSchema } from "./room";
 
 // Commands accepted by Book.webSocketMessage: the runtime schemas are the source, the TypeScript type is derived
@@ -35,6 +36,12 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
         wave: z
           .array(z.number().check(z.minimum(0), z.maximum(100)))
           .check(z.maxLength(VOICE_WAVE)),
+        // When each word of `text` starts (shared/voiceWords.ts). Never the words.
+        words: z.optional(
+          z
+            .array(z.int().check(z.minimum(0), z.maximum(VOICE_WORD_STEP)))
+            .check(z.maxLength(VOICE_WORDS_MAX)),
+        ),
       }),
     ),
     // The app it is sent from (shared/sentVia.ts SENT_VIA); another value is dropped. The room keeps it only when the

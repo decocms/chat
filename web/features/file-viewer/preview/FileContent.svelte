@@ -2,6 +2,7 @@
   import { buttonVariants } from "../../../lib/studio/button";
   import RichContent from "../../rich-text/RichContent.svelte";
   import type { RichActions } from "../../rich-text/types";
+  import { fileCaptions } from "../captions";
   import { viewerText } from "../copy";
   import { fileURL, type ViewerInput } from "../model";
   import { ownedActions } from "../ownedActions";
@@ -22,6 +23,11 @@
     onclose: () => void;
   } = $props();
   const kind = $derived(props.content.kind);
+  const captions = $derived(
+    kind === "audio"
+      ? fileCaptions(props.view.room, props.target.id)
+      : undefined,
+  );
   const ready = () => props.controller.ready(props.content.operation);
   const failed = () => props.controller.mediaError(props.content.operation);
   const close = () => {
@@ -40,6 +46,8 @@
     content={props.content}
     name={props.view.name}
     zoom={props.zoom}
+    {captions}
+    captionsLabel={viewerText(props.lang, "transcript")}
     onready={ready}
     onerror={failed}
     onclose={close}

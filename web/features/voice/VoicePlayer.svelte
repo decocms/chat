@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { phraseAt, voiceCaptions, voicePhrases } from "./captions";
   import { createPlayback } from "./playback.svelte";
   import { soloAudio } from "./solo";
   import type { VoicePlayerProps } from "./types";
@@ -12,6 +13,12 @@
   const props: VoicePlayerProps = $props();
   soloAudio();
   const playback = createPlayback(() => props);
+  const phrases = $derived(voicePhrases(props.text, props.words, props.ms));
+  const captions = $derived(voiceCaptions(props.text, phrases, props.ms));
+  // Not while it plays: the screen reader would speak over the voice.
+  const said = $derived(
+    playback.playing ? undefined : phraseAt(phrases, playback.pos),
+  );
 </script>
 
 <audio
@@ -23,7 +30,13 @@
   onpause={playback.onpause}
   onended={playback.onended}
   onerror={playback.onerror}
-></audio>
+  ><track
+    kind="captions"
+    default
+    label={props.t("Transcrição")}
+    src={captions}
+  /></audio
+>
 {#if props.look === "bubble"}<div
     class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5"
   >
@@ -32,6 +45,7 @@
       {playback}
       ms={props.ms}
       wave={props.wave}
+      {said}
       t={props.t}
       headClass="stroke-secondary-hover"
       class="h-10 focus-visible:-outline-offset-2 max-md:h-11"
@@ -43,7 +57,8 @@
       unheard={props.unheard}
       t={props.t}
     />
-  </div>{:else}<VoicePlay
+  </div>
+  {@render props.under?.(playback)}{:else}<VoicePlay
     {playback}
     look="bar"
     label={props.label}
