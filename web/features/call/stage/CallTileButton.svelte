@@ -20,7 +20,7 @@
 
 <script lang="ts">
   import Avatar from "../../../lib/components/Avatar.svelte";
-  import { mirrored } from "../CameraDialog.svelte";
+  import { mirrored } from "../camera/mirror";
   import { FITTED_ONE } from "../layout";
   import { putOnStageText, seeScreenText } from "../words";
   import CallTileMarks from "./CallTileMarks.svelte";
@@ -64,7 +64,7 @@
       class={[
         "size-full bg-call-chip",
         size === "big" ? "object-contain" : "object-cover",
-        person.mine && $mirrored && "-scale-x-100",
+        person.mine && mirrored.current && "-scale-x-100",
       ]}
     ></video>{:else}<Avatar
       subject={{

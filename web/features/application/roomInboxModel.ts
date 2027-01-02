@@ -1,4 +1,3 @@
-import type { Room } from "../../../shared/room";
 import type { InboxResult } from "../../../shared/schemas";
 import type { Wait } from "../../app/types";
 /** A @mention held back for the digest (not an ask that became a wait): shown in the inbox so it isn't missed. */
@@ -175,29 +174,6 @@ export function roomInboxModel(
   }
   return { messages, oks, threads, groups: [...groups.values()] };
 }
-/** "Pra fazer" (Gimenes, 04/12: notification = unread): what waits on you to act, apart from what is unread for you
- *  (the red number): a task in review, your Claude's question (a, b), and a thread of yours ready to close or called
- *  about (e). Each has its ✓ Feito (or Marcar como feita) in the row. Its number is only on its chip in the Inbox. */
-export const inboxToDo = (row: {
-  kind: string;
-  open?: { ready?: boolean; stale?: boolean } | null;
-}) =>
-  row.kind === "review" ||
-  row.kind === "claude" ||
-  (row.kind === "thread" && (!!row.open?.ready || !!row.open?.stale));
-export function inboxTopic(
-  item: RoomInboxMessage,
-  room: Room | null,
-): string | null {
-  return (
-    item.topic ||
-    (item.thread === "main"
-      ? null
-      : room?.id === item.book
-        ? (room.epics.find((epic) => epic.id === item.thread)?.title ?? "")
-        : "")
-  );
-}
 /** One line of a message for the Inbox: no Markdown marks, no line breaks. */
 export function inboxPreview(text: string): string {
   return text
@@ -220,51 +196,4 @@ export function inboxAsks(
         wait.ref.startsWith("m") && !gone.has(`${wait.book_id}/${wait.ref}`),
     ),
   );
-}
-/** What a ✓ cleared: a wait, or a held @mention as d<message id>; with `thread`, the thread's older messages too
- *  (the server's /api/waits/resolve, src/resolveWaits.ts). */
-export type InboxCleared = { book_id: string; ref: string; thread?: string };
-const clearedId = (ref: string) => {
-  const id = /^[mabrd]\d+$/.test(ref) ? Number(ref.slice(1)) : NaN;
-  return Number.isSafeInteger(id) ? id : undefined;
-};
-/** The Inbox's copy without what the server just cleared, as the server clears it: the app drops its hidden keys once
- *  the server said ok, and a copy read before that brought the rows back (an ask's held @mention, an older message of
- *  the thread) until the next read (Valls, 2/12). */
-export function pruneResolved(
-  data: InboxResult,
-  cleared: readonly InboxCleared[],
-): InboxResult {
-  if (!cleared.length) return data;
-  const exact = new Set(cleared.map((item) => `${item.book_id}/${item.ref}`));
-  // An ask (m<id>) takes its held @mention too.
-  for (const item of cleared)
-    if (item.ref.startsWith("m"))
-      exact.add(`${item.book_id}/d${item.ref.slice(1)}`);
-  const upto = new Map<string, number>();
-  for (const item of cleared) {
-    const id = clearedId(item.ref);
-    if (!item.thread || id === undefined || !/^[mrd]/.test(item.ref)) continue;
-    const key = `${item.book_id}/${item.thread}`;
-    upto.set(key, Math.max(upto.get(key) ?? 0, id));
-  }
-  const swept = (book: string, thread: string, id: number | undefined) =>
-    id !== undefined && id <= (upto.get(`${book}/${thread}`) ?? -1);
-  const waits = data.waits.filter(
-    (wait) =>
-      !exact.has(`${wait.book_id}/${wait.ref}`) &&
-      !(
-        /^[mr]/.test(wait.ref) &&
-        swept(wait.book_id, wait.thread, clearedId(wait.ref))
-      ),
-  );
-  const mentions = data.mentions.filter(
-    (mention) =>
-      !exact.has(`${mention.book_id}/d${mention.msg_id}`) &&
-      !swept(mention.book_id, mention.thread, mention.msg_id),
-  );
-  return waits.length === data.waits.length &&
-    mentions.length === data.mentions.length
-    ? data
-    : { ...data, waits, mentions };
 }
