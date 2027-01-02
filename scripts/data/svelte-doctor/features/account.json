@@ -1,7 +1,0 @@
-{
-  "web/features/account/device.ts": {
-    "exports": 1,
-    "prefer-runes": 1,
-    "unused-function-export": 1
-  }
-}

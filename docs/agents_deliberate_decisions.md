@@ -11201,4 +11201,44 @@ an image somewhere else.
 - Other options: The dialog that stays open when the browser refuses the camera (in the mock, not in the approval: today's message stays). Say if the face is in the frame (it loads a model of 16 MB; not approved). An event for each warning (the browser has no way to send one; call events are counted on the server).
 - Risk: low. The limit for "nearly all black" is not measured with many cameras. A virtual camera that moved and then shows a still picture gets "Nenhuma imagem nova da câmera.", which is true.
 - Undo: Revert the pull request.
+
+### 2027-01-01 · refactor/svelte-doctor-audio-file · A voice message opened as a file has its captions
+
+- Agent: claude-opus-5-6
+- Context: The browser's player of the file viewer had no captions (`media-has-caption`).
+- Decision:
+  - The track has the text of the voice message that the file belongs to, from the messages that the room has loaded. The viewer asks the server for nothing more.
+  - A sound whose words the app does not have gets no track: an attached audio file, a voice message with no transcript, or a message that is not loaded. The text beside an attached file is not what the file says.
+- Other options: An empty track (false). A transcription when the file opens (a new AI cost). The transcript as text under the player (a new element on the screen: a decision for a person).
+- Risk: low. In Chrome, the "more" menu of the player gets an entry for the captions.
+- Undo: Revert the pull request. It stores nothing.
+- Status: open
+
+### 2027-01-01 · fix/phone-conversation-small · Small targets and wrong words in a conversation, with the phone's bottom bar
+
+- Agent: claude-opus-5-6
+- Context: A review of the whole flow on a phone found four small errors: "Agent fez" on a thread that a person marked, the line about Esc and Enter under a message that you edit, rows of 36 px in the @ list, and two handles on a message's sheet.
+- Decision:
+  - Only with the flag `phone_bar`, in a room on a phone. A view asks it with `phoneBarHere()` (`web/features/phone-bar/here.ts`), a context that the room gives, and not with a prop through the chat.
+  - The card at the end of a done thread says only "Feito". The room does not keep who marked a thread, and the card does not guess.
+  - "Cancelar" and "Salvar" are two buttons of 44 px under the box.
+- Other options: Edit a message in the field at the foot (it changes the drafts; later). Save who marked the thread (a change of the room's data).
+- Risk: low. Without the flag nothing changes: everybody else still reads "Agent fez" and has the small targets.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-02 · fix/phone-back-top-layer · With the phone's bottom bar, Back closes what is open over a conversation
+
+- Agent: claude-opus-5-6
+- Context: A review of the whole flow on a phone found that Back left the conversation while a message's sheet, a question, the emoji, the + menu, a message that you edit or "Encaminhar" was open. The map already had the right rule: one history entry for each layer.
+- Decision:
+  - Only with the flag `phone_bar`, in a room on a phone. The same history has both (`web/features/phone-bar/layers.ts`).
+  - These views open and close by themselves, so the entries follow them: a view says that it is open (`backCloses`), and the layout adds or removes entries after all the views of that moment changed. `RoomLayoutController.layer` does not name them, so what the map and the composer draw does not change.
+  - Back while you edit a message closes the editor and keeps what you typed, in the memory of this page only (`chat/editing.ts`). The next edit of that message starts with it, if the message did not change. Cancelar and Esc drop it.
+  - "Responder" in the sheet does not wait for the sheet's entry to go: an iPhone opens the keyboard only in the tap itself.
+  - A reload keeps the entry and not the view: the entry goes at once.
+  - The browser's Forward to the entry of something that closed opens nothing: the page goes back at once, so no entry stays that does nothing. The map and the composer have the same rule now.
+- Other options: The browser's CloseWatcher (Safari does not have it). An entry in the Drawer and the dialogs themselves (the map is a Drawer with an entry of its own, and every drawer of the app would change).
+- Risk: medium. Each of these views now changes the history. Without the flag nothing changes.
+- Undo: Revert the pull request.
 - Status: open

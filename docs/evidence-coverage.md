@@ -8,22 +8,22 @@ This list has each feature that a person can see in `web/`. It says what covers 
 - The last part of this file, "What the check hides or ignores", says what the check does not compare.
 - **none** means that no automatic check covers it. Check it by hand and say so in the pull request.
 
-Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none.
+Of 327 features, 240 have a check on a desktop, 223 on a phone, and 61 have none.
 
 ## `features/account`
 
-| Feature                                        | Desktop           | Phone             |
-| ---------------------------------------------- | ----------------- | ----------------- |
-| Settings page opens with its sections          | `settings`        | `settings`        |
-| Change your name and photo                     | `settings`        | `settings`        |
-| How you sign in: other emails and friends list | `settings` (seen) | `settings` (seen) |
-| Connected AI clients list, disconnect one      | `settings` (seen) | `settings` (seen) |
-| Approve everything switch                      | `settings` (seen) | `settings` (seen) |
-| Notification level                             | `settings` (seen) | `settings` (seen) |
-| Theme choice (system, light, dark)             | `settings` (seen) | `settings` (seen) |
-| Language choice                                | `settings` (seen) | `settings` (seen) |
-| Device lock with Face ID / passkey             | **none**          | **none**          |
-| Sign out                                       | `sign out`        | `sign out`        |
+| Feature                                        | Desktop                                       | Phone                  |
+| ---------------------------------------------- | --------------------------------------------- | ---------------------- |
+| Settings page opens with its sections          | `settings`                                    | `settings`             |
+| Change your name and photo                     | `settings`                                    | `settings`             |
+| How you sign in: other emails and friends list | `settings` (seen)                             | `settings` (seen)      |
+| Connected AI clients list, disconnect one      | `connected agents`                            | `connected agents`     |
+| Approve everything switch                      | `my account`                                  | `my account`           |
+| Notification level                             | `my account`                                  | `my account`           |
+| Theme choice (system, light, dark)             | `my account`                                  | `my account`           |
+| Language choice                                | `my account`                                  | `my account`           |
+| Device lock with Face ID / passkey             | `lock of this device`, `lock without Face ID` | `lock without Face ID` |
+| Sign out                                       | `sign out`                                    | `sign out`             |
 
 ## `features/agents`
 
@@ -34,13 +34,13 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 | Agent status word and week-usage gauge in the row | `agents at the foot` (seen), `agent on and off` (seen) | `agents at the foot` (seen), room-layout-browser.ts |
 | Turn an agent on or off in this room              | `agent on and off`                                     | **none**                                            |
 | Remove an agent                                   | `settings` (seen)                                      | `settings` (seen), room-layout-browser.ts           |
-| Edit an agent: name, picture, folder              | **none**                                               | **none**                                            |
-| Add an agent from one of your computers           | `agents`                                               | `agents`, room-layout-browser.ts                    |
-| Add an agent by prompt, with the tutorial film    | `agents` (seen)                                        | `agents` (seen), room-layout-browser.ts             |
+| Edit an agent: name, picture, folder              | `edit my agent`                                        | `edit my agent`                                     |
+| Add an agent from one of your computers           | `add an agent from my computers`                       | `add an agent from my computers`                    |
+| Add an agent by prompt, with the tutorial film    | `add an agent from my computers`                       | `add an agent from my computers`                    |
 | Agent start stages and what to do when it fails   | `resume an agent` (seen)                               | `resume an agent` (seen)                            |
-| Agent queue and 'always approve' rules            | **none**                                               | **none**                                            |
+| Agent queue and 'always approve' rules            | `the queue of my agents`                               | `the queue of my agents`                            |
 | Setup instructions card in a room with no agent   | room-layout-browser.ts                                 | room-layout-browser.ts                              |
-| Agent notices over the chat                       | **none**                                               | **none**                                            |
+| Agent notices over the chat                       | `agents that wait`                                     | **none**                                            |
 
 ## `features/application`
 
@@ -82,21 +82,21 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 | Accept a room invite or a message request                                    | `requests`                                    | `requests`                                            |
 | Company rooms: find and join                                                 | **none**                                      | **none**                                              |
 | Settings page sidebar and your face on the rail                              | `settings` (seen)                             | **none**                                              |
-| Guide menu: onboarding again, news, feedback                                 | **none**                                      | **none**                                              |
+| Guide menu: onboarding again, news, feedback                                 | `feedback and news`                           | **none**                                              |
 
 ## `features/apps`
 
-| Feature                                                    | Desktop                                        | Phone                     |
-| ---------------------------------------------------------- | ---------------------------------------------- | ------------------------- |
-| Apps panel: list of connected apps and room apps           | `side panel` (seen), studio-session-browser.ts | studio-session-browser.ts |
-| Open an app from the panel's list                          | studio-session-browser.ts                      | studio-session-browser.ts |
-| 'Allow this app' question before it runs                   | studio-session-browser.ts                      | studio-session-browser.ts |
-| Agent-opened app runs, its tool error does not replay      | direct-mcp-browser.ts                          | **none**                  |
-| App loses its rights after it navigates away               | inline-app-open-browser.ts                     | **none**                  |
-| App bar: reload, pin, put in the doc, new tab, full screen | **none**                                       | **none**                  |
-| Share a room app, private or public link                   | **none**                                       | **none**                  |
-| Connect an app by its address                              | **none**                                       | **none**                  |
-| Room apps uploaded as HTML (apps/name.html)                | app-navigation-probe.ts                        | **none**                  |
+| Feature                                                    | Desktop                                        | Phone                       |
+| ---------------------------------------------------------- | ---------------------------------------------- | --------------------------- |
+| Apps panel: list of connected apps and room apps           | `side panel` (seen), studio-session-browser.ts | studio-session-browser.ts   |
+| Open an app from the panel's list                          | studio-session-browser.ts                      | studio-session-browser.ts   |
+| 'Allow this app' question before it runs                   | studio-session-browser.ts                      | studio-session-browser.ts   |
+| Agent-opened app runs, its tool error does not replay      | direct-mcp-browser.ts                          | **none**                    |
+| App loses its rights after it navigates away               | inline-app-open-browser.ts                     | **none**                    |
+| App bar: reload, pin, put in the doc, new tab, full screen | `an app of the room`                           | `an app of the room`        |
+| Share a room app, private or public link                   | `an app of the room`                           | `an app of the room`        |
+| Connect an app by its address                              | `the connections of a room`                    | `the connections of a room` |
+| Room apps uploaded as HTML (apps/name.html)                | `an app of the room`, app-navigation-probe.ts  | `an app of the room`        |
 
 ## `features/auth`
 
@@ -135,35 +135,35 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/chat`
 
-| Feature                                                      | Desktop                                                             | Phone                                                               |
-| ------------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Message list: text, author, time                             | `room`, application-browser.ts                                      | `room`, application-profiles.ts                                     |
-| A message you send shows at once, then as sent               | `composer draft`, composer-paste-browser.ts                         | `composer draft`, composer-paste-browser.ts                         |
-| Message not sent: 'Tentar de novo' or 'Apagar'               | `offline`, voice-message-browser.ts                                 | `offline`                                                           |
-| Unread line over the first new message                       | `room` (seen), thread-first-frame-browser.ts                        | `room` (seen), thread-first-frame-browser.ts                        |
-| Button to the newest message, with its count                 | `room` (seen), `room`, thread-first-frame-browser.ts                | `room` (seen), `room`, thread-first-frame-browser.ts                |
-| Button to the next mention of you                            | **none**                                                            | **none**                                                            |
-| Older messages load above without moving the page            | phone-slide-browser.ts                                              | phone-slide-browser.ts                                              |
-| Reply to a message (quote)                                   | `message actions`                                                   | `message sheet`                                                     |
-| React with an emoji                                          | `message actions`, presence-line-browser.ts                         | `message sheet`                                                     |
-| Hover bar and ⋯ menu of a message                            | `message actions`                                                   | **none**                                                            |
-| Long-press sheet of a message on a phone                     | **none**                                                            | `message sheet`                                                     |
-| Copy a message's text or link                                | `message actions`                                                   | `message sheet`                                                     |
-| Edit your message in place                                   | `message actions`, refs-chips-browser.ts                            | **none**                                                            |
-| Delete your message, message history                         | `message actions`                                                   | `message sheet`                                                     |
-| Start a thread from a message                                | `message actions`                                                   | **none**                                                            |
-| Long message folds and opens                                 | `cards`, `charts with their data` (seen)                            | `cards`, `charts with their data` (seen), studio-session-browser.ts |
-| Who has seen it: faces under the last message, list on hover | presence-line-browser.ts                                            | presence-line-browser.ts                                            |
-| Agent is working on it / stopped notice under a message      | `cards` (seen), `agent on and off` (seen), presence-line-browser.ts | `cards` (seen), presence-line-browser.ts                            |
-| File, image, video and audio cards in a message              | `composer attachments`, voice-message-browser.ts                    | `composer attachments`, composer-slot-browser.ts                    |
-| App card in a message                                        | **none**                                                            | **none**                                                            |
-| System lines grouped in one line                             | `system lines` (seen)                                               | `system lines` (seen)                                               |
-| Trace of a question your Claude asked                        | `agent question`                                                    | `agent question`                                                    |
-| Call line in the chat, with join or answer                   | `incoming call` (seen)                                              | `incoming call` (seen)                                              |
-| Floating day label while you scroll                          | `room`                                                              | `room`                                                              |
-| Search in the room: words, a person, results                 | **none**                                                            | `search in the room`, phone-room-bar-browser.ts                     |
-| Row tinted when someone mentions you                         | **none**                                                            | **none**                                                            |
-| Source of a message ('via Decochat Web')                     | composer-paste-browser.ts                                           | composer-paste-browser.ts                                           |
+| Feature                                                      | Desktop                                                                      | Phone                                                                        |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Message list: text, author, time                             | `room`, application-browser.ts                                               | `room`, application-profiles.ts                                              |
+| A message you send shows at once, then as sent               | `composer draft`, composer-paste-browser.ts                                  | `composer draft`, composer-paste-browser.ts                                  |
+| Message not sent: 'Tentar de novo' or 'Apagar'               | `offline`, voice-message-browser.ts                                          | `offline`                                                                    |
+| Unread line over the first new message                       | `room` (seen), thread-first-frame-browser.ts, `scroll: unread line`          | `room` (seen), thread-first-frame-browser.ts, `scroll: unread line`          |
+| Button to the newest message, with its count                 | `room` (seen), `room`, thread-first-frame-browser.ts, `scroll: new messages` | `room` (seen), `room`, thread-first-frame-browser.ts, `scroll: new messages` |
+| Button to the next mention of you                            | **none**                                                                     | **none**                                                                     |
+| Older messages load above without moving the page            | phone-slide-browser.ts, `scroll: older messages`                             | phone-slide-browser.ts, `scroll: older messages`                             |
+| Reply to a message (quote)                                   | `message actions`                                                            | `message sheet`                                                              |
+| React with an emoji                                          | `message actions`, presence-line-browser.ts                                  | `message sheet`                                                              |
+| Hover bar and ⋯ menu of a message                            | `message actions`                                                            | **none**                                                                     |
+| Long-press sheet of a message on a phone                     | **none**                                                                     | `message sheet`                                                              |
+| Copy a message's text or link                                | `message actions`                                                            | `message sheet`                                                              |
+| Edit your message in place                                   | `message actions`, refs-chips-browser.ts                                     | **none**                                                                     |
+| Delete your message, message history                         | `message actions`                                                            | `message sheet`                                                              |
+| Start a thread from a message                                | `message actions`                                                            | **none**                                                                     |
+| Long message folds and opens                                 | `cards`, `charts with their data` (seen)                                     | `cards`, `charts with their data` (seen), studio-session-browser.ts          |
+| Who has seen it: faces under the last message, list on hover | presence-line-browser.ts                                                     | presence-line-browser.ts                                                     |
+| Agent is working on it / stopped notice under a message      | `cards` (seen), `agent on and off` (seen), presence-line-browser.ts          | `cards` (seen), presence-line-browser.ts                                     |
+| File, image, video and audio cards in a message              | `composer attachments`, voice-message-browser.ts                             | `composer attachments`, composer-slot-browser.ts                             |
+| App card in a message                                        | **none**                                                                     | **none**                                                                     |
+| System lines grouped in one line                             | `system lines` (seen)                                                        | `system lines` (seen)                                                        |
+| Trace of a question your Claude asked                        | `agent question`                                                             | `agent question`                                                             |
+| Call line in the chat, with join or answer                   | `incoming call` (seen)                                                       | `incoming call` (seen)                                                       |
+| Floating day label while you scroll                          | `room`                                                                       | `room`                                                                       |
+| Search in the room: words, a person, results                 | **none**                                                                     | `search in the room`, phone-room-bar-browser.ts                              |
+| Row tinted when someone mentions you                         | **none**                                                                     | **none**                                                                     |
+| Source of a message ('via Decochat Web')                     | composer-paste-browser.ts                                                    | composer-paste-browser.ts                                                    |
 
 ## `features/chat-interactive`
 
@@ -178,12 +178,12 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/chat-viewport`
 
-| Feature                                                         | Desktop                        | Phone                          |
-| --------------------------------------------------------------- | ------------------------------ | ------------------------------ |
-| Reading position stays while others write                       | `room`, application-browser.ts | `room`, phone-slide-browser.ts |
-| Your own send, or a scroll to the end, shows the newest message | application-browser.ts         | **none**                       |
-| A thread opens at its first unread message, in the first frame  | thread-first-frame-browser.ts  | thread-first-frame-browser.ts  |
-| A link to a message goes to it and lights it                    | message-link-browser.ts        | message-link-browser.ts        |
+| Feature                                                         | Desktop                                                                                               | Phone                                                                           |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Reading position stays while others write                       | `room`, application-browser.ts, `scroll: new messages`, `scroll: late pictures`, `scroll: side panel` | `room`, phone-slide-browser.ts, `scroll: new messages`, `scroll: late pictures` |
+| Your own send, or a scroll to the end, shows the newest message | application-browser.ts, `scroll: new messages`                                                        | `scroll: new messages`                                                          |
+| A thread opens at its first unread message, in the first frame  | thread-first-frame-browser.ts                                                                         | thread-first-frame-browser.ts                                                   |
+| A link to a message goes to it and lights it                    | message-link-browser.ts                                                                               | message-link-browser.ts                                                         |
 
 ## `features/composer`
 
@@ -253,10 +253,10 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/feedback`
 
-| Feature                    | Desktop  | Phone    |
-| -------------------------- | -------- | -------- |
-| Send feedback with prints  | **none** | **none** |
-| News of the newest version | **none** | **none** |
+| Feature                    | Desktop             | Phone    |
+| -------------------------- | ------------------- | -------- |
+| Send feedback with prints  | `feedback and news` | **none** |
+| News of the newest version | `feedback and news` | **none** |
 
 ## `features/files`
 
@@ -280,10 +280,10 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/forward`
 
-| Feature                          | Desktop                  | Phone    |
-| -------------------------------- | ------------------------ | -------- |
-| Pick messages to forward or copy | `message actions` (seen) | **none** |
-| Choose where to forward          | `message actions` (seen) | **none** |
+| Feature                          | Desktop            | Phone              |
+| -------------------------------- | ------------------ | ------------------ |
+| Pick messages to forward or copy | `forward messages` | `forward messages` |
+| Choose where to forward          | `forward messages` | `forward messages` |
 
 ## `features/home`
 
@@ -302,11 +302,12 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/hooks`
 
-| Feature                                                | Desktop              | Phone                |
-| ------------------------------------------------------ | -------------------- | -------------------- |
-| Webhooks of a thread: make, name, picture, URL, revoke | **none**             | **none**             |
-| Bots of a room: add, picture, wake agents, remove      | `agent cards` (seen) | `agent cards` (seen) |
-| BOT tag by a webhook's name                            | **none**             | **none**             |
+| Feature                                                | Desktop               | Phone                 |
+| ------------------------------------------------------ | --------------------- | --------------------- |
+| Webhooks of a thread: make, name, picture, URL, revoke | `webhooks`            | `webhooks`            |
+| Bots of a room: add, picture, wake agents, remove      | `bots of a room`      | `bots of a room`      |
+| A bot that you have, in one more room                  | `a bot that you have` | `a bot that you have` |
+| BOT tag by a webhook's name                            | **none**              | **none**              |
 
 ## `features/link-preview`
 
@@ -333,11 +334,11 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/notifications`
 
-| Feature                                               | Desktop  | Phone    |
-| ----------------------------------------------------- | -------- | -------- |
-| Turn on notifications and sound for this device       | **none** | **none** |
-| Offer to turn on notifications                        | **none** | **none** |
-| Tab title, icon dot and app badge with what is unread | **none** | **none** |
+| Feature                                               | Desktop                  | Phone                    |
+| ----------------------------------------------------- | ------------------------ | ------------------------ |
+| Turn on notifications and sound for this device       | `alerts of this device`  | `alerts of this device`  |
+| Offer to turn on notifications                        | `offer of notifications` | `offer of notifications` |
+| Tab title, icon dot and app badge with what is unread | **none**                 | **none**                 |
 
 ## `features/onboarding`
 
@@ -383,9 +384,9 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/pwa`
 
-| Feature              | Desktop  | Phone          |
-| -------------------- | -------- | -------------- |
-| App offer on Android | **none** | `inbox` (seen) |
+| Feature              | Desktop  | Phone              |
+| -------------------- | -------- | ------------------ |
+| App offer on Android | **none** | `offer of the app` |
 
 ## `features/reminders`
 
@@ -515,18 +516,18 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 | Feature                                       | Desktop                                   | Phone                                     |
 | --------------------------------------------- | ----------------------------------------- | ----------------------------------------- |
-| Tasks of a thread: add, check, rename, delete | `tasks and doc`                           | `tasks and doc`                           |
+| Tasks of a thread: add, check, rename, delete | `tasks and doc`, `edit the tasks`         | `tasks and doc`, `edit the tasks`         |
 | Owner and due day of a task                   | `tasks and doc`                           | `tasks and doc`                           |
 | Who is doing a task now                       | `a task in progress` (seen), `agent work` | `a task in progress` (seen), `agent work` |
 
 ## `features/user-center`
 
-| Feature                                          | Desktop                                     | Phone                                       |
-| ------------------------------------------------ | ------------------------------------------- | ------------------------------------------- |
-| New version row: update, or read what's new      | `update row` (seen), room-layout-browser.ts | `update row` (seen), room-layout-browser.ts |
-| 'What's new' dialog                              | room-layout-browser.ts                      | room-layout-browser.ts                      |
-| Notices box: offers and questions of your agents | **none**                                    | **none**                                    |
-| Offer of the desktop app                         | `inbox` (seen)                              | **none**                                    |
+| Feature                                          | Desktop                                                          | Phone                                        |
+| ------------------------------------------------ | ---------------------------------------------------------------- | -------------------------------------------- |
+| New version row: update, or read what's new      | `a new version`, room-layout-browser.ts                          | `a new version`, room-layout-browser.ts      |
+| 'What's new' dialog                              | `a new version`, room-layout-browser.ts                          | `a new version`, room-layout-browser.ts      |
+| Notices box: offers and questions of your agents | `agents that wait`, `offer of the app`, `offer of notifications` | `offer of notifications`, `offer of the app` |
+| Offer of the desktop app                         | `offer of the app`                                               | **none**                                     |
 
 ## `features/voice`
 
@@ -612,24 +613,38 @@ Each place where the check does not compare something, and what compares it inst
 
 In one scenario:
 
-| Scenario                                                                           | What is not compared                                                                                                     | Why                                                                                 | What compares it instead                                                     |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `first steps`, step "join a room of the company"                                   | The picture of the round room icons in the dialog (a mask). Their names are compared                                     | Their edges change by a few pixels when the room comes up behind                    | The step before, "a free handle", has the same list with no mask             |
-| `voice message`, step "record one second, then pause"                              | The picture of the recording bar (a mask) and the length of the recording. Its buttons and names are compared            | The wave follows the fake microphone                                                | **Nothing** compares its look. voice-message-browser.ts checks that it works |
-| `agent cards`, step "turn it off in the card"                                      | The focus after the press on the switch                                                                                  | The browser takes the focus away now and then while the switch waits for the server | **Nothing**                                                                  |
-| All that open a pane of the room on a desktop, except `side panel`                 | The focus and the tip of the "Add tab" button after the press                                                            | The tip is now and then where the button was before                                 | `side panel` compares the focus and the pointer as the person leaves them    |
-| `pin a link`, step "take it out", and `agent work`, step "accept it", on a desktop | What the pointer shows at the place of the last press. The pointer goes to the corner                                    | The message that comes under it has its toolbar sooner or later                     | `message actions` compares the toolbar of a message                          |
-| `thread menu`, step "its status"                                                   | The snackbar "Thread marcada como feita". The step waits until it is gone                                                | It leaves after 7 seconds, and the list beside loads again in that time             | `rows that leave` shows the same snackbar                                    |
-| `sign out`, `sign out everywhere`                                                  | The app's own read of `/api/me` after the sign-out. It gets no answer                                                    | Its 401 can open `/login` before `/login?out=1`                                     | **Nothing** compares which page is first                                     |
-| `sign out`, `sign-in errors`                                                       | Studio. It does not answer                                                                                               | It is an outside service                                                            | **Nothing** compares a sign-in that works                                    |
-| `home: no agent`                                                                   | The time that the read of the account takes. The scenario holds the read                                                 | The line "Atualizando…" shows only during the read                                  | The scenario itself: one step with the line and one step without it          |
-| `first visit: no AI`                                                               | The unread line of the room. The scenario marks the room as read                                                         | It shows or not, because two dialogs cover the room                                 | `room` shows the unread line                                                 |
-| `broadcast: write`                                                                 | The thread in the seconds after the send. The scenario loads the page again                                              | The page reads the list of doc versions one time, sometimes too early               | **Nothing**                                                                  |
-| `broadcast: follow`                                                                | The order of a direct message and its thread in the list. A later message makes one of them newer                        | The server reads the time two times for one message                                 | **Nothing**                                                                  |
-| `doc not saved`                                                                    | The save of the doc while its socket is cut                                                                              | The scenario needs unsaved text                                                     | Its first steps write and save with the socket open                          |
-| `agent cards`, `the team's agents`                                                 | The server's own answer about the computer, the limits and the context of an agent. The scenario puts them in the answer | Only a runner on a real computer reports them                                       | **Nothing** in this check compares the server's part                         |
-| `reminders`                                                                        | The server's reading of when a reminder runs. The scenario gives the answer after the first step                         | No model answers in CI                                                              | **Nothing**                                                                  |
-| `incoming call`, and the calls                                                     | The call service. It is a stand-in                                                                                       | It is an outside service                                                            | **Nothing** compares a real call                                             |
+| Scenario                                                                           | What is not compared                                                                                                                                                                        | Why                                                                                               | What compares it instead                                                     |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `first steps`, step "join a room of the company"                                   | The picture of the round room icons in the dialog (a mask). Their names are compared                                                                                                        | Their edges change by a few pixels when the room comes up behind                                  | The step before, "a free handle", has the same list with no mask             |
+| `voice message`, step "record one second, then pause"                              | The picture of the recording bar (a mask) and the length of the recording. Its buttons and names are compared                                                                               | The wave follows the fake microphone                                                              | **Nothing** compares its look. voice-message-browser.ts checks that it works |
+| `agent cards`, step "turn it off in the card"                                      | The focus after the press on the switch                                                                                                                                                     | The browser takes the focus away now and then while the switch waits for the server               | **Nothing**                                                                  |
+| All that open a pane of the room on a desktop, except `side panel`                 | The focus and the tip of the "Add tab" button after the press                                                                                                                               | The tip is now and then where the button was before                                               | `side panel` compares the focus and the pointer as the person leaves them    |
+| `pin a link`, step "take it out", and `agent work`, step "accept it", on a desktop | What the pointer shows at the place of the last press. The pointer goes to the corner                                                                                                       | The message that comes under it has its toolbar sooner or later                                   | `message actions` compares the toolbar of a message                          |
+| `thread menu`, step "its status"                                                   | The snackbar "Thread marcada como feita". The step waits until it is gone                                                                                                                   | It leaves after 7 seconds, and the list beside loads again in that time                           | `rows that leave` shows the same snackbar                                    |
+| `sign out`, `sign out everywhere`                                                  | The app's own read of `/api/me` after the sign-out. It gets no answer                                                                                                                       | Its 401 can open `/login` before `/login?out=1`                                                   | **Nothing** compares which page is first                                     |
+| `sign out`, `sign-in errors`                                                       | Studio. It does not answer                                                                                                                                                                  | It is an outside service                                                                          | **Nothing** compares a sign-in that works                                    |
+| `home: no agent`                                                                   | The time that the read of the account takes. The scenario holds the read                                                                                                                    | The line "Atualizando…" shows only during the read                                                | The scenario itself: one step with the line and one step without it          |
+| `first visit: no AI`                                                               | The unread line of the room. The scenario marks the room as read                                                                                                                            | It shows or not, because two dialogs cover the room                                               | `room` shows the unread line                                                 |
+| `broadcast: write`                                                                 | The thread in the seconds after the send. The scenario loads the page again                                                                                                                 | The page reads the list of doc versions one time, sometimes too early                             | **Nothing**                                                                  |
+| `broadcast: follow`                                                                | The order of a direct message and its thread in the list. A later message makes one of them newer                                                                                           | The server reads the time two times for one message                                               | **Nothing**                                                                  |
+| `doc not saved`                                                                    | The save of the doc while its socket is cut                                                                                                                                                 | The scenario needs unsaved text                                                                   | Its first steps write and save with the socket open                          |
+| `agent cards`, `the team's agents`                                                 | The server's own answer about the computer, the limits and the context of an agent. The scenario puts them in the answer                                                                    | Only a runner on a real computer reports them                                                     | **Nothing** in this check compares the server's part                         |
+| `the connections of a room`                                                        | The server's answers about connected apps. The scenario gives all of them                                                                                                                   | No MCP server can be reached in CI                                                                | **Nothing** in this check compares the server's part                         |
+| `reminders`                                                                        | The server's reading of when a reminder runs. The scenario gives the answer after the first step                                                                                            | No model answers in CI                                                                            | **Nothing**                                                                  |
+| `incoming call`, and the calls                                                     | The call service. It is a stand-in                                                                                                                                                          | It is an outside service                                                                          | **Nothing** compares a real call                                             |
+| `lock of this device`                                                              | Face ID and the passkey. A stand-in says yes, says no or waits                                                                                                                              | No person is there to show a face                                                                 | **Nothing**                                                                  |
+| `lock of this device` on a phone                                                   | It does not run there                                                                                                                                                                       | The "back" button behind the lock is now and then not in the accessible tree, with the same build | `lock of this device` on a desktop                                           |
+| The five `alerts` scenarios, `offer of notifications`                              | The browser's permission and the alert itself. A stand-in gives each answer                                                                                                                 | The browser of the run has nobody to ask                                                          | **Nothing**                                                                  |
+| `edit my agent`                                                                    | The local agent runner. The scenario gives its answers                                                                                                                                      | Only a runner on a real computer has them                                                         | **Nothing**                                                                  |
+| `the queue of my agents`                                                           | How many times the page gives the warning `derived_inert`. Only the first one is kept                                                                                                       | The number is now and then different, with the same build                                         | The first warning: the report shows when it comes or goes                    |
+| `add an agent from my computers`                                                   | The server's list of computers and agents. The scenario puts a computer and the new agents in it                                                                                            | Only a runner on a real computer reports them                                                     | **Nothing**                                                                  |
+| `an app of the room`                                                               | The check of an HTML file. A stand-in finds nothing bad                                                                                                                                     | No model answers in a run                                                                         | **Nothing**                                                                  |
+| `an app of the room`, the link to share                                            | The token of the link. It is always the same                                                                                                                                                | It is new in each run                                                                             | **Nothing**                                                                  |
+| `webhooks`, `bots of a room`                                                       | The secrets, the tokens and the addresses with a secret in them. They are always the same                                                                                                   | They are new in each run                                                                          | **Nothing**                                                                  |
+| `webhooks`, `bots of a room`, the steps that copy                                  | How long "Copiado" stays. The scenario keeps it for 6 seconds                                                                                                                               | It leaves after 2 seconds, about when the picture is taken                                        | **Nothing**                                                                  |
+| `scroll: phone keyboard`                                                           | A real keyboard. The scenario makes the visual viewport shorter, as an iPhone does                                                                                                          | Chromium has no phone keyboard                                                                    | **Nothing** compares a real phone                                            |
+| `scroll: older messages`                                                           | Each timer of 10 seconds in the page, which the scenario makes 2 minutes: the notice 'Sem conexão. Reconectando…' of a slow page, and the limits of a room command and of a room that loads | It holds the page for two steps, which can take longer on a slow machine                          | **Nothing**                                                                  |
+| `scroll: unread line`, and its two other orders                                    | The app's own timing. The scenario waits for the saved copy of the room, or holds the read that fills it                                                                                    | The chat draws other rows when the room opens before that read ends                               | The three scenarios: all the news, a part or none                            |
 
 In all scenarios:
 
@@ -642,6 +657,7 @@ In all scenarios:
 | In the same steps, code files that still load after 2.5 seconds with nothing else                                                                                                                                     | The app gets its other code behind, for many seconds          | The list of changed lines that ran, and the sizes                                                            |
 | Animations and the text cursor in the picture. Most scenarios use reduced motion                                                                                                                                      | A picture in a movement is different each time                | `rows that leave` runs the animations and compares the end                                                   |
 | The pill with the day, 5 seconds after a scroll. Each step waits until it is gone                                                                                                                                     | It leaves on its own time                                     | `room`, step "scroll up"                                                                                     |
+| The `nonce` in the address of the frame of an app                                                                                                                                                                     | It is new in each run                                         | **Nothing**                                                                                                  |
 | Elements with no role and no name, and states that are not in the list `STATES` of `scripts/evidence/driver.ts`                                                                                                       | A screen reader does not say them                             | The picture, if they have a look                                                                             |
 | The value of ids, times and file names in a request or a tree. They become `{id}`, `{time}` and `{file}`. The ids of the seed keep a name                                                                             | They are new in each run                                      | **Nothing**                                                                                                  |
 | How many times, when and in which order the page reads. A read that only some repeats do is not reported                                                                                                              | It depends on the time                                        | A read that a build always does and the other never does is reported                                         |

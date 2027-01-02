@@ -34,6 +34,7 @@ After each step the check compares:
 - The network requests and the socket messages.
 - The console errors.
 - The layout shift.
+- In the `scroll:` scenarios, the positions of the chat in pixels: the scroll, each row on the screen, the unread line and the number on the ↓ button.
 
 When a step is different, the check runs the scenario again: three times on each side. For requests that only read and for the layout shift, which depend on time, it runs up to seven times. A layout shift that changes between runs of the same build is not reported. The settings usage counter and the messages of the graphics driver are not compared.
 
@@ -60,14 +61,16 @@ A difference can be correct. If you want the change, say so in the pull request,
 
 `scripts/evidence/regressions.ts` has the known faults. Each run with `evidence_seed` must be red, except that `slow` must be red in the timing part:
 
-| `evidence_seed` | Fault                                       |
-| --------------- | ------------------------------------------- |
-| `shift`         | An element moves 2 px                       |
-| `label`         | An `aria-label` is lost                     |
-| `focus`         | The focus does not come back after a dialog |
-| `handler`       | An event handler does not run               |
-| `constant`      | A reactive value does not change            |
-| `slow`          | An interaction does more work               |
+| `evidence_seed` | Fault                                                                                                                                                                                                                                                                           |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shift`         | An element moves 2 px                                                                                                                                                                                                                                                           |
+| `label`         | An `aria-label` is lost                                                                                                                                                                                                                                                         |
+| `focus`         | The focus does not come back after a dialog                                                                                                                                                                                                                                     |
+| `handler`       | An event handler does not run                                                                                                                                                                                                                                                   |
+| `constant`      | A reactive value does not change                                                                                                                                                                                                                                                |
+| `slow`          | An interaction does more work                                                                                                                                                                                                                                                   |
+| `scroll`        | Six faults, each in its own `scroll:` scenarios. Each scenario must be red at "Positions"                                                                                                                                                                                       |
+| `reader`        | The place where a person reads moves 40 px when a message comes below or an older page comes, and when a picture comes above. Run it with `evidence_only=scroll: new messages,scroll: side panel,scroll: older messages,scroll: late pictures`. Each must be red at "Positions" |
 
 If you change the comparison, run `main` against `main` two times and run each fault again.
 
@@ -78,9 +81,11 @@ If you change the comparison, run `main` against `main` two times and run each f
 - Real calls, microphones, cameras, push notifications, the service worker and the desktop app.
 - A call that you answer. The scenario "incoming call" shows the ring and refuses it. The call service is a stand-in that only gives a session (`scripts/evidence/outside.ts`).
 - Real agents, the sign-in at Studio, email and other outside services. The scenario "sign-in errors" shows what happens when Studio does not answer.
+- What a stand-in answers: Face ID, the permission for alerts and the alerts, the runner of agents on a computer, the check of an HTML file, and the secrets of webhooks and bots. The last part of `docs/evidence-coverage.md` has a row for each one.
 - Work that a Durable Object alarm does later, such as a scheduled message. The Worker clock is in the future. Only the scenarios with the variable `EVIDENCE_ALARMS` (the broadcasts) have alarms.
 - The order of a direct message and its thread in the Inbox when the same message made both new. The server reads the time two times, so the order changes from one message to the next. The scenario "broadcast: follow" makes one of them newer.
 - Which page comes first after a sign-out. The scenarios "sign out" hold `/api/me` back, because its 401 can send the app to `/login` before `/login?out=1`.
+- Real MCP servers, and the server's part of a connection. In the scenario "the connections of a room" the page gets each answer of `/api/books/<room>/connections` from the script: the list, a refused address, a save that nobody can confirm, the tools, the sign-out, the removal, and an app that does not open. An app that opens from a server is not in it.
 - Slow networks, very long rooms and hours of use.
 
 `docs/evidence-coverage.md` lists each feature and what covers it. Its last part lists each place where the check hides or ignores something, and what compares it instead.
@@ -94,4 +99,5 @@ If you change the comparison, run `main` against `main` two times and run each f
 5. For a part behind a flag, give the Worker variable in `variables`. For code that runs only with animations, use `motion: true`.
 6. Keep it under a minute. A longer one can see a "5 min ago" change to "6 min ago".
 7. Update `docs/evidence-coverage.md`. If the scenario masks, holds or replaces something, add a row to its last part.
-8. To compare a state that shows only during a request, hold the request with `t.hold(address)`. Record the state, let the request go on, and record the page again.
+8. To compare a place on the page, give the step a `measure`. It returns lines of text, and each line must be the same. See `scripts/evidence/scenarios/scroll.ts`.
+9. To compare a state that shows only during a request, hold the request with `t.hold(address)`. Record the state, let the request go on, and record the page again.

@@ -1,5 +1,6 @@
 <script lang="ts">
   import IconButton from "../../../lib/studio/IconButton.svelte";
+  import { backCloses } from "../../phone-bar/backCloses.svelte";
   import type { FieldParts } from "./field.svelte";
   import FieldIcon from "./FieldIcon.svelte";
   import { MORE_MENU, moreButton } from "./look";
@@ -20,6 +21,10 @@
     t: ChatFieldProps["t"];
   } = $props();
   const menus = $derived(field.menus);
+  backCloses(
+    () => menus.open,
+    () => menus.close(),
+  );
   const dictate = $derived(
     field.dictation.speech.supported ? field.dictation.start : undefined,
   );
