@@ -27,9 +27,9 @@
     ),
   );
   const authorized = $derived.by(() => {
-    // `roomScope` reads both stores without a subscription.
-    $root;
-    $application;
+    // `roomScope` only peeks at the two.
+    void root.current;
+    void application.current;
     return presentation.services.roomScope();
   });
 </script>
@@ -43,6 +43,6 @@
       {layoutBrowser}
     />
   {/key}{:else}<RoomStatus
-    snapshot={$root}
+    snapshot={root.current}
     services={presentation.services}
   />{/if}

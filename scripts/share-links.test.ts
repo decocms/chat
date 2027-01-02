@@ -1,7 +1,7 @@
 // The link buttons on room app cards ask GET /api/share once per file (web/features/apps/share.ts askShareLink). In
 // production one tab sent 1,610 requests in 9 minutes: each card asked again on each other card's answer.
 import { describe, expect, test } from "bun:test";
-import { get } from "svelte/store";
+import { watch } from "../web/lib/cell.svelte";
 import {
   appShareLinks,
   appShareVisibility,
@@ -40,11 +40,14 @@ function counted(publicIds: string[] = []) {
 
 /** Ten cards that run their effect on mount and, like the old effect, again on every change of the store. */
 async function mountCards(ids: string[], share: ReturnType<typeof counted>) {
-  const off = shareLinks.subscribe(() => {
-    for (const id of ids) askShareLink(share.share, id);
-  });
+  const off = watch(
+    () => shareLinks.current,
+    () => {
+      for (const id of ids) askShareLink(share.share, id);
+    },
+  );
   for (const id of ids) askShareLink(share.share, id);
-  const all = () => ids.every((id) => get(shareLinks)[id] !== undefined);
+  const all = () => ids.every((id) => shareLinks.peek()[id] !== undefined);
   for (let i = 0; i < 200 && !all(); i++) await Bun.sleep(5);
   await Bun.sleep(30);
   return off;
@@ -56,8 +59,8 @@ describe("askShareLink", () => {
     const share = counted(["ten3"]);
     const off = await mountCards(ids, share);
     expect(share.gets.sort()).toEqual([...ids].sort());
-    expect(get(shareLinks).ten3).toEqual(link("ten3"));
-    expect(get(shareLinks).ten4).toBeNull();
+    expect(shareLinks.peek().ten3).toEqual(link("ten3"));
+    expect(shareLinks.peek().ten4).toBeNull();
     off();
   });
 
@@ -76,7 +79,7 @@ describe("askShareLink", () => {
     setShareLink("acted", link("acted"));
     await Bun.sleep(20);
     expect(share.gets).toEqual(["acted"]);
-    expect(get(shareLinks).acted).toEqual(link("acted"));
+    expect(shareLinks.peek().acted).toEqual(link("acted"));
     off();
   });
 });

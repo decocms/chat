@@ -90,7 +90,7 @@
   class={[
     "min-h-0 min-w-0 flex-1 overflow-auto p-4 font-sans text-foreground break-words outline-none",
     // In Expand the composer floats over the doc's foot: the end scrolls clear of it.
-    $paneFocus && "pb-32",
+    paneFocus.current && "pb-32",
   ]}
   onkeydown={selectAll}
   onkeyup={pickSelection}

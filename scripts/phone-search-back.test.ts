@@ -21,11 +21,7 @@ function phone() {
     } as never,
     () => "http://x",
   );
-  const read = () => {
-    let value!: { open: boolean; query: string; result: unknown };
-    search.state.subscribe((next) => (value = next))();
-    return value;
-  };
+  const read = search.state.peek;
   return {
     search,
     read,

@@ -1,4 +1,4 @@
-import type { Readable } from "svelte/store";
+import { watch, type Reading } from "../../lib/cell.svelte";
 import type { Room } from "../../../shared/room";
 
 const UPLOAD_MESSAGE_WAIT_MS = 5000;
@@ -20,14 +20,13 @@ function arrived(room: Room, file: { id: string; ts: number }) {
  *  end later. After `ms` it asks for the message when fileAdd named it (`ask`) and resolves when that ends or
  *  after `ms` more: a lost fetch never holds the app. */
 export function uploadMessage(
-  state: Readable<{ room: Room | null }>,
+  state: Reading<{ room: Room | null }>,
   file: { id: string; ts: number },
   ask: (msg: UploadMessage) => Promise<unknown>,
   ms = UPLOAD_MESSAGE_WAIT_MS,
 ): Promise<void> {
   return new Promise((resolve) => {
     let settled = false,
-      waiting: UploadMessage | undefined,
       timer: ReturnType<typeof setTimeout> | undefined,
       stop = () => {};
     const done = () => {
@@ -37,12 +36,19 @@ export function uploadMessage(
       stop();
       resolve();
     };
-    stop = state.subscribe(({ room }) => {
-      if (!room || arrived(room, file)) done();
-      else waiting = room.fileMsgs?.[file.id];
-    });
-    if (settled) return stop();
+    /** The room is gone, or it has the message: there is nothing to wait for. */
+    const ready = ({ room }: { room: Room | null }) =>
+      !room || arrived(room, file);
+    if (ready(state.peek())) return done();
+    // The latest state is enough: a message that arrived stays in the room.
+    stop = watch(
+      () => state.current,
+      (value) => {
+        if (ready(value)) done();
+      },
+    );
     timer = setTimeout(() => {
+      const waiting = state.peek().room?.fileMsgs?.[file.id];
       if (!waiting) return done();
       timer = setTimeout(done, ms);
       void ask(waiting).then(done, done);

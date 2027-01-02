@@ -7,7 +7,7 @@
   const props: { shell: Shell; drafts: ComposerDrafts | undefined } = $props();
   const { services } = untrack(() => props.shell),
     { pagePreview } = services;
-  const preview = $derived($pagePreview);
+  const preview = $derived(pagePreview.current);
   /** Inert: nothing in the picture can be used. */
   const nothing = () => {};
 </script>

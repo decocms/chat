@@ -27,7 +27,7 @@
   >
     {group.title} — {group.list.length}
   </h4>
-  {#if $teamWide === "b"}<MemberCards
+  {#if teamWide === "b"}<MemberCards
       list={group.list}
       me={room.me}
       {member}

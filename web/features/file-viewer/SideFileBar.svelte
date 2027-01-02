@@ -34,9 +34,9 @@
   const toggled = $derived(
     hasSourceView(viewerKind(target.witness.type, target.name)),
   );
-  const expanded = $derived($paneFocus);
+  const expanded = $derived(paneFocus.current);
   const expand = whenConnected(() => {
-    if (current()) paneFocus.update((on) => !on);
+    if (current()) paneFocus.toggle();
   });
   const closeFile = whenConnected(() => {
     if (!current() || owner.target() !== target) return;

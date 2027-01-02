@@ -1,5 +1,5 @@
 import { issueOf } from "../snackbar/errors";
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import type { SearchResult } from "../../../shared/schemas";
 import type { PersonalSession } from "../home/personal";
 import {
@@ -58,7 +58,7 @@ export function createSearchSession(
   /** The places you had on screen last, newest first, without the one on screen now. */
   recent: () => readonly RecentPlace[] = () => [],
 ) {
-  const state = writable({
+  const state = createCell({
     open: false,
     /** Open in place, as the phone home's search field (HomeSearch): no dialog (presentation.ts). */
     inline: false,
@@ -98,7 +98,7 @@ export function createSearchSession(
       error: "",
     });
   });
-  const link = (query = get(state).query) => linkTarget(query, origin());
+  const link = (query = state.peek().query) => linkTarget(query, origin());
   const hidden = () =>
     new Set(
       (personal.state.peek().me?.books ?? [])
@@ -106,7 +106,7 @@ export function createSearchSession(
         .map((room) => room.id),
     );
   const targets = (): RoomTarget[] => {
-    const s = get(state),
+    const s = state.peek(),
       me = personal.state.peek().me,
       pasted = link(s.query);
     // A pasted link is the one row: the room may not be in your list, and its text is not searched.
@@ -160,7 +160,7 @@ export function createSearchSession(
     },
     /** The closed search in place again, with the results it had for these words. False: it does not have them. */
     reopen(query: string) {
-      const last = get(state);
+      const last = state.peek();
       if (!active || last.open || last.only) return false;
       if (last.query !== query || !last.result) return false;
       cancel();
@@ -170,7 +170,7 @@ export function createSearchSession(
       return true;
     },
     edit(query: string) {
-      const current = get(state);
+      const current = state.peek();
       if (!active || !current.open) return;
       const submitted = query.trim(),
         searches = submitted.length >= 2 && !link(query) && !current.only;
@@ -230,15 +230,15 @@ export function createSearchSession(
     activateTarget(target: RoomTarget) {
       if (
         !active ||
-        !get(state).open ||
+        !state.peek().open ||
         !targets().some((current) => targetHref(current) === targetHref(target))
       )
         return;
       // A phone's slide takes its picture of the results first; the route change then closes the search (syncPath).
-      if (!get(state).inline) this.close();
+      if (!state.peek().inline) this.close();
       navigate(target);
     },
-    activate(index = get(state).selected) {
+    activate(index = state.peek().selected) {
       const target = targets()[index];
       if (target) this.activateTarget(target);
     },

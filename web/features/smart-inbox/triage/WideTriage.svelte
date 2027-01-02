@@ -34,7 +34,7 @@
   aria-modal="true"
   aria-label={t("Triagem")}
   data-triage-focus="wide"
-  class="fixed inset-y-2 right-2 {$railNames
+  class="fixed inset-y-2 right-2 {railNames.current
     ? 'left-[232px]'
     : 'left-[68px]'} z-50 flex min-w-0 animate-in flex-col overflow-hidden rounded-surface bg-background font-sans text-sm text-foreground shadow-edge outline-none fade-in-0 slide-in-from-bottom-1"
 >

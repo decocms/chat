@@ -25,7 +25,7 @@
   const { file } = untrack(() => ({ file: room.owner.viewer.state }));
   const lang = $derived(room.services.language === "en" ? "en" : "pt");
   /** Another file did not take the viewer since. */
-  const current = () => room.current() && $file.target === target;
+  const current = () => room.current() && file.peek().target === target;
   const change = (open: boolean) => {
     if (!open && !loaded() && current()) room.owner.viewer.closeUser();
   };

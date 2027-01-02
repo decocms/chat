@@ -19,7 +19,7 @@
     state: nav,
   } = $derived(controller);
   const fresh = $derived(
-    freshDms(personal.current.me, facts.current, $nav.roomId),
+    freshDms(personal.current.me, facts.current, nav.current.roomId),
   );
 </script>
 
