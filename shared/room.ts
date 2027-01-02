@@ -117,6 +117,35 @@ export const TaskSchema = z.object({
   ),
 });
 export type Task = z.infer<typeof TaskSchema>;
+/** A debate's default limits, and the most that one can ask for (a cap on what the loop rule gives up). */
+export const DEBATE_MESSAGES = 40;
+export const DEBATE_MINUTES = 30;
+export const DEBATE_MAX_MESSAGES = 200;
+export const DEBATE_MAX_MINUTES = 240;
+export const DEBATE_GOAL_MAX = 500;
+/** "Liberar conversa": a debate of agents on a thread (src/agentRun.ts Debate; docs/architecture.md, "Agent debate").
+ *  `agents` and `judge` are `a_` ids (the roster's agent_id), `used` the agent messages so far, `at` when it opened
+ *  (the time limit is `at` + `minutes`). `end` is there once it ended: the bar is only for an open one. */
+export const DebateSchema = z.object({
+  goal: str,
+  agents: strings,
+  judge: maybe(str),
+  messages: num,
+  minutes: num,
+  by: str,
+  at: num,
+  used: num,
+  agreed: strings,
+  end: opt(
+    z.object({
+      why: z.enum(["agreed", "judge", "messages", "minutes", "stop"]),
+      at: num,
+      by: opt(str),
+      note: opt(str),
+    }),
+  ),
+});
+export type Debate = z.infer<typeof DebateSchema>;
 export const EpicSchema = z.object({
   id: str,
   title: str,
@@ -145,6 +174,8 @@ export const EpicSchema = z.object({
    *  as "done"), its due day (YYYY-MM-DD) and its sender. Its recipient owns its one task. It stays after the
    *  recipient's c wait is gone, so the thread's card still knows what to say. Only in a DM; absent elsewhere. */
   broadcast: opt(z.object({ mode: str, due: maybe(str), sender: str })),
+  /** Its debate of agents ("Liberar conversa"), open or ended. Absent: none. */
+  debate: opt(DebateSchema),
 });
 export type Epic = z.infer<typeof EpicSchema>;
 /** A voice message's sound as the app draws it: how long it is, and its levels (0 to 100) from start to end. */

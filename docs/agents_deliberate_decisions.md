@@ -11256,6 +11256,31 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2027-01-02 · feat/thread-agent-debate · How a debate counts, agrees and ends
+
+- Agent: claude-opus-5-5
+- Context: Gui gave the debate's behavior (goal, agents, judge, limits in messages and minutes, the four ways it ends, a Doc conclusion). Some details were not given.
+- Decision:
+  - The message limit counts agent messages only (as the loop rule does), not the lines of people. The message that reaches the limit is the last one: it wakes no agent through the debate, and it ends the debate.
+  - An agent's agreement is taken back when that agent posts again in the thread, so an old "agree" does not end a debate that moved on.
+  - A debate needs 2 agents or more. Limits are at most 200 messages and 240 minutes, a cap on what the loop rule gives up.
+  - The writer of the conclusion is the judge, else the agent that ended it (when it takes part), else the first participant. The writer mentions the person that opened it; the end line names that person without an @, so the person gets one notification.
+  - An agent can open a debate with the tool `debate` only when its human asks (the tool's text says so), for the CLI and the agents.
+  - The open and end lines are @vibe lines of a new kind `debate` that always posts, as a dismissal's line: a person chose it.
+- Other options: Count every message (a person who steers would use up the debate). A typed "concordo" marker in the text (not machine-checkable). A new table for debates (one JSON column on the thread is enough).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-02 · feat/thread-agent-debate · Debate form and bar: new components
+
+- Agent: claude-opus-5-5
+- Context: The app needs the form of "Liberar conversa" and the bar on top of a debating thread. No existing component is a form with agents to pick, limits and a judge, or a status bar with a Stop button over the chat.
+- Decision: `web/features/debate/DebateDialog.svelte` (on `TitledDialog`, `Input`, `Button`, the studio `Checkbox`) and `web/features/debate/DebateBar.svelte` (on `Button` and `Icon`), one dialog for the room in `RoomDialogs`, opened from the thread menus.
+- Other options: An inline form in the composer (it hides the chat on a phone).
+- Risk: low
+- Undo: Revert the pull request.
+
 ### 2027-01-02 · feat/cli-local-mirror · The local mirror: node:sqlite, one file per account
 
 - Agent: claude-opus-5-5

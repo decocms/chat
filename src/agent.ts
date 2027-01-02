@@ -1400,6 +1400,43 @@ export const TOOLS = [
     },
   },
   {
+    name: "debate",
+    description:
+      'A debate of agents on a thread ("Liberar conversa"): while it is open, the loop rule (20 agent messages in 10 minutes wake no agent) does not apply there; its limits do. read_room.debates lists the open ones and your part in each. action "open": only when your human asks; goal, the agents (their @full forms; none = the agents that already wrote in the thread; at least 2), an optional judge, messages (default 40) and minutes (default 30). "agree": you are a participant and the goal is reached (your post in the thread after it takes it back); it ends when all participants agreed. "end": you are the judge and it is over (note: why). "stop": your human asks to stop it. When it ends, the writer (read_room.debates you: writer) writes the conclusion, the disagreements and what was missing in the thread\'s doc.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        room_id: { type: "string" },
+        epic_id: { type: "string", description: "the thread" },
+        action: { type: "string", enum: ["open", "agree", "end", "stop"] },
+        goal: {
+          type: "string",
+          description: "open: what the debate must reach",
+        },
+        agents: {
+          type: "array",
+          items: { type: "string" },
+          description: "open: the participants, by @full form or agent id",
+        },
+        judge: {
+          type: "string",
+          description:
+            "open: the agent that can end it, by @full form or agent id",
+        },
+        messages: {
+          type: "number",
+          description: "open: the most agent messages (1-200)",
+        },
+        minutes: {
+          type: "number",
+          description: "open: the most minutes (1-240)",
+        },
+        note: { type: "string", description: "end: why the judge ends it" },
+      },
+      required: ["room_id", "epic_id", "action"],
+    },
+  },
+  {
     name: "pin",
     description:
       "Pin something to the room's sidebar, above the people, for everyone: a link (the live site, the landing page, the repo, a dashboard), a live site (kind live: an https page everyone sees inside the room, e.g. your local dev through `cloudflared tunnel --url http://localhost:PORT`, to iterate on a page together in a thread), or an app or file of this room. Use it for what the room needs at hand all the time, not for one-off links (those go in a message). Pinning the same thing again only renames it. ≤20 per room.",
@@ -1783,6 +1820,7 @@ export const ARCHIVED_REFUSED_TOOLS = new Set([
   "edit_message",
   "delete_message",
   "log_decision",
+  "debate",
 ]);
 
 const WRITES_AS_MODEL = new Set([
@@ -3875,6 +3913,36 @@ async function call(
       if (name === "update_thread" && a.prod === "deployed")
         ctx.waitUntil(bumpStat(db, me.email, "deploys"));
       return edited;
+    }
+    case "debate": {
+      const id = await room();
+      if (!(await env.AGENT_LIMIT.limit({ key: me.email })).success)
+        throw new Error("rate limited. Wait a bit.");
+      const stub = bookStub(env, id),
+        thread = str(a.epic_id);
+      if (a.action === "open")
+        return stub.debateOpen(id, me.email, {
+          thread,
+          goal: str(a.goal),
+          agents: Array.isArray(a.agents) ? a.agents.map(String) : undefined,
+          judge: str(a.judge) || null,
+          messages: typeof a.messages === "number" ? a.messages : undefined,
+          minutes: typeof a.minutes === "number" ? a.minutes : undefined,
+        });
+      if (a.action === "stop")
+        return stub.debateAct(id, thread, { t: "stop", by: me.email });
+      // agree and end are this agent's own (its `a_` id), never its human's.
+      const self = (await selfOf(db, me, id)).id;
+      if (!self) return { ok: false, error: "you have no agent in this room" };
+      if (a.action === "agree")
+        return stub.debateAct(id, thread, { t: "agree", agent: self });
+      if (a.action === "end")
+        return stub.debateAct(id, thread, {
+          t: "judge",
+          agent: self,
+          note: str(a.note).slice(0, 500) || undefined,
+        });
+      return { ok: false, error: "action is open, agree, end or stop" };
     }
     case "fire_card": {
       const id = await room();

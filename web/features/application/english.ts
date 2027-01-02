@@ -1406,6 +1406,22 @@ export const EN: Readonly<Record<string, string>> = {
   "Nome da thread:": "Thread name:",
   "Nome da thread": "Thread name",
   "Renomear thread": "Rename thread",
+  "Liberar conversa": "Open conversation to agents",
+  "Os agents conversam entre si nesta thread até chegar ao objetivo, ou até um limite.":
+    "The agents talk to each other in this thread until they reach the goal, or until a limit.",
+  Objetivo: "Goal",
+  "O que os agents precisam decidir?": "What do the agents need to decide?",
+  "Nenhum agent nesta sala.": "No agents in this room.",
+  "Escolha pelo menos 2 agents.": "Pick at least 2 agents.",
+  Minutos: "Minutes",
+  "Juiz (opcional)": "Judge (optional)",
+  "Sem juiz": "No judge",
+  "O juiz pode encerrar a conversa e escreve a conclusão no Doc.":
+    "The judge can end the conversation and writes the conclusion in the Doc.",
+  "Agents conversando": "Agents talking",
+  "{used}/{max} mensagens": "{used}/{max} messages",
+  "{n} min restantes": "{n} min left",
+  Parar: "Stop",
   "Nome da sala:": "Room name:",
   'Apagar a thread "{title}", as tasks e a discussão dela? Não dá pra desfazer.':
     'Delete the thread "{title}", its tasks and its discussion? This can\'t be undone.',
