@@ -11242,3 +11242,16 @@ an image somewhere else.
 - Risk: medium. Each of these views now changes the history. Without the flag nothing changes.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-02 · perf/rail-cube-idle · The rail's cube keeps its picture, and WebGL waits for an idle moment
+
+- Agent: claude-opus-5-6
+- Context: The rail's small cube compiled its WebGL shader before the first paint, which takes about 45 ms on a computer. The rail has no other picture of the cube: with WebGL later and nothing else, the button is empty at first.
+- Decision:
+  - The device keeps the pixels of the cube at rest, one picture for each theme (localStorage "vb_rail_cube:light" and ":dark", about 7 kB, or 28 kB on a screen with double pixels). A later start puts them on the same canvas at once. The shader compiles after the first paint, when the browser is idle (2 s at most, or 200 ms after the paint where the browser has no `requestIdleCallback`).
+  - With no picture (the first start, another pixel size, no storage), the cube is drawn at once, as before. So that start is not faster.
+  - Each start writes the picture again if it changed, so a new shader needs no version number.
+- Other options: An empty place until the idle moment (a person sees the cube appear). A picture file in the app (two more files, and each change of the shader must make them again). A PNG data URL (an image loads after the first tick).
+- Risk: low. An agent that works at the start turns the cube a moment later.
+- Undo: Revert the pull request.
+- Status: open

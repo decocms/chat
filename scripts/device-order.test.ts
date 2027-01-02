@@ -192,7 +192,7 @@ test("Inbox cube: one set of theme listeners for all the cubes, a new picture pe
   const scheme = Object.assign(new EventTarget(), { matches: false });
   const gl = new Proxy(
     {},
-    { get: () => () => ({}) },
+    { get: (_, name) => () => (name === "isContextLost" ? false : {}) },
   ) as unknown as WebGLRenderingContext;
   Object.assign(globalThis, {
     document: {

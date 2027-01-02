@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { mountRailCube, type RailCube } from "./cube";
+  import type { RailCube } from "./cube";
+  import { startRailCube } from "./railCubeStart";
   /**
    * The rail's home mark: the agent's cube, small. It stands still, and turns
    * slowly while `working` (an agent is busy in one of your rooms). Reduced
@@ -16,13 +17,15 @@
     cube = $state<RailCube | null>(null);
   $effect(() => {
     if (!canvas) return;
-    const mounted = mountRailCube(
+    const stop = startRailCube(
       canvas,
       Math.round(36 * (globalThis.devicePixelRatio || 1)),
+      (ready) => {
+        cube = ready;
+      },
     );
-    cube = mounted;
     return () => {
-      mounted.stop();
+      stop();
       cube = null;
     };
   });

@@ -42,7 +42,7 @@ const rotY = (t: number) => [
 const TURN = Math.PI * 2;
 const reducedMotion = () =>
   matchMedia("(prefers-reduced-motion: reduce)").matches;
-function darkTheme() {
+export function darkTheme() {
   const root = document.documentElement;
   return (
     root.classList.contains("dark") ||
@@ -53,6 +53,21 @@ function darkTheme() {
   );
 }
 
+/** Calls `changed` when the theme may be another one; returns what stops it. */
+export function onThemeChange(changed: () => void): () => void {
+  const scheme = matchMedia("(prefers-color-scheme: dark)");
+  const observer = new MutationObserver(changed);
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["class", "data-theme"],
+  });
+  scheme.addEventListener("change", changed);
+  return () => {
+    observer.disconnect();
+    scheme.removeEventListener("change", changed);
+  };
+}
+
 type Paint = (rotation: Matrix, seconds: number, dark?: boolean) => void;
 /** Compiles the cube's shader on the canvas; null without WebGL. */
 function cubePainter(canvas: HTMLCanvasElement): Paint | null {
@@ -60,7 +75,8 @@ function cubePainter(canvas: HTMLCanvasElement): Paint | null {
     premultipliedAlpha: true,
     alpha: true,
   });
-  if (!gl) return null;
+  // A lost context has no shaders to give.
+  if (!gl || gl.isContextLost()) return null;
   const compile = (type: number, source: string) => {
     const shader = gl.createShader(type)!;
     gl.shaderSource(shader, source);
@@ -163,7 +179,7 @@ export type RailCube = {
   stop(): void;
 };
 /** Frames in one turn of the rail cube's strip: 16 a second at one turn every 6 s. `RailCube.svelte` makes the strip this many tiles wide. */
-const RAIL_FRAMES = 96;
+export const RAIL_FRAMES = 96;
 /** One turn of the rail cube, in ms. */
 const RAIL_TURN_MS = 6000;
 
@@ -222,19 +238,20 @@ function turnStrip(
 /**
  * The rail's small cube. `strip` is a canvas as wide as RAIL_FRAMES tiles of
  * `size` px: frame 0 (the rest pose) is drawn at once, the turn's other frames
- * the first time it spins; turnStrip moves the strip. It used to draw each
- * frame with WebGL in requestAnimationFrame (about 115 a second), and each
- * frame made Chrome check the page again (see docs/agents_deliberate_decisions.md).
+ * the first time it spins; turnStrip moves the strip. Null without WebGL, and
+ * the strip stays as it was. It used to draw each frame with WebGL in
+ * requestAnimationFrame (about 115 a second), and each frame made Chrome check
+ * the page again (see docs/agents_deliberate_decisions.md).
  */
 export function mountRailCube(
   strip: HTMLCanvasElement,
   size: number,
-): RailCube {
+): RailCube | null {
   const tile = document.createElement("canvas");
   tile.width = tile.height = size;
   const paint = cubePainter(tile);
   const context = strip.getContext("2d");
-  if (!paint || !context) return { spin() {}, stop() {} };
+  if (!paint || !context) return null;
   strip.width = size * RAIL_FRAMES;
   strip.height = size;
   let drawn = 0; // frames on the strip for the current theme
@@ -248,18 +265,11 @@ export function mountRailCube(
     drawn = Math.max(drawn, count);
   };
   // The cube's colours follow the theme: draw the frames again when it changes.
-  const scheme = matchMedia("(prefers-color-scheme: dark)");
-  const repaint = () => {
+  const stopTheme = onThemeChange(() => {
     const count = drawn;
     drawn = 0;
     draw(count);
-  };
-  const observer = new MutationObserver(repaint);
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["class", "data-theme"],
   });
-  scheme.addEventListener("change", repaint);
   draw(1);
   const turn = turnStrip(strip);
   return {
@@ -269,8 +279,7 @@ export function mountRailCube(
     },
     stop() {
       turn.stop();
-      observer.disconnect();
-      scheme.removeEventListener("change", repaint);
+      stopTheme();
     },
   };
 }
@@ -311,17 +320,7 @@ const followTheme = createSubscriber((changed) => {
     picture = next;
     changed();
   };
-  const scheme = matchMedia("(prefers-color-scheme: dark)");
-  const observer = new MutationObserver(update);
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["class", "data-theme"],
-  });
-  scheme.addEventListener("change", update);
-  return () => {
-    observer.disconnect();
-    scheme.removeEventListener("change", update);
-  };
+  return onThemeChange(update);
 });
 /** The Inbox cube picture for the current theme (null without WebGL or a DOM); follows theme changes. */
 export const vibeCube = {
