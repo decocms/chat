@@ -1,12 +1,11 @@
 <script lang="ts">
   import { Dialog } from "bits-ui";
-  import { untrack } from "svelte";
   import Button from "../../lib/studio/Button.svelte";
   import type { DeviceLock } from "./device";
   import { say, type SettingsLanguage } from "./page/say";
   import { settingsText } from "./settings";
   let { owner, lang }: { owner: DeviceLock; lang: SettingsLanguage } = $props();
-  const view = untrack(() => owner.state);
+  const view = $derived(owner.state.current);
   let button = $state.raw<HTMLElement | null>(null);
   const stayLocked = (event: Event) => event.preventDefault();
   function focusButton(event: Event) {
@@ -16,7 +15,7 @@
   const unlock = () => void owner.unlock();
 </script>
 
-<Dialog.Root open={$view.locked}>
+<Dialog.Root open={view.locked}>
   <Dialog.Portal>
     <Dialog.Content
       data-device-lock
@@ -44,17 +43,17 @@
       >
       <Button
         bind:ref={button}
-        disabled={$view.busy || !$view.supported}
+        disabled={view.busy || !view.supported}
         onclick={unlock}
         >{say(lang, "Desbloquear com Face ID", "Unlock with Face ID")}</Button
       >
-      {#if !$view.supported}<p
+      {#if !view.supported}<p
           role="alert"
           class="text-sm text-destructive-text"
         >
           {settingsText(lang, "lockUnavailable")}
         </p>{/if}
-      {#if $view.error}<p role="alert" class="text-sm text-destructive-text">
+      {#if view.error}<p role="alert" class="text-sm text-destructive-text">
           {settingsText(lang, "unlockFailed")}
         </p>{/if}
     </Dialog.Content>
