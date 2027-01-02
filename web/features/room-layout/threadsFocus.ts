@@ -1,4 +1,5 @@
 import { tick } from "svelte";
+import { visible } from "../../lib/visible";
 
 /** The threads box has two ◫: in its own top row (open) and in the top bar (closed). Each one goes away when it is
  *  used, so the keyboard's focus goes to the other one, not to the page's start (review of decocms/chat#1784). */
@@ -7,9 +8,7 @@ const CONTROLS = "[data-threads-close], [data-threads-toggle]";
 const LEAVES = "[data-room-sidebar], [data-home-dms], [data-threads-toggle]";
 
 const shown = (element: Element) =>
-  element.isConnected &&
-  element.checkVisibility({ visibilityProperty: true }) &&
-  !element.closest("[inert]");
+  element.isConnected && visible(element) && !element.closest("[inert]");
 
 let moving = false;
 /** The focus on the top bar's ◫ was moved there, not brought by the person: it does not peek the box. */
