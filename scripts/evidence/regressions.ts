@@ -3,7 +3,11 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-type Seed = { what: string; file: string; from: string; to: string };
+type Edit = { file: string; from: string; to: string };
+type Seed = { what: string } & (Edit | { edits: Edit[] });
+/** In the built app: true in this scenario only (driver.ts preparePage), so one run proves many scenarios apart. */
+const during = (...names: string[]) =>
+  `${JSON.stringify(names)}.includes(Reflect.get(window, "__evidence")?.scenario)`;
 
 export const regressions: Record<string, Seed> = {
   shift: {
@@ -44,19 +48,65 @@ export const regressions: Record<string, Seed> = {
   },
 };
 
+const VIEWPORT = "web/features/chat-viewport/controller.ts";
+/** One fault for each scroll scenario (scenarios/scroll.ts). Each of them must be red, by its positions. */
+regressions.scroll = {
+  what: "Seven faults in the scroll of the chat, each in its own scenario",
+  edits: [
+    {
+      // Older messages take the place of the ones that the person reads.
+      file: VIEWPORT,
+      from: "before.top + ownedSurface.metrics().height - before.height,",
+      to: `before.top + (${during("scroll: older messages")} ? 0 : ownedSurface.metrics().height - before.height),`,
+    },
+    {
+      // The ↓ button says one message too many.
+      file: "web/features/chat/timeline/LatestButton.svelte",
+      from: "count={$below?.count ?? 0}",
+      to: `count={($below?.count ?? 0) + Number(${during("scroll: new messages")})}`,
+    },
+    {
+      // The chat does not follow its end when something in it grows late.
+      file: "web/features/chat-viewport/surface.ts",
+      from: "if (active && element.isConnected) growth();",
+      to: `if (active && element.isConnected && !${during("scroll: late pictures")}) growth();`,
+    },
+    {
+      // The unread line is one row too low.
+      file: "web/features/chat/Chat.svelte",
+      from: "unread={i === view.rows.unreadAt ? props.unread : null}",
+      to: `unread={i - Number(${during("scroll: unread line")}) === view.rows.unreadAt ? props.unread : null}`,
+    },
+    {
+      // The chat does not follow its end when its own size changes.
+      file: VIEWPORT,
+      from: "if (owns(ticket) && surface === next) bottom();",
+      to: `if (owns(ticket) && surface === next && !${during("scroll: phone keyboard", "scroll: phone keyboard, bottom bar", "scroll: side panel")}) bottom();`,
+    },
+    {
+      // A room opens as far up as the person was in the room before.
+      file: VIEWPORT,
+      from: "          count = size();\n          pin();",
+      to: `          count = size();\n          if (!${during("scroll: leave the room")}) pin();`,
+    },
+  ],
+};
+
 export async function applySeed(checkout: string, name: string) {
   const seed = regressions[name];
   if (!seed)
     throw new Error(
       `No regression "${name}": ${Object.keys(regressions).join(", ")}`,
     );
-  const path = join(checkout, seed.file),
-    source = await readFile(path, "utf8");
-  if (source.split(seed.from).length !== 2)
-    throw new Error(`${name}: ${seed.file} changed; update the regression`);
-  await writeFile(
-    path,
-    source.replace(seed.from, () => seed.to),
-  );
+  for (const { file, from, to } of "edits" in seed ? seed.edits : [seed]) {
+    const path = join(checkout, file),
+      source = await readFile(path, "utf8");
+    if (source.split(from).length !== 2)
+      throw new Error(`${name}: ${file} changed; update the regression`);
+    await writeFile(
+      path,
+      source.replace(from, () => to),
+    );
+  }
   return { name, what: seed.what };
 }

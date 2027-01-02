@@ -135,35 +135,35 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/chat`
 
-| Feature                                                      | Desktop                                                             | Phone                                                               |
-| ------------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Message list: text, author, time                             | `room`, application-browser.ts                                      | `room`, application-profiles.ts                                     |
-| A message you send shows at once, then as sent               | `composer draft`, composer-paste-browser.ts                         | `composer draft`, composer-paste-browser.ts                         |
-| Message not sent: 'Tentar de novo' or 'Apagar'               | `offline`, voice-message-browser.ts                                 | `offline`                                                           |
-| Unread line over the first new message                       | `room` (seen), thread-first-frame-browser.ts                        | `room` (seen), thread-first-frame-browser.ts                        |
-| Button to the newest message, with its count                 | `room` (seen), `room`, thread-first-frame-browser.ts                | `room` (seen), `room`, thread-first-frame-browser.ts                |
-| Button to the next mention of you                            | **none**                                                            | **none**                                                            |
-| Older messages load above without moving the page            | phone-slide-browser.ts                                              | phone-slide-browser.ts                                              |
-| Reply to a message (quote)                                   | `message actions`                                                   | `message sheet`                                                     |
-| React with an emoji                                          | `message actions`, presence-line-browser.ts                         | `message sheet`                                                     |
-| Hover bar and ⋯ menu of a message                            | `message actions`                                                   | **none**                                                            |
-| Long-press sheet of a message on a phone                     | **none**                                                            | `message sheet`                                                     |
-| Copy a message's text or link                                | `message actions`                                                   | `message sheet`                                                     |
-| Edit your message in place                                   | `message actions`, refs-chips-browser.ts                            | **none**                                                            |
-| Delete your message, message history                         | `message actions`                                                   | `message sheet`                                                     |
-| Start a thread from a message                                | `message actions`                                                   | **none**                                                            |
-| Long message folds and opens                                 | `cards`, `charts with their data` (seen)                            | `cards`, `charts with their data` (seen), studio-session-browser.ts |
-| Who has seen it: faces under the last message, list on hover | presence-line-browser.ts                                            | presence-line-browser.ts                                            |
-| Agent is working on it / stopped notice under a message      | `cards` (seen), `agent on and off` (seen), presence-line-browser.ts | `cards` (seen), presence-line-browser.ts                            |
-| File, image, video and audio cards in a message              | `composer attachments`, voice-message-browser.ts                    | `composer attachments`, composer-slot-browser.ts                    |
-| App card in a message                                        | **none**                                                            | **none**                                                            |
-| System lines grouped in one line                             | `system lines` (seen)                                               | `system lines` (seen)                                               |
-| Trace of a question your Claude asked                        | `agent question`                                                    | `agent question`                                                    |
-| Call line in the chat, with join or answer                   | `incoming call` (seen)                                              | `incoming call` (seen)                                              |
-| Floating day label while you scroll                          | `room`                                                              | `room`                                                              |
-| Search in the room: words, a person, results                 | **none**                                                            | `search in the room`, phone-room-bar-browser.ts                     |
-| Row tinted when someone mentions you                         | **none**                                                            | **none**                                                            |
-| Source of a message ('via Decochat Web')                     | composer-paste-browser.ts                                           | composer-paste-browser.ts                                           |
+| Feature                                                      | Desktop                                                                      | Phone                                                                        |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Message list: text, author, time                             | `room`, application-browser.ts                                               | `room`, application-profiles.ts                                              |
+| A message you send shows at once, then as sent               | `composer draft`, composer-paste-browser.ts                                  | `composer draft`, composer-paste-browser.ts                                  |
+| Message not sent: 'Tentar de novo' or 'Apagar'               | `offline`, voice-message-browser.ts                                          | `offline`                                                                    |
+| Unread line over the first new message                       | `room` (seen), thread-first-frame-browser.ts, `scroll: unread line`          | `room` (seen), thread-first-frame-browser.ts, `scroll: unread line`          |
+| Button to the newest message, with its count                 | `room` (seen), `room`, thread-first-frame-browser.ts, `scroll: new messages` | `room` (seen), `room`, thread-first-frame-browser.ts, `scroll: new messages` |
+| Button to the next mention of you                            | **none**                                                                     | **none**                                                                     |
+| Older messages load above without moving the page            | phone-slide-browser.ts, `scroll: older messages`                             | phone-slide-browser.ts, `scroll: older messages`                             |
+| Reply to a message (quote)                                   | `message actions`                                                            | `message sheet`                                                              |
+| React with an emoji                                          | `message actions`, presence-line-browser.ts                                  | `message sheet`                                                              |
+| Hover bar and ⋯ menu of a message                            | `message actions`                                                            | **none**                                                                     |
+| Long-press sheet of a message on a phone                     | **none**                                                                     | `message sheet`                                                              |
+| Copy a message's text or link                                | `message actions`                                                            | `message sheet`                                                              |
+| Edit your message in place                                   | `message actions`, refs-chips-browser.ts                                     | **none**                                                                     |
+| Delete your message, message history                         | `message actions`                                                            | `message sheet`                                                              |
+| Start a thread from a message                                | `message actions`                                                            | **none**                                                                     |
+| Long message folds and opens                                 | `cards`, `charts with their data` (seen)                                     | `cards`, `charts with their data` (seen), studio-session-browser.ts          |
+| Who has seen it: faces under the last message, list on hover | presence-line-browser.ts                                                     | presence-line-browser.ts                                                     |
+| Agent is working on it / stopped notice under a message      | `cards` (seen), `agent on and off` (seen), presence-line-browser.ts          | `cards` (seen), presence-line-browser.ts                                     |
+| File, image, video and audio cards in a message              | `composer attachments`, voice-message-browser.ts                             | `composer attachments`, composer-slot-browser.ts                             |
+| App card in a message                                        | **none**                                                                     | **none**                                                                     |
+| System lines grouped in one line                             | `system lines` (seen)                                                        | `system lines` (seen)                                                        |
+| Trace of a question your Claude asked                        | `agent question`                                                             | `agent question`                                                             |
+| Call line in the chat, with join or answer                   | `incoming call` (seen)                                                       | `incoming call` (seen)                                                       |
+| Floating day label while you scroll                          | `room`                                                                       | `room`                                                                       |
+| Search in the room: words, a person, results                 | **none**                                                                     | `search in the room`, phone-room-bar-browser.ts                              |
+| Row tinted when someone mentions you                         | **none**                                                                     | **none**                                                                     |
+| Source of a message ('via Decochat Web')                     | composer-paste-browser.ts                                                    | composer-paste-browser.ts                                                    |
 
 ## `features/chat-interactive`
 
@@ -178,12 +178,12 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/chat-viewport`
 
-| Feature                                                         | Desktop                        | Phone                          |
-| --------------------------------------------------------------- | ------------------------------ | ------------------------------ |
-| Reading position stays while others write                       | `room`, application-browser.ts | `room`, phone-slide-browser.ts |
-| Your own send, or a scroll to the end, shows the newest message | application-browser.ts         | **none**                       |
-| A thread opens at its first unread message, in the first frame  | thread-first-frame-browser.ts  | thread-first-frame-browser.ts  |
-| A link to a message goes to it and lights it                    | message-link-browser.ts        | message-link-browser.ts        |
+| Feature                                                         | Desktop                                                                                               | Phone                                                                                                     |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Reading position stays while others write                       | `room`, application-browser.ts, `scroll: new messages`, `scroll: late pictures`, `scroll: side panel` | `room`, phone-slide-browser.ts, `scroll: new messages`, `scroll: late pictures`, `scroll: phone keyboard` |
+| Your own send, or a scroll to the end, shows the newest message | application-browser.ts, `scroll: new messages`                                                        | `scroll: new messages`                                                                                    |
+| A thread opens at its first unread message, in the first frame  | thread-first-frame-browser.ts                                                                         | thread-first-frame-browser.ts                                                                             |
+| A link to a message goes to it and lights it                    | message-link-browser.ts                                                                               | message-link-browser.ts                                                                                   |
 
 ## `features/composer`
 
@@ -630,6 +630,7 @@ In one scenario:
 | `agent cards`, `the team's agents`                                                 | The server's own answer about the computer, the limits and the context of an agent. The scenario puts them in the answer | Only a runner on a real computer reports them                                       | **Nothing** in this check compares the server's part                         |
 | `reminders`                                                                        | The server's reading of when a reminder runs. The scenario gives the answer after the first step                         | No model answers in CI                                                              | **Nothing**                                                                  |
 | `incoming call`, and the calls                                                     | The call service. It is a stand-in                                                                                       | It is an outside service                                                            | **Nothing** compares a real call                                             |
+| `scroll: phone keyboard`                                                           | A real keyboard. The scenario makes the visual viewport shorter, as an iPhone does                                       | Chromium has no phone keyboard                                                      | **Nothing** compares a real phone                                            |
 
 In all scenarios:
 
