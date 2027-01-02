@@ -1,4 +1,6 @@
-import { readStarts, voiceWords } from "../../../shared/voiceWords";
+import { flatText } from "../../../shared/inline/flatten";
+import { FENCE_LINE, INLINE_MARK } from "../../../shared/inlineMarks";
+import { readStarts } from "../../../shared/voiceWords";
 
 /** A word of a message and when it starts, in ms. */
 type Said = { word: string; start: number };
@@ -10,15 +12,72 @@ const PHRASE_LENGTH = 84;
 const PHRASE_GAP_MS = 2000;
 const ENDS = /[.!?…。！？]["'”’)\]]*$/u;
 
+const captionMark = new RegExp(INLINE_MARK);
+
+/** Keep the spoken part of an inline mark at the same source offsets as its word times. */
+function captionLine(line: string): string[] {
+  let spoken = "";
+  let at = 0;
+  for (const match of line.matchAll(captionMark)) {
+    const { label, code, strong, u, del, em, star } = match.groups!;
+    const body = label ?? code ?? strong ?? u ?? del ?? em ?? star ?? "";
+    const prefix =
+      strong !== undefined || u !== undefined || del !== undefined ? 2 : 1;
+    spoken += line.slice(at, match.index) + " ".repeat(prefix) + body;
+    spoken += " ".repeat(match[0].length - prefix - body.length);
+    at = match.index + match[0].length;
+  }
+  spoken += line.slice(at);
+  return Array.from(line.matchAll(/\S+/g), ({ 0: word, index }) =>
+    spoken.slice(index, index + word.length).replaceAll(" ", ""),
+  );
+}
+
+/** Hide the transcript's markup while keeping the indices of its stored word times. */
+function captionTokens(text: string): string[] {
+  const lines = flatText(text).split("\n");
+  const tokens: string[] = [];
+  const words = (line: string) => line.match(/\S+/g) ?? [];
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]!;
+    const close = FENCE_LINE.test(line)
+      ? lines.findIndex((next, at) => at > index && /^```\s*$/.test(next))
+      : -1;
+    if (close > index) {
+      tokens.push(...words(line).map(() => ""));
+      for (const code of lines.slice(index + 1, close))
+        tokens.push(...words(code));
+      tokens.push("");
+      index = close;
+      continue;
+    }
+    const lineTokens = captionLine(line);
+    if (/^>(?: |$)/.test(line)) lineTokens[0] = "";
+    tokens.push(...lineTokens);
+  }
+  return tokens;
+}
+
+/** The visible words, with the times of their own tokens in the stored transcript. */
+export function spokenVoiceWords(
+  text: string,
+  words: readonly number[] | undefined,
+): Said[] {
+  const tokens = captionTokens(text);
+  const starts = readStarts(words, tokens.length) ?? [];
+  return starts.flatMap((start, index) => {
+    const word = tokens[index];
+    return word ? [{ word, start }] : [];
+  });
+}
+
 /** What a voice message says, phrase by phrase. None without the words' times (an old message). */
 export function voicePhrases(
   text: string,
   words: readonly number[] | undefined,
   ms: number,
 ): Phrase[] {
-  const spoken = voiceWords(text),
-    starts = readStarts(words, spoken.length) ?? [],
-    said = starts.map((start, index) => ({ word: spoken[index]!, start }));
+  const said = spokenVoiceWords(text, words);
   const out: Phrase[] = [];
   let length = 0;
   for (const one of said) {
@@ -67,9 +126,7 @@ export const phraseAt = (phrases: readonly Phrase[], pos: number) =>
     .filter((one) => one.start <= pos)
     .at(-1)
     ?.words.map((one) => one.word)
-    .join(" ")
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/\*+|__|~~|`+/g, "");
+    .join(" ");
 
 /** The captions of a voice message, as the address of a WebVTT file. With the words' times: a caption for each phrase,
  *  and the time of each word in it. Without them: the whole text, for as long as the sound is. */
@@ -91,7 +148,7 @@ export function voiceCaptions(
             .join(" ")}`,
       )
     : [
-        `${stamp(0)} --> ${stamp(Math.max(ms, 10))}\n${plain(voiceWords(text).join(" "))}`,
+        `${stamp(0)} --> ${stamp(Math.max(ms, 10))}\n${plain(captionTokens(text).join(" "))}`,
       ];
   // Half of an emoji (a text from another client, or cut at the limit) makes `encodeURIComponent` throw, and the whole
   // chat would stop. Not `toWellFormed()`: Safari before 16.4 and Firefox before 119 do not have it.
