@@ -40,7 +40,8 @@ export type SidebarBridge = {
 
 export type SidebarProps = {
   scopedForYou?: import("../features/room-sidebar/inbox").ScopedForYou;
-  appNavigation?: { controller: AppNavigationSession; lang: HomeLanguage };
+  /** A direct message's sidebar is its list of conversations, which needs it. */
+  appNavigation: { controller: AppNavigationSession; lang: HomeLanguage };
   room: Room;
   thread: string;
   roomIcon?: string;

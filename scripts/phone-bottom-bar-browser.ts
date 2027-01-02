@@ -76,7 +76,8 @@ const browser = await chromium.launch({
     "--use-fake-ui-for-media-stream",
   ],
 });
-/** The bar floats over the room: what of the room is under it, where it must be over it. Empty: nothing. */
+/** The bar, or in a conversation the field or what has its place, floats over the room: what of the room is under it, where
+ *  it must be over it. Empty: nothing. */
 const under = (page: Page) =>
   page.evaluate(() => {
     const shown = (selector: string) =>
@@ -84,8 +85,15 @@ const under = (page: Page) =>
         // A closed pane keeps its place and is `visibility: hidden`.
         node.checkVisibility({ visibilityProperty: true }),
       );
-    const bar = shown("[data-phone-room-bar]")[0];
-    if (!bar) return ["no bar"];
+    const own = shown(
+        "[data-room-tabbar] :is([data-phone-room-bar], [data-phone-room-tabs])",
+      )[0],
+      bar =
+        own ??
+        shown(
+          "[data-room-composer] :is([data-composer], [data-archived-composer], [data-receive-only], [data-phone-read-only], [data-smart-agent-off]), [data-forward-bar] [role=toolbar]",
+        )[0];
+    if (!bar) return ["no bar and no field"];
     const foot = bar.getBoundingClientRect(),
       found: string[] = [];
     if (foot.left < 0 || foot.right > innerWidth || foot.bottom > innerHeight)
@@ -94,11 +102,15 @@ const under = (page: Page) =>
       "[data-chat-latest]",
       "[data-chat-mention-next]",
       "[data-typing-indicator]",
-      "[data-composer-slot]",
-      "[data-archived-composer]",
-      "[data-receive-only]",
-      "[data-forward-bar] [role=toolbar]",
-      "[data-room-document]",
+      ...(own
+        ? [
+            "[data-composer-slot]",
+            "[data-archived-composer]",
+            "[data-receive-only]",
+            "[data-forward-bar] [role=toolbar]",
+            "[data-room-document]",
+          ]
+        : []),
     ])
       for (const node of shown(selector)) {
         const box = node.getBoundingClientRect();
@@ -108,12 +120,25 @@ const under = (page: Page) =>
     // At the end of the conversation the last message is all over the bar and over the card on it.
     const chat = shown("[data-room-chat]")[0];
     if (chat && !chat.inert) {
-      if (chat.getBoundingClientRect().bottom < innerHeight - 1)
+      const names = shown("[data-phone-room-top]")[0];
+      if (
+        names &&
+        chat.getBoundingClientRect().top <
+          names.getBoundingClientRect().bottom - 0.5
+      )
+        found.push("the conversation starts under the row at the top");
+      if (chat.getBoundingClientRect().bottom < visualViewport!.height - 1)
         found.push("the conversation does not go on behind the bar");
       const card = document.querySelector("[data-room-composer]")!,
         top = Math.min(foot.top, card.getBoundingClientRect().top),
         last = [...chat.querySelectorAll("[data-chat-message]")].at(-1);
-      if (chat.scrollHeight - chat.scrollTop - chat.clientHeight < 2 && last) {
+      // A short result covers the end of the conversation for its few seconds (ComposerSlot).
+      const covers = shown("[data-slot-covers]")[0];
+      if (
+        chat.scrollHeight - chat.scrollTop - chat.clientHeight < 2 &&
+        last &&
+        !covers
+      ) {
         const end = last.getBoundingClientRect().bottom;
         if (end > top + 0.5)
           found.push(`the last message ends ${end - top}px under it`);
@@ -122,13 +147,18 @@ const under = (page: Page) =>
     return found;
   });
 const broken: string[] = [],
-  pictures: string[] = [];
-/** The open map: a place has one line, and the field at its foot is all in view. Where the screen is too small for all of
+  pictures: string[] = [],
+  seconds: Record<string, number> = {};
+/** The open map: a place has one line, and the last thing at its foot is all in view. Where the screen is too small for all of
  *  it, the foot fades until you are at the end. `whole`: it must fit, with the small places in two rows. */
 async function mapFits(page: Page, id: string, whole: boolean) {
-  const search = page.locator("[data-phone-map-search]"),
+  const end = page
+      .locator(
+        "[data-phone-map] :is([data-phone-map-place], [data-phone-map-agents], [data-phone-map-room], [data-phone-map-search])",
+      )
+      .last(),
     read = () =>
-      search.evaluate((field) => {
+      end.evaluate((field) => {
         const scroller = field.closest<HTMLElement>(".overflow-y-auto")!,
           places = [
             ...document.querySelectorAll<HTMLElement>("[data-phone-map-place]"),
@@ -164,7 +194,7 @@ async function mapFits(page: Page, id: string, whole: boolean) {
       `${id}: the map does not fit`,
     );
   assert.equal(first.fades, first.cut, `${id}: the foot fades when it is cut`);
-  await search.evaluate((field) => {
+  await end.evaluate((field) => {
     const scroller = field.closest(".overflow-y-auto")!;
     scroller.scrollTop = scroller.scrollHeight;
   });
@@ -256,6 +286,8 @@ async function run(width: number, scheme: "light" | "dark") {
   const tag = `${scheme}-${width}`;
   const { context, page, drop } = await phone(me.email, { width, scheme });
   const bar = page.locator("[data-room-tabbar] [data-phone-room-bar]"),
+    top = page.locator("[data-phone-room-top]"),
+    lens = page.locator("[data-phone-top-search]"),
     place = page.locator("[data-phone-bar-place]"),
     name = place.locator("[data-phone-bar-title]"),
     line = place.locator("[data-phone-bar-line]"),
@@ -266,7 +298,10 @@ async function run(width: number, scheme: "light" | "dark") {
     field = composer.locator("textarea").first(),
     send = composer.locator("[data-composer-send]"),
     slot = page.locator("[data-room-composer] [data-composer-slot]"),
-    layout = page.locator("[data-room-layout]");
+    layout = page.locator("[data-room-layout]"),
+    roomTabs = page.locator("[data-phone-room-tabs]:not([inert]):visible");
+  const roomTab = (id: string) =>
+    roomTabs.locator(`[data-phone-room-tab="${id}"]`);
   const at = (path: string) =>
     expect
       .poll(() => {
@@ -295,7 +330,7 @@ async function run(width: number, scheme: "light" | "dark") {
     const small = await page.evaluate(() =>
       [
         ...document.querySelectorAll<HTMLElement>(
-          "[data-phone-room-bar] button, [data-phone-tabs] button, [data-phone-map] button:not([data-drawer-handle])",
+          "[data-phone-room-bar] button, [data-phone-room-top] button, [data-phone-room-tabs] button, [data-phone-tabs] button, [data-phone-map] button:not([data-drawer-handle])",
         ),
       ]
         .filter((node) => node.checkVisibility())
@@ -306,24 +341,117 @@ async function run(width: number, scheme: "light" | "dark") {
         .filter((box) => box.w < 44 || box.h < 44),
     );
     assert.deepEqual(small, [], `${id}: under 44 px`);
-    if (await bar.isVisible())
-      assert.deepEqual(await under(page), [], `${id}: covered by the bar`);
+    if ((await bar.isVisible()) || (await top.isVisible()))
+      assert.deepEqual(await under(page), [], `${id}: covered`);
     const file = `${id}-${tag}.png`;
     await page.screenshot({ path: `${output}/${file}` });
     pictures.push(file);
   };
-  /** At rest: the bar, and the composer without a field. */
+  /** A conversation at rest: its row at the top, its field at the foot without the focus, and no bar. */
   const resting = async () => {
+    await expect(top).toBeVisible();
+    await expect(field).toBeVisible();
+    await expect(field).not.toBeFocused();
+    await expect(bar).toBeHidden();
+    await expect(pencil).toHaveCount(0);
+  };
+  /** A list or a pane at rest: the bar, and the composer without a field. */
+  const closed = async () => {
     await expect(bar).toBeVisible();
     await expect(field).toBeHidden();
+    await expect(top).toHaveCount(0);
   };
+  /** The Doc over the open conversation. */
+  const openDoc = async () => {
+    await press(place);
+    await press(map.locator('[data-phone-map-place="doc"]'));
+    await expect(name).toHaveText("Doc");
+    await closed();
+  };
+  /** The search: the arrow beside its field is the one way back, and it has the page to the screen's end. */
+  const arrow = page.locator("[data-phone-back]:visible");
+  const alone = async () => {
+    await expect(bar).toBeHidden();
+    await expect(roomTabs).toBeHidden();
+    await expect(back).toHaveCount(0);
+    await expect(pencil).toHaveCount(0);
+    await expect(field).toBeHidden();
+    // The pane comes up 12px as it opens: it ends at the screen's end when it stands still.
+    await expect
+      .poll(
+        () =>
+          page
+            .locator("[data-room-search]")
+            .evaluate((node) =>
+              Math.abs(innerHeight - node.getBoundingClientRect().bottom),
+            ),
+        { message: "how far the search ends from the screen's end" },
+      )
+      .toBeLessThan(1);
+  };
+  const leave = () => field.evaluate((node: HTMLElement) => node.blur());
+  /** How many history entries there are: the field of a conversation adds none. */
+  const entries = () => page.evaluate(() => history.length);
   const composing = async () => {
     await expect(field).toBeVisible();
     await expect(field).toBeFocused();
     await expect(bar).toBeHidden();
   };
   const row = page.locator(`[data-inbox-row="${thread}"]`);
+  const keyboard = (px: number) =>
+    page.evaluate(
+      (covered) => Reflect.get(window, "fakeKeyboard")(covered),
+      px,
+    );
+  /** A point of the conversation that is no control: the text of a message. */
+  const blank = async () => {
+    const point = await page.evaluate(() => {
+      const chat = document.querySelector("[data-room-chat]")!,
+        box = chat.getBoundingClientRect(),
+        foot = document
+          .querySelector("[data-room-composer] [data-composer]")!
+          .getBoundingClientRect().top;
+      for (let y = box.top + 40; y < foot - 24; y += 4)
+        for (const x of [120, 170, 220, 270]) {
+          // Chromium gives a tap to a control that is near it, so none is near.
+          const plain = [-24, 0, 24].every((dx) =>
+            [-16, 0, 16].every((dy) => {
+              const node = document.elementFromPoint(
+                Math.min(innerWidth - 1, x + dx),
+                y + dy,
+              );
+              return (
+                !!node &&
+                chat.contains(node) &&
+                !node.closest(
+                  'a, button, input, img, video, audio, label, summary, iframe, [role=button], [role=link], [tabindex]:not([tabindex="-1"])',
+                )
+              );
+            }),
+          );
+          if (plain) return { x, y };
+        }
+      return null;
+    });
+    assert(point, "no plain point in the conversation");
+    return point;
+  };
+  /** A real finger: down at a point, then to another. */
+  const swipe = async (from: { x: number; y: number }, dy: number) => {
+    const touch = await context.newCDPSession(page),
+      send = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+        touch.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints: y === undefined ? [] : [{ x: from.x, y }],
+        });
+    await send("touchStart", from.y);
+    for (let step = 1; step <= 6; step++)
+      await send("touchMove", from.y + (dy * step) / 6);
+    await send("touchEnd");
+    await touch.detach();
+  };
   const trial = async (id: string, body: () => Promise<void>) => {
+    const start = performance.now();
     try {
       await body();
     } catch (error) {
@@ -336,11 +464,25 @@ async function run(width: number, scheme: "light" | "dark") {
     }
     await drop(false);
     await page.goto("about:blank");
+    seconds[`${tag} ${id}`] = Math.round((performance.now() - start) / 1000);
+  };
+  /** What does not change with the width or the colors runs in the first pass only: the job has 20 minutes. */
+  const once: typeof trial = async (id, body) => {
+    if (scheme === "light") await trial(id, body);
   };
 
-  await trial("one bar, no other", async () => {
+  await trial("one row at the top, the field at rest", async () => {
     await open(`/b/${room}?t=${thread}`);
     await resting();
+    // Nobody asked for the keyboard.
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.tagName),
+      "BODY",
+    );
+    await expect(page.locator("html[data-keyboard]")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Fechar a caixa de mensagem" }),
+    ).toHaveCount(0);
     await expect(page.locator("[data-phone-bar]:visible")).toHaveCount(0);
     await expect(page.locator("[data-room-bar]:visible")).toHaveCount(0);
     await expect(name).toHaveText("Lançamento de janeiro");
@@ -356,6 +498,7 @@ async function run(width: number, scheme: "light" | "dark") {
           "[data-phone-bar]",
           "[data-room-skeleton-phone-header]",
           "[data-room-bar]",
+          "[data-phone-room-bar]",
         ]) {
           const node = document.querySelector<HTMLElement>(at);
           if (node?.checkVisibility()) seen.push(at);
@@ -371,47 +514,65 @@ async function run(width: number, scheme: "light" | "dark") {
     );
   });
 
-  await trial("the bar floats and does not move", async () => {
-    // Where the bar is at each frame of a load: the room that still loads has it in the same place.
+  await trial("the row and the field do not move", async () => {
+    // Where both are at each frame of a load: the room that still loads has them in the same place.
     await page.addInitScript(() => {
       const places = new Set<string>();
-      Reflect.set(window, "barPlaces", places);
+      Reflect.set(window, "places", places);
       const look = () => {
-        for (const node of document.querySelectorAll<HTMLElement>(
-          "[data-phone-room-bar]",
-        ))
-          if (node.checkVisibility()) {
-            const { x, y, width, height } = node.getBoundingClientRect();
-            places.add([x, y, width, height].map(Math.round).join(" "));
-          }
+        for (const at of [
+          "[data-phone-room-top]",
+          "[data-phone-field-skeleton], [data-room-composer] [data-composer]",
+        ])
+          for (const node of document.querySelectorAll<HTMLElement>(at))
+            if (node.checkVisibility()) {
+              const { x, y, width, height } = node.getBoundingClientRect();
+              places.add(
+                [at.slice(0, 20), x, y, width, height]
+                  .map((one) =>
+                    typeof one === "number" ? Math.round(one) : one,
+                  )
+                  .join(" "),
+              );
+            }
         requestAnimationFrame(look);
       };
       requestAnimationFrame(look);
     });
     await open(`/b/${room}?t=${thread}`);
     await page.waitForTimeout(1000);
-    const box = (await bar.boundingBox())!,
+    const box = (await composer.boundingBox())!,
+      row = (await top.boundingBox())!,
       screen = page.viewportSize()!;
+    assert.deepEqual(
+      [row.x, row.y, row.width, row.height],
+      [0, 0, screen.width, 52],
+      "the row at the top",
+    );
     assert.deepEqual(
       [box.x, screen.width - box.x - box.width, box.height],
       [16, 16, 60],
-      "the sides and the height",
+      "the field's sides and height",
     );
-    assert.equal(screen.height - box.y - box.height, 12, "the foot");
-    assert.equal(
-      await page.evaluate(
-        () => (Reflect.get(window, "barPlaces") as Set<string>).size,
-      ),
-      1,
-      "the bar moved while the room loaded",
-    );
-    // Open, the composer is in the same place, with the same size.
-    await press(pencil);
+    assert.equal(screen.height - box.y - box.height, 12, "the field's foot");
+    const places = await page.evaluate(() => [
+      ...(Reflect.get(window, "places") as Set<string>),
+    ]);
+    assert.equal(places.length, 2, `moved while the room loaded: ${places}`);
+    // With the focus it is the same field in the same place, and a long text stops before it hides the conversation.
+    await press(field);
     await composing();
-    assert.deepEqual(await composer.boundingBox(), box, "the composer's place");
-    await page.goBack();
+    assert.deepEqual(await composer.boundingBox(), box, "the field's place");
+    await field.fill(Array(40).fill("linha").join("\n"));
+    const tall = (await field.boundingBox())!.height;
+    assert(
+      tall <= Math.min(160, 0.3 * screen.height) + 1,
+      `the field is ${tall}px tall`,
+    );
+    await field.fill("");
+    await leave();
     await resting();
-    // Away from the end: ↓ is over the bar, it takes the tap, and the end is all in view again.
+    // Away from the end: ↓ is over the field, it takes the tap, and the end is all in view again.
     await open(`/b/${room}?t=${long}`);
     for (let i = 0; i < 24; i++)
       await seed.say(
@@ -446,7 +607,7 @@ async function run(width: number, scheme: "light" | "dark") {
 
   await trial("the map and the composer grow from the bar", async () => {
     await open(`/b/${room}?t=${thread}`);
-    const box = (await bar.boundingBox())!,
+    const box = (await composer.boundingBox())!,
       panel = page.locator("[data-drawer-surface]"),
       foot = box.y + box.height;
     /** What the map's top edge was, at each frame since now. */
@@ -473,7 +634,7 @@ async function run(width: number, scheme: "light" | "dark") {
       high = (await panel.boundingBox())!;
     assert(
       Math.abs(up[0]! - box.y) <= 24,
-      `the map starts at ${up[0]}, the bar is at ${box.y}`,
+      `the map starts at ${up[0]}, the field is at ${box.y}`,
     );
     assert(
       up.every((top, i) => !i || top <= up[i - 1]! + 1),
@@ -482,7 +643,7 @@ async function run(width: number, scheme: "light" | "dark") {
     assert.deepEqual(
       [high.x, high.width, high.y + high.height],
       [box.x, box.width, foot],
-      "the map has the bar's place",
+      "the map has the field's place",
     );
     await mapFits(page, tag, true);
     await watch();
@@ -491,7 +652,7 @@ async function run(width: number, scheme: "light" | "dark") {
     const down = await tops();
     assert(
       Math.abs(down.at(-1)! - box.y) <= 12,
-      `the map ends at ${down.at(-1)}, the bar is at ${box.y}`,
+      `the map ends at ${down.at(-1)}, the field is at ${box.y}`,
     );
     await resting();
     // Closed while it still comes up, and opened again at once: no piece of it stays.
@@ -506,14 +667,6 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(map).toBeVisible();
     await page.goBack();
     await expect(map).toHaveCount(0);
-    await press(pencil);
-    await composing();
-    await page.evaluate(() => history.back());
-    await resting();
-    await press(pencil);
-    await composing();
-    await page.goBack();
-    await resting();
     // Less motion: both are there at once.
     await page.emulateMedia({ reducedMotion: "reduce", colorScheme: scheme });
     await page.waitForTimeout(700);
@@ -524,6 +677,8 @@ async function run(width: number, scheme: "light" | "dark") {
     assert.equal(new Set(await tops()).size, 1, "the map moved");
     await page.goBack();
     await expect(map).toHaveCount(0);
+    // Over the Doc the composer opens from the bar.
+    await openDoc();
     await press(pencil);
     await composing();
     assert.equal(
@@ -531,8 +686,16 @@ async function run(width: number, scheme: "light" | "dark") {
       "none",
     );
     await page.goBack();
-    await resting();
+    await closed();
     await page.emulateMedia({ reducedMotion: null, colorScheme: scheme });
+    await press(pencil);
+    await composing();
+    await page.evaluate(() => history.back());
+    await closed();
+    await press(pencil);
+    await composing();
+    await page.goBack();
+    await closed();
   });
 
   await trial("Inbox, thread, back", async () => {
@@ -547,7 +710,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await page.locator('[data-phone-tab="rooms"]').tap();
     await page.locator(`[data-home-chat="${room}"]`).tap();
     await at(`/b/${room}?threads=1`);
-    await expect(name).toHaveText("Threads");
+    await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
     await shot("02-threads");
     await row.tap();
     await at(`/b/${room}?t=${thread}`);
@@ -596,7 +759,6 @@ async function run(width: number, scheme: "light" | "dark") {
     // The round button is where a room has its pencil, and nothing floats over the list.
     await expect(tabs.locator("[data-home-new]")).toHaveCount(1);
     await expect(page.locator("[data-home-fab]")).toHaveCount(0);
-    const round = (await plus.locator("span").boundingBox())!;
     await shot("26-home-inbox");
     await tab("dms").tap();
     await expect(tab("dms")).toHaveAttribute("aria-current", "page");
@@ -617,27 +779,28 @@ async function run(width: number, scheme: "light" | "dark") {
     await page.evaluate(() => scrollTo(0, 0));
     await page.locator(`[data-home-chat="${room}"]`).tap();
     await at(`/b/${room}?threads=1`);
-    await expect(pencil).toBeVisible();
+    await expect(page.locator("[data-phone-top-new-thread]")).toBeVisible();
     await page.waitForTimeout(700);
     assert.deepEqual(
-      [
-        await bar.boundingBox(),
-        await pencil.locator("span").first().boundingBox(),
-      ],
-      [box, round],
-      "the room's bar is another object",
+      await roomTabs.boundingBox(),
+      box,
+      "the room's tabs use the home's pill",
     );
     await press(back);
     await at("/");
     await expect(tab("rooms")).toHaveAttribute("aria-current", "page");
     assert.deepEqual(await tabs.boundingBox(), box, "the bar moved");
-    // "chat", with the day's summary: the room's bar.
+    // "chat", with the day's summary: a conversation. This person's agent is off, so a card has the field's place.
     await tab("inbox").tap();
     await page.locator("[data-chat-pinned] button:visible").first().tap();
     await expect(place).toBeVisible();
     await expect(tabs).toHaveCount(0);
     await page.waitForTimeout(700);
-    assert.deepEqual(await bar.boundingBox(), box, "the bar of chat");
+    await expect(top).toBeVisible();
+    await expect(bar).toBeHidden();
+    await expect(page.locator("[data-room-composer]")).toContainText(
+      "Ligue seu agent",
+    );
     await shot("30-home-chat");
     await press(back);
     await at("/");
@@ -741,8 +904,27 @@ async function run(width: number, scheme: "light" | "dark") {
     };
     await more(() => sheet.locator("[data-new-room]").tap());
     await stays("Nova sala");
+    await page.route(
+      "**/api/books/start",
+      async (route) => {
+        const reply = await route.fetch();
+        await route.fulfill({
+          response: reply,
+          json: { ...(await reply.json()), unknown: ["Pessoa de teste"] },
+        });
+      },
+      { times: 1 },
+    );
     await dialog("Nova sala").locator("#new-room").fill(`Sala nova ${tag}`);
     await dialog("Nova sala").locator('[type="submit"]').tap();
+    const notice = page.locator('[data-view="home-notice"]');
+    await expect(notice).toContainText(
+      "Pessoa de teste não está nas suas salas.",
+    );
+    await expect(roomTabs).toBeVisible();
+    await roomTab("threads").tap({ trial: true });
+    await roomTab("chat").tap({ trial: true });
+    await shot("room-tabs-with-notice");
     await opens(null);
     for (const [at, title] of [
       ["[data-new-thread-row]", "Nova thread"],
@@ -763,9 +945,11 @@ async function run(width: number, scheme: "light" | "dark") {
     await open(`/b/${room}?t=${thread}`);
     await press(place);
     await expect(map).toBeVisible();
+    // The open thread's row is the way to what you do to it, and the search is at the top of the conversation.
     await expect(
       map.locator('[data-phone-map-place="thread"]'),
-    ).toHaveAttribute("aria-current", "page");
+    ).toHaveAttribute("data-phone-map-more");
+    await expect(map.locator("[data-phone-map-search]")).toHaveCount(0);
     assert.deepEqual(
       await map
         .locator("[data-phone-map-place]")
@@ -785,9 +969,17 @@ async function run(width: number, scheme: "light" | "dark") {
       ],
     );
     await shot("03-map");
+    const chatTop = () =>
+        page
+          .locator("[data-room-chat]")
+          .evaluate((node) => Math.round(node.getBoundingClientRect().top)),
+      was = await chatTop();
     await press(map.locator('[data-phone-map-place="doc"]'));
     await expect(layout).toHaveAttribute("data-sheet", "doc");
     await expect(name).toHaveText("Doc");
+    // The conversation behind does not move, and the focus goes on to the name in the bar.
+    assert.equal(await chatTop(), was, "the conversation moved under the Doc");
+    await expect(place).toBeFocused();
     await expect(page.locator("[data-document]")).toContainText(
       "Conferir as métricas do dia",
     );
@@ -800,7 +992,7 @@ async function run(width: number, scheme: "light" | "dark") {
       "Mensagem em Lançamento de janeiro…",
     );
     await page.goBack();
-    await resting();
+    await closed();
     await expect(layout).toHaveAttribute("data-sheet", "doc");
     await page.goBack();
     await expect(layout).not.toHaveAttribute("data-sheet", "doc");
@@ -817,7 +1009,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(map.locator('[data-phone-map-place="files"]'));
     await expect(name).toHaveText("Arquivos");
     await press(back);
-    await expect(name).toHaveText("Threads");
+    await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
     await expect(row).toBeVisible();
     await press(place);
     await press(map.locator("[data-phone-map-search]"));
@@ -825,14 +1017,15 @@ async function run(width: number, scheme: "light" | "dark") {
     // The room's one search: its field alone at the top, with the focus, and threads by title.
     const words = page.locator("[data-room-search-field] input:visible");
     await expect(words).toBeFocused();
-    await expect(page.locator("[data-phone-back]:visible")).toHaveCount(0);
+    await expect(arrow).toHaveCount(1);
+    await alone();
     await words.fill("lancamento");
     await expect(
       page.locator(`[data-room-search] [data-search-thread="${thread}"]`),
     ).toBeVisible();
     await shot("19-search");
-    await press(back);
-    await expect(name).toHaveText("Threads");
+    await press(arrow);
+    await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
     await expect(row).toBeVisible();
     await press(place);
     await press(map.locator("[data-phone-map-search]"));
@@ -847,7 +1040,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(map.locator("[data-phone-map-search]"));
     await expect(words).toBeFocused();
     await page.goBack();
-    await expect(name).toHaveText("Threads");
+    await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
     await press(place);
     await press(map.locator(`[data-phone-map-room="${other}"]`));
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/b/${other}`);
@@ -888,20 +1081,25 @@ async function run(width: number, scheme: "light" | "dark") {
     await page.goBack();
     await expect(map).toHaveCount(0);
     await at(`/b/${room}?t=${thread}`);
-    await press(pencil);
-    await composing();
-    await page.goBack();
-    await resting();
-    await at(`/b/${room}?t=${thread}`);
-    // Search opens over the conversation.
-    await press(place);
-    await press(map.locator("[data-phone-map-search]"));
+    // Search opens over the conversation, and Back closes it.
+    await press(lens);
     await expect(layout).toHaveAttribute("data-sheet", "doc");
     await page.goBack();
     await expect(layout).not.toHaveAttribute("data-sheet", "doc");
     await at(`/b/${room}?t=${thread}`);
+    // The field is no layer: with it open, one Back leaves the thread, with the keyboard.
+    await resting();
+    const before = await entries();
+    await press(field);
+    await composing();
+    await keyboard(320);
+    assert.equal(await entries(), before, "the field added an entry");
     await page.goBack();
+    await keyboard(0);
     await at(`/b/${room}?threads=1`);
+    await expect(top).toBeVisible();
+    await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
+    await expect(field).toBeHidden();
     // Forward comes to the thread, with nothing open over it.
     await page.goForward();
     await at(`/b/${room}?t=${thread}`);
@@ -911,34 +1109,336 @@ async function run(width: number, scheme: "light" | "dark") {
 
   await trial("the draft is kept", async () => {
     await open(`/b/${room}?t=${thread}`);
-    await press(pencil);
+    await press(field);
     await composing();
     await field.fill("Vou revisar hoje à tarde");
     await shot("06-writing");
-    await page.goBack();
-    await resting();
-    await expect(line).toHaveAttribute("data-phone-bar-line", "draft");
-    await expect(line).toHaveText("Rascunho: Vou revisar hoje à tarde");
-    await expect(page.locator("[data-phone-bar-draft]")).toBeVisible();
+    // The field shows it, so the line at the top does not.
+    await expect(line).toHaveAttribute("data-phone-bar-line", "normal");
+    await leave();
     await shot("07-draft");
     await press(place);
     await press(map.locator('[data-phone-map-place="threads"]'));
     await at(`/b/${room}?threads=1`);
     await row.tap();
+    await resting();
+    await expect(field).toHaveValue("Vou revisar hoje à tarde");
+    // Over the Doc it is in the bar, with the pencil.
+    await openDoc();
     await expect(line).toHaveAttribute("data-phone-bar-line", "draft");
+    await expect(line).toHaveText("Rascunho: Vou revisar hoje à tarde");
+    await expect(page.locator("[data-phone-bar-draft]")).toBeVisible();
     await press(pencil);
     await composing();
     await expect(field).toHaveValue("Vou revisar hoje à tarde");
-    // Its own button closes it too, and Escape.
-    await press(composer.locator("[data-composer-close]"));
-    await resting();
+    // A screen reader's button closes it too, and Escape. Not drawn, it is there for the focus.
+    const close = composer.getByRole("button", {
+      name: "Fechar a caixa de mensagem",
+    });
+    const unseen = (await close.boundingBox())!;
+    assert(unseen.width <= 1 && unseen.height <= 1, "the button is drawn");
+    await close.focus();
+    await page.keyboard.press("Enter");
+    await closed();
+    await expect(pencil).toBeFocused();
     await press(pencil);
     await field.press("Escape");
-    await resting();
+    await closed();
     await press(pencil);
     await field.fill("");
     await page.goBack();
     await expect(line).toHaveAttribute("data-phone-bar-line", "normal");
+  });
+
+  await trial("the field over the Doc closes with no button", async () => {
+    const draft = `Do Doc (${tag})`;
+    await open(`/b/${room}?t=${thread}`);
+    await openDoc();
+    // The keyboard goes.
+    await press(pencil);
+    await composing();
+    await keyboard(320);
+    await expect(page.locator("html[data-keyboard]")).toHaveCount(1);
+    await field.fill(draft);
+    await keyboard(0);
+    await closed();
+    await expect(line).toHaveText(`Rascunho: ${draft}`);
+    // A pull down on it.
+    await press(pencil);
+    await composing();
+    await page.waitForTimeout(400);
+    const box = (await field.boundingBox())!;
+    await swipe({ x: box.x + box.width / 2, y: box.y + 10 }, 90);
+    await closed();
+    await expect(name).toHaveText("Doc");
+    await press(pencil);
+    await field.fill("");
+    await page.goBack();
+    await closed();
+  });
+
+  await trial("the field leaves the keyboard and stays", async () => {
+    const here = `/b/${room}?t=${thread}`,
+      up = page.locator("html[data-keyboard]"),
+      draft = `Fecho o texto hoje (${tag})`;
+    const write = async () => {
+      await press(field);
+      await composing();
+      await keyboard(320);
+      await expect(up).toHaveCount(1);
+    };
+    const focused = () =>
+      field.evaluate((node) => node === document.activeElement);
+    /** Long enough for what must not come: the field keeps the focus, so a phone keeps its keyboard. */
+    const stays = async (why: string) => {
+      await page.waitForTimeout(600);
+      assert(await field.isVisible(), `${why}: the field closed`);
+      assert(await focused(), `${why}: the field lost the focus`);
+      await at(here);
+    };
+    const shut = async () => {
+      await keyboard(0);
+      await leave();
+      await resting();
+      await at(here);
+    };
+    /** How far the conversation is from its end. */
+    const scrolled = () =>
+      page.evaluate(() => {
+        const chat = document.querySelector("[data-room-chat]")!,
+          node = [chat, ...chat.querySelectorAll("*")].find((one) =>
+            /auto|scroll/.test(getComputedStyle(one).overflowY),
+          )!;
+        return {
+          left: Math.round(
+            node.scrollHeight - node.scrollTop - node.clientHeight,
+          ),
+          top: Math.round(node.scrollTop),
+          height: node.scrollHeight,
+          client: node.clientHeight,
+          unread: !!node.querySelector("[data-unread-divider]"),
+        };
+      });
+    await open(`/b/${room}?threads=1`);
+    await row.tap();
+    await at(here);
+    await page.waitForTimeout(700);
+    const rest = await scrolled();
+    await resting();
+
+    // The keyboard: of another height, for a moment, and gone.
+    await write();
+    await field.fill(draft);
+    // The newest message stays over the field.
+    await page.waitForTimeout(500);
+    const typed = await scrolled();
+    assert(
+      typed.left <= 1,
+      `the field covers the newest message: ${JSON.stringify({ rest, typed })}`,
+    );
+    await shot("31-field");
+    await keyboard(240);
+    await stays("a lower keyboard");
+    await keyboard(0);
+    await page.waitForTimeout(60);
+    await keyboard(320);
+    await stays("the keyboard of another field");
+    await keyboard(0);
+    await resting();
+    await expect(field).toHaveValue(draft);
+    assert((await scrolled()).left <= 1, "the conversation left its end");
+    await at(here);
+    await shot("32-field-closed");
+
+    // Back to it: iOS's "Done" takes the focus too.
+    await write();
+    await expect(field).toHaveValue(draft);
+    await leave();
+    await keyboard(0);
+    await resting();
+
+    // No keyboard on the screen: a hardware one.
+    await press(field);
+    await composing();
+    await field.press("End");
+    await stays("a hardware keyboard");
+
+    // A turn of the phone, and another app.
+    await keyboard(320);
+    await expect(up).toHaveCount(1);
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 740, height: size.width });
+    await keyboard(0);
+    await stays("a turn");
+    await page.setViewportSize(size);
+    await page.waitForTimeout(1200);
+    await keyboard(320);
+    await expect(up).toHaveCount(1);
+    const visible = (state: string) =>
+      page.evaluate((value) => {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: () => value,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, state);
+    await visible("hidden");
+    await keyboard(0);
+    await stays("another app");
+    await visible("visible");
+    await stays("the app's return");
+
+    // The @ list stays open to choose from, with its keyboard gone.
+    await page.waitForTimeout(1200);
+    await field.fill("");
+    await field.focus();
+    await keyboard(320);
+    await expect(up).toHaveCount(1);
+    await field.press("@");
+    const list = composer.locator("[data-composer-suggestions]");
+    await expect(list).toBeVisible();
+    await keyboard(0);
+    await stays("the @ list");
+    await field.fill("");
+    await expect(list).toHaveCount(0);
+
+    // A message goes, and the field stays for the next one.
+    await keyboard(320);
+    await expect(up).toHaveCount(1);
+    const text = `Sem botão (${tag})`;
+    await field.fill(text);
+    await press(send);
+    await expect(
+      page.locator("[data-chat-message]").filter({ hasText: text }),
+    ).toHaveCount(1);
+    await composing();
+    await stays("a send");
+
+    // The conversation: a scroll and a selected text stay what they are, and a tap takes the keyboard away.
+    await field.fill(draft);
+    await page.waitForTimeout(400);
+    await swipe(await blank(), 80);
+    await stays("a scroll");
+    await page.evaluate(() => {
+      const words = document
+        .querySelector("[data-room-chat]")!
+        .querySelector("[data-chat-message] p, [data-chat-message]")!;
+      getSelection()!.selectAllChildren(words);
+    });
+    const calm = await blank();
+    await page.touchscreen.tap(calm.x, calm.y);
+    await page.waitForTimeout(600);
+    await expect(field).toBeVisible();
+    await at(here);
+    await page.evaluate(() => getSelection()!.removeAllRanges());
+    await field.focus();
+    const plain = await blank();
+    await page.touchscreen.tap(plain.x, plain.y);
+    await resting();
+    await at(here);
+    await expect(field).toHaveValue(draft);
+    await keyboard(0);
+
+    // A control of the conversation does its own job.
+    await write();
+    await page.evaluate(() => {
+      const link = document.createElement("a");
+      link.href = "#";
+      link.textContent = "link";
+      link.dataset.trial = "";
+      link.style.cssText =
+        "position:sticky;top:120px;z-index:50;display:block;width:60px;height:44px";
+      link.onclick = (event) => event.preventDefault();
+      document.querySelector("[data-room-chat]")!.prepend(link);
+    });
+    // Playwright's own tap scrolls to it first, and a sticky link never comes to rest under that.
+    const link = (await page.locator("[data-trial]").boundingBox())!;
+    const middle = { x: link.x + link.width / 2, y: link.y + link.height / 2 };
+    assert(
+      await page.evaluate(
+        ({ x, y }) =>
+          !!document.elementFromPoint(x, y)?.closest("[data-trial]"),
+        middle,
+      ),
+      "a message is over the trial's link",
+    );
+    await page.touchscreen.tap(middle.x, middle.y);
+    await page.waitForTimeout(300);
+    await expect(field).toBeVisible();
+    await at(here);
+    await shut();
+
+    // A pull down on the field, in both motions. A short one goes back, and a long text scrolls first.
+    for (const reducedMotion of [null, "reduce"] as const) {
+      await page.emulateMedia({ reducedMotion, colorScheme: scheme });
+      await write();
+      const middle = async () => {
+        const box = (await field.boundingBox())!;
+        return { x: box.x + box.width / 2, y: box.y + 10 };
+      };
+      await swipe(await middle(), 22);
+      await stays("a short pull");
+      await field.fill(Array(30).fill("linha").join("\n"));
+      await field.evaluate((node) => (node.scrollTop = 200));
+      await swipe(await middle(), 90);
+      await stays("a long text");
+      await field.fill(draft);
+      await page.waitForTimeout(300);
+      await swipe(await middle(), 90);
+      await resting();
+      await at(here);
+      await expect(field).toHaveValue(draft);
+      await keyboard(0);
+    }
+    await page.emulateMedia({ reducedMotion: null, colorScheme: scheme });
+
+    // The page goes while the keyboard is open, and while it closes: no Back of its own comes after.
+    for (const closing of [false, true]) {
+      await write();
+      if (closing) await keyboard(0);
+      await page.evaluate(() => history.go(-1));
+      await at(`/b/${room}?threads=1`);
+      await keyboard(0);
+      await page.waitForTimeout(700);
+      await at(`/b/${room}?threads=1`);
+      await row.tap();
+      await at(here);
+      await resting();
+    }
+    await field.fill("");
+  });
+
+  await once(
+    "the emoji list and the + menu take the keyboard's place",
+    async () => {
+      for (const control of ["[data-composer-emoji]", "[data-composer-more]"]) {
+        await page.goto("about:blank");
+        await open(`/b/${room}?t=${thread}`);
+        await press(field);
+        await composing();
+        await keyboard(320);
+        await expect(page.locator("html[data-keyboard]")).toHaveCount(1);
+        await composer.locator(control).tap();
+        await keyboard(0);
+        await page.waitForTimeout(1500);
+        await expect(field, control).toBeVisible();
+        await expect(bar, control).toBeHidden();
+      }
+    },
+  );
+
+  await once("a voice message from the field", async () => {
+    await open(`/b/${room}?t=${thread}`);
+    await resting();
+    await press(composer.locator("[data-voice-record]"));
+    await expect(composer.locator("[data-voice-bar]")).toBeVisible();
+    await page.waitForTimeout(1200);
+    await shot("37-voice");
+    await expect(top).toBeVisible();
+    await page.goBack();
+    await page.goForward();
+    await resting();
+    await expect(composer.locator("[data-voice-bar]")).toHaveCount(0);
   });
 
   /** The text of the next dictation, which the server gives after `wait` ms. */
@@ -968,8 +1468,16 @@ async function run(width: number, scheme: "light" | "dark") {
       .locator("form")
       .evaluate((form: HTMLFormElement) => form.requestSubmit());
   };
-  await trial("closed while a dictation is finished", async () => {
+  await once("closed while a dictation is finished", async () => {
     await open(`/b/${room}?t=${thread}`);
+    // In the conversation the words go to the field.
+    await hears("vejo na sexta", 800);
+    await press(field);
+    await dictate();
+    await composer.locator("[data-composer-dictate-stop]").tap();
+    await expect(field).toHaveValue("vejo na sexta");
+    await field.fill("");
+    await openDoc();
     // Sent, then closed: it still goes.
     const kept = `Confirmado (${tag})`;
     await hears("pode publicar", 3000);
@@ -979,21 +1487,21 @@ async function run(width: number, scheme: "light" | "dark") {
     await dictate();
     await sendDictation();
     await page.goBack();
-    await resting();
+    await closed();
     await expect(
       page
         .locator("[data-chat-message]")
         .filter({ hasText: `${kept} pode publicar` }),
     ).toHaveCount(1);
     await expect(line).toHaveAttribute("data-phone-bar-line", "normal");
-    await resting();
+    await closed();
     // Closed with nothing sent: the words go to the draft.
     await hears("amanhã eu vejo", 800);
     await press(pencil);
     await composing();
     await dictate();
-    await press(composer.locator("[data-composer-close]"));
-    await resting();
+    await composer.locator("[data-composer-close]").dispatchEvent("click");
+    await closed();
     await expect(line).toHaveText("Rascunho: amanhã eu vejo");
     await expect(field).toBeHidden();
     // The text never came: what you had written stays, and the row says it.
@@ -1004,7 +1512,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await dictate();
     await sendDictation();
     await page.goBack();
-    await resting();
+    await closed();
     await expect(slot.locator("[data-slot-title]")).toBeVisible();
     await expect(line).toHaveText("Rascunho: Já escrito");
     await expect(
@@ -1013,11 +1521,11 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(pencil);
     await field.fill("");
     await page.goBack();
-    await resting();
+    await closed();
     await page.unroute(/\/stt(\?|$)/);
   });
 
-  await trial("the focus when the composer and the search close", async () => {
+  await once("the focus when the composer and the search close", async () => {
     await open(`/b/${room}?t=${thread}`);
     const focused = (selector: string) =>
       expect
@@ -1028,10 +1536,11 @@ async function run(width: number, scheme: "light" | "dark") {
           ),
         )
         .toBe(true);
+    await openDoc();
     await press(pencil);
     await composing();
     await page.goBack();
-    await resting();
+    await closed();
     // A finger closed it: nothing has the focus, so no keyboard stays.
     assert.equal(
       await page.evaluate(() => document.activeElement?.tagName),
@@ -1040,24 +1549,36 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(pencil);
     await composing();
     await field.press("Escape");
-    await resting();
+    await closed();
     await focused("[data-phone-bar-write]");
-    await press(place);
-    await press(map.locator("[data-phone-map-search]"));
+    await press(back);
+    await resting();
+    const chat = page.locator("[data-room-chat]"),
+      scroll = () => chat.evaluate((node) => Math.round(node.scrollTop)),
+      was = await scroll();
+    await press(lens);
     await expect(layout).toHaveAttribute("data-pane", "search");
     await expect(
       page.locator("[data-room-search-field] input:visible"),
     ).toBeFocused();
     // Escape in the field clears it (RoomSearchField); Voltar closes the search.
-    await back.focus();
+    await alone();
+    await shot("33-search");
+    await arrow.focus();
     await page.keyboard.press("Enter");
     await expect(layout).not.toHaveAttribute("data-sheet", "doc");
-    await focused("[data-phone-bar-place]");
+    await focused("[data-phone-top-search]");
+    assert.equal(await scroll(), was, "the conversation moved");
+    // A finger closes it: the focus goes nowhere.
+    await press(lens);
+    await press(arrow);
+    await expect(layout).not.toHaveAttribute("data-sheet", "doc");
+    await resting();
   });
 
   await trial("an answer with the composer open keeps it open", async () => {
     await open(`/b/${room}?t=${thread}`);
-    await press(pencil);
+    await press(field);
     await composing();
     // Closed and opened again is a Back of the history: the field would take the focus after the tap ended.
     await page.evaluate(() => {
@@ -1092,15 +1613,41 @@ async function run(width: number, scheme: "light" | "dark") {
       "the composer closed and opened again",
     );
     await expect(composer).toContainText("Fechamos o que entra");
-    await page.goBack();
-    await resting();
+    await shot("34-reply");
+    const answer = `Combinado (${tag})`;
+    await field.fill(answer);
+    await press(send);
+    const mine = page
+      .locator("[data-chat-message]")
+      .filter({ hasText: answer });
+    await expect(mine).toHaveCount(1);
+    // Your own message, edited where it is.
+    await leave();
+    await page.waitForTimeout(900);
+    const own = (await mine.getByText(answer).first().boundingBox())!;
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: own.x + own.width / 2, y: own.y + own.height / 2 }],
+    });
+    await page.waitForTimeout(700);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await press(page.locator("[data-sheet-edit]"));
+    await expect(
+      page.locator("[data-message-editor]").locator("textarea"),
+    ).toBeFocused();
+    await shot("35-edit");
+    await press(page.locator("[data-message-editor-cancel]"));
+    await expect(page.locator("[data-message-editor]")).toHaveCount(0);
+    await expect(field).toBeVisible();
     await at(`/b/${room}?t=${thread}`);
   });
 
-  await trial("Back closes a dialog of the composer first", async () => {
+  await once("Back closes a dialog of the composer first", async () => {
     await open(`/b/${room}?t=${thread}`);
-    await press(pencil);
-    await composing();
+    await resting();
     const poll = page.getByRole("dialog").filter({
       has: page.locator("[data-poll-option]"),
     });
@@ -1114,7 +1661,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(poll).toHaveCount(0);
     await expect(field).toBeVisible();
     await expect(bar).toBeHidden();
-    // Its own way out takes its entry too: the next Back closes the composer.
+    // Its own way out takes its entry too: nothing of it stays.
     await openPoll();
     await page.keyboard.press("Escape");
     await expect(poll).toHaveCount(0);
@@ -1131,15 +1678,12 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(field).toHaveValue("Para depois");
     await expect(bar).toBeHidden();
     await field.fill("");
-    await page.goBack();
-    await resting();
     await at(`/b/${room}?t=${thread}`);
   });
 
   await trial("a file that did not go, with the composer closed", async () => {
     await open(`/b/${room}?t=${thread}`);
-    await press(pencil);
-    await composing();
+    await resting();
     const files = /\/api\/books\/[^/]+\/files(\?|$)/;
     await page.route(files, async (route) => {
       if (route.request().method() === "GET") return route.fallback();
@@ -1151,15 +1695,19 @@ async function run(width: number, scheme: "light" | "dark") {
       mimeType: "application/pdf",
       buffer: Buffer.from("%PDF-1.4 test"),
     });
-    await page.goBack();
-    await resting();
+    // The field has the file with its reason: the line at the top does not say it again. Over the Doc the bar does.
+    await expect(composer).toContainText("plan.pdf");
+    await page.waitForTimeout(2000);
+    await expect(line).toHaveAttribute("data-phone-bar-line", "normal");
+    await shot("36-upload-failed-field");
+    await openDoc();
     await expect(line).toHaveAttribute("data-phone-bar-line", "failed");
     await expect(line).toContainText("plan.pdf");
     await shot("20-upload-failed");
     await page.unroute(files);
   });
 
-  await trial("a reload keeps the list under a pane", async () => {
+  await once("a reload keeps the list under a pane", async () => {
     await open(`/b/${room}?threads=1`);
     await press(place);
     await press(map.locator('[data-phone-map-place="files"]'));
@@ -1168,14 +1716,14 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(place).toBeVisible();
     await expect(layout).toHaveAttribute("data-sheet", "doc");
     await page.goBack();
-    await expect(name).toHaveText("Threads");
+    await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
     await expect(row).toBeVisible();
     await at(`/b/${room}?threads=1`);
   });
 
-  await trial("a double tap on send", async () => {
+  await once("a double tap on send", async () => {
     await open(`/b/${room}?t=${thread}`);
-    await press(pencil);
+    await press(field);
     await composing();
     const text = `Fechado, publico às 18h (${tag})`;
     await field.fill(text);
@@ -1195,12 +1743,8 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(field).toHaveValue("");
     await expect(bar).toBeHidden();
     await expect(composer.locator("[data-voice-bar]")).toHaveCount(0);
-    // The button that closes it is under the finger that then finds Back: a double tap there stays in the thread.
-    const close = (await composer
-      .locator("[data-composer-close]")
-      .boundingBox())!;
-    const cx = close.x + close.width / 2,
-      cy = close.y + close.height / 2;
+    // A double tap on the conversation takes the keyboard away once, and stays in the thread.
+    const { x: cx, y: cy } = await blank();
     await page.touchscreen.tap(cx, cy);
     await page.waitForTimeout(150);
     await page.touchscreen.tap(cx, cy);
@@ -1238,14 +1782,14 @@ async function run(width: number, scheme: "light" | "dark") {
     })) as { text?: string };
     assert.equal(text, "Aprovar");
     await resting();
-    // "Outra coisa…" is an answer you type: the composer opens for it.
+    // "Outra coisa…" is an answer you type: the field takes the focus for it.
     const typed = await ask();
     await press(slot.locator('[data-slot-action="open"]'));
     await press(
       slot.locator("[data-ask-option]").filter({ hasText: "Outra coisa" }),
     );
     await composing();
-    await page.goBack();
+    await leave();
     await resting();
     await expect(line).toHaveAttribute("data-phone-bar-line", "waiting");
     await seed.agent("permission_close", { room_id: room, message_id: typed });
@@ -1259,7 +1803,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await shot("10-offline");
     await drop(false);
     await expect(slot).toHaveCount(0);
-    // What did not work, with the composer closed: the phone refuses the copy.
+    // What did not work, with the field at rest: the phone refuses the copy.
     await page.evaluate(() => {
       navigator.clipboard.writeText = () => Promise.reject(Error("no"));
       document.execCommand = () => false;
@@ -1271,13 +1815,13 @@ async function run(width: number, scheme: "light" | "dark") {
     await resting();
     const [note, foot] = [
       (await slot.boundingBox())!,
-      (await bar.boundingBox())!,
+      (await field.boundingBox())!,
     ];
-    assert(note.y + note.height <= foot.y + 1, "the row is over the bar");
+    assert(note.y + note.height <= foot.y + 1, "the row is over the field");
     await shot("11-error");
   });
 
-  await trial("somebody types while you read", async () => {
+  await once("somebody types while you read", async () => {
     await open(`/b/${room}?t=${thread}`);
     const them = await phone(seed.bia, { width: 390, scheme: "light" });
     try {
@@ -1295,9 +1839,9 @@ async function run(width: number, scheme: "light" | "dark") {
       await resting();
       const [over, foot] = [
         (await typing.boundingBox())!,
-        (await bar.boundingBox())!,
+        (await composer.boundingBox())!,
       ];
-      assert(over.y + over.height <= foot.y + 1, "the line is over the bar");
+      assert(over.y + over.height <= foot.y + 1, "the line is over the field");
       await shot("16-typing");
     } finally {
       await them.context.close();
@@ -1350,7 +1894,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(map.locator(`[data-phone-map-room="${dm}"]`));
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/b/${dm}`);
     await expect(name).toHaveText("Bia Ramos");
-    await press(pencil);
+    await press(field);
     await composing();
     await field.fill(`Olho agora (${tag})`);
     await page.waitForTimeout(700);
@@ -1358,8 +1902,8 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(
       page.locator("[data-chat-message]").filter({ hasText: `(${tag})` }),
     ).toHaveCount(1);
-    await expect(field).toBeVisible();
-    await page.goBack();
+    await composing();
+    await leave();
     await resting();
     await press(place);
     await shot("13-dm");
@@ -1368,29 +1912,90 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/b/${group}`);
   });
 
-  await trial("where nobody writes there is no pencil", async () => {
+  await trial("where nobody writes there is no field", async () => {
+    /** A card in the field's place, as wide and at least as tall. */
+    const reading = async (at: string, showsRoomTabs: boolean) => {
+      await expect(top).toBeVisible();
+      await expect(bar).toBeHidden();
+      await expect(field).toBeHidden();
+      await expect(pencil).toHaveCount(0);
+      const box = (await page.locator(at).boundingBox())!,
+        screen = page.viewportSize()!;
+      assert.deepEqual(
+        [box.x, screen.width - box.x - box.width],
+        [16, 16],
+        `${at}: the sides`,
+      );
+      assert(box.height >= 60, `${at}: ${box.height}px tall`);
+      await expect(roomTabs).toHaveCount(showsRoomTabs ? 1 : 0);
+      const foot = showsRoomTabs ? (await roomTabs.boundingBox())! : box;
+      if (showsRoomTabs)
+        assert(
+          Math.abs(foot.y - (box.y + box.height) - 8) <= 0.5,
+          `${at}: expected 8px above the room tabs`,
+        );
+      assert.equal(screen.height - foot.y - foot.height, 12, `${at}: the foot`);
+    };
     await open(`/b/${archived}`);
     await expect(page.locator("[data-archived-composer]")).toBeVisible();
-    await expect(bar).toBeVisible();
-    await expect(pencil).toHaveCount(0);
+    await reading("[data-archived-composer]", true);
     await shot("14-archived");
     if (state) {
       await open(`/b/${channel}`);
       await expect(page.locator("[data-receive-only]")).toBeVisible();
-      await expect(bar).toBeVisible();
-      await expect(pencil).toHaveCount(0);
+      await reading("[data-receive-only]", false);
       await shot("15-receive-only");
     }
   });
 
-  await trial("the pencil over the threads list starts a thread", async () => {
+  await once("the button above the threads list starts a thread", async () => {
     await open(`/b/${room}?threads=1`);
     await expect(page.locator("[data-room-fab]:visible")).toHaveCount(0);
-    await expect(pencil).toHaveAccessibleName("Nova thread");
-    await press(pencil);
+    const start = page.locator("[data-phone-top-new-thread]");
+    await expect(start).toHaveAccessibleName("Nova thread");
+    await press(start);
     await expect(page.getByRole("dialog")).toBeVisible();
     await expect(page.getByRole("dialog").locator("textarea")).toBeVisible();
   });
+
+  await trial(
+    "the room's tabs stay on the main chat and the threads list",
+    async () => {
+      await open(`/b/${room}?threads=1`);
+      await expect(roomTab("threads")).toHaveAttribute("aria-current", "page");
+      await shot("room-tabs-list");
+      await press(roomTab("chat"));
+      await at(`/b/${room}`);
+      await expect(roomTab("chat")).toHaveAttribute("aria-current", "page");
+      await expect(composer.locator("[data-phone-room-tabs]")).toBeVisible();
+      await shot("room-tabs-chat");
+      await press(lens);
+      await expect(layout).toHaveAttribute("data-pane", "search");
+      await alone();
+      await press(arrow);
+      await expect(roomTab("chat")).toHaveAttribute("aria-current", "page");
+      await press(field);
+      const keyboard = (covered: number) =>
+        page.evaluate((px) => Reflect.get(window, "fakeKeyboard")(px), covered);
+      await keyboard(300);
+      await expect(field).toBeVisible();
+      await expect(roomTabs).toBeHidden();
+      await keyboard(0);
+      await expect(roomTab("chat")).toHaveAttribute("aria-current", "page");
+      await press(roomTab("threads"));
+      await at(`/b/${room}?threads=1`);
+      await press(row);
+      await at(`/b/${room}?t=${thread}`);
+      await expect(roomTabs).toBeHidden();
+      await expect(field).toBeVisible();
+      await shot("room-tabs-open-thread");
+      await press(back);
+      await at(`/b/${room}?threads=1`);
+      await press(roomTab("inbox"));
+      await at("/");
+      await expect(page.locator("[data-phone-tabs]")).toBeVisible();
+    },
+  );
 
   await context.close();
 }
@@ -1433,22 +2038,38 @@ async function sizes() {
         `${id}: no room for the name`,
       );
       await page.waitForTimeout(700);
-      await page.locator("[data-phone-bar-write]:visible").tap();
-      const open = page.locator("[data-room-composer] [data-composer]");
-      await expect(open.locator("textarea").first()).toBeFocused();
+      const open = page.locator("[data-room-composer] [data-composer]"),
+        words = open.locator("textarea").first();
+      await words.tap();
+      await expect(words).toBeFocused();
+      // On its side, a phone with its keyboard has no height for the row at the top.
+      const covered = id === "landscape" ? 180 : 260,
+        names = page.locator("[data-phone-room-top]"),
+        keyboard = (px: number) =>
+          page.evaluate(
+            (value) => Reflect.get(window, "fakeKeyboard")(value),
+            px,
+          );
+      await keyboard(covered);
+      await expect(page.locator("html[data-keyboard]")).toHaveCount(1);
+      await expect(names).toBeVisible({ visible: id !== "landscape" });
       const box = (await open.boundingBox())!;
       assert(
         box.x >= 0 &&
           box.x + box.width <= width &&
-          box.y + box.height <= height,
+          box.y >= 0 &&
+          box.y + box.height <= height - covered,
         `${id}: the composer is out of the screen`,
       );
       await page.screenshot({ path: `${output}/24-${id}-writing.png` });
       pictures.push(`24-${id}-writing.png`);
-      await page.goBack();
+      await keyboard(0);
+      await expect(words).not.toBeFocused();
+      await expect(words).toBeVisible();
+      await expect(names).toBeVisible();
       await page.waitForTimeout(700);
       await page.locator("[data-phone-bar-place]:visible").tap();
-      await expect(page.locator("[data-phone-map-search]")).toBeVisible();
+      await expect(page.locator("[data-phone-map]")).toBeVisible();
       await page.waitForTimeout(700);
       await page.screenshot({ path: `${output}/25-${id}-map.png` });
       pictures.push(`25-${id}-map.png`);
@@ -1476,7 +2097,7 @@ async function off() {
     // The person with the flag used this browser before: their bar is not the next person's, not for one frame.
     await as(me.email);
     await page.goto(`${base}/b/${room}?t=${thread}`);
-    await expect(page.locator("[data-phone-room-bar]")).toBeVisible();
+    await expect(page.locator("[data-phone-room-top]")).toBeVisible();
     await expect
       .poll(() =>
         page.evaluate(() => localStorage.getItem("deco-phone-bar-server")),
@@ -1487,7 +2108,11 @@ async function off() {
       const seen: string[] = [];
       Reflect.set(window, "seenBars", seen);
       new MutationObserver(() => {
-        if (document.querySelector("[data-phone-room-bar]"))
+        if (
+          document.querySelector(
+            "[data-phone-room-bar], [data-phone-room-top], [data-phone-field-skeleton]",
+          )
+        )
           seen.push(location.href);
       }).observe(document, { childList: true, subtree: true });
     });
@@ -1507,7 +2132,7 @@ async function off() {
     ).toBeVisible();
     await expect(
       page.locator(
-        "[data-phone-room-bar], [data-phone-map], [data-composer-rest], [data-composer-close]",
+        "[data-phone-room-bar], [data-phone-room-top], [data-phone-map], [data-composer-rest], [data-composer-close]",
       ),
     ).toHaveCount(0);
     // Nothing floats: the room keeps no place for a bar, and the chat ends over the composer.
@@ -1577,7 +2202,7 @@ try {
 } finally {
   await writeFile(
     `${output}/results.json`,
-    `${JSON.stringify({ pictures, broken }, null, 2)}\n`,
+    `${JSON.stringify({ pictures, broken, seconds }, null, 2)}\n`,
   );
   await browser.close();
 }

@@ -149,7 +149,7 @@ export const roomTools: Tool[] = [
   },
 ];
 export type AppAsk = (what: string, detail: string) => Promise<boolean>;
-export function isRecord(value: unknown): value is Record<string, unknown> {
+function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 export function toolOutput(value: unknown): CallToolResult {

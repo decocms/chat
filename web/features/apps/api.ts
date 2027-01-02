@@ -67,7 +67,7 @@ async function read<T>(
   }
 }
 /** deco_chat_file: the most bytes one call hands to an app (the same cap as the agents' get_file). */
-export const APP_FILE_MAX = 25 * 1024 * 1024;
+const APP_FILE_MAX = 25 * 1024 * 1024;
 /** A whole song on a slow phone needs longer than an RPC. */
 export const APP_FILE_TIMEOUT = 60_000;
 /** The id that storeFile gives every file. Nothing else reaches the URL. */

@@ -133,7 +133,7 @@ import {
   callableOf,
 } from "../agents/model";
 import { agentMarkLabel } from "../agents/roomCopy";
-import type { RoomAgentSession } from "../agents/room";
+import type { RoomAgentSession, RoomAgentState } from "../agents/room";
 import type { RichActions, RichNavigation } from "../rich-text/types";
 import type { AppLink } from "../../../shared/inline/urls";
 import type { ComposerUpload } from "../composer/types";
@@ -348,6 +348,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     readPoint: (roomId, thread) =>
       services.stateModule.openedReadPoint(roomId, thread),
     accountKnown: () => services.stateModule.accountKnown(),
+    followsShorter: () => get(services.phoneBar),
     send,
     render: (value) => project(value),
     selectThread: (thread) => {
@@ -545,7 +546,17 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       if (forThread(thread) && generation === services.router.generation())
         callback();
     };
-    return deferPast(viewer, layout, { current, keepComposer }, run);
+    return deferPast(
+      viewer,
+      layout,
+      {
+        current,
+        fileOpen: () => get(viewer.state).open,
+        layer: () => get(layout.layer),
+        keepComposer,
+      },
+      run,
+    );
   }
   /** A line of the room in the snackbar ("Copiado"; "Thread deletada" with "Desfazer"). `text` is already in the
    *  person's language. */
@@ -953,7 +964,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   }
   /** A suggested prompt (an app, an empty pane) goes after the typed text, never in place of it (Viktor #7074). */
   function addPrompt(entry: ComposerEntry, prompt: string) {
-    const text = get(entry.state).text;
+    const text = entry.state.peek().text;
     if (!text.includes(prompt)) entry.edit(withDraft(text, prompt));
   }
   /** A forward that waits for this thread (forward/pending.ts): its text after the draft, its files in the composer,
@@ -966,7 +977,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       roomId: scope.roomId,
       thread,
     });
-    entry.edit(withDraft(get(entry.state).text, value.text));
+    entry.edit(withDraft(entry.state.peek().text, value.text));
     if (value.files.length) entry.addFiles(value.files);
     const focus = () => {
       if (forThread(thread)) composeIn(thread, () => {});
@@ -1141,7 +1152,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   /** Your agent row in this room that acked: its switch (shared/callable.ts), by its id, else its @name. */
   function ownAgentRow(ack: Ack) {
     const me = room()?.me,
-      data = agent ? get(agent.state).data : null;
+      data = agent ? agent.state.peek().data : null;
     if (!me || !data || ack.email !== me) return undefined;
     return callableOf(data, me).find(
       (row) =>
@@ -1159,19 +1170,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     // project() reads only the agents list and the status from this state. The session's clock changes `now` every
     // 10 s, and a project() of a big room takes hundreds of ms: do it only when what it reads changes.
     let projected: { data: unknown; status: string } | null = null;
-    const stop =
-      agent?.state.subscribe((value) => {
-        const status = agentStatus(
-          agentPresence(value.data, room()?.me ?? "", value.now),
-          value.hasAgent,
-          value.askedAt,
-          value.now,
-        );
-        if (projected?.data === value.data && projected.status === status)
-          return;
-        projected = { data: value.data, status };
-        if (!synchronizing) project("stay");
-      }) ?? (() => {});
+    const follow = (value: RoomAgentState) => {
+      const status = agentStatus(
+        agentPresence(value.data, room()?.me ?? "", value.now),
+        value.hasAgent,
+        value.askedAt,
+        value.now,
+      );
+      if (projected?.data === value.data && projected.status === status) return;
+      projected = { data: value.data, status };
+      if (!synchronizing) project("stay");
+    };
+    const stop = agent?.changed.on(follow) ?? (() => {});
+    if (agent) follow(agent.state.peek());
     if (active && agent === next) stopAgent = stop;
     else stop();
   }
@@ -1362,7 +1373,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             snapshot?.room &&
             rosterRoom(
               snapshot.room,
-              agent ? rosterAll(get(agent.state).data) : undefined,
+              agent ? rosterAll(agent.state.peek().data) : undefined,
               reportOffRoster,
             );
         if (!snapshot || !value) break;
@@ -1393,7 +1404,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             composeIn(thread, (entry) => {
               for (const quote of draft.quotes) entry.quote(quote);
               if (!draft.text) return;
-              const before = get(entry.state).text.trimEnd();
+              const before = entry.state.peek().text.trimEnd();
               entry.edit(before ? `${before}\n\n${draft.text}` : draft.text);
             });
           },
@@ -1699,7 +1710,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 .length
             : visible.length;
         }
-        const metadata = agent ? get(agent.state) : null;
+        const metadata = agent ? agent.state.peek() : null;
         const queue = agentQueue(value, Date.now()),
           data = metadata?.data;
         // The roster's agents by id and by full form (the chat's chips), and the composer's @ list and tint: one
@@ -2012,7 +2023,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   const row = ownAgentRow(ack);
                   const mine =
                     agent &&
-                    get(agent.state).data?.mine?.find((p) => p.id === row?.id);
+                    agent.state
+                      .peek()
+                      .data?.mine?.find((p) => p.id === row?.id);
                   return {
                     machine: mine?.machine_name
                       ? machineLabel(mine.machine_name, lang)
@@ -2036,7 +2049,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 vb: bridge,
               }
             : null,
-          document: {
+          documentPane: {
             owner: document,
             props: {
               room: value,

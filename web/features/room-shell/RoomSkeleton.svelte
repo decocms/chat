@@ -1,6 +1,7 @@
 <script lang="ts" module>
   import type { Snippet } from "svelte";
   import type { BrowserApplicationServices } from "../application/browser";
+  import { PILL_FOOT, PILL_SOLID } from "../phone-bar/look";
   import type { KeptThread as KeptThreadData } from "./keptThread";
   export type RoomSkeletonProps = {
     /** The room's threads list (ThreadsPreview), in the place of the chat and the composer: the phone's panel. It gets whether the
@@ -16,11 +17,14 @@
     services: BrowserApplicationServices;
     onhome(event: MouseEvent): void;
   };
+  /** Under the field of a conversation, as RoomLayoutFrame's composer cell. */
+  const PHONE_FOOT = `${PILL_FOOT} ${PILL_SOLID} md:pb-0 md:before:hidden`;
 </script>
 
 <script lang="ts">
   import { untrack } from "svelte";
   import { barStyle } from "../phone-bar/barStyle";
+  import PhoneRoomTabs from "../phone-bar/PhoneRoomTabs.svelte";
   import { threadsBox } from "../room-layout/threadsBox";
   import KeptThread from "./KeptThread.svelte";
   import { ROOM_LAYOUT_CONTAINER } from "./shape";
@@ -30,6 +34,7 @@
   import SkeletonMessages from "./skeleton/SkeletonMessages.svelte";
   import SkeletonPhoneBar from "./skeleton/SkeletonPhoneBar.svelte";
   import SkeletonPhoneHeader from "./skeleton/SkeletonPhoneHeader.svelte";
+  import SkeletonPhoneTop from "./skeleton/SkeletonPhoneTop.svelte";
   import SkeletonTopBar from "./skeleton/SkeletonTopBar.svelte";
   import { RoomSkeletonView } from "./skeleton/view.svelte";
   /** A room that is still connecting, drawn in the room's own frame (the cells of
@@ -97,8 +102,15 @@
       use:barStyle={view.barOn ? cardHeight + barHeight : undefined}
     >
       {#if view.barOn}<div
-          class="pt-[env(safe-area-inset-top)] md:hidden"
-        ></div>{/if}
+          class="relative z-20 shrink-0 bg-background pt-[env(safe-area-inset-top)] md:hidden"
+        >
+          {#if !props.panel || view.roomTabs}<SkeletonPhoneTop
+              {view}
+              kept={props.kept}
+              onhome={props.onhome}
+              threadsPage={!!props.panel}
+            />{/if}
+        </div>{/if}
       <SkeletonPhoneHeader
         {view}
         kept={props.kept}
@@ -120,7 +132,7 @@
         bind:offsetHeight={cardHeight}
         class={[
           "shrink-0",
-          view.barOn && "max-md:z-10",
+          view.barOn && ["max-md:z-10", !props.panel && PHONE_FOOT],
           // The foot bar's place carries the home-bar inset (RoomLayoutFrame's composer cell with tabs).
           !view.phoneFoot &&
             !view.barOn &&
@@ -129,16 +141,19 @@
       >
         <SkeletonFoot {view} panel={!!props.panel} />
       </div>
-      {#if view.barOn}<div
+      {#if view.barOn && props.panel}<div
           bind:offsetHeight={barHeight}
           class="z-10 shrink-0 md:hidden"
         >
-          <SkeletonPhoneBar
-            {view}
-            kept={props.kept}
-            panel={!!props.panel}
-            onhome={props.onhome}
-          />
+          {#if view.roomTabs}<PhoneRoomTabs
+              t={view.t}
+              active="threads"
+            />{:else}<SkeletonPhoneBar
+              {view}
+              kept={props.kept}
+              panel
+              onhome={props.onhome}
+            />{/if}
         </div>{/if}
     </main>
 

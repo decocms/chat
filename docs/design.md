@@ -295,29 +295,53 @@ The phone layout is B: one line, like WhatsApp (Gimenes #6016, #6030, #6032, #60
 
 A test, only for the people of the flag `phone_bar` (`src/flags.ts`; [architecture.md](architecture.md)). Everybody else has "The top bar on phones" and "The thread's bar on phones". The home has its tabs in the same bar ("The home", below).
 
-In a room's main chat, its threads list, a thread, a DM, a group, "chat" and each pane, a phone has one bar, at the bottom, and no top bar (`web/features/phone-bar`). `RoomHeader` stays mounted with nothing drawn (`bare`): it keeps the page's title, the icon's dot and ⌘⇧E.
+A phone has one of three shapes (`web/features/phone-bar`). `RoomHeader` stays mounted with nothing drawn (`bare`): it keeps the page's title, the icon's dot and ⌘⇧E, and it draws the search's field.
+
+- **A conversation** (a room's main chat, a thread, a DM, a group, "chat") has one row at the top and its field at the foot, always open. It has no pencil.
+- **The search** has only its field at the top.
+- **A list or a pane** (the threads list, the Doc, Equipe, Arquivos and the others) has the bar at the foot.
+
+The room's main chat and its threads list share **Inbox · Threads · Chat** in the pilot (Gimenes, room b1e9be13fb69, messages 12863 and 12883). Inbox opens the home Inbox. Threads and Chat replace the room's current main view. The field and tabs share the pill in the main chat. The threads list keeps search, the room map and New thread at the top. A thread, DM or group keeps its own conversation header and composer. When the keyboard shows, the room tabs give their space to the conversation.
+
+**A conversation** (the owner's decision, 2027-01-01):
+
+- The row at the top (`PhoneRoomTop`, `PhoneTopRow`) is 52 px, opaque, with no line under it: the messages fade under its edge in 12 px. ← is the history's back, as the bar's Voltar. The name opens the map. The magnifier opens the room's search: the row becomes ← and the search's field, and ← closes it. In landscape the row hides while the keyboard is open.
+- Its second line says one thing (`topLine`): "Esperando você", else "Feito · <room>" in a thread that is done, else the room and the thread's progress, or who is online. It does not say the draft or a file that failed, because the field shows both.
+- The field is the composer in the bar's pill, in the bar's place (`ComposerProps.rest` `docked`): 60 px with one line, at most 160 px or 30% of the screen's height. To open a conversation does not open the keyboard. The field has no history entry, so the system's Back leaves the conversation. What closes the keyboard (below) leaves the field where it is.
+- From the middle of the field to the screen's end the page is solid, so no piece of a message shows there.
+- Where you can't write, a card has the field's place, as wide and at least as tall: an archived room, a receive-only one, "Ligue seu agent", a forward selection, and "Só quem está na sala escreve aqui." for a person who is not in the room.
+- The conversation stays at its end when the keyboard opens or the field gets taller (`chat-viewport/controller.ts`).
+- The room that still loads draws the same row and the same field (`SkeletonPhoneTop`, `SkeletonField`), so nothing moves when it comes.
+
+The rest of this section is the bar of a list or a pane, and what both shapes share.
 
 The bar is a pill that floats over the conversation, as the site editor's bar (the owner's decision, 2027-01-01). Its look is in one file (`web/features/phone-bar/look.ts`), for the bar, the open composer and the room that still loads:
 
 - It is 60 px tall, with a radius of 30 px, 16 px from the sides (14 px on a screen of 320 px) and at most 480 px wide. It is 12 px from the foot, or the home-bar inset less 6 px when that is more.
 - Its surface is the page's background at 93%, so the messages show a little through it. What you read or write in is opaque: the composer, and a card over the bar.
 - The chat and the threads list go on behind it. `--phone-bar` is the height of the bar with the card over it. The end of a scroll keeps that room free, and so does a jump to a message, so nothing that you can read or press stays under the bar. A pane ends above the bar.
-- Open, the composer is the same pill in the same place, 8 px over the keyboard. What takes the composer's place (an archived room, a forward selection) is a card over the bar.
+- Open over a pane, the composer is the same pill in the same place, 8 px over the keyboard. What takes the composer's place (an archived room, a forward selection) is a card over the bar.
 - The bar does not hide when you scroll.
 - The map grows from the bar and goes back into it, in the same place, in 260 ms (`DrawerContent` `grow`). You can close it while it still opens. Its main places are two to a row, with one line each, also on a screen of 320 px. From 360 px all of it fits, as before. Where it does not (a small phone, large text), its foot fades until you are at the end.
 - The composer comes up from the bar's 60 px when it has more lines, and its surface goes back to them when it closes. With `prefers-reduced-motion` all of these are there at once.
 
 1. **Voltar** (`arrow-left`) is the history's back: a pane closes to where it opened, a thread goes to the page before it. With a direct link, which has no page before, it goes to the parent.
 2. **The middle** is the name of what is on screen, and it always opens the map. It has no other job. A second line says one thing (`barLine`): "Esperando você" when a question or a wait of this thread waits for you (the same value as the card over the bar), else why a file of the draft did not go, else "Rascunho: …", else where you are (the room and the thread's progress, or who is online).
-3. **The pencil** opens the composer in the bar's place, with the focus in the same tap. Over the threads list it opens "Nova thread" (the list's floating + is hidden). A dot says that there is a draft. There is no pencil where you can't write: an archived room, a receive-only one, a room that you are not in, a thread that does not exist, a suggestion, the Doc while you edit it, a forward selection, and "Ligue seu agent". What takes the composer's place today still takes it, over the bar.
+3. **The pencil**, over a pane, opens the composer in the bar's place, with the focus in the same tap. Over the threads list it opens "Nova thread" (the list's floating + is hidden). A dot says that there is a draft. There is no pencil where you can't write: an archived room, a receive-only one, a room that you are not in, a thread that does not exist, a suggestion, the Doc while you edit it, a forward selection, and "Ligue seu agent". What takes the composer's place today still takes it, over the bar.
 
-The composer is the same one, always mounted (`ComposerProps.rest`). At rest it has only its slot (questions, errors, "Sem conexão", results), as a card over the bar. It stays open after you send. The button at its left, Escape and the system's Back close it, and the draft stays. Closed with the keyboard, the composer and the search leave the focus on the pencil and on the middle. A dictation goes on after it closes: its words go to the draft, or are sent if you had tapped send. "Responder" in the same thread keeps an open composer open. For 600 ms after a send, the place of the send button takes no press, so a double tap does not start a recording. Voice stays on the composer's mic. Over a pane, the field says where the message goes ("Mensagem em …").
+The composer is the same one, always mounted (`ComposerProps.rest`). Over a pane, at rest it has only its slot (questions, errors, "Sem conexão", results), as a card over the bar. It stays open after you send. No button on the screen closes it, and the draft stays when it closes (see below). Closed with the keyboard, the composer and the search leave the focus on the pencil and on the middle. A dictation goes on after it closes: its words go to the draft, or are sent if you had tapped send. In a conversation, an answer that you give with a tap (a permission) does not open the keyboard. For 600 ms after a send, the place of the send button takes no press, so a double tap does not start a recording. Voice stays on the composer's mic. Over a pane, the field says where the message goes ("Mensagem em …").
 
-The map (`PhoneRoomMap`, a `Drawer`) is only for places: the open thread, then Threads, Chat da sala, Doc and Equipe large, the other panes and "Seus agents" smaller, the other rooms, and the search. The search is the room's one search ("The room's search", item 6): its field is at the top of the page and the results are under it; Voltar in the bar closes it. The one you are in has a check. ⋯ opens a second level with what you do to the thread or the room: status, link, rename, call and, last and in red, delete. They are ⋮'s own handlers, with the same conditions.
+Over a pane the field goes back to the bar, and in a conversation it only loses the focus (`closeField.ts`), when the phone's keyboard closes, at a tap on the conversation, and at a pull down on the field (36 px; it follows the finger). Over a pane, the system's Back and Escape close it too. "Fechar a caixa de mensagem" is a button for a screen reader and a keyboard: it is drawn, over the field, only with the focus. What is not clear leaves the field open:
 
-The map, its actions, the composer and a dialog of the composer (a poll, a time to send) each have one history entry (`layers.ts`), so the system's Back closes them one at a time before it leaves the page. A navigation from inside waits until their entries are gone. A pane that opens over the threads list closes to the list, after a reload too. While Back waits for its slide, the page opens nothing (on any phone: no pane and no file either).
+- The keyboard closes it only when it was this field's keyboard and nothing explains why it went: a press in the last 700 ms (emoji, +, a link), a menu, a dialog or the @ list open, a dictation or a recording, a turn of the phone, the camera, a file picker, another app. A keyboard of another height and a hardware one close nothing.
+- A tap closes it only on a place with nothing to press. A link, a picture, a button, a scroll, a long press and a tap that drops a selection do their own job, and the field stays.
+- A pull does not start on a button, in a text that is scrolled, or after the finger waited (that moves the caret).
 
-**The home** (`PhoneTabs` with `pill`) has the same bar for the same people: the same place, size, surface and round button at the right (`look.ts`). In it are the same items, numbers and names as for everybody: Inbox, Salas, DMs and Você. The open one has its icon filled and its name in the full color, with no line under it. The round button is the +, in the place of a room's pencil, so no + floats over the list. Its sheet grows from the bar, as the map, and the system's Back closes the sheet first (`sheetBack.ts`). The list goes on behind the bar. The bar hides while the keyboard is open. From the home to a room and back the pages slide, and the bar stays and fades its content into the other one (`view-transition-name: phone-bar`, `navigation/slide.ts`). "chat", the smart Inbox's main with the day's summary, has the room's bar. The triage is a sheet over the whole screen, so no bar is on it.
+The map (`PhoneRoomMap`, a `Drawer`) is only for places: the open thread, then Threads, Chat da sala, Doc and Equipe large, the other panes and "Seus agents" smaller, and the other rooms. Over a list or a pane it also has the search; a conversation has it at the top. The search is the room's one search ("The room's search", item 6): its field is at the top of the page and the results are under it; ← beside the field closes it. There is no bar while it is open, and the results go to the end of the screen. The one you are in has a check. In an open thread its own row, with its status and progress, opens a second level; elsewhere ⋯ does. That level is what you do to the thread or the room: status, link, rename, call and, last and in red, delete. They are ⋮'s own handlers, with the same conditions.
+
+The map, its actions, the composer over a pane and a dialog of the composer (a poll, a time to send) each have one history entry (`layers.ts`), so the system's Back closes them one at a time before it leaves the page. A navigation from inside waits until their entries are gone. A pane that opens over the threads list closes to the list, after a reload too. While Back waits for its slide, the page opens nothing (on any phone: no pane and no file either).
+
+**The home** (`PhoneTabs` with `pill`) has the same bar for the same people: the same place, size, surface and round button at the right (`look.ts`). In it are the same items, numbers and names as for everybody: Inbox, Salas, DMs and Você. The open one has its icon filled and its name in the full color, with no line under it. The round button is the +, in the place of a room's pencil, so no + floats over the list. Its sheet grows from the bar, as the map, and the system's Back closes the sheet first (`sheetBack.ts`). The list goes on behind the bar. The bar hides while the keyboard is open. From the home to a room and back the pages slide, and the bar stays and fades its content into the other one (`view-transition-name: phone-bar`, `navigation/slide.ts`). "chat", the smart Inbox's main with the day's summary, is a conversation. The triage is a sheet over the whole screen, so no bar is on it.
 
 `scripts/phone-bottom-bar.test.ts` and `scripts/phone-bottom-bar-browser.ts` are its tests. The browser one also opens the same room for a person without the flag.
 
@@ -372,8 +396,8 @@ A control of the view acts on all of the view, not on one item in it. Examples: 
 
 To add controls for a view:
 
-1. Write one component for the controls, in the folder of the view. Example: `CallControls` (from `RoomScene`).
-2. In `RoomScene`, give that component to `RoomHeader` as the `viewControls` snippet.
+1. Write one component for the controls, in the folder of the view. Example: `CallControls` (from `RoomBar`).
+2. In `RoomBar` (room-shell/scene), give that component to `RoomHeader` as the `viewControls` snippet.
 3. Give `viewControls` only while the view is open.
 4. On phones, draw the same component at the top of the view, with `md:hidden`.
 
@@ -382,7 +406,7 @@ The top bar on phones has no space for the controls of a view. That is why the v
 | View                                                       | Controls of the view                                                   | Component                                                                                                                                                                      |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Epic thread                                                | The status pill ("A fazer" … "Arquivado"), with a menu of the statuses | `EpicActions`, in `RoomBarTitle`. Phones have no pill (Gimenes #4065): the thread's ⋮ has a Status section on top with the same states (`EpicStatusChoices`, msgs 3651, 5173). |
-| Each thread of a room, while people are in the room's call | The green phone with how many are in it                                | `CallControls`, from `RoomScene`. With no call, "Call" is a button in the bar on desktop, and in ⋮ on phones.                                                                  |
+| Each thread of a room, while people are in the room's call | The green phone with how many are in it                                | `CallControls`, from `RoomBar`. With no call, "Call" is a button in the bar on desktop, and in ⋮ on phones.                                                                    |
 
 ### The call
 

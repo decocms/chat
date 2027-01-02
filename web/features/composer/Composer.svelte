@@ -22,10 +22,10 @@
   const { outbox, state: draft } = $derived(here.entry);
   const asks = new OpenAsks(here, {
     get unsent() {
-      return $outbox;
+      return outbox.current;
     },
     get replyId() {
-      return $draft.replyId;
+      return draft.current.replyId;
     },
   });
   const replies = new AskReplies(here, asks);

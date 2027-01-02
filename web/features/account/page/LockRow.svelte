@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import Switch from "../../../lib/studio/Switch.svelte";
   import type { DeviceLock } from "../device";
   import { settingsText } from "../settings";
@@ -18,8 +17,7 @@
     owns: () => boolean;
     lang: SettingsLanguage;
   } = $props();
-  const store = untrack(() => device.state);
-  const lock = $derived($store);
+  const lock = $derived(device.state.current);
   const control = $props.id();
   function configure(wanted: boolean) {
     if (owns()) void device.configure(wanted, account, owns);

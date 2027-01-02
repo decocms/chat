@@ -116,6 +116,8 @@ export function createChatViewport(options: {
   /** The server answered who you are: what `readPoint` says now is what it says of this open. False while the app has
    *  only the account's saved copy. */
   accountKnown?: () => boolean;
+  /** The phone's bottom bar is on: a chat that got shorter at its end is not a reader who scrolled up. */
+  followsShorter?: () => boolean;
 }) {
   const size = options.size ?? (() => CHAT_WINDOW);
   let active = true,
@@ -221,7 +223,9 @@ export function createChatViewport(options: {
     jump: { id: number; timer: unknown } | null = null,
     surface: ChatSurface | null = null,
     stop: (() => void) | null = null,
-    lastTop = 0;
+    lastTop = 0,
+    /** The height of the chat at its last scroll. */
+    lastClient = 0;
   const schedule =
     options.schedule ?? ((callback, ms) => setTimeout(callback, ms));
   const cancel =
@@ -966,7 +970,7 @@ export function createChatViewport(options: {
       if (!current() || surface === next) return;
       stop?.();
       surface = next;
-      lastTop = next.metrics().top;
+      ({ top: lastTop, client: lastClient } = next.metrics());
       const ticket = scope;
       stop = next.listen(
         () => {
@@ -984,7 +988,16 @@ export function createChatViewport(options: {
           }
           // At its unread line a thread can be this near to its end: only a scroll of the reader takes it to the end.
           if (atBottom && (pinned || value.top !== lastTop)) pin();
-          else if (value.top < lastTop - 2) {
+          // The chat got shorter at its end (a phone's keyboard, as the field's row changed its height): the browser moved
+          // the top before this event, not the reader. With the height that it had, it is at its end.
+          else if (
+            pinned &&
+            options.followsShorter?.() &&
+            value.client < lastClient &&
+            value.height - value.top - lastClient < 80
+          ) {
+            /* It follows its end: its resize is on the way (`growth`). */
+          } else if (value.top < lastTop - 2) {
             // The reader scrolls up: the chat does not land on the unread line any more.
             unpin();
             freezeWindow();
@@ -995,6 +1008,7 @@ export function createChatViewport(options: {
             value.height - value.top - value.client >
               value.client * FAR_SCREENS;
           lastTop = value.top;
+          lastClient = value.client;
           if (pinned && !wasPinned && windowEnd !== null) {
             // Back at the newest message: the rows that the reader drew above go (a window that fills the chat stays).
             windowEnd = null;

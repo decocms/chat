@@ -2,7 +2,7 @@
 // of it while you arrive (WelcomeLanding, over the room's composer) and what the app's shell reveals around it
 // (AppShell): your agent called there with a real message of yours, or @chat's welcome when you skipped it, and a card to
 // bring people in. Only for the visit that landed: a reload is the normal room.
-import { writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import type { WelcomeAgent } from "./model";
 
 /** Your agent in the room you landed in. calling: the app is asking the server for its seat and posting your request;
@@ -32,7 +32,7 @@ export type Landing = {
   /** You closed the card. */
   closed: boolean;
 };
-export const welcomeLanding = writable<Landing | null>(null);
+export const welcomeLanding = createCell<Landing | null>(null);
 /** You closed the card of `room`: its landing is over. */
 export const closeLanding = (room: string) =>
   welcomeLanding.update((l) =>

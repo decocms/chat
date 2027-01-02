@@ -1,4 +1,4 @@
-import { derived, readonly, writable } from "svelte/store";
+import { computed, createCell, type Reading } from "../../lib/cell.svelte";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { pass, SLOT_STAYS_MS, type SlotResult } from "../composer/slotMachine";
 import {
@@ -31,16 +31,14 @@ type SnackClock = ClientClock & { now(): number };
 export function createSnackbar(
   clock: SnackClock = { ...clientClock, now: () => performance.now() },
 ) {
-  const state = writable<readonly Snack[]>([]);
-  let list: readonly Snack[] = [],
-    timer: unknown,
+  const state = createCell<readonly Snack[]>([]);
+  let timer: unknown,
     seen: number | null = null,
     held = () => false,
     at = 0,
     next = 0;
   const set = (value: readonly Snack[]) => {
     if (timer === undefined) at = clock.now();
-    list = value;
     state.set(value);
     if (value.some((snack) => !snack.settled))
       timer ??= clock.schedule(tick, TICK_MS);
@@ -52,7 +50,7 @@ export function createSnackbar(
   /** The time that went by, by the clock: a browser runs the timers of a tab in the background late. */
   function advance() {
     const now = clock.now(),
-      { results, ended } = pass(list, now - at, seen, held());
+      { results, ended } = pass(state.peek(), now - at, seen, held());
     at = now;
     set(results);
     for (const snack of ended) snack.onend?.();
@@ -62,14 +60,15 @@ export function createSnackbar(
     advance();
   }
   const drop = (gone: (snack: Snack) => boolean) => {
-    const ended = list.filter(gone);
+    const list = state.peek(),
+      ended = list.filter(gone);
     if (!ended.length) return;
     set(list.filter((snack) => !gone(snack)));
     for (const snack of ended) snack.onend?.();
   };
   return {
-    state: readonly(state),
-    current: () => list[0] ?? null,
+    state: state as Reading<readonly Snack[]>,
+    current: () => state.peek()[0] ?? null,
     /** `text`: its own sentence (a `t()` key) in place of the kind's line. `ms`: its own time (a notice's); null:
      *  until its caller takes it away. */
     show(
@@ -113,7 +112,7 @@ export function createSnackbar(
           (old.kind === kind && old.text === snack.text) ||
           (tone === "failed" && old.tone === "done" && !old.onend),
       );
-      set([snack, ...list]);
+      set([snack, ...state.peek()]);
       return snack.id;
     },
     /** A failed background action (model.ts failureSnack): `action` is its line, "Não deu para <ação>.". "Tentar de
@@ -141,7 +140,9 @@ export function createSnackbar(
     /** Takes the newest away (✕), or the one with this id, or those of this kind. */
     dismiss(which?: { id?: number; kind?: SnackKind }) {
       const id =
-        which?.kind === undefined ? (which?.id ?? list[0]?.id) : which.id;
+        which?.kind === undefined
+          ? (which?.id ?? state.peek()[0]?.id)
+          : which.id;
       drop(
         (snack) =>
           (id === undefined || snack.id === id) &&
@@ -149,8 +150,9 @@ export function createSnackbar(
       );
     },
     /** Its button (the newest one's without `id`): the line goes, then the action runs. */
-    retry(id: number | undefined = list[0]?.id) {
-      const run = list.find((snack) => snack.id === id)?.retry;
+    retry(id: number | undefined = state.peek()[0]?.id) {
+      const list = state.peek(),
+        run = list.find((snack) => snack.id === id)?.retry;
       set(list.filter((snack) => snack.id !== id));
       run?.();
     },
@@ -169,8 +171,8 @@ export function createSnackbar(
 export const snackbar = createSnackbar();
 /** The slots on screen that can draw the results and the connection: a composer's, the call's stage. The newest one
  *  does. With none, the one at the foot of the app does (application/AppShell.svelte). */
-const hosts = writable<readonly number[]>([]);
-export const slotHost = derived(hosts, (list) => list.at(-1) ?? null);
+const hosts = createCell<readonly number[]>([]);
+export const slotHost = computed(() => hosts.current.at(-1) ?? null);
 let hostId = 0;
 /** A slot came on screen. Returns its id, and what to call when it goes. */
 export function attachSlotHost() {

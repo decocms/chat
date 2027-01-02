@@ -25,7 +25,7 @@
     quiet?: boolean;
   } = $props();
   const view = untrack(() => owner.state);
-  const state = $derived($view);
+  const state = $derived(view.current);
   const inviter = $derived(name(state.room?.book.owner || ""));
   const others = () =>
     (state.room?.members ?? [])
