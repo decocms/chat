@@ -354,7 +354,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     readPoint: (roomId, thread) =>
       services.stateModule.openedReadPoint(roomId, thread),
     accountKnown: () => services.stateModule.accountKnown(),
-    followsShorter: () => get(services.phoneBar),
+    followsShorter: () => services.phoneBar.peek(),
     send,
     render: (value) => project(value),
     selectThread: (thread) => {
@@ -578,7 +578,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   /** Closes the open sheet before a navigation; true: the navigation takes its history entry. The
    *  phone's threads list is the page that slides away: it stays until the route changes, which closes it. */
   function leaveSheet() {
-    const { route } = get(services.state),
+    const { route } = services.state.peek(),
       list =
         route.kind === "room" &&
         !!route.target.threads &&
@@ -954,7 +954,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     fill(entry);
     if (layout.read().sheet) layout.closeSheet();
     // The phone's bottom bar: the pane was over the threads list, which comes back. The prompt waits in the chat, a draft.
-    if (get(services.phoneBar) && layout.read().sheet === "side")
+    if (services.phoneBar.peek() && layout.read().sheet === "side")
       services.actions.navigate({ roomId: scope.roomId, thread }, true);
     else entry.focus();
   }
@@ -2397,7 +2397,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         layoutProjection = projected;
         if (value.pane !== lastPane) {
           lastPane = value.pane;
-          if (get(services.state).pane !== value.pane)
+          if (services.state.peek().pane !== value.pane)
             services.actions.selectPane(value.pane);
           if (value.pane === "files") void files.load(request);
           if (value.pane === "apps") activateApps();
@@ -2416,12 +2416,12 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   // came first has it already.
   track(watch(() => document.state.current, followDoc));
   track(paneFocus.subscribe(followDoc));
-  track(
-    services.state.subscribe((value) => {
-      if (current() && value.pane !== layout.read().pane)
-        layout.setPane(value.pane);
-    }),
-  );
+  const followPane = () => {
+    const { pane } = services.state.peek();
+    if (current() && pane !== layout.read().pane) layout.setPane(pane);
+  };
+  followPane();
+  track(services.changed.on(followPane));
   track(
     browser.listenVisibility(() => {
       if (current()) {

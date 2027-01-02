@@ -1,7 +1,6 @@
 // Whose answer the phone's bottom bar remembers (web/features/phone-bar/flag.ts): a browser that two people use must
 // not show the second one the first one's bars while /api/me is on its way, nor after a sign-out.
 import { expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { HomeApi } from "../web/features/home/api";
 import { accountHint } from "../shared/accountHint";
 import { createApplicationServices } from "../web/features/application/services";
@@ -80,7 +79,7 @@ function computer() {
     services.start();
     return {
       services,
-      bar: () => get(services.phoneBar),
+      bar: () => services.phoneBar.peek(),
       async answer() {
         answer();
         await settled();
@@ -127,13 +126,10 @@ test("another account on the open page: the bar goes, and comes with that accoun
   const load = computer();
   const page = await load(ANA, true);
   await page.answer();
-  const seen: boolean[] = [];
-  const stop = page.services.phoneBar.subscribe((on) => void seen.push(on));
+  expect(page.bar()).toBe(true);
   // A room says that the cookie is another person's now. This page's /api/me still says Ana when it answers.
   page.services.personal.acceptIdentity(BIA);
   expect(page.bar()).toBe(false);
-  expect(seen).toEqual([true, false]);
-  stop();
   page.services.dispose();
   // Nothing is kept, also not by Ana's hash that was still on its way.
   await settled();

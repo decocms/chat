@@ -1,7 +1,8 @@
 // The Inbox's list that a phone keeps under the page it opened: a read again keeps the pages you
 // scrolled to, and takes out a thread that is gone (web/features/application/inbox.ts).
 import { describe, expect, test } from "bun:test";
-import { get, writable } from "svelte/store";
+import { get } from "svelte/store";
+import { createCell } from "../web/lib/cell.svelte";
 import { createEvent } from "../web/lib/event";
 import { decodeCursor, encodeCursor } from "../shared/inboxCursor";
 import type { InboxThread } from "../shared/schemas";
@@ -48,7 +49,8 @@ function inbox(total: number) {
   const owner = createApplicationInbox(
     {
       active: () => true,
-      state: writable({ route: { kind: "home" }, navigationGeneration: 1 }),
+      state: createCell({ route: { kind: "home" }, navigationGeneration: 1 }),
+      changed: createEvent(),
       stateModule: { setThreads() {} },
       personal: account.personal,
       actions: { sessionLost() {} },

@@ -278,7 +278,9 @@
   });
   // A room the Inbox opened (`/b/:id?…&inbox=1`) on a computer: drawn at the Inbox's right, the list staying put
   // (HomeDesk), as a DM is drawn beside the DM list. A phone shows the room alone, as before.
-  const listRoute = $derived(listRoom($application.route) && !phone.current);
+  const listRoute = $derived(
+    listRoom(application.current.route) && !phone.current,
+  );
   // The Inbox's binding stays open across its own pages: the Home and the rooms it opened (inbox.ts `page`).
   // The smart Inbox (approved mock v5; everyone since 2026-12-15): on a computer its room is drawn in the home's frame,
   // beside the sidebar's Conversas | DMs, as a DM is; the rail's cube opens it.
@@ -294,17 +296,19 @@
     smartFramed(route) ||
     homeKept;
   // The rooms that are drawn as rooms (the room's own frame and sidebar), not inside the Home.
-  const roomPage = $derived($application.route.kind === "room" && !listRoute);
+  const roomPage = $derived(
+    application.current.route.kind === "room" && !listRoute,
+  );
   const homeInbox = $derived(
     listRoute ||
-      ($application.route.kind === "home" &&
-        (!!$application.route.inbox ||
+      (application.current.route.kind === "home" &&
+        (!!application.current.route.inbox ||
           (!phone.current && (personal.current.me?.books.length ?? 1) > 0))),
   );
   // A phone's `/`: the list of conversations with the Inbox's tabs as chips over it (HomePanel). The page holds
   // the Inbox open for their counts, as the desktop Home does; no Inbox sheet opens over it.
   const phoneHome = $derived(
-    $application.route.kind === "home" && phone.current && !homeInbox,
+    application.current.route.kind === "home" && phone.current && !homeInbox,
   );
   // A phone keeps its lists under the page they opened, not drawn: building them again on Back was a skeleton until the
   // network answered. Started in a room (a link, the foot bar's Inbox), they are built once your account is here and the
@@ -342,57 +346,63 @@
   const pageInbox = $derived(
     homeInbox ||
       phoneHome ||
-      smartFramed($application.route) ||
+      smartFramed(application.current.route) ||
       homeKept ||
       // The welcome's sidebar (its Boas-vindas row over the Inbox's list) on a computer: the list is read even with no
       // room yet, so it says it is empty instead of loading forever.
-      (welcomeOn && $application.route.kind === "home" && !phone.current),
+      (welcomeOn &&
+        application.current.route.kind === "home" &&
+        !phone.current),
   );
   const accountView = untrack(() => services.account.state);
   // The page owns the Inbox while it's open: a route change closes it (inbox.ts), this opens it again.
   $effect(() => {
     if (
       pageInbox &&
-      !$application.sessionDenied &&
+      !application.current.sessionDenied &&
       personal.current.me &&
       !$inboxView.binding
     )
       untrack(() => inbox.open(undefined, inboxPage));
   });
   $effect(() => {
-    $application.lifecycle;
-    if (!$application.sessionDenied) {
+    application.current.lifecycle;
+    if (!application.current.sessionDenied) {
       if (homeInbox) void homeInboxModule.ensure();
-      else if ($application.route.kind === "home") void homeModule.ensure();
-      if ($application.route.kind === "archived") void archivedModule.ensure();
-      if ($application.route.kind === "settings") void accountModule.ensure();
+      else if (application.current.route.kind === "home")
+        void homeModule.ensure();
+      if (application.current.route.kind === "archived")
+        void archivedModule.ensure();
+      if (application.current.route.kind === "settings")
+        void accountModule.ensure();
     }
   });
   // The settings page owns the account session while it's open (a page now, not a sheet).
   $effect(() => {
     const onSettings =
-      !$application.sessionDenied && $application.route.kind === "settings";
+      !application.current.sessionDenied &&
+      application.current.route.kind === "settings";
     if (onSettings && personal.current.me && !accountView.current.open)
       untrack(() => services.account.open());
     else if (!onSettings && accountView.current.open)
       untrack(() => services.account.close());
   });
   // Home and settings share one frame: the rail, a sidebar (your DMs, or the settings' sections) and the page.
-  const settings = $derived($application.route.kind === "settings"),
+  const settings = $derived(application.current.route.kind === "settings"),
     paged = $derived(
-      $application.route.kind === "home" || settings || listRoute,
+      application.current.route.kind === "home" || settings || listRoute,
     );
   // A DM is drawn in the home's layout on a computer: the same DM list (one instance) at its left, the conversation
   // where the Inbox was. Inbox ↔ DM and DM ↔ DM swap only the right side (Gimenes: the avatars refreshed). A group
   // conversation is drawn the same way (Thales, PR 1094 follow-up).
   const dmRoute = $derived(
     roomPage &&
-      $application.route.kind === "room" &&
+      application.current.route.kind === "room" &&
       (isConversationRoom(
         personal.current.me,
-        $application.route.target.roomId,
+        application.current.route.target.roomId,
       ) ||
-        isSmartInboxId($application.route.target.roomId)),
+        isSmartInboxId(application.current.route.target.roomId)),
   );
   const framed = $derived(paged || dmRoute);
   // A computer's Inbox before your account answers: the list's skeleton is the only loading state (ThreadInboxSkeleton,
@@ -402,7 +412,7 @@
       !phone.current &&
       !personal.current.me &&
       !personal.current.error &&
-      !$application.sessionDenied,
+      !application.current.sessionDenied,
   );
   // The smart Inbox's sidebar pill (version B: Pra você, DMs, Não lidas, Esperando você, Abertas), the last one you
   // picked (list-pills/memory.ts). A thread that a list opened (`?inbox=1`) and `/?inbox` keep that list (Pra você when DMs
@@ -410,7 +420,8 @@
   let smartPick = $state<SmartSidebarTab>(pillMemory.inbox());
   const smartMode = $derived<SmartSidebarTab>(
     (listRoute ||
-      ($application.route.kind === "home" && !!$application.route.inbox)) &&
+      (application.current.route.kind === "home" &&
+        !!application.current.route.inbox)) &&
       smartPick === "dms"
       ? "all"
       : smartPick,
@@ -440,7 +451,8 @@
       tab === "dms" &&
       smartMode !== "dms" &&
       (listRoute ||
-        ($application.route.kind === "home" && !!$application.route.inbox))
+        (application.current.route.kind === "home" &&
+          !!application.current.route.inbox))
     )
       services.actions.home();
   }
@@ -450,7 +462,7 @@
   // Someone with no rooms yet keeps the Home (its first steps); a phone keeps its list at `/`.
   let smartLanding = $state<"opening" | "failed" | null>(null);
   const deskLanding = $derived(
-    homeInbox && !listRoute && $application.route.kind === "home",
+    homeInbox && !listRoute && application.current.route.kind === "home",
   );
   function openSmartLanding() {
     const smartInbox = services.navigation.callbacks.smartInbox;
@@ -459,7 +471,10 @@
       return;
     }
     // Out of `/?inbox` (a thread closed, the last one done): the list stays Pra você.
-    if ($application.route.kind === "home" && $application.route.inbox)
+    if (
+      application.current.route.kind === "home" &&
+      application.current.route.inbox
+    )
       smartPick = "all";
     smartLanding = "opening";
     smartInbox(true).then(
@@ -477,10 +492,10 @@
       // The welcome is the home's page while it shows (and in a first run before it is ready).
       !welcomeShown &&
       !welcomeFirstRun &&
-      !$application.sessionDenied &&
+      !application.current.sessionDenied &&
       // Once the session runs (services.start, after this effect's first run): the account's saved copy draws `me`
       // before it, and the landing opened then would find the session idle and fail (#1538).
-      $application.lifecycle === "started" &&
+      application.current.lifecycle === "started" &&
       personal.current.me &&
       !phone.current
     ) {
@@ -491,8 +506,8 @@
   // The smart Inbox's room on a computer: the sidebar's list keeps its keys (HomeDesk's on the list page).
   const smartRoomDesk = $derived(
     !phone.current &&
-      $application.route.kind === "room" &&
-      isSmartInboxId($application.route.target.roomId),
+      application.current.route.kind === "room" &&
+      isSmartInboxId(application.current.route.target.roomId),
   );
   // The sidebar bar's search (SmartSidebar, its last button) is always there on a computer (Gimenes, 2026-12-18: one
   // search, in the sidebar's bar). Only what it searches changes: the open DM or group ("Buscar na conversa"), else
@@ -501,8 +516,8 @@
   const openConversation = $derived(
     !phone.current &&
       dmRoute &&
-      $application.route.kind === "room" &&
-      room.current.room?.id === $application.route.target.roomId
+      application.current.route.kind === "room" &&
+      room.current.room?.id === application.current.route.target.roomId
       ? room.current.room
       : undefined,
   );
@@ -517,8 +532,8 @@
   );
   $effect(() => {
     if (!account || smartInboxId) return;
-    if (smartRoomDesk && $application.route.kind === "room") {
-      const id = $application.route.target.roomId;
+    if (smartRoomDesk && application.current.route.kind === "room") {
+      const id = application.current.route.target.roomId;
       rememberSmartInboxId(account, id);
       smartInboxFound = { account, id };
       return;
@@ -565,15 +580,16 @@
   // The smart Inbox's room, its main thread: in one of its threads the foot bar is the thread's (RoomHeader, A, Gimenes
   // df22340d msg 2985), not the tabs.
   const smartPhoneRoom = $derived(
-    $application.route.kind === "room" &&
-      isSmartInboxId($application.route.target.roomId) &&
-      ($application.route.target.thread ?? "main") === "main",
+    application.current.route.kind === "room" &&
+      isSmartInboxId(application.current.route.target.roomId) &&
+      (application.current.route.target.thread ?? "main") === "main",
   );
   const phoneTabs = $derived(
     phone.current &&
-      !$application.sessionDenied &&
+      !application.current.sessionDenied &&
       // The smart Inbox's room has the room's own floating bar (RoomScene), for the people who have it.
-      ($application.route.kind === "home" || (smartPhoneRoom && !$phoneBar)),
+      (application.current.route.kind === "home" ||
+        (smartPhoneRoom && !phoneBar.current)),
   );
   function pickPhone(tab: PhoneTab) {
     if (!current()) return;
@@ -584,7 +600,7 @@
     } catch {
       /* No storage: the tab resets on the next load. */
     }
-    if ($application.route.kind !== "home") services.actions.upHome();
+    if (application.current.route.kind !== "home") services.actions.upHome();
     else scrollTo({ top: 0 });
   }
   // Phones: Settings has only a back in its bar (Gimenes #4068). It returns to the page you came
@@ -593,8 +609,8 @@
     if (current()) services.actions.back(services.actions.home);
   }
   const settingsRoom = $derived(
-    $application.route.kind === "settings"
-      ? new URL($application.href).searchParams.get("room")
+    application.current.route.kind === "settings"
+      ? new URL(application.current.href).searchParams.get("room")
       : null,
   );
   const ago = (ts: number) => rowAgo(ts, Date.now(), services.t("agora"));
@@ -658,7 +674,7 @@
         /* Browser storage may be disabled. */
       }
       if (!progress.finished || dmOpen) {
-        if ($application.route.kind === "home") welcomeOpen = true;
+        if (application.current.route.kind === "home") welcomeOpen = true;
         else welcomeWanted = true;
       }
     });
@@ -677,7 +693,7 @@
     }
   });
   $effect(() => {
-    const onHome = $application.route.kind === "home";
+    const onHome = application.current.route.kind === "home";
     untrack(() => {
       if (onHome && welcomeWanted) {
         welcomeOpen = true;
@@ -693,7 +709,7 @@
       void services.navigation.callbacks.smartInbox?.().catch(() => {});
       return;
     }
-    if ($application.route.kind === "home") welcomeOpen = true;
+    if (application.current.route.kind === "home") welcomeOpen = true;
     else {
       welcomeWanted = true;
       services.actions.home();
@@ -703,14 +719,14 @@
   const welcomeShown = $derived(
     !!welcome &&
       welcomeOpen &&
-      $application.route.kind === "home" &&
+      application.current.route.kind === "home" &&
       !!personal.current.me,
   );
   // Your agent's state for the sidebar's row too, not only while the conversation is open: read now, then every 3 s
   // with the conversation open and every 30 s with it closed, until your agent is online.
   $effect(() => {
     const session = welcome;
-    if (!session || $application.sessionDenied) return;
+    if (!session || application.current.sessionDenied) return;
     const every = welcomeShown ? POLL_MS : WATCH_IDLE_MS;
     return untrack(() => session.watch(every));
   });
@@ -736,7 +752,7 @@
   const welcomeDmHere = $derived(welcomeShown && welcomeRow === "dm");
   const welcomeFirstRun = $derived(
     welcomeFirst &&
-      $application.route.kind === "home" &&
+      application.current.route.kind === "home" &&
       !welcomeView?.progress.finished,
   );
   // A first run that just ended here (Pular, or the end) still follows the conversation: the sidebar comes in after
@@ -809,8 +825,8 @@
   const landReveal = $derived(
     landStage < 3 &&
       roomPage &&
-      $application.route.kind === "room" &&
-      $application.route.target.roomId === landedRoom,
+      application.current.route.kind === "room" &&
+      application.current.route.target.roomId === landedRoom,
   );
 
   // A broadcast was sent: its thread in your smart Inbox opens ("Comunicado: …", sent to N people). Its delivery goes
@@ -853,7 +869,7 @@
     },
     inbox,
     smartTab: phoneTabs || homeKept ? smartTab : undefined,
-    pill: $phoneBar,
+    pill: phoneBar.current,
     oninbox: () => {
       if (current())
         void services.navigation.callbacks.smartInbox?.().catch(() => {});
@@ -1059,7 +1075,7 @@
     "[&_*]:[scrollbar-color:transparent_transparent] [&_*:hover]:[scrollbar-color:color-mix(in_oklab,var(--vb-muted-foreground)_45%,transparent)_transparent] [&_*:focus-within]:[scrollbar-color:color-mix(in_oklab,var(--vb-muted-foreground)_45%,transparent)_transparent]",
   ]}
 >
-  {#if !$application.sessionDenied}
+  {#if !application.current.sessionDenied}
     {#if personal.current.me}<AppNavigation
         controller={services.navigation}
         inRoom={roomPage}
@@ -1343,11 +1359,11 @@
             }}
             {current}
           />{/if}
-      {:else if $application.route.kind === "home"}{#if homeKept && Home}<!-- Drawn above. -->{:else if Home}<Home
+      {:else if application.current.route.kind === "home"}{#if homeKept && Home}<!-- Drawn above. -->{:else if Home}<Home
             {...home}
           />{:else if homeModuleView.current.phase !== "error"}<HomeSkeleton
             page
-            pill={$phoneBar}
+            pill={phoneBar.current}
             label={services.language === "en" ? "Loading…" : "Carregando…"}
             lang={services.language === "en" ? "en" : "pt"}
           />{:else}<DeferredRouteStatus
@@ -1359,7 +1375,7 @@
             }}
             {current}
           />{/if}
-      {:else if $application.route.kind === "archived"}{#if Archived}<Archived
+      {:else if application.current.route.kind === "archived"}{#if Archived}<Archived
             {...home}
           />{:else}<DeferredRouteStatus
             phase={archivedModuleView.current.phase}
@@ -1400,7 +1416,7 @@
             }}
             {current}
           />{/if}
-      {:else if $application.route.kind === "room"}<div
+      {:else if application.current.route.kind === "room"}<div
           data-room-root
           class="h-full min-h-0 min-w-0 overflow-hidden"
         >
@@ -1413,25 +1429,25 @@
   {/if}
   {#snippet threadsPicture(
     underBar: boolean,
-  )}{#if $pagePreview?.list}<ThreadsPreview
-        room={$pagePreview.list}
+  )}{#if pagePreview.current?.list}<ThreadsPreview
+        room={pagePreview.current.list}
         {services}
         {drafts}
         {underBar}
       />{/if}{/snippet}
   <!-- A phone: the picture of the thread that slides in, over the page that it leaves. The thread
     itself is built under it and takes its place (services `pagePreview`). -->
-  {#if $pagePreview}<div
+  {#if pagePreview.current}<div
       inert
       aria-hidden="true"
       data-page-preview
       class="fixed inset-0 z-50 bg-background"
     >
-      {#key $pagePreview}<RoomSkeleton
-          roomId={$pagePreview.roomId}
-          thread={$pagePreview.thread}
-          kept={$pagePreview.saved}
-          panel={$pagePreview.list ? threadsPicture : undefined}
+      {#key pagePreview.current}<RoomSkeleton
+          roomId={pagePreview.current.roomId}
+          thread={pagePreview.current.thread}
+          kept={pagePreview.current.saved}
+          panel={pagePreview.current.list ? threadsPicture : undefined}
           {services}
           onhome={() => {}}
         />{/key}
@@ -1448,7 +1464,7 @@
         ></span
       >{/if}{/snippet}
   {#if phoneTabs && !phoneWelcome}<PhoneTabs
-      pill={$phoneBar}
+      pill={phoneBar.current}
       current={smartPhoneRoom || smartTab === "threads" ? "inbox" : smartTab}
       facts={personal.current.me ? facts.current : undefined}
       t={services.t}
@@ -1457,7 +1473,7 @@
       onprofile={() => {
         if (current()) services.actions.navigate(settingsHref());
       }}
-      action={$phoneBar ? newInBar : undefined}
+      action={phoneBar.current ? newInBar : undefined}
     />{/if}
   <IncomingCall
     current={room.current.roomId ?? null}
@@ -1468,7 +1484,7 @@
   <DeviceLockScreen owner={services.device} lang={services.language} />
   <!-- The first run is a dialog over the Home (Valls), then its tour (and "Ver o tour" in the guide's menu): over
     the page, wherever you are. -->
-  {#if !$application.sessionDenied && !welcomeOn}<Onboarding
+  {#if !application.current.sessionDenied && !welcomeOn}<Onboarding
       owner={onboarding}
       lang={services.language === "en" ? "en" : "pt"}
     />{/if}
@@ -1485,8 +1501,8 @@
       phone={phone.current}
       mac={macKeys}
       shortcut={newThreadShortcut}
-      onScreen={$application.route.kind === "room"
-        ? $application.route.target.roomId
+      onScreen={application.current.route.kind === "room"
+        ? application.current.route.target.roomId
         : null}
       run={services.actions.newThreadRoom.run}
       readRoom={services.actions.newThreadRoom.read}
@@ -1507,7 +1523,8 @@
   <ComposerSlot
     t={services.t}
     place="foot"
-    class={$phoneBar && ($application.route.kind === "room" || phoneTabs)
+    class={phoneBar.current &&
+    (application.current.route.kind === "room" || phoneTabs)
       ? FOOT_OVER_PILL
       : FOOT_OVER_TABS}
   />
