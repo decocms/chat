@@ -296,7 +296,8 @@ export function createRoomAgentSession(
     if (previous !== next)
       state.update((current) => ({ ...current, hasAgent: next }));
   };
-  const unsubscribeSource = accountOwner.state.subscribe(onAccount);
+  onAccount(accountOwner.state.peek());
+  const unsubscribeSource = accountOwner.changed.on(onAccount);
   function deny(sessionLost = false) {
     denied = true;
     identityRequired ||= sessionLost;

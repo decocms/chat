@@ -1,6 +1,11 @@
 import { cn } from "../../../lib/studio/cn";
 import type { FieldToken } from "../fieldTokens";
-import { COMPOSER_BOX, COMPOSER_CLOSE_SPACE, COMPOSER_ROW } from "../shape";
+import {
+  COMPOSER_BOX,
+  COMPOSER_PILL_CONTROL,
+  COMPOSER_PILL_ROW,
+  COMPOSER_ROW,
+} from "../shape";
 import type { ChatFieldProps } from "./types";
 
 export const FIELD_BOX = [
@@ -22,33 +27,43 @@ const SWAPS =
 export const MENTION =
   "rounded-sm bg-brand-purple/15 text-brand-purple-text ring-2 ring-brand-purple/15 [-webkit-text-stroke:0.3px_currentColor]";
 
-export const MORE_BUTTON = cn(
-  FIELD_ICON,
-  "aria-expanded:bg-secondary-hover aria-expanded:text-foreground",
-);
-export const MORE_MENU =
-  "absolute bottom-full left-0 z-20 mb-2 grid min-w-56 origin-bottom-left rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md transition-[opacity,scale] duration-150 ease-[var(--vb-ease-out-cubic)] starting:scale-95 starting:opacity-0 [&>[role=menuitem]]:h-auto [&>[role=menuitem]]:rounded-lg [&>[role=menuitem]]:px-2 [&>[role=menuitem]]:py-1.5 [&>[role=menuitem]]:font-normal [&>[role=menuitem]]:active:translate-y-0 [&>[role=menuitem]_small]:text-muted-foreground [&>[role=menuitem]_svg]:text-muted-foreground max-md:[&>[role=menuitem]]:min-h-11 max-md:[&>[role=menuitem]]:text-base";
-export const SEND_BUTTON = cn(
-  SWAPS,
-  "rounded-full max-md:group-data-[swap=false]:invisible max-md:group-data-[swap=false]:scale-75 max-md:group-data-[swap=false]:opacity-0",
-);
-export const emojiButton = (dictating: boolean) =>
+/** `pill`, here and below: the field is in the phone's pill. */
+export const moreButton = (pill: boolean) =>
   cn(
     FIELD_ICON,
+    pill && COMPOSER_PILL_CONTROL,
+    "aria-expanded:bg-secondary-hover aria-expanded:text-foreground",
+  );
+export const MORE_MENU =
+  "absolute bottom-full left-0 z-20 mb-2 grid min-w-56 origin-bottom-left rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md transition-[opacity,scale] duration-150 ease-[var(--vb-ease-out-cubic)] starting:scale-95 starting:opacity-0 [&>[role=menuitem]]:h-auto [&>[role=menuitem]]:rounded-lg [&>[role=menuitem]]:px-2 [&>[role=menuitem]]:py-1.5 [&>[role=menuitem]]:font-normal [&>[role=menuitem]]:active:translate-y-0 [&>[role=menuitem]_small]:text-muted-foreground [&>[role=menuitem]_svg]:text-muted-foreground max-md:[&>[role=menuitem]]:min-h-11 max-md:[&>[role=menuitem]]:text-base";
+/** `alone`: no mic shares its cell. In the pill an empty field has no send then, and no gap where it was. */
+export const sendButton = (pill: boolean, alone: boolean) =>
+  cn(
+    SWAPS,
+    pill && COMPOSER_PILL_CONTROL,
+    "rounded-full max-md:group-data-[swap=false]:invisible max-md:group-data-[swap=false]:scale-75 max-md:group-data-[swap=false]:opacity-0",
+    pill && alone && "max-md:group-data-[swap=false]:hidden",
+  );
+export const emojiButton = (dictating: boolean, pill: boolean) =>
+  cn(
+    FIELD_ICON,
+    pill && COMPOSER_PILL_CONTROL,
     "data-[state=open]:bg-accent data-[state=open]:text-foreground",
     dictating && "hidden",
   );
-export const stopButton = (dictating: boolean) =>
+export const stopButton = (dictating: boolean, pill: boolean) =>
   cn(
     SWAPS,
+    pill && COMPOSER_PILL_CONTROL,
     dictating
       ? "bg-destructive text-destructive-foreground hover:bg-destructive/85 hover:text-destructive-foreground"
       : FIELD_ICON,
   );
 /** `still`: it takes no press for a moment (settle.svelte.ts). */
-export const micButton = (still: boolean) =>
+export const micButton = (still: boolean, pill: boolean) =>
   cn(
     SWAPS,
+    pill && COMPOSER_PILL_CONTROL,
     FIELD_ICON,
     still && "pointer-events-none",
     "touch-none [-webkit-touch-callout:none] select-none max-md:group-data-[swap=true]:invisible max-md:group-data-[swap=true]:scale-75 max-md:group-data-[swap=true]:opacity-0",
@@ -74,12 +89,11 @@ export const chipClass = (kind: FieldToken["kind"]) =>
   );
 /** The row of controls. `covered`: a voice message is over it (VoiceBar). */
 export const rowClass = (
-  { resting, closes }: Pick<ChatFieldProps, "resting" | "closes">,
+  { resting, settles }: Pick<ChatFieldProps, "resting" | "settles">,
   covered: boolean,
 ) => [
   "relative flex items-end gap-0.5",
   covered && "[&>:not([data-voice-bar])]:invisible",
   resting && "hidden",
-  COMPOSER_ROW,
-  closes && COMPOSER_CLOSE_SPACE,
+  settles ? COMPOSER_PILL_ROW : COMPOSER_ROW,
 ];

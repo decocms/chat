@@ -2,7 +2,6 @@
   import { tick } from "svelte";
   import Count from "../../../lib/components/Count.svelte";
   import Snapshot from "../../../lib/components/Snapshot.svelte";
-  import { cn } from "../../../lib/studio/cn";
   import Icon from "../../../lib/studio/Icon.svelte";
   import IconButton from "../../../lib/studio/IconButton.svelte";
   import { PHONE_BUTTON } from "./look";
@@ -57,11 +56,12 @@
         tooltipSide="bottom"
         data-phone-back
         size="icon"
-        class={cn(PHONE_BUTTON, bar.bare && "hidden")}
+        class={PHONE_BUTTON}
         onclick={leave(from)}
         ><Icon
           icon="arrow-left"
-          size={place.mobile ? 20 : 18}
+          size={bar.bare ? 22 : place.mobile ? 20 : 18}
+          class={bar.bare ? "size-5.5" : undefined}
         />{#if counted}<Count
             value={notices.count}
             label={notices.label}

@@ -5,7 +5,8 @@
 export function barStyle(frame: HTMLElement, height: number | undefined) {
   let last: number | undefined;
   const apply = (height: number | undefined) => {
-    if (height === last) return;
+    // 0: nothing floats (the search is open). The conversation behind keeps its room, so it does not move.
+    if (height === last || height === 0) return;
     if (height !== undefined && last && height < last)
       frame.style.setProperty("--phone-bar-from", `${last}px`);
     last = height;

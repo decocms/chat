@@ -807,7 +807,11 @@ test("an app whose calls carry the Studio session asks first, but not from the r
     // "Abrir no painel Apps" in a document.
     [
       (connection) =>
-        a.view().document.props.openApp!({ connection, tool: "move", args }),
+        a.view().documentPane.props.openApp!({
+          connection,
+          tool: "move",
+          args,
+        }),
       [BOARD],
     ],
     // An agent's app_open: every server, as before.
