@@ -7151,7 +7151,7 @@ var init_console_log = __esm(() => {
   init_runtime();
 });
 
-// ../decocms-chat-doctor-storesa/node_modules/svelte/src/internal/client/index.js
+// node_modules/svelte/src/internal/client/index.js
 var init_client = __esm(() => {
   init_attachments2();
   init_constants2();
@@ -7358,7 +7358,7 @@ var init_client2 = __esm(() => {
   init_console_log();
 });
 
-// ../decocms-chat-doctor-storesa/node_modules/svelte/src/index-client.js
+// node_modules/svelte/src/index-client.js
 function onMount(fn) {
   if (component_context === null) {
     lifecycle_outside_component("onMount");
@@ -7417,7 +7417,7 @@ var init_index_client2 = __esm(() => {
   }
 });
 
-// ../decocms-chat-doctor-storesa/shared/appArgs.ts
+// shared/appArgs.ts
 function formatAppArgs(args) {
   if (!args)
     return "";
@@ -7438,7 +7438,7 @@ function appInput(args, inputSchema) {
 }
 var init_appArgs = () => {};
 
-// ../decocms-chat-doctor-storesa/web/features/apps/model.ts
+// web/features/apps/model.ts
 function appRouteHash(target) {
   if (typeof target.connection !== "string" || !appConnection.test(target.connection) || target.tool !== undefined && (typeof target.tool !== "string" || !appTool.test(target.tool)))
     return null;
@@ -7522,7 +7522,7 @@ var init_model = __esm(() => {
   appTool = /^[\w.-]{1,100}$/;
 });
 
-// ../decocms-chat-doctor-storesa/shared/errorCodes.ts
+// shared/errorCodes.ts
 function statusErrorCode(status) {
   switch (status) {
     case 401:
@@ -7573,7 +7573,7 @@ var init_errorCodes = __esm(() => {
   ];
 });
 
-// ../decocms-chat-doctor-storesa/web/lib/logger.ts
+// web/lib/logger.ts
 function createLogger(scope) {
   const prefix = `[${scope}]`;
   return {
@@ -7613,7 +7613,7 @@ var init_client4 = __esm(() => {
   init_client3();
 });
 
-// ../decocms-chat-doctor-storesa/web/lib/client/api.ts
+// web/lib/client/api.ts
 var init_api = __esm(() => {
   init_client4();
   init_errorCodes();
@@ -13167,13 +13167,13 @@ var init_mini = __esm(() => {
   init_external();
 });
 
-// ../decocms-chat-doctor-storesa/shared/agentKinds.ts
+// shared/agentKinds.ts
 var AGENT_KINDS;
 var init_agentKinds = __esm(() => {
   AGENT_KINDS = ["claude", "codex", "agy", "opencode"];
 });
 
-// ../decocms-chat-doctor-storesa/shared/dm.ts
+// shared/dm.ts
 var CHANNEL_COMMANDS, PUBLIC_DOMAINS, GROUP_MAX = 20;
 var init_dm = __esm(() => {
   CHANNEL_COMMANDS = new Set([
@@ -13222,7 +13222,7 @@ var init_dm = __esm(() => {
   ]);
 });
 
-// ../decocms-chat-doctor-storesa/shared/broadcast.ts
+// shared/broadcast.ts
 var BROADCAST_DAY_MS, BROADCAST_NUDGE_MS, BROADCAST_TITLE_MAX = 200, BROADCAST_BODY_MAX = 4000, BROADCAST_RULE_MAX = 20, BROADCAST_PICK_MAX = 500, BROADCAST_MODES, BROADCAST_EXCLUDED, BROADCAST_STATUSES;
 var init_broadcast = __esm(() => {
   BROADCAST_DAY_MS = 24 * 60 * 60 * 1000;
@@ -13245,7 +13245,7 @@ var init_broadcast = __esm(() => {
   ];
 });
 
-// ../decocms-chat-doctor-storesa/shared/agentStage.ts
+// shared/agentStage.ts
 var AGENT_STAGE_REASONS, STAGE_WAIT, BOOT_HOLD;
 var init_agentStage = __esm(() => {
   AGENT_STAGE_REASONS = [
@@ -13268,7 +13268,7 @@ var init_agentStage = __esm(() => {
   BOOT_HOLD = 10 * 60000;
 });
 
-// ../decocms-chat-doctor-storesa/shared/composition.ts
+// shared/composition.ts
 var AUDIO_TYPES, IMAGE_TYPES, VIDEO_TYPES, FILE_TYPES, DOWNLOAD_EXT, DOWNLOAD_TYPES, MAX_FILE_BYTES, MAX_AUDIO_BYTES, VOICE_MAX_MS, VOICE_WAVE = 64, MESSAGE_FILE_LIMIT = 10, POLL_QUESTION_LIMIT = 300, POLL_OPTION_LIMIT = 200, POLL_MAX_OPTIONS = 10;
 var init_composition = __esm(() => {
   AUDIO_TYPES = [
@@ -13330,7 +13330,7 @@ var init_composition = __esm(() => {
   VOICE_MAX_MS = 5 * 60000;
 });
 
-// ../decocms-chat-doctor-storesa/shared/approveRules.ts
+// shared/approveRules.ts
 var ApproveRuleSchema, NEVER;
 var init_approveRules = __esm(() => {
   init_mini();
@@ -13343,7 +13343,7 @@ var init_approveRules = __esm(() => {
   NEVER = new Set(["Bash", "ExitPlanMode", "AskUserQuestion"]);
 });
 
-// ../decocms-chat-doctor-storesa/shared/room.ts
+// shared/room.ts
 var str, num, bool, opt = (t) => optional(t), maybe = (t) => optional(nullable(t)), strings, TASK_STATUSES, EPIC_STATUSES, BookMetaSchema, SuggestionSchema, DecisionSchema, CallPeerSchema, RingSchema, CallConsentSchema, PinSchema, PollSchema, TaskSchema, EpicSchema, VoiceSchema, AttachmentSchema, FilesPatchSchema, span, MessageRefsSchema, MessageSchema, MessageVersionSchema, AckSchema, ReminderSchema, AccessRequestSchema, ReceiptSchema, SeenSchema, BriefSchema, RoomSnapshotSchema, ASK_LIFE_MS;
 var init_room = __esm(() => {
   init_mini();
@@ -13625,7 +13625,7 @@ var init_room = __esm(() => {
   ASK_LIFE_MS = 15 * 60000;
 });
 
-// ../decocms-chat-doctor-storesa/shared/commands.ts
+// shared/commands.ts
 var id, num2, CLIENT_ID_PATTERN, ClientIdSchema, RoomCommandSchema;
 var init_commands = __esm(() => {
   init_mini();
@@ -13812,14 +13812,14 @@ var init_commands = __esm(() => {
   ]);
 });
 
-// ../decocms-chat-doctor-storesa/shared/webhookBot.ts
+// shared/webhookBot.ts
 var HOOK_NOTIFY, HOOK_SCOPE;
 var init_webhookBot = __esm(() => {
   HOOK_NOTIFY = ["silent", "unread", "push"];
   HOOK_SCOPE = ["thread", "room"];
 });
 
-// ../decocms-chat-doctor-storesa/shared/schemas.ts
+// shared/schemas.ts
 var PostMessageBody, PostMessageResult, SaveReminderResult, AttachmentSchema2, UploadFileResult, ErrorBody, PushSubscribeBody, FcmToken, PushTestBody, FcmSubscribeBody, FcmUnsubscribeBody, PushUnsubscribeBody, ResolveWaitBody, ResolveWaitsBody, RoomOrderBody, RAIL_FOLDER_ID, RailItem, RailBody, RailFolderBody, TintBody, FavoriteBody, ThreadReadBody, ArchiveBody, ForwardedBody, FileSourceBody, ShareBody, ShareResult, ShareState, OkResult, PushKeyResult, PushTestResult, EmailBody, InviteBody, ArchivedRoom, ArchivedForAll, ArchivedResult, SearchResult, RecordSong, RecordsResult, TweetMedia, TweetResult, SearchQuery, RoomSearchQuery, RoomSearchResult, LoginsResult, MeAppResult, ClaudeToggleBody, ClaudeToggleResult, AccessRequestResult, RoomOrgResult, RoomOrgBody, OrgRoom, DecoOrg, OrgRoomsResult, OrgRoomsSeenBody, DecideRequestBody, AccessResult, MessagesQuery, MessagesPage, RoomStateQuery, LinkQuery, LinkResolution, SetNameBody, SetNameResult, CreateRoomBody, CreateRoomResult, GroupBody, GroupResult, BroadcastAudience, BroadcastPreviewBody, BroadcastPerson, BroadcastExcludedPerson, BroadcastPreviewResult, BroadcastCreateBody, BroadcastCreateResult, BroadcastSummary, BroadcastsResult, BroadcastRecipient, BroadcastResult, BroadcastNudgeResult, BroadcastDismissBody, BroadcastDomainsResult, BroadcastPeopleResult, TextBody, StartRoomBody, StartRoomResult, RoomPick, RouteResult, ConnectedResult, FreestyleKeyBody, ClaudeTokenBody, num3, str2, AgentLimits, AgentContext, RoomAgent, RoomMachine, UsageWindowSchema, AgentUsage, RoomAgentRow, RoomAgentRemoving, RoomAgentCreateBody, RoomAgentRenameBody, RoomAgentResult, DeliveryBody, DeliveryResult, RoomSandbox, CallableAgent, RosterAgent, AgentsResult, SandboxCard, SandboxesResult, CreateSandboxBody, CreateSandboxResult, SandboxSetupResult, SandboxTerminalResult, ConnectionApp, ConnectionTool, ConnectionContext, Connection, STUDIO_SESSION_HEADER = "x-deco-chat-studio-session", ConnectionsResult, CreateConnectionBody, CreateConnectionResult, RefreshConnectionResult, ConnectionIdentityResult, ConnectionUiQuery, ConnectionUiResult, ConnectionCallBody, ConnectionCallResult, ConnectionContextBody, ConnectionError, MeBook, MeFolder, MeFriend, MeFriendRequest, MeSentRequest, MeInvite, MePerson, FEEDBACK_KINDS, FEEDBACK_TEXT_MAX = 4000, FEEDBACK_FILES_MAX = 5, FeedbackBody, FeedbackResult, ConnectBody, ConnectResult, SmartInboxResult, BriefSnoozeBody, BriefKeepBody, BriefRefreshResult, TriagePeekBody, TriagePeekPr, TriagePeekFile, TriagePeekItem, TriagePeekResult, TriageThreadBody, TriageThreadResult, InviteAnswerBody, MeWait, NotificationLevel, NotificationLevelBody, MeData, MeResult, InboxMention, InboxTask, InboxResult, InboxThreadReason, InboxThread, InboxThreadsResult, ImageHeaders, AvatarResult, RoomIconResult, UNAUTHENTICATED, LOGIN_STEPS, LoginContext, AppRelease, LoginContextQuery, AccessContext, AgentGrant, AgentGrantsResult, RevokeAgentsBody, RevokeAgentsResult, ConsentContext, ConsentError, RouterArm, RouterStats, AiSpend, ms, SendRecord, SEND_REPORT_MAX = 50, SendReportBody, quantiles, SendHealth, InfraWindow, InfraMonitor, CostsReport, GrowthSegment, GrowthMetrics, ExternalPerson, ExternalPeople, SttQuery, SttResult, TTS_TEXT_MAX = 2000, TtsBody, CallJoinResult, RecordedBody, LiveBody, CallDescription, callName, callId, CallTracksBody, CallAnswerBody, CallCloseBody, CallLeaveBody, CallSfuResult, ProfileStats, ProfileResult, AgentResult, ProfileSettingsBody, ReadReceiptsBody, AutoApproveBody, AutoApproveResult, MessageViaBody, MessageViaResult, VibeStaleAlertsBody, SettingsUsageBody, ReadReceiptsResult, ProfileSettingsResult, SetHandleBody, HandleTaken, SetHandleResult, Hook, HooksResult, CreateHookBody, PatchHookBody, HookPostBody, Bot, PatchBotBody, BotsResult, MyBot, MyBotsResult, InstallBotBody, InstalledBot, BotTestResult, BotAckBody, BotPostBody, BotImageMeta, BotThreadBody;
 var init_schemas3 = __esm(() => {
   init_mini();
@@ -15401,7 +15401,7 @@ var init_schemas3 = __esm(() => {
   });
 });
 
-// ../decocms-chat-doctor-storesa/web/lib/cell.svelte.ts
+// web/lib/cell.svelte.ts
 function createCell(initial) {
   let value = initial, signal = state(initial);
   const set2 = (next) => {
@@ -15432,10 +15432,10 @@ var init_cell_svelte = __esm(() => {
   init_index_client2();
 });
 
-// ../decocms-chat-doctor-storesa/shared/appDocumentProtocol.ts
+// shared/appDocumentProtocol.ts
 var APP_DOCUMENT_CHANNEL = "deco-chat.app-document.v1", APP_DOCUMENT_NONCE_PLACEHOLDER = "__DECO_CHAT_APP_DOCUMENT_NONCE__", appDocumentFrameName = () => `app-document-${crypto.randomUUID()}`, documentRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value), documentToken = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 
-// ../decocms-chat-doctor-storesa/web/features/apps/api.ts
+// web/features/apps/api.ts
 var AppsFailure, APP_FILE_MAX, APP_FILE_TIMEOUT = 60000, isAppFileId = (value) => typeof value === "string" && /^[a-f0-9]{16}$/.test(value), allowed;
 var init_api3 = __esm(() => {
   init_api();
@@ -15463,7 +15463,7 @@ var init_api3 = __esm(() => {
   allowed = { headers: { [STUDIO_SESSION_HEADER]: "1" } };
 });
 
-// ../decocms-chat-doctor-storesa/web/features/apps/consent.ts
+// web/features/apps/consent.ts
 function questionBeforeOpening(t, target, connection, how) {
   if (!connection)
     return null;
@@ -25814,10 +25814,10 @@ var init_zod = __esm(() => {
   init_external2();
 });
 
-// ../decocms-chat-doctor-storesa/shared/generated/appDocumentBootstrap.ts
+// shared/generated/appDocumentBootstrap.ts
 var appDocumentBootstrap = '(()=>{var F="deco-chat.app-document.v1",X="__DECO_CHAT_APP_DOCUMENT_NONCE__";var I=(j)=>j!==null&&typeof j==="object"&&!Array.isArray(j),J=(j)=>typeof j==="string"&&/^[a-f0-9]{64}$/.test(j);var b=document,Z=parent,$=new MessageChannel,z=$.port1,K=z.postMessage.bind(z),f=z.close.bind(z),g=Object.defineProperty,S=Object.getOwnPropertyDescriptor(MessageEvent.prototype,"data")?.get;if(!S)throw Error("MessageEvent data getter unavailable");var w=(j)=>S.call(j),Y=Event.prototype.stopImmediatePropagation,x=new Map,Q=!0,G=()=>Q&&window.document===b,V=()=>{if(!Q)return;Q=!1,x.clear(),K({kind:"revoke"}),f()};window.addEventListener("pagehide",V,{capture:!0});window.addEventListener("message",(j)=>{let q=w(j);if(j.source!==Z||!I(q))return;if(q.channel!==F)return;let B=q.token;if(!G()||!J(B)||!x.has(B)){Y.call(j);return}let W=x.get(B);x.delete(B);try{g(j,"data",{value:W})}catch{Y.call(j),V()}},{capture:!0});z.onmessage=(j)=>{let q=w(j);if(!G()||!I(q))return;if(!J(q.token))return;if(q.kind==="challenge")K({kind:"attested",token:q.token});else if(q.kind==="payload"){if(x.size>=128){V();return}x.set(q.token,q.value),K({kind:"payload-ready",token:q.token})}};z.start();document.currentScript?.remove();Z.postMessage({channel:F,kind:"claim",nonce:X},"*",[$.port2]);})();\n';
 
-// ../decocms-chat-doctor-storesa/shared/appDocument.ts
+// shared/appDocument.ts
 function withAppDocumentBootstrap(html, nonce) {
   AppDocumentClaim.parse({ nonce });
   const bom = html.startsWith("\uFEFF") ? 1 : 0;
@@ -25836,7 +25836,7 @@ var init_appDocument = __esm(() => {
   });
 });
 
-// ../decocms-chat-doctor-storesa/web/app-document/host.ts
+// web/app-document/host.ts
 function createAppDocumentHost(options) {
   const { frame } = options;
   if (grantedFrames.has(frame))
@@ -26054,7 +26054,7 @@ var init_host = __esm(() => {
   grantedFrames = new WeakSet;
 });
 
-// ../decocms-chat-doctor-storesa/web/features/apps/transport.ts
+// web/features/apps/transport.ts
 function decodeAppEnvelope(value) {
   const parsed = JSONRPCMessageSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
@@ -26163,7 +26163,7 @@ var init_transport = __esm(() => {
   ]);
 });
 
-// ../decocms-chat-doctor-storesa/web/features/apps/sandboxProxy.ts
+// web/features/apps/sandboxProxy.ts
 function sandboxBase(loc = location) {
   if (loc.protocol === "http:" && (loc.hostname === "localhost" || loc.hostname === "127.0.0.1"))
     return {
@@ -26335,13 +26335,13 @@ var init_sandboxProxy = __esm(() => {
   }));
 });
 
-// ../decocms-chat-doctor-storesa/shared/agentNames.ts
+// shared/agentNames.ts
 var NAME_KEEP;
 var init_agentNames = __esm(() => {
   NAME_KEEP = 3 * 86400000;
 });
 
-// ../decocms-chat-doctor-storesa/shared/mention.ts
+// shared/mention.ts
 var RESERVED_HANDLES;
 var init_mention = __esm(() => {
   init_agentNames();
@@ -26370,33 +26370,33 @@ var init_mention = __esm(() => {
   ]);
 });
 
-// ../decocms-chat-doctor-storesa/shared/refs/parse.ts
+// shared/refs/parse.ts
 var init_parse4 = __esm(() => {
   init_mention();
 });
 
-// ../decocms-chat-doctor-storesa/shared/inline/urls.ts
+// shared/inline/urls.ts
 var init_urls = () => {};
 
-// ../decocms-chat-doctor-storesa/shared/inline/mention.ts
+// shared/inline/mention.ts
 var init_mention2 = __esm(() => {
   init_parse4();
   init_urls();
 });
 
-// ../decocms-chat-doctor-storesa/shared/inline/time.ts
+// shared/inline/time.ts
 var init_time = __esm(() => {
   init_parse4();
   init_urls();
 });
 
-// ../decocms-chat-doctor-storesa/shared/inline/flatten.ts
+// shared/inline/flatten.ts
 var init_flatten = __esm(() => {
   init_mention2();
   init_time();
 });
 
-// ../decocms-chat-doctor-storesa/shared/replica/privacy.ts
+// shared/replica/privacy.ts
 var positions, lineById = (list, id) => {
   if (!list)
     return;
@@ -26415,7 +26415,7 @@ var init_privacy = __esm(() => {
   positions = new WeakMap;
 });
 
-// ../decocms-chat-doctor-storesa/web/features/chat/privacy.ts
+// web/features/chat/privacy.ts
 function permissionReply(room, message) {
   if (!message.reply_to || message.kind === "agent")
     return false;
@@ -26432,7 +26432,7 @@ var init_privacy2 = __esm(() => {
   init_privacy();
 });
 
-// ../decocms-chat-doctor-storesa/web/lib/client/sendIds.ts
+// web/lib/client/sendIds.ts
 function createSendIds(max = 50) {
   const ids = new Map;
   return {
@@ -26452,7 +26452,7 @@ function createSendIds(max = 50) {
   };
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/tools.ts
+// web/features/apps/tools.ts
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -28765,7 +28765,7 @@ container holding the app. Specify either width or maxWidth, and either height o
   };
 });
 
-// ../decocms-chat-doctor-storesa/web/features/apps/bridge.ts
+// web/features/apps/bridge.ts
 var exports_bridge = {};
 __export(exports_bridge, {
   appToolInfo: () => appToolInfo,
@@ -28951,7 +28951,7 @@ var init_bridge = __esm(() => {
 // ../../../../var/tmp/claude-1000/claude-1000/s/548075498658/scratchpad/appsrun/steps.ts
 init_index_client2();
 
-// ../decocms-chat-doctor-storesa/node_modules/svelte/src/store/index-client.js
+// node_modules/svelte/src/store/index-client.js
 init_effects();
 init_shared2();
 init_create_subscriber();
@@ -28996,7 +28996,7 @@ function fromStore(store) {
 // ../decocms-chat-doctor-stores2/node_modules/svelte/src/version.js
 var PUBLIC_VERSION = "5";
 
-// ../decocms-chat-doctor-storesa/node_modules/svelte/src/internal/disclose-version.js
+// node_modules/svelte/src/internal/disclose-version.js
 if (typeof window !== "undefined") {
   ((window.__svelte ??= {}).v ??= new Set).add(PUBLIC_VERSION);
 }
@@ -29004,7 +29004,7 @@ if (typeof window !== "undefined") {
 // ../../../../var/tmp/claude-1000/claude-1000/s/548075498658/scratchpad/appsrun/FrameHost.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/TooltipProvider.svelte
+// web/lib/studio/TooltipProvider.svelte
 init_client();
 
 // ../decocms-chat-doctor-stores2/node_modules/svelte-toolbelt/dist/box/box.svelte.js
@@ -29867,7 +29867,7 @@ class DOMContext {
 // ../decocms-chat-doctor-stores2/node_modules/svelte-toolbelt/dist/utils/attach-ref.js
 init_index_client2();
 
-// ../decocms-chat-doctor-storesa/node_modules/svelte/src/attachments/index.js
+// node_modules/svelte/src/attachments/index.js
 init_client();
 init_constants2();
 init_index_client();
@@ -29924,7 +29924,7 @@ function getActiveElement2(document2) {
   return activeElement;
 }
 
-// ../decocms-chat-doctor-storesa/node_modules/svelte/src/events/index.js
+// node_modules/svelte/src/events/index.js
 init_events();
 
 // ../decocms-chat-doctor-stores2/node_modules/svelte/src/reactivity/date.js
@@ -30128,7 +30128,7 @@ init_create_subscriber();
 // ../decocms-chat-doctor-stores2/node_modules/svelte/src/reactivity/media-query.js
 var non_parenthesized_keywords = new Set(["all", "print", "screen", "and", "or", "not", "only"]);
 
-// ../decocms-chat-doctor-storesa/node_modules/svelte/src/reactivity/index-client.js
+// node_modules/svelte/src/reactivity/index-client.js
 init_create_subscriber();
 
 // ../decocms-chat-doctor-stores2/node_modules/runed/dist/utilities/active-element/active-element.svelte.js
@@ -33442,7 +33442,7 @@ function Dialog_description($$anchor, $$props) {
   append($$anchor, fragment);
   pop();
 }
-// ../decocms-chat-doctor-storesa/node_modules/svelte/src/internal/flags/legacy.js
+// node_modules/svelte/src/internal/flags/legacy.js
 enable_legacy_mode_flag();
 
 // ../decocms-chat-doctor-stores2/node_modules/bits-ui/dist/bits/utilities/hidden-input.svelte
@@ -39247,13 +39247,13 @@ function Tooltip_provider($$anchor, $$props) {
   append($$anchor, fragment);
   pop();
 }
-// ../decocms-chat-doctor-storesa/web/lib/studio/TooltipProvider.svelte
+// web/lib/studio/TooltipProvider.svelte
 init_index_client2();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/tooltipContext.ts
+// web/lib/studio/tooltipContext.ts
 var SHARED_TOOLTIP_PROVIDER = Symbol("vb-shared-tooltip-provider");
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/TooltipProvider.svelte
+// web/lib/studio/TooltipProvider.svelte
 var rest_excludes24 = new Set(["$$slots", "$$events", "$$legacy", "delayDuration"]);
 function TooltipProvider($$anchor, $$props) {
   push($$props, true);
@@ -39272,24 +39272,24 @@ function TooltipProvider($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/AppsPanel.svelte
+// web/features/apps/AppsPanel.svelte
 init_client();
 init_index_client2();
 
-// ../decocms-chat-doctor-storesa/web/features/room-layout/focus.ts
+// web/features/room-layout/focus.ts
 var paneFocus = writable(false);
 var appFocusRequest = writable(null);
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/AppsList.svelte
+// web/features/apps/panel/AppsList.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/components/LoadingState.svelte
+// web/lib/components/LoadingState.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/Spinner.svelte
+// web/lib/studio/Spinner.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/cn.ts
+// web/lib/studio/cn.ts
 init_clsx();
 
 // ../decocms-chat-doctor-stores2/node_modules/tailwind-merge/dist/bundle-mjs.mjs
@@ -41166,7 +41166,7 @@ var mergeArrayProperties = (baseObject, mergeObject, key) => {
 };
 var extendTailwindMerge = (configExtension, ...createConfig) => typeof configExtension === "function" ? createTailwindMerge(getDefaultConfig, configExtension, ...createConfig) : createTailwindMerge(() => mergeConfigs(getDefaultConfig(), configExtension), ...createConfig);
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/cn.ts
+// web/lib/studio/cn.ts
 var twMerge = extendTailwindMerge({
   extend: {
     theme: {
@@ -44267,7 +44267,7 @@ var runtime = getTailwindVariants(createMergeAdapter, diagnostics);
 var tv = runtime.tv;
 var createTV = runtime.createTV;
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/spinner.ts
+// web/lib/studio/spinner.ts
 var spinnerVariants = tv({
   base: "animate-spin shrink-0 motion-reduce:[animation-duration:1.5s]! motion-reduce:[animation-iteration-count:infinite]!",
   variants: {
@@ -44284,7 +44284,7 @@ var spinnerVariants = tv({
 }, { twMerge: false });
 var spinnerClass = (size, className) => cn(spinnerVariants({ size }), className);
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/Spinner.svelte
+// web/lib/studio/Spinner.svelte
 var root19 = from_svg(`<svg viewBox="0 0 100 101" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M100 50.5908C100 78.2051 77.6142 100.591 50 100.591C22.3858 100.591 0 78.2051 0 50.5908C0 22.9766 22.3858 0.59082 50 0.59082C77.6142 0.59082 100 22.9766 100 50.5908ZM9.08144 50.5908C9.08144 73.1895 27.4013 91.5094 50 91.5094C72.5987 91.5094 90.9186 73.1895 90.9186 50.5908C90.9186 27.9921 72.5987 9.67226 50 9.67226C27.4013 9.67226 9.08144 27.9921 9.08144 50.5908Z" fill="currentColor" opacity="0.2"></path><path d="M93.9676 39.0409C96.393 38.4038 97.8624 35.9116 97.0079 33.5539C95.2932 28.8227 92.871 24.3692 89.8167 20.348C85.8452 15.1192 80.8826 10.7238 75.2124 7.41289C69.5422 4.10194 63.2754 1.94025 56.7698 1.05124C51.7666 0.367541 46.6976 0.446843 41.7345 1.27873C39.2613 1.69328 37.813 4.19778 38.4501 6.62326C39.0873 9.04874 41.5694 10.4717 44.0505 10.1071C47.8511 9.54855 51.7191 9.52689 55.5402 10.0491C60.8642 10.7766 65.9928 12.5457 70.6331 15.2552C75.2735 17.9648 79.3347 21.5619 82.5849 25.841C84.9175 28.9121 86.7997 32.2913 88.1811 35.8758C89.083 38.2158 91.5421 39.6781 93.9676 39.0409Z" fill="currentColor"></path></svg>`);
 function Spinner($$anchor, $$props) {
   push($$props, true);
@@ -44299,7 +44299,7 @@ function Spinner($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/components/LoadingState.svelte
+// web/lib/components/LoadingState.svelte
 var root20 = from_html(`<div role="status" class="inline-flex items-center gap-2 font-sans text-sm text-muted-foreground"><!> </div>`);
 function LoadingState($$anchor, $$props) {
   var div = root20();
@@ -44311,16 +44311,16 @@ function LoadingState($$anchor, $$props) {
   append($$anchor, div);
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/components/PaneEmpty.svelte
+// web/lib/components/PaneEmpty.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/EmptyState.svelte
+// web/lib/studio/EmptyState.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/Button.svelte
+// web/lib/studio/Button.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/button.ts
+// web/lib/studio/button.ts
 var SECONDARY = "bg-[var(--vb-studio-secondary-background)] text-[color:var(--vb-studio-secondary-foreground)] shadow-[var(--vb-studio-secondary-shadow)] hover:bg-[var(--vb-studio-secondary-hover-background)] hover:text-[color:var(--vb-studio-secondary-hover-foreground)]";
 var buttonVariants = tv({
   base: "relative inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[var(--vb-studio-button-radius)] text-sm font-medium transition-[background-color,box-shadow,color,opacity] duration-150 ease-[var(--vb-ease-out-cubic)] active:translate-y-px active:transition-none motion-reduce:active:translate-y-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 aria-invalid:outline-destructive cursor-pointer",
@@ -44357,7 +44357,7 @@ var buttonVariants = tv({
 }, { twMerge: false });
 var buttonClass = (variant, size, className) => cn(buttonVariants({ variant, size }), className);
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/Button.svelte
+// web/lib/studio/Button.svelte
 var rest_excludes25 = new Set([
   "$$slots",
   "$$events",
@@ -44420,7 +44420,7 @@ function Button($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/empty-state.ts
+// web/lib/studio/empty-state.ts
 var emptyStateVariants = tv({
   base: "flex flex-col items-center justify-center gap-4 text-center",
   variants: {
@@ -44444,7 +44444,7 @@ var emptyStateIconVariants = tv({
 var emptyStateClass = (size, className) => cn(emptyStateVariants({ size }), className);
 var emptyStateIconClass = (tone) => emptyStateIconVariants({ tone });
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/EmptyState.svelte
+// web/lib/studio/EmptyState.svelte
 var root22 = from_html(`<div><!></div>`);
 var root_16 = from_html(`<div class="text-muted-foreground text-sm"><!></div>`);
 var root_2 = from_html(`<div><!> <div class="flex max-w-xs flex-col items-center gap-1"><h3 class="text-foreground text-sm font-medium text-balance"> </h3> <!></div> <!> <!></div>`);
@@ -44539,13 +44539,13 @@ function EmptyState($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/Icon.svelte
+// web/lib/studio/Icon.svelte
 init_client();
 
 // asset:./icons.svg?no-inline
 var icons_default = "./icons.svg?no-inline";
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/Icon.svelte
+// web/lib/studio/Icon.svelte
 var rest_excludes26 = new Set(["$$slots", "$$events", "$$legacy", "icon", "size", "class"]);
 var root23 = from_svg(`<svg><use></use></svg>`);
 function Icon($$anchor, $$props) {
@@ -44569,7 +44569,7 @@ function Icon($$anchor, $$props) {
   append($$anchor, svg);
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/components/PaneEmpty.svelte
+// web/lib/components/PaneEmpty.svelte
 var root24 = from_html(`<button type="button" data-pane-ask="" class="flex max-w-xs cursor-pointer items-start gap-2 rounded-xl border-0 bg-agent-claude/10 px-3 py-2 text-left font-sans text-sm leading-snug text-foreground transition-colors hover:bg-agent-claude/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"><span aria-hidden="true" class="font-semibold text-agent-claude-text">✻</span><span><small class="block text-xs text-muted-foreground"> </small> </span></button>`);
 function PaneEmpty($$anchor, $$props) {
   push($$props, true);
@@ -44630,13 +44630,13 @@ function PaneEmpty($$anchor, $$props) {
 }
 delegate(["click"]);
 
-// ../decocms-chat-doctor-storesa/web/lib/components/PaneHeader.svelte
+// web/lib/components/PaneHeader.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/Badge.svelte
+// web/lib/studio/Badge.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/badge.ts
+// web/lib/studio/badge.ts
 var PLAIN = "text-foreground [a&]:hover:bg-accent [button&]:hover:bg-accent";
 var TONED = `${PLAIN} before:size-1.5 before:shrink-0 before:rounded-full before:bg-(--badge-tone) before:content-[''] has-[>svg]:before:hidden has-[>[data-slot=badge-dot]]:before:hidden [&>svg]:text-(--badge-tone)`;
 var badgeVariants = tv({
@@ -44669,7 +44669,7 @@ var badgeVariants = tv({
 }, { twMerge: false });
 var badgeClass = (variant, size, className) => cn(badgeVariants({ variant, size }), className);
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/Badge.svelte
+// web/lib/studio/Badge.svelte
 var rest_excludes27 = new Set([
   "$$slots",
   "$$events",
@@ -44738,7 +44738,7 @@ function Badge($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/components/PaneHeader.svelte
+// web/lib/components/PaneHeader.svelte
 var root26 = from_html(`<p class="m-0 max-w-prose text-sm leading-5 text-muted-foreground"> </p>`);
 var root_18 = from_html(`<div class="flex shrink-0 items-center gap-2"><!></div>`);
 var root_22 = from_html(`<div data-pane-header="" class="flex min-h-8 items-start gap-2"><div class="min-w-0 flex-1"><div class="flex items-center gap-2"><h2 class="m-0 font-sans text-base leading-8 font-semibold tracking-normal"> </h2> <!></div> <!></div> <!></div>`);
@@ -44801,7 +44801,7 @@ function PaneHeader($$anchor, $$props) {
   append($$anchor, div);
 }
 
-// ../decocms-chat-doctor-storesa/web/features/documents/paneIcons.ts
+// web/features/documents/paneIcons.ts
 var paneIcons = {
   doc: "file-02",
   files: "paperclip",
@@ -44813,13 +44813,13 @@ var paneIcons = {
   view: "file-06"
 };
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/ConnectForm.svelte
+// web/features/apps/panel/ConnectForm.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/Input.svelte
+// web/lib/studio/Input.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/input.ts
+// web/lib/studio/input.ts
 var inputVariants = tv({
   base: [
     "text-foreground placeholder:text-subtle-foreground selection:bg-primary selection:text-primary-foreground flex w-full min-w-0 text-sm pointer-coarse:text-[16px] transition-[color,background-color,box-shadow] outline-none",
@@ -44841,7 +44841,7 @@ var inputVariants = tv({
 }, { twMerge: false });
 var inputClass = (size, className) => cn(inputVariants({ size }), className);
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/Input.svelte
+// web/lib/studio/Input.svelte
 var rest_excludes28 = new Set([
   "$$slots",
   "$$events",
@@ -44897,7 +44897,7 @@ function Input($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/Label.svelte
+// web/lib/studio/Label.svelte
 init_client();
 var rest_excludes29 = new Set([
   "$$slots",
@@ -44939,7 +44939,7 @@ function Label2($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/RadioGroup.svelte
+// web/lib/studio/RadioGroup.svelte
 init_client();
 var rest_excludes30 = new Set([
   "$$slots",
@@ -44988,7 +44988,7 @@ function RadioGroup($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/RadioGroupItem.svelte
+// web/lib/studio/RadioGroupItem.svelte
 init_client();
 var rest_excludes31 = new Set(["$$slots", "$$events", "$$legacy", "ref", "class"]);
 var root28 = from_html(`<span class="bg-primary-foreground size-1.5 scale-0 rounded-full transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-data-[state=checked]:scale-100 motion-reduce:transition-none"></span>`);
@@ -45022,7 +45022,7 @@ function RadioGroupItem($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/ConnectForm.svelte
+// web/features/apps/panel/ConnectForm.svelte
 var root29 = from_html(`<!> `, 1);
 var root_19 = from_html(`<form class="space-y-3 rounded-control border border-border p-3"><!><!> <p class="text-xs text-muted-foreground"> </p> <!> <div class="flex gap-2"><!><!></div></form>`);
 function ConnectForm($$anchor, $$props) {
@@ -45175,16 +45175,16 @@ function ConnectForm($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/ConnectionCard.svelte
+// web/features/apps/panel/ConnectionCard.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/ConnectionAccount.svelte
+// web/features/apps/panel/ConnectionAccount.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/look.ts
+// web/features/apps/panel/look.ts
 var QUIET_LINK = "h-auto px-0 text-xs text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current";
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/ConnectionAccount.svelte
+// web/features/apps/panel/ConnectionAccount.svelte
 var root30 = from_html(`<p class="m-0 text-xs text-muted-foreground"> <!></p>`);
 var root_110 = from_html(`<p class="m-0 text-xs text-muted-foreground"> </p>`);
 function ConnectionAccount($$anchor, $$props) {
@@ -45238,11 +45238,11 @@ function ConnectionAccount($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/ConnectionApps.svelte
+// web/features/apps/panel/ConnectionApps.svelte
 init_client();
 init_model();
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/ConnectionAppRow.svelte
+// web/features/apps/panel/ConnectionAppRow.svelte
 init_client();
 var root31 = from_html(`<span aria-hidden="true" class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-sm font-semibold"> </span><span class="min-w-0 flex-1"><span class="block truncate text-sm font-medium"> </span><span class="line-clamp-2 block text-xs font-normal text-muted-foreground"> </span></span><span aria-hidden="true" class="text-muted-foreground">›</span>`, 1);
 function ConnectionAppRow($$anchor, $$props) {
@@ -45275,7 +45275,7 @@ function ConnectionAppRow($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/ConnectionApps.svelte
+// web/features/apps/panel/ConnectionApps.svelte
 var root32 = from_html(`<li><!></li>`);
 var root_111 = from_html(`<ul class="m-0 grid list-none gap-1 p-0"></ul>`);
 var root_23 = from_html(`<p class="m-0 text-xs text-muted-foreground"> </p>`);
@@ -45355,7 +45355,7 @@ function ConnectionApps($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/ConnectionHead.svelte
+// web/features/apps/panel/ConnectionHead.svelte
 init_client();
 init_index_client2();
 var root33 = from_html(`<header class="flex items-start gap-2 px-2"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-1.5"><h3 class="m-0 truncate font-sans text-xs font-medium tracking-normal text-muted-foreground"> </h3> <!><!></div> <p class="m-0 truncate text-xs text-muted-foreground"> </p></div> <div class="flex shrink-0 items-center gap-1"><!><!></div></header>`);
@@ -45468,7 +45468,7 @@ function ConnectionHead($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/ConnectionCard.svelte
+// web/features/apps/panel/ConnectionCard.svelte
 var root34 = from_html(`<section class="space-y-2.5 border-t border-border pt-3"><!> <!> <!></section>`);
 function ConnectionCard($$anchor, $$props) {
   push($$props, true);
@@ -45515,13 +45515,13 @@ function ConnectionCard($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/ReadFailure.svelte
+// web/features/apps/panel/ReadFailure.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/features/snackbar/errors.ts
+// web/features/snackbar/errors.ts
 init_errorCodes();
 
-// ../decocms-chat-doctor-storesa/web/features/snackbar/refusals.ts
+// web/features/snackbar/refusals.ts
 var REFUSALS = [
   ["this room is archived", "Esta sala está arquivada."],
   ["this conversation is receive-only", "Esta conversa só recebe mensagens."],
@@ -45580,7 +45580,7 @@ function refusalText(reason) {
   return REFUSALS.find(([server]) => low.startsWith(server))?.[1];
 }
 
-// ../decocms-chat-doctor-storesa/web/features/snackbar/errors.ts
+// web/features/snackbar/errors.ts
 var log = createLogger("failure");
 var RATE_COPY = "Muitas tentativas. Aguarde um pouco.";
 var CODE_COPY = {
@@ -45661,7 +45661,7 @@ function translateFailure(reason, action) {
 }
 var errorText = (reason, action) => translateFailure(reason, action).text;
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/ReadFailure.svelte
+// web/features/apps/panel/ReadFailure.svelte
 var root35 = from_html(`<p role="alert" class="break-words text-sm text-destructive-text"> </p> <!>`, 1);
 function ReadFailure($$anchor, $$props) {
   push($$props, true);
@@ -45699,10 +45699,10 @@ function ReadFailure($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/RoomApps.svelte
+// web/features/apps/panel/RoomApps.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/RoomAppRow.svelte
+// web/features/apps/panel/RoomAppRow.svelte
 init_client();
 var root36 = from_html(`<button type="button" class="group flex w-full cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-2 py-2 text-left font-sans text-foreground transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"><span aria-hidden="true" class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors duration-150 group-hover:bg-background"><!></span><span class="min-w-0 flex-1"><span class="block truncate text-sm font-medium"> </span><span class="block truncate text-xs text-muted-foreground"> </span></span><!></button>`);
 function RoomAppRow($$anchor, $$props) {
@@ -45740,7 +45740,7 @@ function RoomAppRow($$anchor, $$props) {
 }
 delegate(["click"]);
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/RoomApps.svelte
+// web/features/apps/panel/RoomApps.svelte
 var root37 = from_html(`<li><!></li>`);
 var root_112 = from_html(`<section data-room-apps="" class="space-y-2.5"><h3 class="m-0 px-2 font-sans text-xs font-medium tracking-normal text-muted-foreground"> </h3> <ul class="m-0 grid list-none gap-0.5 p-0"></ul></section>`);
 function RoomApps($$anchor, $$props) {
@@ -45773,7 +45773,7 @@ function RoomApps($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/AppsList.svelte
+// web/features/apps/panel/AppsList.svelte
 var root38 = from_html(`<p role="alert" class="text-sm"> </p> <!>`, 1);
 var root_113 = from_html(`<!> <!> <!> <!> <!> <!> <!>`, 1);
 function AppsList($$anchor, $$props) {
@@ -45958,12 +45958,12 @@ function AppsList($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/appsPanel.svelte.ts
+// web/features/apps/panel/appsPanel.svelte.ts
 init_client();
 init_index_client2();
 init_appArgs();
 
-// ../decocms-chat-doctor-storesa/web/features/documents/panel/connected.ts
+// web/features/documents/panel/connected.ts
 function connected(event) {
   const element = event.currentTarget;
   return element instanceof HTMLElement && element.isConnected ? element : null;
@@ -45973,7 +45973,7 @@ var whenConnected = (run) => (event) => {
     run();
 };
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/appsPanel.svelte.ts
+// web/features/apps/panel/appsPanel.svelte.ts
 init_model();
 function pinRefOf({ connection, tool, args }) {
   if (connection === "room")
@@ -46101,7 +46101,7 @@ function createAppsPanel(props, view, pinView, focusRequest) {
   };
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/NoRoomAccess.svelte
+// web/features/apps/panel/NoRoomAccess.svelte
 init_client();
 var root39 = from_html(`<section data-apps-denied="" class="space-y-2 p-3 font-sans text-foreground"><p role="alert"> </p> <!></section>`);
 function NoRoomAccess($$anchor, $$props) {
@@ -46133,10 +46133,10 @@ function NoRoomAccess($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/OpenApp.svelte
+// web/features/apps/panel/OpenApp.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/components/PaneLoading.svelte
+// web/lib/components/PaneLoading.svelte
 init_client();
 var root40 = from_html(`<div class="flex h-full min-h-40 flex-1 items-center justify-center text-muted-foreground"><!></div>`);
 function PaneLoading($$anchor, $$props) {
@@ -46152,14 +46152,14 @@ function PaneLoading($$anchor, $$props) {
   append($$anchor, div);
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/AppBar.svelte
+// web/features/apps/panel/AppBar.svelte
 init_client();
 init_index_client2();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/IconButton.svelte
+// web/lib/studio/IconButton.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/Tooltip.svelte
+// web/lib/studio/Tooltip.svelte
 init_client();
 init_index_client2();
 var rest_excludes32 = new Set(["$$slots", "$$events", "$$legacy", "open"]);
@@ -46216,7 +46216,7 @@ function Tooltip2($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/TooltipContent.svelte
+// web/lib/studio/TooltipContent.svelte
 init_client();
 var rest_excludes33 = new Set([
   "$$slots",
@@ -46290,7 +46290,7 @@ function TooltipContent($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/TooltipTrigger.svelte
+// web/lib/studio/TooltipTrigger.svelte
 init_client();
 var rest_excludes34 = new Set(["$$slots", "$$events", "$$legacy", "ref"]);
 function TooltipTrigger($$anchor, $$props) {
@@ -46312,7 +46312,7 @@ function TooltipTrigger($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/IconButton.svelte
+// web/lib/studio/IconButton.svelte
 var rest_excludes35 = new Set([
   "$$slots",
   "$$events",
@@ -46384,10 +46384,10 @@ function IconButton($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/ShareButton.svelte
+// web/features/apps/ShareButton.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/Popover.svelte
+// web/lib/studio/Popover.svelte
 init_client();
 var rest_excludes36 = new Set(["$$slots", "$$events", "$$legacy", "open"]);
 function Popover2($$anchor, $$props) {
@@ -46409,10 +46409,10 @@ function Popover2($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/PopoverContent.svelte
+// web/lib/studio/PopoverContent.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/overlay.ts
+// web/lib/studio/overlay.ts
 function selectTextOnAutoFocus(content) {
   content?.addEventListener("focusin", (event) => {
     if (event.target instanceof HTMLInputElement)
@@ -46426,7 +46426,7 @@ function withoutDataState(props) {
   return own;
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/PopoverContent.svelte
+// web/lib/studio/PopoverContent.svelte
 var rest_excludes37 = new Set([
   "$$slots",
   "$$events",
@@ -46495,7 +46495,7 @@ function PopoverContent($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/PopoverTrigger.svelte
+// web/lib/studio/PopoverTrigger.svelte
 init_client();
 var rest_excludes38 = new Set(["$$slots", "$$events", "$$legacy", "class", "ref"]);
 function PopoverTrigger($$anchor, $$props) {
@@ -46525,13 +46525,13 @@ function PopoverTrigger($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/share.ts
+// web/features/apps/share.ts
 init_api();
 init_schemas3();
 init_cell_svelte();
 init_model();
 
-// ../decocms-chat-doctor-storesa/web/features/chat/clipboard.ts
+// web/features/chat/clipboard.ts
 var BLOCKS = new Set([
   "P",
   "DIV",
@@ -46550,7 +46550,7 @@ var BLOCKS = new Set([
   "TABLE"
 ]);
 
-// ../decocms-chat-doctor-storesa/web/features/apps/share.ts
+// web/features/apps/share.ts
 function appShareLinks(origin, roomId, tool, publicLink) {
   const room = `${origin}/b/${encodeURIComponent(roomId)}`;
   return {
@@ -46598,7 +46598,7 @@ function askShareLink(share, fileId) {
   share.state(fileId).then((found) => setShareLink(fileId, found));
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/share/appLink.svelte.ts
+// web/features/apps/share/appLink.svelte.ts
 init_client();
 function createAppLink(share, fileId, read) {
   let busy = state(false);
@@ -46630,10 +46630,10 @@ function createAppLink(share, fileId, read) {
   };
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/share/CopyLinks.svelte
+// web/features/apps/share/CopyLinks.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/features/apps/share/ShareWords.svelte
+// web/features/apps/share/ShareWords.svelte
 init_client();
 var SHARE_ROW = "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent";
 var root43 = from_html(`<!><span class="grid flex-1"><span class="font-medium"> </span><span class="text-xs text-muted-foreground"> </span></span><!>`, 1);
@@ -46676,7 +46676,7 @@ function ShareWords($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/share/CopyLinks.svelte
+// web/features/apps/share/CopyLinks.svelte
 var root44 = from_html(`<button type="button"><!></button>`);
 var root_115 = from_html(`<div class="grid gap-1"></div>`);
 function CopyLinks($$anchor, $$props) {
@@ -46712,7 +46712,7 @@ function CopyLinks($$anchor, $$props) {
 }
 delegate(["click"]);
 
-// ../decocms-chat-doctor-storesa/web/features/apps/share/ShareTrigger.svelte
+// web/features/apps/share/ShareTrigger.svelte
 init_client();
 var root45 = from_html(`<span class="hidden @[26rem]:inline"> </span>`);
 var root_116 = from_html(`<span> </span>`);
@@ -46773,7 +46773,7 @@ function ShareTrigger($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/share/WhoSees.svelte
+// web/features/apps/share/WhoSees.svelte
 init_client();
 var root46 = from_html(`<p data-app-share-private="" class="m-0 mt-3 flex items-center gap-2 px-2 text-xs text-muted-foreground"><!> </p>`);
 var root_117 = from_html(`<button type="button" role="radio"><!></button>`);
@@ -46852,7 +46852,7 @@ function WhoSees($$anchor, $$props) {
 }
 delegate(["click"]);
 
-// ../decocms-chat-doctor-storesa/web/features/apps/ShareButton.svelte
+// web/features/apps/ShareButton.svelte
 var root47 = from_html(`<!><!>`, 1);
 var root_118 = from_html(`<p class="m-0 mb-2 text-xs font-semibold text-muted-foreground"> </p> <!> <!>`, 1);
 function ShareButton($$anchor, $$props) {
@@ -46974,10 +46974,10 @@ function ShareButton($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/OpenInTab.svelte
+// web/features/apps/panel/OpenInTab.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/features/file-viewer/model.ts
+// web/features/file-viewer/model.ts
 init_mini();
 init_composition();
 var FileTarget = object({
@@ -46993,7 +46993,7 @@ function externalFileURL(target, origin, iosStandalone) {
   return iosStandalone && url.startsWith("https:") ? `x-safari-${url}` : url;
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/OpenInTab.svelte
+// web/features/apps/panel/OpenInTab.svelte
 function OpenInTab($$anchor, $$props) {
   push($$props, true);
   const href = () => externalFileURL({ roomId: $$props.props.room.id, id: $$props.file.id }, location.origin, false);
@@ -47023,7 +47023,7 @@ function OpenInTab($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/AppBar.svelte
+// web/features/apps/panel/AppBar.svelte
 var root48 = from_html(`<header data-app-bar="" class="@container flex h-12 shrink-0 items-center gap-0.5 border-b border-border px-2"><!> <h2 class="m-0 min-w-0 flex-1 truncate px-1 font-sans text-sm font-semibold tracking-normal"> </h2> <!> <!><!><!><!> <span aria-hidden="true" class="mx-1 h-5 w-px bg-border"></span> <!></header>`);
 function AppBar($$anchor, $$props) {
   push($$props, true);
@@ -47213,17 +47213,17 @@ function AppBar($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/AppView.svelte
+// web/features/apps/panel/AppView.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/features/file-viewer/stage.ts
+// web/features/file-viewer/stage.ts
 var stageTone = "text-call-muted-foreground hover:bg-call-button-hover hover:text-call-foreground";
 var stageDividerClass = "mx-1 h-5 w-px bg-call-button";
 
-// ../decocms-chat-doctor-storesa/web/features/file-viewer/StageDialog.svelte
+// web/features/file-viewer/StageDialog.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/Dialog.svelte
+// web/lib/studio/Dialog.svelte
 init_client();
 var rest_excludes39 = new Set(["$$slots", "$$events", "$$legacy", "open"]);
 function Dialog2($$anchor, $$props) {
@@ -47245,10 +47245,10 @@ function Dialog2($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/DialogContent.svelte
+// web/lib/studio/DialogContent.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/DialogOverlay.svelte
+// web/lib/studio/DialogOverlay.svelte
 init_client();
 var rest_excludes40 = new Set(["$$slots", "$$events", "$$legacy", "class", "ref"]);
 function DialogOverlay($$anchor, $$props) {
@@ -47278,7 +47278,7 @@ function DialogOverlay($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/DialogContent.svelte
+// web/lib/studio/DialogContent.svelte
 var rest_excludes41 = new Set([
   "$$slots",
   "$$events",
@@ -47365,7 +47365,7 @@ function DialogContent($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/DialogHeader.svelte
+// web/lib/studio/DialogHeader.svelte
 init_client();
 var rest_excludes42 = new Set([
   "$$slots",
@@ -47391,7 +47391,7 @@ function DialogHeader($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/DialogTitle.svelte
+// web/lib/studio/DialogTitle.svelte
 init_client();
 var rest_excludes43 = new Set([
   "$$slots",
@@ -47436,7 +47436,7 @@ function DialogTitle($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/file-viewer/StageDialog.svelte
+// web/features/file-viewer/StageDialog.svelte
 var rest_excludes44 = new Set([
   "$$slots",
   "$$events",
@@ -47560,16 +47560,16 @@ function StageDialog($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/AppFrame.svelte
+// web/features/apps/AppFrame.svelte
 init_client();
 init_index_client2();
 
-// ../decocms-chat-doctor-storesa/web/features/apps/frame/appFrame.svelte.ts
+// web/features/apps/frame/appFrame.svelte.ts
 init_client();
 init_index_client2();
 init_appArgs();
 
-// ../decocms-chat-doctor-storesa/web/features/snackbar/model.ts
+// web/features/snackbar/model.ts
 var SNACK_COPY = {
   answer: "Resposta não enviada.",
   rate: RATE_COPY
@@ -47599,18 +47599,18 @@ function failureSnack(reason, action) {
 }
 var failureText = (reason, action) => errorText(reason, action);
 
-// ../decocms-chat-doctor-storesa/web/features/apps/frame/appFrame.svelte.ts
+// web/features/apps/frame/appFrame.svelte.ts
 init_api3();
 init_consent();
 init_model();
 
-// ../decocms-chat-doctor-storesa/web/lib/client/clock.ts
+// web/lib/client/clock.ts
 var clientClock = {
   schedule: (fn, ms) => setTimeout(fn, ms),
   cancel: (handle) => clearTimeout(handle)
 };
 
-// ../decocms-chat-doctor-storesa/web/features/auth/owner.ts
+// web/features/auth/owner.ts
 var AUTH_REQUEST_TIMEOUT = 20000;
 var authClock = clientClock;
 function createAuthOwner(clock = authClock) {
@@ -47662,7 +47662,7 @@ function createAuthOwner(clock = authClock) {
   };
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/requests.ts
+// web/features/apps/requests.ts
 function createAppRequests(clock = authClock) {
   let active = true;
   const pending = new Set;
@@ -47703,11 +47703,11 @@ function createAppRequests(clock = authClock) {
   };
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/frame/appFrame.svelte.ts
+// web/features/apps/frame/appFrame.svelte.ts
 init_sandboxProxy();
 init_tools();
 
-// ../decocms-chat-doctor-storesa/web/features/apps/uploadMessage.ts
+// web/features/apps/uploadMessage.ts
 init_cell_svelte();
 var UPLOAD_MESSAGE_WAIT_MS = 5000;
 function arrived(room, file) {
@@ -47743,7 +47743,7 @@ function uploadMessage(state, file, ask, ms = UPLOAD_MESSAGE_WAIT_MS) {
   });
 }
 
-// ../decocms-chat-doctor-storesa/web/features/composer/slotMachine.ts
+// web/features/composer/slotMachine.ts
 var SLOT_STAYS_MS = 8000;
 function pass(results, ms, seen, held) {
   const ended = [];
@@ -47762,7 +47762,7 @@ function pass(results, ms, seen, held) {
   return { results: next, ended };
 }
 
-// ../decocms-chat-doctor-storesa/web/features/snackbar/store.ts
+// web/features/snackbar/store.ts
 var TICK_MS = 250;
 function createSnackbar(clock = { ...clientClock, now: () => performance.now() }) {
   const state = writable([]);
@@ -47858,10 +47858,10 @@ var snackbar = createSnackbar();
 var hosts = writable([]);
 var slotHost = derived2(hosts, (list) => list.at(-1) ?? null);
 
-// ../decocms-chat-doctor-storesa/web/features/apps/frame/appCalls.ts
+// web/features/apps/frame/appCalls.ts
 init_api3();
 
-// ../decocms-chat-doctor-storesa/web/features/apps/documentAction.ts
+// web/features/apps/documentAction.ts
 async function appDocumentAction(current, document2, action) {
   const captured = document2();
   if (!current() || !captured?.active())
@@ -47871,7 +47871,7 @@ async function appDocumentAction(current, document2, action) {
   return { ok: true, value: await action() };
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/frame/appCalls.ts
+// web/features/apps/frame/appCalls.ts
 init_tools();
 function createAppCalls(app) {
   const { props, requests, current, documentCurrent, bridge } = app;
@@ -47930,10 +47930,10 @@ function createAppCalls(app) {
   return { callServer, roomTools, tellContext };
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/breakpoints.ts
+// web/lib/breakpoints.ts
 var MOBILE_QUERY = "(max-width: 900px)";
 
-// ../decocms-chat-doctor-storesa/web/features/apps/frame/hostContext.ts
+// web/features/apps/frame/hostContext.ts
 function isDark() {
   const { theme } = document.documentElement.dataset;
   return theme === "dark" || theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches;
@@ -47956,7 +47956,7 @@ function hostContext({ room, lang, name }, frame, inline) {
   };
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/frame/appFrame.svelte.ts
+// web/features/apps/frame/appFrame.svelte.ts
 function createAppFrame(props, view, how) {
   const requests = createAppRequests();
   let frame = state(null), error = state(""), loading = state(true), declined = state(false), signedOut = state(false);
@@ -48131,7 +48131,7 @@ function createAppFrame(props, view, how) {
   };
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/frame/AppPermission.svelte
+// web/features/apps/frame/AppPermission.svelte
 init_client();
 init_index_client2();
 var root53 = from_html(`<p class="text-xs text-muted-foreground"> </p>`);
@@ -48205,7 +48205,7 @@ function AppPermission($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/frame/SignInFirst.svelte
+// web/features/apps/frame/SignInFirst.svelte
 init_client();
 var lock = ($$anchor) => {
   Icon($$anchor, { icon: "lock-01" });
@@ -48256,7 +48256,7 @@ function SignInFirst($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/AppFrame.svelte
+// web/features/apps/AppFrame.svelte
 init_sandboxProxy();
 var root55 = from_html(`<p role="status" class="p-3 text-sm text-muted-foreground"> </p>`);
 var root_122 = from_html(`<div role="alert" class="space-y-2 p-3 text-sm text-destructive-text"><p> </p> <!></div>`);
@@ -48266,7 +48266,7 @@ function AppFrame($$anchor, $$props) {
   push($$props, true);
   let inline = prop($$props, "inline", 3, false), requireOpeningConsent = prop($$props, "requireOpeningConsent", 3, false);
   const frameName = appDocumentFrameName();
-  const app = createAppFrame(() => $$props.props, () => $$props.props.owner.state.current, untrack(() => ({
+  const app = createAppFrame(() => $$props.props, () => $$props.props.owner.state.peek(), untrack(() => ({
     inline: inline(),
     requireOpeningConsent: requireOpeningConsent()
   })));
@@ -48398,7 +48398,7 @@ function AppFrame($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/AppView.svelte
+// web/features/apps/panel/AppView.svelte
 var root56 = from_html(`<!><!>`, 1);
 function AppView($$anchor, $$props) {
   push($$props, true);
@@ -48509,7 +48509,7 @@ function AppView($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/OpenApp.svelte
+// web/features/apps/panel/OpenApp.svelte
 var root57 = from_html(`<div class="space-y-2"><p role="alert"> </p> <!></div>`);
 var root_123 = from_html(`<!> <!> <!>`, 1);
 function OpenApp($$anchor, $$props) {
@@ -48597,7 +48597,7 @@ function OpenApp($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/PinNotice.svelte
+// web/features/apps/panel/PinNotice.svelte
 init_client();
 var root58 = from_html(`<p role="status" class="text-sm text-muted-foreground"> </p>`);
 var root_124 = from_html(`<div role="alert" class="space-y-2 text-sm"><p> </p> <!></div>`);
@@ -48644,17 +48644,17 @@ function PinNotice($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/RemoveConnection.svelte
+// web/features/apps/panel/RemoveConnection.svelte
 init_client();
 init_index_client2();
 
-// ../decocms-chat-doctor-storesa/web/lib/components/type.ts
+// web/lib/components/type.ts
 var studioType = "font-sans antialiased [font-feature-settings:'cv01','cv02','cv03','cv04','cv08','cv10','ss08'] [font-optical-sizing:auto]";
 
-// ../decocms-chat-doctor-storesa/web/lib/components/ConfirmDialog.svelte
+// web/lib/components/ConfirmDialog.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/AlertDialog.svelte
+// web/lib/studio/AlertDialog.svelte
 init_client();
 init_index_client2();
 var rest_excludes45 = new Set(["$$slots", "$$events", "$$legacy", "open", "onOpenChange"]);
@@ -48687,7 +48687,7 @@ function AlertDialog($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/AlertDialogAction.svelte
+// web/lib/studio/AlertDialogAction.svelte
 init_client();
 init_index_client2();
 var rest_excludes46 = new Set([
@@ -48768,7 +48768,7 @@ function AlertDialogAction($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/AlertDialogCancel.svelte
+// web/lib/studio/AlertDialogCancel.svelte
 init_client();
 var rest_excludes47 = new Set([
   "$$slots",
@@ -48839,10 +48839,10 @@ function AlertDialogCancel($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/AlertDialogContent.svelte
+// web/lib/studio/AlertDialogContent.svelte
 init_client();
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/AlertDialogOverlay.svelte
+// web/lib/studio/AlertDialogOverlay.svelte
 init_client();
 var rest_excludes48 = new Set(["$$slots", "$$events", "$$legacy", "class", "ref"]);
 function AlertDialogOverlay($$anchor, $$props) {
@@ -48872,7 +48872,7 @@ function AlertDialogOverlay($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/AlertDialogContent.svelte
+// web/lib/studio/AlertDialogContent.svelte
 var rest_excludes49 = new Set(["$$slots", "$$events", "$$legacy", "class", "ref"]);
 var root61 = from_html(`<!> <!>`, 1);
 function AlertDialogContent($$anchor, $$props) {
@@ -48914,7 +48914,7 @@ function AlertDialogContent($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/AlertDialogDescription.svelte
+// web/lib/studio/AlertDialogDescription.svelte
 init_client();
 var rest_excludes50 = new Set([
   "$$slots",
@@ -48959,7 +48959,7 @@ function AlertDialogDescription($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/AlertDialogFooter.svelte
+// web/lib/studio/AlertDialogFooter.svelte
 init_client();
 var rest_excludes51 = new Set([
   "$$slots",
@@ -48985,7 +48985,7 @@ function AlertDialogFooter($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/AlertDialogHeader.svelte
+// web/lib/studio/AlertDialogHeader.svelte
 init_client();
 var rest_excludes52 = new Set([
   "$$slots",
@@ -49011,7 +49011,7 @@ function AlertDialogHeader($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/studio/AlertDialogTitle.svelte
+// web/lib/studio/AlertDialogTitle.svelte
 init_client();
 var rest_excludes53 = new Set([
   "$$slots",
@@ -49056,7 +49056,7 @@ function AlertDialogTitle($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/components/returnFocus.ts
+// web/lib/components/returnFocus.ts
 function returnFocusTo(event, target) {
   if (!target?.isConnected)
     return;
@@ -49064,7 +49064,7 @@ function returnFocusTo(event, target) {
   target.focus();
 }
 
-// ../decocms-chat-doctor-storesa/web/lib/components/ConfirmDialog.svelte
+// web/lib/components/ConfirmDialog.svelte
 var LOOK = cn(studioType, "text-sm text-foreground");
 var inPlace = (act) => (event) => {
   event.preventDefault();
@@ -49231,7 +49231,7 @@ function ConfirmDialog($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/panel/RemoveConnection.svelte
+// web/features/apps/panel/RemoveConnection.svelte
 function RemoveConnection($$anchor, $$props) {
   push($$props, true);
   const asked = untrack(() => $$props.connection);
@@ -49270,7 +49270,7 @@ function RemoveConnection($$anchor, $$props) {
   pop();
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/AppsPanel.svelte
+// web/features/apps/AppsPanel.svelte
 var root67 = from_html(`<section data-apps=""><!> <!></section> <!>`, 1);
 function AppsPanel($$anchor, $$props) {
   push($$props, true);
@@ -49446,7 +49446,7 @@ function raw(v) {
   };
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/pin.ts
+// web/features/apps/pin.ts
 init_cell_svelte();
 function createAppPinOwner(current, clock = authClock) {
   const state = createCell({ phase: "idle", ref: "" }), requests = createAuthOwner(clock);
@@ -49519,7 +49519,7 @@ function createAppPinOwner(current, clock = authClock) {
   };
 }
 
-// ../decocms-chat-doctor-storesa/web/features/apps/session.ts
+// web/features/apps/session.ts
 init_cell_svelte();
 init_api3();
 init_model();

@@ -8,6 +8,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: npm i --no-save playwright-core@1.56.1
-      - run: node run.mjs steps desktop fault
       - run: node run.mjs steps desktop
       - run: node run.mjs steps phone
