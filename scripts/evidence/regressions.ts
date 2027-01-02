@@ -48,7 +48,8 @@ export const regressions: Record<string, Seed> = {
   },
 };
 
-const VIEWPORT = "web/features/chat-viewport/controller.ts";
+const VIEWPORT = "web/features/chat-viewport/controller.ts",
+  LEAVE = "scroll: leave the room";
 /** One fault for each scroll scenario (scenarios/scroll.ts). Each of them must be red, by its positions. */
 regressions.scroll = {
   what: "Seven faults in the scroll of the chat, each in its own scenario",
@@ -84,10 +85,15 @@ regressions.scroll = {
       to: `if (owns(ticket) && surface === next && !${during("scroll: phone keyboard", "scroll: phone keyboard, bottom bar", "scroll: side panel")}) bottom();`,
     },
     {
-      // A room opens as far up as the person was in the room before.
+      // After a visit to another room, a room does not open at its end. Two edits: this one sees the other room.
       file: VIEWPORT,
       from: "          count = size();\n          pin();",
-      to: `          count = size();\n          if (!${during("scroll: leave the room")}) pin();`,
+      to: `          count = size();\n          if (${during(LEAVE)} && next.id !== (Reflect.get(window, "__first") ?? (Reflect.set(window, "__first", next.id), next.id))) Reflect.set(window, "__away", true);\n          pin();`,
+    },
+    {
+      file: VIEWPORT,
+      from: "    surface.top(surface.metrics().height);",
+      to: `    if (!(${during(LEAVE)} && Reflect.get(window, "__away"))) surface.top(surface.metrics().height);`,
     },
   ],
 };
