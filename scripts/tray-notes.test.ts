@@ -2,7 +2,8 @@
 // position). notesOf keeps each sentence with its line, and the "O que há de novo" dialog lists them.
 //   bun test scripts/tray-notes.test.ts
 import { describe, expect, test } from "bun:test";
-import { notesOf } from "../src/trayLatest";
+import { AppRelease } from "../shared/schemas";
+import { notesOf, trayRelease } from "../src/trayLatest";
 import { itemsAfter } from "../web/features/user-center/releaseNotes";
 
 describe("notesOf", () => {
@@ -29,6 +30,42 @@ describe("notesOf", () => {
       en: ["Two"],
       pt_desc: ["frase dois", ""],
     });
+  });
+  test("keeps each phone mark with its line, and only true counts", () => {
+    const [note] = notesOf(
+      [
+        {
+          version: "1.11.2",
+          pt: ["", "Dois", "Três", "Quatro"],
+          en: [],
+          phone: [true, false, true, "true"],
+        },
+      ],
+      "1.11.2",
+    );
+    expect(note).toEqual({
+      version: "1.11.2",
+      pt: ["Dois", "Três", "Quatro"],
+      en: [],
+      phone: [false, true, false],
+    });
+  });
+  test("no line for phones, or a mark that is not a list: no `phone`", () => {
+    for (const phone of [undefined, [false], [], "yes", { 0: true }])
+      expect(
+        notesOf(
+          [{ version: "1.11.2", pt: ["Um"], en: ["One"], phone }],
+          "1.11.2",
+        ),
+      ).toEqual([{ version: "1.11.2", pt: ["Um"], en: ["One"] }]);
+  });
+  test("the answer's schema keeps the mark (the edge cache reads through it)", () => {
+    const notes = notesOf(
+      [{ version: "1.11.2", pt: ["Um"], en: ["One"], phone: [true] }],
+      "1.11.2",
+    );
+    const answer = trayRelease("1.11.2", undefined, undefined, notes);
+    expect(AppRelease.parse(answer).notes?.[0]?.phone).toEqual([true]);
   });
 });
 
