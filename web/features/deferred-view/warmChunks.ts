@@ -18,12 +18,9 @@ const WARM_DELAY_MS = 15_000;
 
 const CHUNK = /^\/assets\/[\w.-]+\.js$/;
 
-/** The lazy chunks of this build, from index.html. */
-export const lazyChunkUrls = (doc: Pick<Document, "getElementById">) =>
-  chunkUrls(doc, LAZY_CHUNKS_ID);
-/** A list of chunks in index.html. Empty in development and when the list is not there. */
-export function chunkUrls(doc: Pick<Document, "getElementById">, id: string) {
-  const raw = doc.getElementById(id)?.textContent;
+/** The lazy chunks of this build, from index.html. Empty in development and when the list is not there. */
+export function lazyChunkUrls(doc: Pick<Document, "getElementById">) {
+  const raw = doc.getElementById(LAZY_CHUNKS_ID)?.textContent;
   if (!raw) return [];
   try {
     const list: unknown = JSON.parse(raw);
