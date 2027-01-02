@@ -302,7 +302,7 @@ export default [
     covers,
     async run(t) {
       // The chat says "Reconectando" when a page of older messages takes 10 seconds. This one waits for two steps, and
-      // they take longer than that on a slow machine only.
+      // they take longer than that on a slow machine only. Each other timer of 10 seconds in the page gets longer too.
       await t.page.addInitScript(() => {
         const real = window.setTimeout;
         Reflect.set(

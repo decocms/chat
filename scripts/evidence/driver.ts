@@ -692,6 +692,14 @@ export async function record(options: {
       quiet = REST_MS;
       const address = page.url();
       await collect();
+      const fails = (error: unknown) => {
+        entry.error = clean(
+          (error instanceof Error ? error.message : String(error))
+            // Playwright's colors and its log of attempts, whose number depends on the time.
+            .replace(/\u001b\[\d+m/g, "")
+            .split("\nCall log:")[0]!,
+        ).slice(0, 600);
+      };
       try {
         await action();
         // Another place of the app loads its lists behind.
@@ -699,12 +707,7 @@ export async function record(options: {
           quiet = Math.max(quiet, LONG_REST_MS);
         if (extra?.behind) quiet = Math.max(quiet, OTHERS_REST_MS);
       } catch (error) {
-        entry.error = clean(
-          (error instanceof Error ? error.message : String(error))
-            // Playwright's colors and its log of attempts, whose number depends on the time.
-            .replace(/\u001b\[\d+m/g, "")
-            .split("\nCall log:")[0]!,
-        ).slice(0, 600);
+        fails(error);
       }
       // A read behind can start, and end, around the picture. So a step with `behind` is read two times, and both must
       // be the same. Not the others: a word such as "Copied" stays for a moment only.
@@ -732,7 +735,12 @@ export async function record(options: {
         )
           break;
       }
-      if (extra?.measure && !entry.error) entry.places = await extra.measure();
+      if (extra?.measure && !entry.error)
+        try {
+          entry.places = await extra.measure();
+        } catch (error) {
+          fails(error);
+        }
       entry.focus = clean(await page.evaluate(describeFocus));
       entry.shift = await page.evaluate(() => {
         const evidence = (
