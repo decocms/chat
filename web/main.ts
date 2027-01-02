@@ -2,6 +2,7 @@ import "./styles";
 import { syncThemeColor } from "./features/pwa/themeColor";
 import { readAccountCopy } from "./features/state/accountCache";
 import { preloadedViews } from "./features/deferred-view/preloaded";
+import { preloadRoom } from "./features/room-shell/preload";
 import { MOBILE_QUERY } from "./lib/breakpoints";
 
 syncThemeColor(document);
@@ -41,15 +42,11 @@ if (document.querySelector('meta[name="vb-page"]')) {
         )
       : undefined,
   );
-  // A page that opens with a room asks for the room's code now, beside the app's. The app does not wait for it: it draws
-  // the loading room first. A computer opens a room beside its Inbox too; a phone's home asks for the code later
+  // A page that opens with a room asks for the room's code now, beside the app's. It runs after the app's first
+  // frame, the loading room (RoomShell), so that frame does not wait for it. A computer opens a room beside its Inbox too; a phone's home asks for the code later
   // (Application.svelte).
   if (location.pathname.startsWith("/b/") || !matchMedia(MOBILE_QUERY).matches)
-    void import("./features/room-shell/RoomScene.svelte").then(
-      (room) => preloadedViews.set("room", room.default),
-      // The room asks again when it opens, and says so when that fails too (RoomShell).
-      () => {},
-    );
+    preloadRoom(document);
   // a room page this browser asked to open in the desktop app (Settings → This device); this page stays behind it.
   // It loads alongside the app's chunks: no round trip added to first paint.
   // Optional: a chunk that fails to load (deploy skew, flaky network) must not keep the app from mounting.

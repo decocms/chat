@@ -1,5 +1,4 @@
 import { createDeferredModule } from "../deferred-view/module";
-import { preloadedViews } from "../deferred-view/preloaded";
 
 /** An open room's code: the chat, the composer, the document, the call. It is large, and the home draws no room. */
 const loadRoomScene = () =>
@@ -17,7 +16,6 @@ export function createRoomCode(
   const load = options.load ?? loadRoomScene;
   const scene = createDeferredModule(load, {
     current,
-    ready: preloadedViews.get<RoomSceneView>("room"),
     onStale: options.onStale,
   });
   return {

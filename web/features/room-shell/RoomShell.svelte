@@ -6,6 +6,7 @@
   import type { RoomLayoutBrowser } from "../room-layout/types";
   import type { RoomCode } from "./code";
   import RoomStatus from "./RoomStatus.svelte";
+  const NO_FRAME_MS = 250;
   let {
     presentation,
     resources,
@@ -31,7 +32,17 @@
   );
   const scene = untrack(() => code.state);
   const RoomScene = $derived(scene.current.component);
-  $effect(() => void untrack(() => code.ensure()));
+  // After the loading room's frame: to run the room's code takes longer than a frame. A page in the background has no
+  // frames, so a timer too.
+  $effect(() => {
+    const ensure = () => void code.ensure();
+    const frame = requestAnimationFrame(() => (timer = setTimeout(ensure)));
+    let timer = setTimeout(ensure, NO_FRAME_MS);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  });
   const authorized = $derived.by(() => {
     // `roomScope` only peeks at the two.
     void root.current;
