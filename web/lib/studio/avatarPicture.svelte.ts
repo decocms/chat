@@ -1,49 +1,53 @@
-import { avatarFirstStatus, avatarShown, markAvatarShown } from "./avatar";
+import { avatarShown, markAvatarShown } from "./avatar";
 
-/** The picture of one tile: what it starts from, and its retry. A picture that failed is drawn again (a new request)
- *  each time `online` tells; one that loaded is left alone. */
+type Status = "loading" | "loaded" | "error";
+
+/** The picture of one tile: its status, and its retry. A picture that failed is drawn again (a new request) each time
+ *  `online` tells; one that loaded is left alone.
+ *
+ *  The status tells the primitive when to show the image. After "loaded" the primitive does not follow another URL: the
+ *  `<img>` keeps the old picture until the new one is here, so its own load and error come here too. */
 export function createTilePicture(
   url: () => string | undefined,
   online: (again: () => void) => () => void,
 ) {
-  // Shown before on this page: the image is in the cache, so the tile starts as loaded (no empty frame, no fallback).
-  const known = $derived.by(() => {
-    const now = url();
-    return now ? avatarShown(now) : false;
-  });
-  const firstStatus = $derived(avatarFirstStatus(url(), known));
-  let failed = false,
-    loaded = $state.raw(false),
+  /** What was last heard, and of which picture. */
+  let heard = $state.raw<{ url?: string; status: Status }>({
+      status: "loading",
+    }),
     attempt = $state.raw(0);
-  // Another picture: nothing failed and nothing loaded yet.
+  const status = $derived.by<Status>(() => {
+    const now = url();
+    // Without a picture, "loaded" from one that went away would hide the fallback and leave an empty tile.
+    if (!now) return "loading";
+    if (now === heard.url) return heard.status;
+    // The picture before stays until this one is here. One shown before on this page is in the cache: no empty frame.
+    return heard.status === "loaded" || avatarShown(now) ? "loaded" : "loading";
+  });
   $effect(() => {
-    void url();
-    failed = loaded = false;
+    if (!url()) heard = { status: "loading" };
   });
   $effect(() =>
     online(() => {
-      if (!failed) return;
-      failed = false;
+      if (status !== "error") return;
+      heard = { url: url(), status: "loading" };
       attempt++;
     }),
   );
   return {
-    /** Nothing to wait for: the fallback does not draw. */
-    get here() {
-      return known || loaded;
+    get status() {
+      return status;
     },
-    get firstStatus() {
-      return firstStatus;
+    /** From the primitive, and from the image on the page. */
+    set status(next) {
+      const now = url();
+      if (next === "loaded" && now) markAvatarShown(now);
+      if (now !== heard.url || next !== heard.status)
+        heard = { url: now, status: next };
     },
     /** The key of the image: a new number draws it again. */
     get attempt() {
       return attempt;
-    },
-    note(status: "loading" | "loaded" | "error") {
-      const now = url();
-      loaded = status === "loaded";
-      if (loaded && now) markAvatarShown(now);
-      if (status === "error") failed = true;
     },
   };
 }
