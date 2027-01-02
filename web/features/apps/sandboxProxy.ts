@@ -8,7 +8,7 @@ import { appMessage } from "./transport";
  * that allow only `frame-ancestors https://*.decocms.com` load inside the app.
  * Override with VITE_APPS_SANDBOX_HOST (for example a staging sandbox).
  */
-export const APPS_SANDBOX_HOST: string =
+const APPS_SANDBOX_HOST: string =
   (typeof import.meta.env?.VITE_APPS_SANDBOX_HOST === "string" &&
     import.meta.env.VITE_APPS_SANDBOX_HOST) ||
   "apps.decocms.com";
@@ -121,7 +121,7 @@ export function sandboxOrigin(
 }
 
 /** Accept a message only from the proxy window of this frame, from its origin. */
-export function acceptsProxyMessage(
+function acceptsProxyMessage(
   frame: { window: unknown; connected: boolean },
   origin: string,
   event: { origin: string; source: unknown },

@@ -92,16 +92,14 @@
   // rows. Read again only when what they show changes (a draft starts or
   // ends, a composer leaves the screen) or the open thread changes, not on each key: the same Map comes back while
   // nothing changed, so the inbox does not draw its rows again.
-  const unsentChanges = untrack(() => drafts?.unsentChanges);
   const unsent = $derived.by(() => {
-    void $unsentChanges;
+    void drafts?.unsentChanges.current;
     void thread;
     return drafts?.unsent(room.me, room.id);
   });
   // When you last sent in each thread, before the room echoes it: the inbox moves that row to the top at once.
-  const sendingChanges = untrack(() => drafts?.sendingChanges);
   const sending = $derived.by(() => {
-    void $sendingChanges;
+    void drafts?.sendingChanges.current;
     return drafts?.sending(room.me, room.id);
   });
   /** The main conversation has a message you have not seen: its name is bolder, like a thread's (Valls). */
