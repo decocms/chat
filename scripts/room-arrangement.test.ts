@@ -85,7 +85,12 @@ test("a phone: the message box stays under the doc where there is no foot bar, o
     tabs: true,
     underDoc: false,
   });
-  const phoneBar = { row: drawn, composing: false, writes: true };
+  const phoneBar = {
+    row: drawn,
+    composing: false,
+    talk: false,
+    writes: true,
+  };
   expect(room(doc, { phoneBar }).underPane).toBe(true);
   expect(
     room(doc, { phoneBar: { ...phoneBar, writes: false } }).underPane,
@@ -96,8 +101,41 @@ test("a phone: the message box stays under the doc where there is no foot bar, o
   });
 });
 
+test("the phone's bar is under a list and a pane, not under a conversation or the search", () => {
+  const phoneBar = {
+      row: drawn,
+      composing: false,
+      talk: false,
+      writes: true,
+    },
+    doc = { ...phone, sheet: "doc" as const },
+    search = { ...doc, pane: "search" as const };
+  expect(room(doc, { phoneBar }).bar).toBe(true);
+  expect(room({ ...phone, sheet: "side" }, { phoneBar }).bar).toBe(true);
+  expect(room(doc, { phoneBar: { ...phoneBar, composing: true } }).bar).toBe(
+    false,
+  );
+  expect(
+    room(phone, { phoneBar: { ...phoneBar, composing: true, talk: true } }),
+  ).toMatchObject({ bar: false, talk: true, searching: false });
+  expect(room(search, { phoneBar })).toMatchObject({
+    bar: false,
+    searching: true,
+  });
+  // Without the phone's bar the search keeps today's foot bar.
+  expect(room(search, { tabbar: drawn })).toMatchObject({
+    bar: true,
+    searching: false,
+  });
+});
+
 test("a computer has no foot bar", () => {
-  const phoneBar = { row: drawn, composing: true, writes: true };
+  const phoneBar = {
+    row: drawn,
+    composing: true,
+    talk: false,
+    writes: true,
+  };
   expect(room({}, { phoneBar, tabbar: drawn })).toMatchObject({
     tabs: false,
     phoneBar: false,

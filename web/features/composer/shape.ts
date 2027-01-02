@@ -3,7 +3,7 @@
 // room does not jump when it finishes loading (Gimenes #3905). A change here
 // changes both. Do not give either component its own copy of these classes.
 
-import { PILL, PILL_WIDTH } from "../phone-bar/look";
+import { PILL, PILL_STAYS, PILL_WIDTH } from "../phone-bar/look";
 
 /** Desktop: the room's composer cell, inset from the chat's edge (RoomLayoutFrame). */
 export const COMPOSER_SLOT = "mr-2 px-2";
@@ -29,17 +29,32 @@ export const COMPOSER_REST = [
   "has-[[data-composer-slot]]:pt-1 [&_[data-composer-slot]]:border-b-0 has-[[data-slot-covers]]:z-20 has-[[data-slot-covers]]:-mt-16 md:has-[[data-slot-covers]]:-mt-14",
   "has-[[data-composer-slot]]:*:data-chat-box:bg-background has-[[data-composer-slot]]:*:data-chat-box:outline-1 has-[[data-composer-slot]]:*:data-chat-box:outline-hairline has-[[data-composer-slot]]:*:data-chat-box:shadow-[var(--vb-glass-shadow),var(--vb-shadow-lg)]",
 ].join(" ");
-/** Open: the same surface as the bar, in its place, and as tall with one line. The button that closes it is at the left
- *  of the field's line, where the bar has Voltar (ChatField leaves it the room, COMPOSER_CLOSE_SPACE). */
+/** The field's row in the phone's pill: 60px with one line, as the bar. */
+export const COMPOSER_PILL_ROW = "min-h-15 px-1.5 py-2.5";
+/** Its controls: with very large text they stay narrow, so that the words have room. */
+export const COMPOSER_PILL_CONTROL = "h-10 w-[min(2.5rem,13vw)]";
+const COMPOSER_PILL =
+  "bg-background *:data-chat-box:bg-transparent *:data-chat-box:shadow-none *:data-composer-suggestions:left-0 *:data-composer-suggestions:mb-2 *:data-composer-suggestions:max-w-full";
+/** Open over a pane: the same surface as the bar, in its place, and as tall with one line. No button on the screen closes
+ *  it (phone-bar/closeField.ts). */
 export const COMPOSER_OPEN = [
   PILL,
   PILL_WIDTH,
+  COMPOSER_PILL,
   "animate-pill-open motion-reduce:animate-none *:data-chat-box:animate-in *:data-chat-box:[--tw-enter-opacity:0] *:data-chat-box:duration-150 motion-reduce:*:data-chat-box:animate-none",
-  "bg-background *:data-chat-box:bg-transparent *:data-chat-box:shadow-none *:data-composer-suggestions:left-0 *:data-composer-suggestions:mb-2 *:data-composer-suggestions:max-w-full",
 ].join(" ");
-export const COMPOSER_CLOSE_SPACE = "pl-12!";
+/** In a conversation it is always there, and from one page to the next it stays in its place. A long text leaves room for
+ *  the messages on a low screen. */
+export const COMPOSER_DOCKED = [
+  PILL,
+  PILL_WIDTH,
+  PILL_STAYS,
+  COMPOSER_PILL,
+  "[&_textarea]:max-h-[min(10rem,30dvh)]",
+].join(" ");
+/** The button that closes it is for a screen reader and a keyboard: drawn, over the field, only with the focus. */
 export const COMPOSER_CLOSE =
-  "absolute bottom-1.5 left-1 z-10 size-11 animate-in rounded-full text-muted-foreground duration-150 [--tw-enter-opacity:0] motion-reduce:animate-none";
+  "sr-only absolute size-px rounded-full bg-background text-muted-foreground shadow-edge focus-visible:not-sr-only focus-visible:absolute focus-visible:bottom-full focus-visible:left-1 focus-visible:z-10 focus-visible:mb-2 focus-visible:size-11";
 
 /** A short result alone in the slot ("Copiado") covers the end of the conversation instead of pushing it: the strip
  *  goes up by the row and its border (SlotRow: 60px, 52px on a computer). When something that lasts takes the row, the

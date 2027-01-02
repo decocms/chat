@@ -45,7 +45,7 @@
 />
 <!-- "Novo comunicado" (the + of a new DM): one dialog over any page, its draft kept until it is sent. -->
 <BroadcastComposer
-  bind:open={$broadcastComposerOpen}
+  bind:open={() => broadcastComposerOpen.current, broadcastComposerOpen.set}
   me={props.me}
   lang={shell.lang}
   t={shell.services.t}

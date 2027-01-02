@@ -80,6 +80,24 @@ function barOf(t: Driver) {
     tap,
     openMap: () => tap("[data-phone-bar-place]"),
     place: (id: string) => tap(`[data-phone-map-place="${id}"]`),
+    /** The field of a conversation is always there. A build before that had a pencil for it, and a history entry. */
+    write: async () => {
+      if (await t.page.locator("[data-phone-bar-write]:visible").count())
+        await tap("[data-phone-bar-write]");
+      else await tap("[data-composer] textarea");
+    },
+    leave: async () => {
+      if (await t.page.locator("[data-phone-room-top]:visible").count())
+        await field(t).blur();
+      else await t.page.goBack();
+    },
+    /** At the top of a conversation; in the map before that. */
+    search: async () => {
+      if (await t.page.locator("[data-phone-top-search]:visible").count())
+        return tap("[data-phone-top-search]");
+      await tap("[data-phone-bar-place]");
+      await tap("[data-phone-map-search]");
+    },
   };
 }
 
@@ -196,7 +214,7 @@ export default [
     ...BAR,
     async run(t) {
       const { site, threads } = t.world,
-        { tap, openMap } = barOf(t);
+        { tap, openMap, write, leave } = barOf(t);
       await t.open(`/b/${site}?threads=1`, "the threads");
       await t.step("open a thread", () =>
         see(t, `[data-inbox-row="${threads.prices}"]`).tap(),
@@ -205,10 +223,10 @@ export default [
       await t.step("the actions", () => tap("[data-phone-map-more]"));
       await t.step("Back goes to the map", () => t.page.goBack());
       await t.step("Back closes the map", () => t.page.goBack());
-      await t.step("write", () => tap("[data-phone-bar-write]"));
+      await t.step("write", write);
       await t.step("a draft", () => field(t).fill("Falta uma foto."));
-      await t.step("Back closes the composer", () => t.page.goBack());
-      await t.step("go on with the draft", () => tap("[data-phone-bar-write]"));
+      await t.step("leave the draft", leave);
+      await t.step("go on with the draft", write);
       await t.step("send", () => tap("[data-composer-send]"));
       if (await t.page.locator("[data-composer-close]:visible").count())
         await t.step("close the composer", () => tap("[data-composer-close]"));
@@ -219,18 +237,17 @@ export default [
     only: "phone",
     ...BAR,
     async run(t) {
-      const { tap, openMap, place } = barOf(t);
+      const { tap, openMap, place, search } = barOf(t);
       await t.open(`/b/${t.world.site}?t=${t.world.threads.prices}`);
       await t.step("the map", openMap);
       await t.step("to the doc", () => place("doc"));
       await t.step("the bar's Back", () => tap("[data-phone-bar-back]"));
-      await t.step("the map, to search", openMap);
-      await t.step("search", () => tap("[data-phone-map-search]"));
+      await t.step("search", search);
       await t.step("a word", () =>
         see(t, "[data-room-search-field] input").fill("rodapé"),
       );
       await t.step("Back leaves the search", () =>
-        tap("[data-phone-bar-back]"),
+        tap(":is([data-phone-back], [data-phone-bar-back])"),
       );
       await t.step("the map, to the room's chat", openMap);
       await t.step("the chat", () => place("chat"));

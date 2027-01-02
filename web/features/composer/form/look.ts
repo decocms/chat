@@ -1,5 +1,6 @@
 import {
   COMPOSER_COVERS,
+  COMPOSER_DOCKED,
   COMPOSER_FRAME,
   COMPOSER_OPEN,
   COMPOSER_REST,
@@ -21,7 +22,7 @@ export function formClass({
     ...(rest
       ? rest.on
         ? [COMPOSER_REST]
-        : [COMPOSER_OPEN, COMPOSER_COVERS]
+        : [rest.docked ? COMPOSER_DOCKED : COMPOSER_OPEN, COMPOSER_COVERS]
       : ["bg-background", COMPOSER_FRAME, COMPOSER_COVERS]),
   ];
 }
