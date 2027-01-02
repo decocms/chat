@@ -345,6 +345,9 @@ export default [
         status: "doing",
         note: "Revendo os preços",
       });
+      // The queue shows 4 until you ask for more.
+      for (const what of ["preços", "rodapé", "busca", "menu", "login", "logo"])
+        await ana.say(site, `Confere a parte: ${what}.`);
       await ana.commands(site, [
         { t: "approveRule.add", tool: "WebFetch", host: "example.test" },
         { t: "approveRule.add", tool: "WebSearch" },
@@ -362,13 +365,17 @@ export default [
         await toggle();
         await rows.first().waitFor();
       });
-      const buttons = t.page.locator(
+      const more = t.page.locator(
         `${queue} section:first-child > button:visible`,
       );
-      if (await buttons.count()) {
-        await t.step("more of it", () => t.press(buttons.first()));
-        await t.step("less of it", () => t.press(buttons.last()));
-      }
+      await t.step("more of it", async () => {
+        await t.press(more);
+        await rows.nth(5).waitFor();
+      });
+      await t.step("less of it", async () => {
+        await t.press(more);
+        await rows.nth(4).waitFor({ state: "hidden" });
+      });
       await t.step("take one out", async () => {
         const before = await rows.first().innerText();
         await t.press(rows.first().getByRole("button").last());

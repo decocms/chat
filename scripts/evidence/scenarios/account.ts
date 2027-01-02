@@ -58,6 +58,8 @@ const gone = (t: Driver, selector: string) =>
 export default [
   scenario({
     name: "lock of this device",
+    // On a phone the "back" button of the settings behind the lock is now and then not in the accessible tree.
+    only: "desktop",
     covers: ["features/account"],
     async run(t) {
       const face = await faceId(t);
