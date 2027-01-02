@@ -264,13 +264,13 @@ async function load(page: Page, cdp: CDPSession, path: string) {
 
 try {
   const pages = { home: "/", room: `/b/${world.site}` };
-  for (let round = -1; round < 10; round++)
+  for (let round = -1; round < 7; round++)
     for (const [name, path] of Object.entries(pages))
       for (const { name: side, browser } of round % 2
         ? [...sides].reverse()
         : sides) {
         const one = await context(browser);
-        for (const start of ["cold", "second", "third"]) {
+        for (const start of ["cold", "second"]) {
           const { page, cdp } = await newPage(one, false);
           const got = await load(page, cdp, path);
           if (round >= 0)
