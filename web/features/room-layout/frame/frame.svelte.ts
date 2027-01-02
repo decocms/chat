@@ -107,10 +107,6 @@ export class RoomFrame {
       paneFocus.set(false);
     });
   }
-  /** What the panel has: the doc, the files… */
-  get pane() {
-    return this.#props.document;
-  }
   get #documentRequested() {
     return this.now.docLive || this.now.docPresented;
   }

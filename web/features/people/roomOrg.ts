@@ -1,5 +1,5 @@
 import { issueOf } from "../snackbar/errors";
-import { get, writable, type Readable } from "svelte/store";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 import { createRoomOrgApi } from "./api";
 import type { RoomOrgResult } from "../../../shared/schemas";
 
@@ -18,7 +18,7 @@ export type RoomOrgState = {
 };
 
 type Entry = {
-  state: ReturnType<typeof writable<RoomOrgState>>;
+  state: ReturnType<typeof createCell<RoomOrgState>>;
   api: ReturnType<typeof createRoomOrgApi>;
   users: number;
   loading?: Promise<void>;
@@ -28,7 +28,7 @@ type Entry = {
 const entries = new Map<string, Entry>();
 
 type RoomOrg = {
-  state: Readable<RoomOrgState>;
+  state: Reading<RoomOrgState>;
   /** "Aberta pra @domain" on or off; the switch flips at once and goes back if the server says no. */
   set(open: boolean, domain: string): Promise<void>;
   /** "Aberta para membros da organização" on or off, the same way. */
@@ -48,7 +48,7 @@ export function useRoomOrg(roomId: string): RoomOrg {
   let entry = entries.get(roomId);
   if (!entry) {
     entry = {
-      state: writable<RoomOrgState>({
+      state: createCell<RoomOrgState>({
         org: null,
         orgId: null,
         orgName: null,
@@ -65,7 +65,7 @@ export function useRoomOrg(roomId: string): RoomOrg {
   }
   const own = entry;
   own.users++;
-  if (!own.loading && !get(own.state).loaded)
+  if (!own.loading && !own.state.peek().loaded)
     own.loading = own.api.get().then(
       (result) =>
         own.state.update((s) => ({
@@ -79,9 +79,9 @@ export function useRoomOrg(roomId: string): RoomOrg {
     );
   let released = false;
   return {
-    state: { subscribe: own.state.subscribe },
+    state: own.state,
     async set(open, domain) {
-      const before = get(own.state);
+      const before = own.state.peek();
       if (before.busy) return;
       own.state.set({
         ...before,
@@ -102,7 +102,7 @@ export function useRoomOrg(roomId: string): RoomOrg {
       }
     },
     async setOrgOpen(open) {
-      const before = get(own.state);
+      const before = own.state.peek();
       if (before.busy) return;
       own.state.set({ ...before, busy: true, error: "", orgOpen: open });
       try {

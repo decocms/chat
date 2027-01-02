@@ -24,7 +24,7 @@ import type { SideFileInput, SideFileTarget } from "../file-viewer/side";
 import type ThreadFiles from "../file-viewer/ThreadFiles.svelte";
 import type AgentQueue from "../agents/AgentQueue.svelte";
 import type AgentBanners from "../agents/AgentBanners.svelte";
-import type AgentTrigger from "../agents/AgentTrigger.svelte";
+import type { RoomAgents } from "../agents/foot/types";
 import type { FetchLike } from "../../app/transport";
 import type { RichFileReader } from "../rich-text/roomFiles";
 
@@ -37,7 +37,7 @@ export type RoomScopePresentation = {
   chat: ChatProps | null;
   composer: ComposerProps | null;
   suggestion: SuggestionPreviewProps | null;
-  document: { owner: DocumentSession; props: DocumentProps };
+  documentPane: { owner: DocumentSession; props: DocumentProps };
   toolbar: ComponentProps<typeof DocumentToolbar>;
   peek: ComponentProps<typeof DocumentToolbar>;
   files: FilesProps;
@@ -47,7 +47,7 @@ export type RoomScopePresentation = {
   /** "Fila e status" in "Adicionar agent" (AgentQueue). */
   agents: ComponentProps<typeof AgentQueue> | null;
   banners: ComponentProps<typeof AgentBanners> | null;
-  trigger: ComponentProps<typeof AgentTrigger> | null;
+  trigger: RoomAgents | null;
   threadFiles: ComponentProps<typeof ThreadFiles>;
   viewer: ComponentProps<typeof FileViewerComponent>;
   sideFile: ComponentProps<typeof SideFilePanel>;

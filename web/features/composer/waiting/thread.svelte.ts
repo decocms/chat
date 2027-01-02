@@ -31,8 +31,10 @@ export class ComposerThread {
     await tick();
     into.focus();
   }
-  /** The focus goes to the field, unless the composer rests. */
+  /** The focus goes to the field, unless the composer rests, or is the one of a phone's conversation: what you answered
+   *  there does not open the keyboard. */
   toField = () => {
-    if (!this.props.rest?.on) this.entry.focus();
+    const { rest } = this.props;
+    if (!rest?.on && !rest?.docked) this.entry.focus();
   };
 }

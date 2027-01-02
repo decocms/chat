@@ -102,7 +102,7 @@ jobs:
   browser-app:
     if: ${{ github.event_name != 'pull_request' && !inputs.evidence_head }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       CI: "true"
       TEST_APP_REVISION: ${{ github.sha }}
@@ -149,6 +149,12 @@ jobs:
           TEST_GALLERY_ROOT: ${{ github.workspace }}/dist-gallery
           TEST_APP_REVISION: ${{ github.sha }}
           TEST_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/room-layout-browser
+      - name: Camera warning
+        if: ${{ !cancelled() }}
+        run: bun run test:camera-warning:browser
+        env:
+          TEST_GALLERY_ROOT: ${{ github.workspace }}/dist-gallery
+          TEST_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/camera-warning-browser
       - name: App document transport
         if: ${{ !cancelled() }}
         run: bun run test:app-document:browser
@@ -169,6 +175,7 @@ jobs:
           name: browser-ui-${{ github.sha }}
           path: |
             .artifacts/room-layout-browser/
+            .artifacts/camera-warning-browser/
             .artifacts/app-document/results.json
             .artifacts/app-document/adversarial/results.json
             .artifacts/app-document/file-post/results.json

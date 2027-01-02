@@ -3,7 +3,7 @@
  * there; the room scope of the destination takes it when it syncs that thread, puts the text and the files in its
  * composer (`composeIn`) and focuses it. Nothing is sent: the person presses Enter. Memory only: a reload drops it.
  */
-export type PendingForward = Readonly<{
+type PendingForward = Readonly<{
   account: string;
   roomId: string;
   thread: string;
@@ -12,7 +12,7 @@ export type PendingForward = Readonly<{
   at: number;
 }>;
 /** A forward that did not arrive in this time (the room did not open) is dropped. */
-export const FORWARD_PENDING_MS = 60_000;
+const FORWARD_PENDING_MS = 60_000;
 let pending: PendingForward | null = null;
 
 export function holdForward(value: PendingForward) {

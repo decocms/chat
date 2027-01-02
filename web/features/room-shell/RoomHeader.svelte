@@ -88,13 +88,17 @@
   hidden={(props.bare && !sheet.searching) || undefined}
   class={[
     // With the phone's bottom bar, the search is the only thing up here: its field, over the results.
-    props.bare && (sheet.searching ? "px-4 pt-3 pb-1" : "hidden!"),
+    props.bare && (sheet.searching ? "min-h-13 px-3 py-1" : "hidden!"),
     HEADER_CONTAINER,
     "flex min-w-0 flex-1 flex-wrap items-center gap-1 font-sans text-sm text-foreground md:flex-nowrap",
   ]}
 >
   <PhoneBack bar={props} {place} {sheet} {notices} {t} />
-  {#if sheet.searching}<PhoneSearch header={props.header} {t} />{/if}
+  {#if sheet.searching}<PhoneSearch
+      header={props.header}
+      pill={!!props.bare}
+      {t}
+    />{/if}
   <PhoneTitle
     {place}
     {sheet}
