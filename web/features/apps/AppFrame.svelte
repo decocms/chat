@@ -65,6 +65,9 @@
     class={inline
       ? "min-h-0 w-full flex-1 border-0 bg-background"
       : "min-h-80 w-full flex-1 border-0 bg-background"}
-    hidden={!!app.signIn || !!app.error || app.declined || !!openingQuestion.current}
+    hidden={!!app.signIn ||
+      !!app.error ||
+      app.declined ||
+      !!openingQuestion.current}
   ></iframe>
 </div>
