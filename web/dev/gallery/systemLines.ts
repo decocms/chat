@@ -277,3 +277,54 @@ export function busyMorning(language: "en" | "pt"): Room {
     ],
   } as Room;
 }
+
+/** `&card`: the last reminder started a thread that wrote a file, as a daily reminder's does (Gui #13281): its card and
+ *  the file under it. */
+export function withThreadCard(room: Room): Room {
+  const from = room.messages.at(-1)!,
+    ts = from.ts + 60_000;
+  const line = (id: number, extra: Partial<Message>): Message => ({
+    id,
+    thread: "morning",
+    author: "ai",
+    text: "Feito.",
+    ts,
+    ...extra,
+  });
+  const task = (id: number) => ({
+    id: `t${id}`,
+    title: `Tarefa ${id}`,
+    done: true,
+    status: "done",
+    epic_id: "morning",
+  });
+  return {
+    ...room,
+    messages: [
+      ...room.messages,
+      line(900, {}),
+      line(901, {
+        files: [
+          {
+            id: "f1",
+            name: "apps/morning-deco-2027-01-02.html",
+            type: "text/html",
+            size: 2048,
+            author: "ai",
+            ts,
+          },
+        ],
+      }),
+      line(902, {}),
+    ],
+    epics: [
+      {
+        id: "morning",
+        title: "Morning Deco 02/01",
+        tasks: [task(1), task(2), task(3)],
+        owner: "guilherme@test",
+        from_msg: from.id,
+      },
+    ],
+  } as Room;
+}

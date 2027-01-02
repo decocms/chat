@@ -20,7 +20,7 @@
   } = $props();
 </script>
 
-<span class="min-w-0 flex-1"
+<span class="min-w-32 flex-1"
   ><span class="flex items-start gap-2"
     ><strong class="min-w-0 flex-1 font-medium wrap-anywhere"
       >{model.epic.title}</strong

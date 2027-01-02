@@ -54,28 +54,32 @@
   const markOf = (id: string) => () => marks.mark(id);
 </script>
 
-{#each cards as model (model.epic.id)}
-  {@const id = model.epic.id}
-  <ThreadCard
-    {model}
-    broadcast={broadcastCard(model.epic, room.me, marks.isDone(id))}
-    {vb}
-    open={openOf(id)}
-    markDone={markOf(id)}
-    menu={actions.threadMenu ? menuOf(id, model.last?.id ?? 0) : undefined}
-  />
-  {#if marks.failed === id}<p
-      role="alert"
-      class="m-0 mt-1 text-xs text-destructive-text"
-    >
-      {vb.t("Não deu para marcar como feita.")}
-    </p>{/if}
-  {#if model.files.length}<CardFiles
-      files={model.files}
-      roomId={room.id}
-      open={actions.openFileReference}
-    />{/if}
-{/each}
+<!-- One block for every card and its files: whatever holds it (a system line's centered row) sees one full-width
+     child, never a card beside its files (Gui #13281). -->
+{#if cards.length}<div class="w-full min-w-0">
+    {#each cards as model (model.epic.id)}
+      {@const id = model.epic.id}
+      <ThreadCard
+        {model}
+        broadcast={broadcastCard(model.epic, room.me, marks.isDone(id))}
+        {vb}
+        open={openOf(id)}
+        markDone={markOf(id)}
+        menu={actions.threadMenu ? menuOf(id, model.last?.id ?? 0) : undefined}
+      />
+      {#if marks.failed === id}<p
+          role="alert"
+          class="m-0 mt-1 text-xs text-destructive-text"
+        >
+          {vb.t("Não deu para marcar como feita.")}
+        </p>{/if}
+      {#if model.files.length}<CardFiles
+          files={model.files}
+          roomId={room.id}
+          open={actions.openFileReference}
+        />{/if}
+    {/each}
+  </div>{/if}
 {#key menu}{#if menu && actions.threadMenu}{@const epic = epicOf(
       menu.id,
     )}{#if epic}<CardMenu
