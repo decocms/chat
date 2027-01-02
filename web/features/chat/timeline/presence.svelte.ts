@@ -14,6 +14,11 @@ export function createChatPresence(props: () => ChatProps, rows: ChatRows) {
     }, 30_000);
     return () => clearInterval(timer);
   });
+  // The names of the days change with each update of the room too: a message right after midnight does not wait for the tick.
+  function clockNow() {
+    return room() ? Math.max(now, Date.now()) : now;
+  }
+  const clock = $derived.by(clockNow);
   const agentsHere = () => agentsNow(room(), thread(), now);
   const agents = $derived.by(agentsHere);
   const epic = () => room().epics.find((one) => one.id === thread());
@@ -38,9 +43,9 @@ export function createChatPresence(props: () => ChatProps, rows: ChatRows) {
   }
   const under = $derived.by(underNow);
   return {
-    /** The chat's clock: up to 30 seconds late. */
+    /** The time at the last tick, or at the last update of the room when that is newer. */
     get now() {
-      return now;
+      return clock;
     },
     get statuses() {
       return agents.statuses;
