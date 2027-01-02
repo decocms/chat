@@ -4,9 +4,13 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import {
   AGENT_LOOP_SQL,
+  DEBATE_MESSAGES,
+  DEBATE_MINUTES,
   LOOP_MESSAGES,
   LOOP_WINDOW_MS,
   agentLoop,
+  debateStep,
+  type Debate,
   type Rows,
 } from "../src/agentRun";
 
@@ -191,4 +195,129 @@ test("the read walks the thread's time index, with no sort", () => {
     /USING INDEX messages_thread_ts \(thread=\? AND ts>\?\)/,
   );
   expect(plan).not.toMatch(/TEMP B-TREE/);
+});
+
+// "Liberar conversa" (docs/architecture.md, "Agent debate"): while a debate is open in a thread, the loop rule does not
+// apply there and the debate's own limits do; once it ends, the loop rule is back.
+describe("a debate", () => {
+  const open = (over: Partial<Debate> = {}): Debate => ({
+    goal: "escolher o banco",
+    agents: ["a_claude", "a_codex"],
+    judge: null,
+    messages: DEBATE_MESSAGES,
+    minutes: DEBATE_MINUTES,
+    by: ANA,
+    at: NOW,
+    from: 0,
+    agreed: [],
+    ...over,
+  });
+  /** Each message's loop answer with the debate `d` on its thread. */
+  const inDebate = (lines: Line[], d: Debate) => {
+    const { rows, stored } = room(lines);
+    return stored.map((m) => agentLoop(rows, m, d));
+  };
+  test("the defaults are 40 messages and 30 minutes", () => {
+    expect([DEBATE_MESSAGES, DEBATE_MINUTES]).toEqual([40, 30]);
+  });
+  test("the loop rule does not apply while the limits remain", () => {
+    expect(inDebate(talk(39), open())).not.toContain(true);
+    // The same talk with no debate stops at the 20th.
+    expect(loops(talk(39))[19]).toBe(true);
+  });
+  test("only in the debating thread: another thread keeps the loop rule", () => {
+    // Book.looped passes the debate of the message's own thread; a thread with none gets null.
+    const { rows, stored } = room(talk(20));
+    expect(agentLoop(rows, stored[19]!, null)).toBe(true);
+  });
+  test("the message limit: the 40th message is back under the loop rule", () => {
+    const out = inDebate(talk(45), open());
+    expect(out.slice(0, 39)).not.toContain(true);
+    expect(out.slice(39)).toEqual(Array(6).fill(true));
+  });
+  test("the time limit: a message after 30 minutes is back under the loop rule", () => {
+    const d = open({ at: NOW - 30 * MIN + 100_000 });
+    const out = inDebate(talk(30), d);
+    expect(out.slice(0, 9)).not.toContain(true); // 90 s of talk before the deadline
+    expect(out[29]).toBe(true);
+  });
+  test("messages from before it opened are not covered", () => {
+    expect(inDebate(talk(25), open({ from: 25 }))[24]).toBe(true);
+  });
+
+  describe("it ends", () => {
+    const step = (
+      d: Debate,
+      e: Parameters<typeof debateStep>[3],
+      lines = talk(10),
+      now = NOW + 5 * MIN,
+    ) => {
+      const { rows } = room(lines);
+      return debateStep(rows, "t", d, e, now, lines.length);
+    };
+    test("when every participant agrees, and only then", () => {
+      const one = step(open(), { t: "agree", agent: "a_claude" }).debate;
+      expect(one.end).toBeUndefined();
+      const both = step(one, { t: "agree", agent: "a_codex" }).debate;
+      expect(both.end?.why).toBe("agreed");
+      expect(both.writer).toBe("a_codex");
+    });
+    test("an agreement is taken back when that agent posts again", () => {
+      const one = step(open(), { t: "agree", agent: "a_claude" }).debate;
+      const posted = step(one, { t: "post", agent: "a_claude" }).debate;
+      expect(posted.agreed).toEqual([]);
+      expect(
+        step(posted, { t: "agree", agent: "a_codex" }).debate.end,
+      ).toBeUndefined();
+    });
+    test("someone who is not a participant cannot agree", () => {
+      expect(step(open(), { t: "agree", agent: "a_bia" }).error).toBeTruthy();
+    });
+    test("when the judge ends it, and never by another agent", () => {
+      const d = open({ judge: "a_bia" });
+      expect(step(d, { t: "judge", agent: "a_claude" }).error).toBeTruthy();
+      const out = step(d, { t: "judge", agent: "a_bia", note: "chega" }).debate;
+      expect(out.end).toMatchObject({ why: "judge", note: "chega" });
+      expect(out.writer).toBe("a_bia");
+    });
+    test("at the message limit", () => {
+      const d = step(open({ messages: 10 }), {
+        t: "post",
+        agent: "a_codex",
+      }).debate;
+      expect(d.end?.why).toBe("messages");
+      expect(
+        step(open({ messages: 11 }), { t: "post" }).debate.end,
+      ).toBeUndefined();
+    });
+    test("at the time limit, also with no message (the alarm's tick)", () => {
+      expect(
+        step(open(), { t: "tick" }, talk(1), NOW + 30 * MIN).debate.end?.why,
+      ).toBe("minutes");
+      expect(
+        step(open(), { t: "tick" }, talk(1), NOW + 29 * MIN).debate.end,
+      ).toBeUndefined();
+    });
+    test("when someone presses Stop", () => {
+      const d = step(open(), { t: "stop", by: BIA }).debate;
+      expect(d.end).toMatchObject({ why: "stop", by: BIA, id: 10 });
+      expect(d.writer).toBe("a_claude");
+      expect(step(d, { t: "stop", by: BIA }).error).toBeTruthy();
+    });
+    test("then the loop rule is back for the messages after its end", () => {
+      const lines = talk(50);
+      const { rows, stored } = room(lines);
+      const d = debateStep(
+        rows,
+        "t",
+        open(),
+        { t: "stop", by: ANA },
+        NOW,
+        25,
+      ).debate;
+      const out = stored.map((m) => agentLoop(rows, m, d));
+      expect(out.slice(0, 25)).not.toContain(true); // inside the debate, read now or later
+      expect(out.slice(44)).toEqual(Array(6).fill(true)); // 20 agent messages after it, with no person
+    });
+  });
 });

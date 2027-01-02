@@ -228,6 +228,19 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     status: z.enum(EPIC_STATUSES),
     via: z.optional(z.enum(["menu", "shortcut", "broadcast", "header"])),
   }),
+  // "Liberar conversa" (docs/architecture.md, "Agent debate"): anyone in the room opens a debate of agents on a thread
+  // (the goal; the agents by `a_` id, none = the ones that wrote there; an optional judge; the limits in messages and
+  // minutes, none = 40 and 30), or stops it. The thread's `debate` (shared/room.ts) shows it.
+  z.object({
+    t: z.literal("debate.open"),
+    id,
+    goal: z.string().check(z.maxLength(500)),
+    agents: z.optional(z.array(z.string()).check(z.maxLength(20))),
+    judge: z.optional(z.nullable(z.string())),
+    messages: z.optional(num),
+    minutes: z.optional(num),
+  }),
+  z.object({ t: z.literal("debate.stop"), id }),
   z.object({ t: z.literal("epic.order"), ids: z.array(z.string()) }),
   z.object({ t: z.literal("epic.pin"), id: z.string(), pinned: z.boolean() }),
   z.object({

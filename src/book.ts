@@ -6,7 +6,20 @@ import {
   type HookNotify,
 } from "../shared/webhookBot";
 import { roomListenAt } from "./agentEntity";
-import { agentLoop, type Rows } from "./agentRun";
+import {
+  agentLoop,
+  debateStep,
+  debateUsed,
+  DEBATE_GOAL_MAX,
+  DEBATE_MAX_MESSAGES,
+  DEBATE_MAX_MINUTES,
+  DEBATE_MESSAGES,
+  DEBATE_MINUTES,
+  parseDebate,
+  type Debate,
+  type DebateEvent,
+  type Rows,
+} from "./agentRun";
 import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
 /** Feedback sends an hour from one person (Book.feedbackThread). */
@@ -956,6 +969,8 @@ export class Book extends DurableObject<Env> {
       ["tasks", "doing_by TEXT"],
       ["tasks", "doing_name TEXT"],
       ["tasks", "doing_kind TEXT"],
+      // "Liberar conversa" (src/agentRun.ts Debate, JSON): the thread's debate of agents, open or ended. NULL = none.
+      ["epics", "debate TEXT"],
     ]) {
       try {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
@@ -1363,8 +1378,9 @@ export class Book extends DurableObject<Env> {
         owner_set: number | null;
         created_by: string | null;
         origin_author: string | null;
+        debate: string | null;
       }>(
-        `SELECT e.id, e.title, e.done, e.from_msg, e.prod, e.owner, e.ts, e.pinned, e.status, e.owner_set, e.created_by, m.author AS origin_author
+        `SELECT e.id, e.title, e.done, e.from_msg, e.prod, e.owner, e.ts, e.pinned, e.status, e.owner_set, e.created_by, m.author AS origin_author, e.debate
          FROM epics e LEFT JOIN messages m ON m.id = e.from_msg WHERE e.killed IS NULL ORDER BY e.pos IS NULL, e.pos, e.ts`,
       )
       .toArray()
@@ -1376,6 +1392,7 @@ export class Book extends DurableObject<Env> {
           owner_set,
           created_by,
           origin_author,
+          debate,
           ...e
         }) => {
           const killers = wireKillers(
@@ -1414,6 +1431,7 @@ export class Book extends DurableObject<Env> {
             ...(broadcasts.has(e.id)
               ? { broadcast: broadcasts.get(e.id)! }
               : {}),
+            ...this.wireDebate(e.id, debate),
             flags: f[e.id],
             tasks: tasks
               .filter((t) => t.epic_id === e.id)
@@ -4464,6 +4482,7 @@ export class Book extends DurableObject<Env> {
     opts: { wake: boolean; push: boolean } = { wake: true, push: true },
   ) {
     const book = this.get("book_id") ?? undefined;
+    this.debateTick(m);
     this.ctx.waitUntil(
       (async () => {
         const members = await this.members();
@@ -4605,11 +4624,28 @@ export class Book extends DurableObject<Env> {
         .bind(bookId, JSON.stringify(roles))
         .all<{ id: string; email: string; name: string }>()
     ).results;
-    const by = new Map<string, typeof seats>();
+    await this.wakeSeats(
+      bookId,
+      m,
+      seats,
+      `${from} menciona ${roles.map((r) => `@${r}`).join(", ")}`,
+      from,
+    );
+  }
+  /** Wakes these seats (room_agents rows) for line `m`, and no other agent of their people: one router_log "wake" row
+   *  for each person, addressed to their seats (to_ids), so the gate (src/router.ts) and roleWake wake only them; then
+   *  books.last_msg_id moves to the line; then a poke to those people. Used for role mentions and for debates. */
+  async wakeSeats(
+    bookId: string,
+    m: { id: number; text: string },
+    seats: readonly { id: string; email: string; name: string }[],
+    why: string,
+    from: string,
+  ) {
+    const by = new Map<string, (typeof seats)[number][]>();
     for (const x of seats) by.set(x.email, [...(by.get(x.email) ?? []), x]);
     if (!by.size) return;
     const now = Date.now();
-    const why = `${from} menciona ${roles.map((r) => `@${r}`).join(", ")}`;
     await this.env.DB.batch(
       [...by].map(([email, list]) =>
         this.env.DB.prepare(
@@ -12654,6 +12690,11 @@ export class Book extends DurableObject<Env> {
       // Rides on every read (Gui #2617: a Claude on an older skill answered a question in the chat): the rule reaches
       // every listener the moment the server changes, whatever plugin version it started with.
       how_to_answer: AGENT_RULES["answer-in-doc"],
+      // "Liberar conversa": the room's open debates, and the one whose conclusion this agent writes (debateRead).
+      ...((debates) =>
+        debates ? { debates, debate_how: AGENT_RULES.debate } : {})(
+        this.debateRead(to.meId, seatsNow, tagPeople.handles),
+      ),
       // Only in a person's smart Inbox: what the agent does there. An instruction, not a lock.
       room_rules: this.isSmartInbox ? AGENT_RULES["smart-inbox"] : undefined,
       // You are this role here (deco-chat listen --role): act only on messages with for_your_role; the rest is for others.
@@ -12753,9 +12794,9 @@ export class Book extends DurableObject<Env> {
     };
   }
 
-  /** Is this message in a loop of agents (src/agentRun.ts), so it wakes no agent? */
+  /** Is this message in a loop of agents (src/agentRun.ts), so it wakes no agent? Not inside its thread's debate. */
   private looped(m: Parameters<typeof agentLoop>[1]) {
-    return agentLoop(this.rows, m);
+    return agentLoop(this.rows, m, this.debateOf(m.thread));
   }
   /** Are all the messages after `since` in a loop of agents? Then a listen that the router does not decide (off for
    *  its person, or it failed, src/agent.ts) and a notify URL (src/index.ts) do not wake, and the agent's cursor moves
@@ -12777,6 +12818,372 @@ export class Book extends DurableObject<Env> {
       looped: rows.length > 0 && rows.every((m) => this.looped(m)),
       upTo: rows.at(-1)?.id ?? since,
     };
+  }
+  // ---- "Liberar conversa" (docs/architecture.md, "Agent debate"): a debate of agents on a thread, stored in
+  // epics.debate. The rules are src/agentRun.ts (agentLoop, debateStep); this part stores, posts and wakes. ----
+
+  /** The thread's debate, open or ended; null for main, a killed thread or none. */
+  private debateOf(thread: string): Debate | null {
+    if (!thread || thread === "main") return null;
+    return parseDebate(
+      this.sql
+        .exec<{
+          debate: string | null;
+        }>(`SELECT debate FROM epics WHERE id = ? AND killed IS NULL`, thread)
+        .toArray()[0]?.debate,
+    );
+  }
+  private newestId(): number {
+    return this.sql
+      .exec<{ m: number }>(`SELECT coalesce(max(id), 0) AS m FROM messages`)
+      .one().m;
+  }
+  /** The thread's debate as the app gets it (shared/room.ts DebateSchema). */
+  private wireDebate(thread: string, stored: string | null) {
+    const d = parseDebate(stored);
+    if (!d) return {};
+    const { from: _from, writer: _writer, concluded: _done, end, ...rest } = d;
+    return {
+      debate: {
+        ...rest,
+        used: debateUsed(
+          this.rows,
+          thread,
+          d,
+          end?.id ?? Number.MAX_SAFE_INTEGER,
+        ),
+        ...(end
+          ? {
+              end: {
+                why: end.why,
+                at: end.at,
+                ...(end.by ? { by: end.by } : {}),
+                ...(end.note ? { note: end.note } : {}),
+              },
+            }
+          : {}),
+      },
+    };
+  }
+  /** "Liberar conversa": `email` opens a debate on `thread` (a person in the app, or an agent for its human). The
+   *  agents are `a_` ids or @tags; none = the agents that already wrote in the thread. A line in the thread says so, and
+   *  the participants and the judge wake. */
+  async debateOpen(
+    bookId: string,
+    email: string,
+    a: {
+      thread: string;
+      goal: string;
+      agents?: string[];
+      judge?: string | null;
+      messages?: number;
+      minutes?: number;
+    },
+  ): Promise<{ ok: true; debate: Debate } | { ok: false; error: string }> {
+    this.bind(bookId);
+    const thread = a.thread;
+    if (
+      !thread ||
+      !this.sql
+        .exec(`SELECT 1 FROM epics WHERE id = ? AND killed IS NULL`, thread)
+        .toArray().length
+    )
+      return { ok: false, error: "thread not found" };
+    const was = this.debateOf(thread);
+    if (was && !was.end)
+      return { ok: false, error: "this thread already has an open debate" };
+    const goal = a.goal.trim().slice(0, DEBATE_GOAL_MAX);
+    if (!goal) return { ok: false, error: "goal is required" };
+    const seats = await roomSeats(this.env.DB, bookId);
+    const handles = await this.handles();
+    const tagOf = (x: (typeof seats)[number]) =>
+      agentShownTag(x.name, x.email, handles);
+    const pick = (v: string) => {
+      const k = v.trim().replace(/^@/, "").toLowerCase();
+      return seats.find(
+        (x) => x.agent_id === v.trim() || tagOf(x).toLowerCase() === k,
+      )?.agent_id;
+    };
+    let agents: string[] = [];
+    if (a.agents?.length)
+      for (const v of a.agents) {
+        const id = pick(v);
+        if (!id) return { ok: false, error: `no agent ${v} in this room` };
+        agents.push(id);
+      }
+    else {
+      const wrote = new Set(
+        this.sql
+          .exec<{ agent_id: string }>(
+            `SELECT DISTINCT agent_id FROM messages WHERE thread = ? AND kind = 'agent' AND agent_id IS NOT NULL AND deleted IS NULL`,
+            thread,
+          )
+          .toArray()
+          .map((r) => r.agent_id),
+      );
+      agents = seats
+        .filter((x) => wrote.has(x.agent_id))
+        .map((x) => x.agent_id);
+    }
+    agents = [...new Set(agents)];
+    if (agents.length < 2)
+      return {
+        ok: false,
+        error: "a debate needs at least 2 agents: invite more",
+      };
+    const judge = a.judge ? (pick(a.judge) ?? null) : null;
+    if (a.judge && !judge)
+      return { ok: false, error: `no agent ${a.judge} in this room` };
+    const limit = (v: number | undefined, def: number, max: number) =>
+      Number.isFinite(v) ? Math.min(max, Math.max(1, Math.round(v!))) : def;
+    const d: Debate = {
+      goal,
+      agents,
+      judge,
+      messages: limit(a.messages, DEBATE_MESSAGES, DEBATE_MAX_MESSAGES),
+      minutes: limit(a.minutes, DEBATE_MINUTES, DEBATE_MAX_MINUTES),
+      by: email,
+      at: Date.now(),
+      from: this.newestId(),
+      agreed: [],
+    };
+    this.sql.exec(
+      `UPDATE epics SET debate = ? WHERE id = ?`,
+      JSON.stringify(d),
+      thread,
+    );
+    const tag = (id: string) => {
+      const x = seats.find((y) => y.agent_id === id);
+      return x ? `@${tagOf(x)}` : id;
+    };
+    const who = (
+      (await this.names())[email] || email.split("@")[0]!
+    ).replaceAll("@", "＠");
+    const text = this.en
+      ? `${who} opened the conversation to agents: “${goal}”. ${agents.map(tag).join(" ")} can talk to each other for up to ${d.messages} messages or ${d.minutes} min.${judge ? ` Judge: ${tag(judge)}.` : ""}`
+      : `${who} liberou a conversa entre agents: “${goal}”. ${agents.map(tag).join(" ")} podem conversar até ${d.messages} mensagens ou ${d.minutes} min.${judge ? ` Juiz: ${tag(judge)}.` : ""}`;
+    const line = this.vibeSay("debate", thread, text, { noWake: true });
+    if (line)
+      await this.wakeSeats(
+        bookId,
+        { id: line.id as number, text },
+        seats.filter(
+          (x) => agents.includes(x.agent_id) || x.agent_id === judge,
+        ),
+        "debate aberto",
+        "debate",
+      );
+    await this.wakeAt(d.at + d.minutes * 60_000);
+    this.epicsChanged();
+    this.ctx.waitUntil(
+      track(this.env, "debate_open", {
+        user: email,
+        dims: {
+          book: bookId,
+          agents: agents.length,
+          judge: judge ? 1 : 0,
+          messages: d.messages,
+          minutes: d.minutes,
+        },
+      }),
+    );
+    return { ok: true, debate: d };
+  }
+  /** An agent agrees, the judge ends it, or someone presses Stop (src/agentRun.ts debateStep). */
+  debateAct(
+    bookId: string,
+    thread: string,
+    e: Extract<DebateEvent, { t: "agree" | "judge" | "stop" }>,
+  ) {
+    this.bind(bookId);
+    return this.debateApply(thread, e);
+  }
+  private debateApply(
+    thread: string,
+    e: DebateEvent,
+  ): { ok: true; debate: Debate } | { ok: false; error: string } {
+    const d = this.debateOf(thread);
+    if (!d || d.end)
+      return { ok: false, error: "this thread has no open debate" };
+    const out = debateStep(
+      this.rows,
+      thread,
+      d,
+      e,
+      Date.now(),
+      this.newestId(),
+    );
+    if (out.error) return { ok: false, error: out.error };
+    if (out.debate === d) return { ok: true, debate: d };
+    this.sql.exec(
+      `UPDATE epics SET debate = ? WHERE id = ?`,
+      JSON.stringify(out.debate),
+      thread,
+    );
+    if (out.debate.end)
+      this.ctx.waitUntil(
+        this.debateEnded(thread, out.debate).catch((err) =>
+          console.error("debate end", String(err)),
+        ),
+      );
+    else if (e.t !== "post") this.epicsChanged();
+    return { ok: true, debate: out.debate };
+  }
+  /** A new message in a debating thread: it takes back its agent's agreement, and can reach a limit. */
+  private debateTick(m: {
+    thread: string;
+    author: string;
+    kind: string | null;
+    agent_id?: string | null;
+  }) {
+    if (m.author === "ai") return;
+    const d = this.debateOf(m.thread);
+    if (!d || d.end) return;
+    this.debateApply(m.thread, {
+      t: "post",
+      agent: m.kind === "agent" ? (m.agent_id ?? null) : null,
+    });
+  }
+  /** The alarm: each open debate whose time is up ends; the next deadline sets the next alarm. */
+  private async debateDeadlines() {
+    let next = Infinity;
+    for (const r of this.sql
+      .exec<{
+        id: string;
+        debate: string;
+      }>(
+        `SELECT id, debate FROM epics WHERE debate IS NOT NULL AND killed IS NULL`,
+      )
+      .toArray()) {
+      const d = parseDebate(r.debate);
+      if (!d || d.end) continue;
+      const out = this.debateApply(r.id, { t: "tick" });
+      if (out.ok && !out.debate.end)
+        next = Math.min(next, d.at + d.minutes * 60_000);
+    }
+    if (next < Infinity) await this.wakeAt(next);
+  }
+  /** The end: a line in the thread says why and who writes the conclusion, and that agent wakes (read_room tells it what
+   *  to write, src/book.ts debateRead). */
+  private async debateEnded(thread: string, d: Debate) {
+    const bookId = this.get("book_id");
+    if (!bookId || !d.end) return;
+    const seats = await roomSeats(this.env.DB, bookId);
+    const handles = await this.handles();
+    const names = await this.names();
+    const name = (email: string) =>
+      (names[email] || email.split("@")[0]!).replaceAll("@", "＠");
+    const writer = seats.find((x) => x.agent_id === d.writer);
+    const why = d.end.why;
+    const reason = this.en
+      ? {
+          agreed: "every agent agreed",
+          judge: "the judge ended it",
+          messages: `the limit of ${d.messages} messages`,
+          minutes: `the limit of ${d.minutes} min`,
+          stop: `${name(d.end.by ?? d.by)} stopped it`,
+        }[why]
+      : {
+          agreed: "todos os agents concordaram",
+          judge: "o juiz encerrou",
+          messages: `limite de ${d.messages} mensagens`,
+          minutes: `limite de ${d.minutes} min`,
+          stop: `${name(d.end.by ?? d.by)} parou`,
+        }[why];
+    const w = writer
+      ? `@${agentShownTag(writer.name, writer.email, handles)}`
+      : "";
+    const text = this.en
+      ? `Agent conversation ended: ${reason}.${w ? ` ${w} writes the conclusion in the thread's Doc and tells ${name(d.by)}.` : ""}`
+      : `Conversa entre agents encerrada: ${reason}.${w ? ` ${w} escreve a conclusão no Doc da thread e avisa ${name(d.by)}.` : ""}`;
+    const line = this.vibeSay("debate", thread, text, { noWake: true });
+    if (line && writer)
+      await this.wakeSeats(
+        bookId,
+        { id: line.id as number, text },
+        [writer],
+        "debate encerrado: escrever a conclusão",
+        "debate",
+      );
+    this.epicsChanged();
+    this.ctx.waitUntil(
+      track(this.env, "debate_end", {
+        user: d.end.by ?? d.by,
+        dims: { book: bookId, why },
+      }),
+    );
+  }
+  /** The thread's doc was written after its debate ended: the conclusion is there, read_room stops asking for it. */
+  private debateConcluded(thread: string) {
+    const d = this.debateOf(thread);
+    if (!d?.end || d.concluded) return;
+    this.sql.exec(
+      `UPDATE epics SET debate = ? WHERE id = ?`,
+      JSON.stringify({ ...d, concluded: true }),
+      thread,
+    );
+  }
+  /** What read_room tells agent `meId` about the room's debates: each open one, and an ended one whose conclusion this
+   *  agent writes and has not written yet. */
+  private debateRead(
+    meId: string | undefined,
+    seats: readonly { agent_id: string; email: string; name: string }[],
+    handles: Record<string, string>,
+  ) {
+    const tag = (id: string) => {
+      const x = seats.find((y) => y.agent_id === id);
+      return x ? `@${agentShownTag(x.name, x.email, handles)}` : id;
+    };
+    const out = [];
+    for (const r of this.sql
+      .exec<{
+        id: string;
+        title: string;
+        debate: string;
+      }>(
+        `SELECT id, title, debate FROM epics WHERE debate IS NOT NULL AND killed IS NULL`,
+      )
+      .toArray()) {
+      const d = parseDebate(r.debate);
+      if (!d || (d.end && (d.concluded || !meId || d.writer !== meId)))
+        continue;
+      const opener = handles[d.by] ? `@${handles[d.by]}` : d.by;
+      const you = d.end
+        ? "writer"
+        : meId && d.judge === meId
+          ? "judge"
+          : meId && d.agents.includes(meId)
+            ? "participant"
+            : "observer";
+      out.push({
+        epic_id: r.id,
+        title: r.title,
+        goal: d.goal,
+        opened_by: opener,
+        agents: d.agents.map(tag),
+        judge: d.judge ? tag(d.judge) : undefined,
+        you,
+        ...(d.end
+          ? {
+              ended: d.end.why,
+              judge_note: d.end.note,
+              next: `The debate ended (${d.end.why}). You write its result now: call update_doc with epic_id "${r.id}" (the thread's doc) with the conclusion, the points of disagreement and what was missing. Then post one short line in the thread that mentions ${opener} (who opened it) to say that it is in the doc.`,
+            }
+          : {
+              messages_left: Math.max(
+                0,
+                d.messages -
+                  debateUsed(this.rows, r.id, d, Number.MAX_SAFE_INTEGER),
+              ),
+              minutes_left: Math.max(
+                0,
+                Math.ceil((d.at + d.minutes * 60_000 - Date.now()) / 60_000),
+              ),
+              agreed: d.agreed.map(tag),
+            }),
+      });
+    }
+    return out.length ? out : undefined;
   }
   private rows: Rows = <T extends Record<string, SqlStorageValue>>(
     sql: string,
@@ -15761,6 +16168,7 @@ export class Book extends DurableObject<Env> {
               error: `this markdown carries the cut mark of read_room (${DOC_CUT}…): the rest of that doc would be lost. Read the whole doc with read_room epic_id=<id>, then write it all`,
             };
           this.setDoc(md, "agent", undefined, s("epic_id") || undefined);
+          if (s("epic_id")) this.debateConcluded(s("epic_id")!);
           return { ok: true };
         }
       }
@@ -17088,6 +17496,21 @@ export class Book extends DurableObject<Env> {
           );
         return out;
       }
+      case "debate.open": {
+        const out = await this.debateOpen(this.get("book_id") ?? "", email, {
+          thread: String(m.id),
+          goal: m.goal,
+          agents: m.agents,
+          judge: m.judge,
+          messages: m.messages,
+          minutes: m.minutes,
+        });
+        return out.ok ? undefined : new Refused(out.error);
+      }
+      case "debate.stop": {
+        const out = this.debateApply(String(m.id), { t: "stop", by: email });
+        return out.ok ? undefined : new Refused(out.error, 404);
+      }
       case "epic.pin": // the sidebar's pin: shared, like the order; pinned epics sit above the ones sorted by recency
         if (!this.epics().some((e) => e.id === String(m.id))) return;
         this.sql.exec(
@@ -17559,6 +17982,9 @@ export class Book extends DurableObject<Env> {
     }
     this.ringTimeout();
     this.dropGhosts();
+    await this.debateDeadlines().catch((e) =>
+      console.error("debate deadlines", String(e)),
+    );
     await this.presenceOffs().catch((e) =>
       console.error("presence offs", String(e)),
     );

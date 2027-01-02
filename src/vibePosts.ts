@@ -45,6 +45,9 @@ export const VIBE_POST_KINDS = [
   /** A broadcast's own thread in its sender's smart Inbox and its grouped replies (Book.broadcastKick,
    *  Book.broadcastReplied): stays on (VIBE_POSTS_ALWAYS). Only its owner reads that room. */
   "broadcast",
+  /** "Liberar conversa": a debate of agents opened or ended in a thread (Book.debateOpen, Book.debateEnded): stays on
+   *  (VIBE_POSTS_ALWAYS). A person's choice, as a dismissal. */
+  "debate",
 ] as const;
 export type VibePost = (typeof VIBE_POST_KINDS)[number];
 
@@ -57,6 +60,7 @@ export const VIBE_POSTS_ALWAYS: ReadonlySet<VibePost> = new Set<VibePost>([
   "thread_dismiss",
   "broadcast",
   "issue",
+  "debate",
 ]);
 
 /** Can @vibe post this kind now? The two switches are independent. */
