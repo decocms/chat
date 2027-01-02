@@ -514,7 +514,7 @@ export default [
     // The server checks an HTML file before it takes it (../outside.ts answers).
     variables: {
       MODEL_JUDGE: "fixture/html",
-      DECISION_API: "http://127.0.0.1:9/api/alpha/decisions",
+      DECISION_API: "http://127.0.0.1:9/api/v1/decisions",
     },
     async run(t) {
       const { site } = t.world;

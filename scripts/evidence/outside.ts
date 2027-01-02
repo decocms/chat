@@ -5,7 +5,7 @@ const realFetch = globalThis.fetch;
 let sessions = 0;
 globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
   const address = new URL(input instanceof Request ? input.url : input);
-  if (address.href === "http://127.0.0.1:9/api/alpha/decisions") {
+  if (address.href === "http://127.0.0.1:9/api/v1/decisions") {
     const { questions } = JSON.parse(String(init?.body)) as {
       questions: Record<string, unknown>;
     };

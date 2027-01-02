@@ -6984,7 +6984,7 @@ try {
     // over "Quem vê este app", at 1440 px light and dark, then "Link copiado" after a click on the room link. The
     // run fails if a row's link is not the expected URL, or if /b/<room>/apps/<name> does not serve the app.
     // A room app passes the embed check (src/embed.ts): run the dev server with `DECISION_API=http://127.0.0.1:8898/
-    // api/alpha/decisions` in `.dev.vars`; this run answers it there ("no" to each question).
+    // api/v1/decisions` in `.dev.vars`; this run answers it there ("no" to each question).
     const answerDecisions = async (request: Request) => {
       const body = (await request.json()) as {
         questions?: Record<string, unknown>;
@@ -10899,7 +10899,7 @@ async function docTableScreens(
  *  calls app_open on it (nothing is posted) and again after another line: both messages show the same app card (grid icon, name, "App · who", Abrir ao lado, Expandir),
  *  not the upload's card and a second, generic "Abrir painel" card. At 1440 px and 390 px, light and dark. The run
  *  fails if the app_open message draws a generic card, or if its card does not open the app beside the chat.
- *  A room app passes the embed check: run the dev server with `DECISION_API=http://127.0.0.1:8898/api/alpha/decisions`
+ *  A room app passes the embed check: run the dev server with `DECISION_API=http://127.0.0.1:8898/api/v1/decisions`
  *  in `.dev.vars`; this run answers it there ("no" to each question). */
 async function appCardScreens(
   browser: import("playwright").Browser,
@@ -23173,7 +23173,7 @@ async function homeSearchInlineScreens(
 }
 
 /** --mention-read: a mention is read as the unread is (Gimenes, df22340d msg 4051). Needs the dev server with
- *  `MODEL_JUDGE=fixture/waits` and `DECISION_API=http://127.0.0.1:<port>/api/alpha/decisions` in `.dev.vars`: this run
+ *  `MODEL_JUDGE=fixture/waits` and `DECISION_API=http://127.0.0.1:<port>/api/v1/decisions` in `.dev.vars`: this run
  *  answers the waits question there (port `SCREENS_DECISIONS_PORT`, 8898 by default), so the room writes a real `m`
  *  wait for whom a message @mentions (src/routerActions.ts "waits", Book.saveWaits). In "Produto · Menções", Ana has two
  *  threads; Bruno @mentions her in both. Ana opens the first in a hidden tab: its @ and its D1 wait stay for
@@ -23194,7 +23194,7 @@ async function mentionReadScreens(
     async fetch(request) {
       if (
         request.method !== "POST" ||
-        new URL(request.url).pathname !== "/api/alpha/decisions"
+        new URL(request.url).pathname !== "/api/v1/decisions"
       )
         return new Response(null, { status: 404 });
       const body = (await request.json()) as {
@@ -23321,7 +23321,7 @@ async function mentionReadScreens(
         ))
       )
         throw new Error(
-          `mention-read: the room wrote no m wait. Start the dev server with MODEL_JUDGE=fixture/waits and DECISION_API=http://127.0.0.1:${port}/api/alpha/decisions in .dev.vars.`,
+          `mention-read: the room wrote no m wait. Start the dev server with MODEL_JUDGE=fixture/waits and DECISION_API=http://127.0.0.1:${port}/api/v1/decisions in .dev.vars.`,
         );
       const context = await browser.newContext({
         viewport: { width, height: width === 390 ? 844 : 900 },
