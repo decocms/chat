@@ -1,4 +1,4 @@
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import { HomeFailure } from "../home/api";
 import type { BrowserApplicationServices } from "./browser";
 import { threadKey } from "./threadInbox";
@@ -25,7 +25,7 @@ export function createPinnedThreads(
   >,
   now: () => number = Date.now,
 ) {
-  const state = writable<PinnedThreadsSnapshot>({
+  const state = createCell<PinnedThreadsSnapshot>({
     keys: new Set(),
     phase: "idle",
   });

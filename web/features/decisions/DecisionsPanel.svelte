@@ -20,7 +20,7 @@
   const days = $derived(decisionDays(list));
   const dates = $derived(decisionDates(vb.locale));
   const removal = createRemoval(() => ({ room, request, list }));
-  const view = removal.state;
+  const view = $derived(removal.state.current);
   let panelRoot = $state.raw<HTMLElement | null>(null);
 </script>
 
@@ -69,8 +69,8 @@
                   last={dayIndex === days.length - 1 &&
                     index === day.items.length - 1}
                   {dates}
-                  pending={!!$view.pending[decision.id]}
-                  issue={$view.issues[decision.id]}
+                  pending={!!view.pending[decision.id]}
+                  issue={view.issues[decision.id]}
                   {vb}
                   {onjump}
                   onremove={removal.ask}
@@ -102,9 +102,9 @@
   description={removal.decision?.text}
   confirmLabel={vb.t("Apagar registro")}
   cancelLabel={vb.t("Cancelar")}
-  busy={!!(removal.decision && $view.pending[removal.decision.id])}
+  busy={!!(removal.decision && view.pending[removal.decision.id])}
   error={removal.decision
-    ? issueText($view.issues[removal.decision.id], vb.t)
+    ? issueText(view.issues[removal.decision.id], vb.t)
     : ""}
   onconfirm={removal.confirm}
   returnFocus={() => removal.trigger ?? panelRoot}
