@@ -29,7 +29,7 @@
   const roomCode = untrack(() => createRoomCode(services.active));
   /** The links and the rows that open a room. */
   const leadsToRoom = (target: Element) =>
-    !!target.closest('a[href*="/b/"], [data-room-id], [data-home-chat]');
+    !!target.closest('a[href*="/b/"], [data-inbox-row], [data-home-chat]');
   $effect(() => untrack(() => loadEarly(roomCode.early, leadsToRoom, browser)));
   const dispose = () => {
     roomCode.scene.dispose();
