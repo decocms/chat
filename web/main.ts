@@ -2,16 +2,27 @@ import "./styles";
 import { syncThemeColor } from "./features/pwa/themeColor";
 import { readAccountCopy } from "./features/state/accountCache";
 import { preloadedViews } from "./features/deferred-view/preloaded";
+import {
+  resolveApplicationLanguage,
+  setEnglish,
+} from "./features/application/copy";
 
 syncThemeColor(document);
 /** How long the first frame waits at most for the account's saved copy (IndexedDB: a few ms) and, with one, for the
  *  home's code (the HTTP cache). */
 const ACCOUNT_COPY_WAIT_MS = 600;
+/** The English words come beside the page's own code, and before its first frame. */
+const loadEnglish = () =>
+  import("./features/application/english").then(({ EN }) => setEnglish(EN));
 
 if (document.querySelector('meta[name="vb-page"]')) {
   const target = document.getElementById("app");
   if (!target) throw new Error("Missing page root");
-  const { mountAuthPage } = await import("./features/auth/mount");
+  const [{ mountAuthPage }] = await Promise.all([
+    import("./features/auth/mount"),
+    // The server says the language of these pages, so they take the words always.
+    loadEnglish(),
+  ]);
   mountAuthPage(target, document);
 } else if (
   new URLSearchParams(location.search).get("preview") === "onboarding-flow"
@@ -56,6 +67,9 @@ if (document.querySelector('meta[name="vb-page"]')) {
     .catch(() => {});
   const [{ mountApplication }] = await Promise.all([
     import("./features/application/mount"),
+    resolveApplicationLanguage(document.cookie, navigator.language) === "en"
+      ? loadEnglish()
+      : undefined,
     Promise.race([
       home,
       new Promise((done) => setTimeout(done, ACCOUNT_COPY_WAIT_MS)),

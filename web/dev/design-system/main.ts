@@ -1,5 +1,9 @@
 import { mount, type Component } from "svelte";
 import "../../styles";
+import { setEnglish } from "../../features/application/copy";
+import { EN } from "../../features/application/english";
+
+setEnglish(EN);
 
 /** Renders one Studio story by its Storybook id, so it can be compared with the React original. */
 type Layout = "centered" | "padded" | "fullscreen";
