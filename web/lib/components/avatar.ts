@@ -65,7 +65,7 @@ const CHAT_PICTURE = "/icon-192.png?v=deco";
 const own = (picture: string | null | undefined) => picture || undefined;
 
 /** The one rule: the subject's own uploaded picture first, then the fallback of its kind. */
-export function avatarOf(subject: AvatarSubject): AvatarLook {
+function avatarOf(subject: AvatarSubject): AvatarLook {
   switch (subject.kind) {
     case "chat":
       return {
