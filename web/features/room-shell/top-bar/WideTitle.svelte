@@ -32,9 +32,8 @@
     t: Translate;
   } = $props();
   const closed = $derived(place.barClosed || place.listClosed);
-  const unsentChanges = untrack(() => drafts?.unsentChanges);
   const mainDraft = $derived.by(() => {
-    void $unsentChanges;
+    void drafts?.unsentChanges.current;
     return (
       place.inThread &&
       !!drafts?.unsent(header.room.me, header.room.id).has("main")
