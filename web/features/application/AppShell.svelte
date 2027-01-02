@@ -1,8 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { get } from "svelte/store";
   import { watchKeyboard } from "../app-navigation/keyboard";
-  import { newThreadTarget } from "../app-navigation/newThreadLauncher";
+  import { openTarget } from "../app-navigation/newThreadLauncher";
   import { holdMusic } from "../call/holdMusic";
   import { callHub } from "../call/hub";
   import type { ComposerDrafts } from "../composer/drafts";
@@ -41,7 +40,7 @@
     listenToPage(services, effects, {
       current: shell.current,
       theme: shell.readTheme,
-      launching: () => !!get(newThreadTarget),
+      launching: () => !!openTarget(),
     });
   $effect(() => untrack(listen));
   $effect(() => shell.dispose);
