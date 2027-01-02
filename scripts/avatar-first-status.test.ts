@@ -83,6 +83,15 @@ for (const first of ["loads now", "was shown before"])
     stop();
   });
 
+test("the picture of another person does not wait under the new name", () => {
+  const { picture, show, stop } = tile("/api/avatar/ana?v=1");
+  picture.status = "loaded";
+  show("/api/avatar/ana?v=1");
+  show("/api/avatar/bia?v=1");
+  expect(picture.status).toBe("loading");
+  stop();
+});
+
 const subjects: Record<string, () => AvatarSubject> = {
   photo: () => ({ kind: "person", email: "ana@example.test", version: 3 }),
   name: () => ({ kind: "person", name: "Ana", picture: null }),

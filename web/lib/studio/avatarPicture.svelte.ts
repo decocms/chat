@@ -1,12 +1,15 @@
 import { avatarShown, markAvatarShown } from "./avatar";
 
 type Status = "loading" | "loaded" | "error";
+/** Two versions of one picture (`?v=`), not the pictures of two people or rooms. */
+const samePicture = (one: string | undefined, other: string) =>
+  one?.split("?")[0] === other.split("?")[0];
 
 /** The picture of one tile: its status, and its retry. A picture that failed is drawn again (a new request) each time
  *  `online` tells; one that loaded is left alone.
  *
  *  The status tells the primitive when to show the image. After "loaded" the primitive does not follow another URL: the
- *  `<img>` keeps the old picture until the new one is here, so its own load and error come here too. */
+ *  `<img>` keeps the old version until the new one is here, so its own load and error come here too. */
 export function createTilePicture(
   url: () => string | undefined,
   online: (again: () => void) => () => void,
@@ -21,8 +24,10 @@ export function createTilePicture(
     // Without a picture, "loaded" from one that went away would hide the fallback and leave an empty tile.
     if (!now) return "loading";
     if (now === heard.url) return heard.status;
-    // The picture before stays until this one is here. One shown before on this page is in the cache: no empty frame.
-    return heard.status === "loaded" || avatarShown(now) ? "loaded" : "loading";
+    // The version before stays until this one is here. Another person's picture does not: it would be under a wrong name.
+    const before = heard.status === "loaded" && samePicture(heard.url, now);
+    // One shown before on this page is in the cache: no empty frame.
+    return before || avatarShown(now) ? "loaded" : "loading";
   });
   $effect(() => {
     if (!url()) heard = { status: "loading" };
