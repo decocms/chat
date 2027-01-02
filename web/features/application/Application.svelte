@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import AppShell from "./AppShell.svelte";
   import TooltipProvider from "../../lib/studio/TooltipProvider.svelte";
+  import RoomShell from "../room-shell/RoomShell.svelte";
   import { createBrowserApplicationServices } from "./browser";
   import { createRoomResources } from "./roomResources";
 
@@ -36,10 +37,7 @@
 <TooltipProvider>
   <AppShell {services} drafts={resources.composer}>
     {#snippet roomSnippet(presentation)}
-      {#await import("../room-shell/RoomShell.svelte") then { default: RoomShell }}<RoomShell
-          {presentation}
-          {resources}
-        />{/await}
+      <RoomShell {presentation} {resources} />
     {/snippet}
   </AppShell>
 </TooltipProvider>
