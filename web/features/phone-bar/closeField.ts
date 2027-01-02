@@ -1,4 +1,4 @@
-import { visible } from "./visible";
+import { visible } from "../../lib/visible";
 
 /**
  * The ways out of the phone's composer, with no button on the screen: the keyboard closes, a tap on the conversation, a

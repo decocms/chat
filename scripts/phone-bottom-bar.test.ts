@@ -26,7 +26,6 @@ import {
   deferPastSheet,
   sheetPop,
 } from "../web/features/phone-bar/sheetBack";
-import { visible } from "../web/features/phone-bar/visible";
 import { createRoomLayout } from "../web/features/room-layout/controller";
 import type { RoomLayoutBrowser } from "../web/features/room-layout/types";
 import { sidePanelItems } from "../web/features/room-shell/sidePanel";
@@ -812,32 +811,5 @@ describe("the sheet of the home's bar", () => {
     createSheetBack(() => {}, page);
     settle();
     expect(at()).toBe(0);
-  });
-});
-
-describe("what is on screen", () => {
-  const page = globalThis as { getComputedStyle?: unknown },
-    had = page.getComputedStyle;
-  afterEach(() => {
-    page.getComputedStyle = had;
-  });
-  test("an iPhone before iOS 17.4, with no checkVisibility", () => {
-    const seen = (boxes: number, visibility: string) => {
-      page.getComputedStyle = () => ({ visibility });
-      return visible({
-        getClientRects: () => Array(boxes),
-      } as unknown as Element);
-    };
-    expect(seen(1, "visible")).toBe(true);
-    expect(seen(1, "hidden")).toBe(false);
-    expect(seen(0, "visible")).toBe(false);
-  });
-  test("a newer one answers itself, hidden by CSS too", () => {
-    const asked: unknown[] = [];
-    const node = {
-      checkVisibility: (options: unknown) => !asked.push(options),
-    } as unknown as Element;
-    expect(visible(node)).toBe(false);
-    expect(asked).toEqual([{ visibilityProperty: true }]);
   });
 });

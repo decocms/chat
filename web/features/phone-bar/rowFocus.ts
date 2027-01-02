@@ -1,4 +1,4 @@
-import { visible } from "./visible";
+import { visible } from "../../lib/visible";
 
 /** The row at the top of a conversation and the bar of a list or a pane take turns, with the same two buttons. */
 const BUTTONS = ["[data-phone-bar-back]", "[data-phone-bar-place]"];
