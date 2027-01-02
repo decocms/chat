@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import type { ScheduledItem } from "../../../shared/schedule";
   import type { ChatBridge } from "../../app/chatTypes";
   import DialogTitle from "../../lib/studio/DialogTitle.svelte";
@@ -33,12 +32,12 @@
     /** Nothing is open any more: the focus goes back to the field. */
     onclosed: () => void;
   } = $props();
-  const view = untrack(() => desk.state);
+  const view = $derived(desk.state.current);
   let body = $state.raw<HTMLElement | null>(null);
-  const opening = createOpening(() => ({ desk, sheet: $view.sheet }));
+  const opening = createOpening(() => ({ desk, sheet: view.sheet }));
   const sheet = $derived(opening.sheet);
   const timing = createTiming(() => ({ desk, sheet, onschedule }));
-  const problem = $derived(problemText($view, t) || timing.refused);
+  const problem = $derived(problemText(view, t) || timing.refused);
   // What opens has the focus: the picker takes it itself, the list has it whole (nothing of it is pressed by Enter).
   const focus = (event: Event) => {
     event.preventDefault();
@@ -86,7 +85,7 @@
         {locale}
         {now}
         {items}
-        state={$view}
+        state={view}
         {show}
         bind:editing={opening.editing}
         {desk}

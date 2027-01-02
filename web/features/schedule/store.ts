@@ -1,6 +1,6 @@
-import { writable, type Readable } from "svelte/store";
 import type { RoomEvent } from "../../../shared/room";
 import type { ScheduledItem } from "../../../shared/schedule";
+import { createCell, type Reading } from "../../lib/cell.svelte";
 
 /**
  * Your scheduled messages, by person and room, as the room last told them. In memory only: they are not a part of the
@@ -19,7 +19,7 @@ export const scheduledKey = (account: string, room: string) =>
   `${account}\n${room}`;
 
 export function createScheduledStore() {
-  const state = writable<ReadonlyMap<string, ScheduledRoom>>(new Map());
+  const state = createCell<ReadonlyMap<string, ScheduledRoom>>(new Map());
   const put = (key: string, next: (room: ScheduledRoom) => ScheduledRoom) =>
     state.update((all) => {
       const before = all.get(key) ?? EMPTY,
@@ -27,9 +27,7 @@ export function createScheduledStore() {
       return after === before ? all : new Map(all).set(key, after);
     });
   return {
-    state: { subscribe: state.subscribe } as Readable<
-      ReadonlyMap<string, ScheduledRoom>
-    >,
+    state: state as Reading<ReadonlyMap<string, ScheduledRoom>>,
     /** The room's `scheduled` event: the list (the answer to a command), or only that there is a newer one. */
     receive(key: string, event: Extract<RoomEvent, { t: "scheduled" }>) {
       put(key, (room) =>
