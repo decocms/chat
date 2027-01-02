@@ -83,3 +83,10 @@ export const PILL_SOLID =
 /** One line in the field's place: who can write here, or that it is to receive only. */
 export const PILL_LINE =
   "m-0 flex min-h-15 items-center justify-center px-4 py-2 text-center text-sm text-muted-foreground";
+
+/** The strip at the top of a room: what its thread has, or the apps that the room pinned. Each thing is 44px to a finger
+ *  and 34px to the eye. In landscape the keyboard leaves too little height for it. */
+export const STRIP =
+  "flex min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain border-b border-border pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] font-sans [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@media(max-height:27.5rem)]:[:root[data-keyboard]_&]:hidden";
+export const STRIP_ITEM =
+  "group/strip h-auto min-h-12 max-w-48 shrink-0 rounded-xl p-0 font-medium hover:bg-transparent has-[>svg]:px-0 *:flex *:h-8.5 *:max-w-full *:min-w-0 *:items-center *:gap-1.5 *:rounded-xl *:bg-muted *:px-2.5 hover:*:bg-accent aria-[current=true]:*:bg-accent aria-[current=true]:*:shadow-edge";

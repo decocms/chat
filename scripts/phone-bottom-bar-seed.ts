@@ -28,6 +28,64 @@ const post = async (
   }
 };
 
+/** A file of a room, as the app uploads it. */
+const upload = async (
+  base: string,
+  room: string,
+  name: string,
+  type: string,
+  body: string,
+  email: string,
+) => {
+  const response = await fetch(`${base}/api/books/${room}/files`, {
+    method: "POST",
+    headers: {
+      origin: base,
+      cookie: `dev_as=${encodeURIComponent(email)}`,
+      "content-type": type,
+      "x-filename": encodeURIComponent(name),
+    },
+    body,
+  });
+  assert(response.ok, `${name}: ${response.status}`);
+  return ((await response.json()) as { id: string }).id;
+};
+/** Pins over the room's socket, one after the other, as the app sends them. */
+const pin = async (
+  base: string,
+  room: string,
+  pins: { kind: string; ref: string; title: string }[],
+  email: string,
+) => {
+  const socket = new WebSocket(`${base.replace(/^http/, "ws")}/ws/${room}`, {
+    headers: { origin: base, cookie: `dev_as=${encodeURIComponent(email)}` },
+  } as unknown as string[]);
+  await new Promise((open, fail) => {
+    socket.onopen = open;
+    socket.onerror = () => fail(new Error("no socket for the pins"));
+  });
+  for (const [index, params] of pins.entries()) {
+    const id = `pin-${index}`;
+    await new Promise<void>((done, fail) => {
+      const listen = (event: MessageEvent) => {
+        const frame = JSON.parse(String(event.data)) as {
+          id?: string;
+          error?: { message: string };
+        };
+        if (frame.id !== id) return;
+        socket.removeEventListener("message", listen);
+        if (frame.error) fail(new Error(`pin: ${frame.error.message}`));
+        else done();
+      };
+      socket.addEventListener("message", listen);
+      socket.send(
+        JSON.stringify({ jsonrpc: "2.0", id, method: "pin.add", params }),
+      );
+    });
+  }
+  socket.close();
+};
+
 export async function seedPhoneBar(base: string, ana: string) {
   const tag = crypto.randomUUID().slice(0, 6),
     bia = `bia-${tag}@example.test`,
@@ -61,9 +119,9 @@ export async function seedPhoneBar(base: string, ana: string) {
   assert(dm && group);
   const agent = await connectTestAgent(base, ana, "Claude Code");
   await agent.switchOn(room);
-  const start = async (title: string) => {
+  const start = async (title: string, at = room) => {
     const { epic_id: id } = (await agent("start_thread", {
-      room_id: room,
+      room_id: at,
       title,
       why: "Phone bottom bar",
       tasks: ["Revisar a lista de entregas", "Conferir as métricas do dia"],
@@ -101,6 +159,35 @@ export async function seedPhoneBar(base: string, ana: string) {
     );
   }
   await say(other, "A página de preços ficou pronta.", bia);
+  // The strip at the top: a thread with files and an app, in a room with two pinned apps and a pinned link.
+  await agent.switchOn(other);
+  const files = await start("Página de preços", other);
+  const app = (title: string) =>
+    `<!doctype html><meta charset="utf-8"><title>${title}</title><h1>${title}</h1>`;
+  for (const [name, type, body] of [
+    ["apps/placar.html", "text/html", app("Placar")],
+    ["apps/simulador.html", "text/html", app("Simulador")],
+    ["textos-da-pagina-de-precos-revisados.md", "text/markdown", "# Textos"],
+    ["tabela.csv", "text/csv", "plano,valor\nBase,10\n"],
+  ] as const) {
+    const id = await upload(base, other, name, type, body, bia);
+    await post(
+      base,
+      `/api/books/${other}/post`,
+      { thread: files, text: "Segue para revisão.", files: [id] },
+      bia,
+    );
+  }
+  await pin(
+    base,
+    other,
+    [
+      { kind: "app", ref: "room/placar", title: "Placar" },
+      { kind: "app", ref: "room/simulador", title: "Simulador de preços" },
+      { kind: "link", ref: "https://example.test/plano", title: "Plano" },
+    ],
+    ana,
+  );
   await say(group, "Sexta às 12h30 no lugar de sempre?", caio);
   await say(dm, "Consegue olhar o texto antes das 15h?", bia);
   await say(archived, "Fechamos a campanha, obrigada!", bia);
@@ -115,6 +202,7 @@ export async function seedPhoneBar(base: string, ana: string) {
     thread,
     long,
     other,
+    files,
     group,
     dm,
     archived,

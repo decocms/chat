@@ -303,6 +303,12 @@ A phone has one of three shapes (`web/features/phone-bar`). `RoomHeader` stays m
 
 The room's main chat and its threads list share **Inbox · Threads · Chat** in the pilot (Gimenes, room b1e9be13fb69, messages 12863 and 12883). Inbox opens the home Inbox. Threads and Chat replace the room's current main view. The field and tabs share the pill in the main chat. The threads list keeps search, the room map and New thread at the top. A thread, DM or group keeps its own conversation header and composer. When the keyboard shows, the room tabs give their space to the conversation.
 
+**The strip** (`PhoneStrip`, the owner's decision, 2027-01-02) is one row under the top of a room, over an open pane too. It scrolls to the side, and with nothing to show it is not there. The search hides it.
+
+- In a thread, a DM and a group it has the files and the apps of that conversation, the newest first, at most 12 (`phone-bar/strip/items.ts`). The files' row over the chat is not drawn.
+- In a room's main chat and its threads list it has the apps that the room pinned, in the room's order. The other pins (links, files, live sites) are in the list of pins.
+- The app on screen has the accent background. A finger's target is at least 44 px, and the chip that you see is 34 px tall.
+
 **A conversation** (the owner's decision, 2027-01-01):
 
 - The row at the top (`PhoneRoomTop`, `PhoneTopRow`) is 52 px, opaque, with no line under it: the messages fade under its edge in 12 px. ← is the history's back, as the bar's Voltar. The name opens the map. The magnifier opens the room's search: the row becomes ← and the search's field, and ← closes it. In landscape the row hides while the keyboard is open.

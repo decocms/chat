@@ -58,7 +58,7 @@ const me = (await (await fetch(`${base}/api/me`)).json()) as {
 };
 assert.equal(me.flags?.phone_bar, true, "the flag is on for DEV_EMAIL");
 const seed = await seedPhoneBar(base, me.email);
-const { room, thread, long, other, group, dm, archived } = seed;
+const { room, thread, long, other, files, group, dm, archived } = seed;
 const channel = `ch${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
 if (state) {
   const now = Date.now();
@@ -2189,6 +2189,82 @@ async function sizes() {
   }
 }
 
+/** The strip at the top: what a thread has, what a room pinned, and nothing where there is nothing. */
+async function strip() {
+  for (const [width, height, scheme] of [
+    [390, 844, "light"],
+    [390, 844, "dark"],
+    [320, 568, "light"],
+    [320, 568, "dark"],
+  ] as const) {
+    const id = `strip-${scheme}-${width}`,
+      { context, page } = await phone(me.email, { width, height, scheme }),
+      row = page.locator("[data-phone-strip]"),
+      items = row.locator("[data-phone-strip-item]"),
+      title = page.locator("[data-phone-bar-title]:visible");
+    const shot = async (name: string) => {
+      await page.waitForTimeout(700);
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        ),
+        0,
+        `${id} ${name}: wider than the screen`,
+      );
+      for (const box of await items.evaluateAll((all) =>
+        all.map((one) => {
+          const { width, height } = one.getBoundingClientRect();
+          return { width, height };
+        }),
+      ))
+        assert(
+          box.width >= 44 && box.height >= 44,
+          `${id} ${name}: ${box.width}×${box.height}`,
+        );
+      await page.screenshot({ path: `${output}/${name}-${id}.png` });
+      pictures.push(`${name}-${id}.png`);
+    };
+    try {
+      await page.goto(`${base}/b/${other}?t=${files}`);
+      await expect(title).toHaveText("Página de preços");
+      await expect(items).toHaveText([
+        "tabela.csv",
+        "textos-da-pagina-de-precos-revisados.md",
+        "simulador",
+        "placar",
+      ]);
+      // The row over the chat that everybody else has is not here too.
+      await expect(page.locator("[data-thread-files]")).toHaveCount(0);
+      await shot("40-thread");
+      await items.first().tap();
+      await expect(page.getByText("plano").first()).toBeVisible();
+      await page.goto(`${base}/b/${other}`);
+      // A link that is pinned is no app.
+      await expect(items).toHaveText(["Placar", "Simulador de preços"]);
+      await shot("41-room");
+      await page.goto(`${base}/b/${other}?threads=1`);
+      await expect(items).toHaveText(["Placar", "Simulador de preços"]);
+      await shot("42-threads");
+      await items.first().tap();
+      await expect(items.first()).toHaveAttribute("aria-current", "true");
+      await expect(row).toBeVisible();
+      await shot("43-app");
+      // Nothing to show: no empty row.
+      for (const path of [`/b/${room}?t=${thread}`, `/b/${room}`, `/b/${dm}`]) {
+        await page.goto(`${base}${path}`);
+        await expect(title).toBeVisible();
+        await expect(row).toHaveCount(0);
+      }
+    } catch (error) {
+      broken.push(`${id}: ${String(error).split("\n").slice(0, 8).join(" ")}`);
+      await page
+        .screenshot({ path: `${output}/broken-${id}.png` })
+        .catch(() => {});
+    }
+    await context.close();
+  }
+}
+
 /** The same room for a person without the flag: today's bars, and nothing of this one in the page. */
 async function off() {
   const { context, page } = await phone(seed.bia, {
@@ -2272,6 +2348,10 @@ async function off() {
       "doc",
     );
     await page.screenshot({ path: `${output}/18-flag-off.png` });
+    // The files of a thread stay over their chat.
+    await page.goto(`${base}/b/${other}?t=${files}`);
+    await expect(page.locator("[data-thread-files]")).toBeVisible();
+    await expect(page.locator("[data-phone-strip]")).toHaveCount(0);
     // Their home: the tabs on the screen's foot, from edge to edge, and Back does not know the sheet of the +.
     await page.goto(`${base}/`);
     const tabs = page.locator("[data-phone-tabs]");
@@ -2297,6 +2377,7 @@ async function off() {
 try {
   await off();
   await sizes();
+  await strip();
   for (const [width, scheme] of [
     [390, "light"],
     [360, "dark"],

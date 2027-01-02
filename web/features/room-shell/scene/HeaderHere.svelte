@@ -1,5 +1,6 @@
 <script lang="ts">
   import CallPanelHere from "./CallPanelHere.svelte";
+  import PhoneStripHere from "./PhoneStripHere.svelte";
   import PhoneTopHere from "./PhoneTopHere.svelte";
   import RoomBar from "./RoomBar.svelte";
   import type { Scene } from "./scene.svelte";
@@ -8,6 +9,10 @@
    *  conversation. */
   const { scene }: { scene: Scene } = $props();
   const view = $derived(scene.read.view);
+  /** The search has the top of the page for its field. */
+  const searching = $derived(
+    scene.read.layout.sheet === "doc" && scene.read.layout.pane === "search",
+  );
 </script>
 
 {#if scene.writing.bar && scene.call.aside}<!-- Over everything, an open pane too: the way back to the call. -->
@@ -16,4 +21,7 @@
   </div>{/if}{#if scene.writing.bar && view}<PhoneTopHere
     {scene}
     {view}
-  />{/if}{#if view}<RoomBar {scene} {view} />{/if}
+  />{#if !searching}<PhoneStripHere
+      {scene}
+      {view}
+    />{/if}{/if}{#if view}<RoomBar {scene} {view} />{/if}

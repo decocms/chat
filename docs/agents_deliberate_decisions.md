@@ -11255,3 +11255,18 @@ an image somewhere else.
 - Risk: low. An agent that works at the start turns the cube a moment later.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-02 · feat/phone-strip · One strip for a thread's files and a room's apps
+
+- Agent: claude-opus-5-6
+- Context: The owner asked for the files and apps of a thread at the top of the phone, and for the pinned apps of a room in the same component. The files' row over the chat has no apps, and the pinned apps were only in the list of pins.
+- Decision:
+  - Only with the flag `phone_bar`, in a room on a phone. A new component, `PhoneStrip`, because `ThreadFiles` is a row of links with a title, for files only, and everybody else keeps it as it is.
+  - "Apps" of a thread are the app cards, the apps in a message's text and the room apps sent there. Each one is there one time, at the time of its last message. Apps in the thread's Doc are not there.
+  - "Pinned apps" has its exact meaning: pinned links, files and live sites are not in the strip.
+  - A pinned app opens at once. An app from a message opens as its card does.
+  - A DM and a group show the files of their conversation, which had no row before.
+- Other options: Change `ThreadFiles` for everybody. Put all pins in the strip.
+- Risk: low. Without the flag nothing changes.
+- Undo: Revert the pull request.
+- Status: open

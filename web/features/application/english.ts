@@ -1205,6 +1205,8 @@ export const EN: Readonly<Record<string, string>> = {
   "Abas do início": "Home tabs",
   // The phone's bottom bar (web/features/phone-bar).
   "Barra da sala": "Room bar",
+  "Apps fixados na sala": "Apps pinned in the room",
+  "Arquivos e apps desta conversa": "Files and apps in this conversation",
   "Abrir o mapa da sala": "Open the room map",
   "Só quem está na sala escreve aqui.": "Only people in the room write here.",
   "Continuar o rascunho": "Continue the draft",
