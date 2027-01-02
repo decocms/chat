@@ -9,7 +9,7 @@ import { roomSubtitle } from "../room-shell/phoneSubtitle";
 import type { SidePanelItem } from "../room-shell/sidePanel";
 import { epicStatus, threadTitle } from "../room-sidebar/model";
 import type { ThreadHeaderProps } from "../room-sidebar/types";
-import { barLine, failedFile, topLine, type Unsent } from "./model";
+import { barLine, failedFile, threadLine, topLine, type Unsent } from "./model";
 
 export type PhonePlaceProps = {
   presentation: ApplicationRoomPresentation;
@@ -95,6 +95,14 @@ export class PhonePlace {
           total: tasks.length,
         })
       : "";
+  }
+  /** The open thread's line in the map, as drawn: your own "Feito" shows at once, before the room answers. */
+  get mapLine() {
+    return threadLine(
+      this.epic && this.#props.header.owner.drawn(this.epic),
+      this.tasks,
+      this.t,
+    );
   }
   /** The second line, when nothing else asks for it. */
   get normal() {
