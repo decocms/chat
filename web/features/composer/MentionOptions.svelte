@@ -48,11 +48,11 @@
     role="option"
     data-mention-agent={item.agent_id}
     aria-selected={selected === index}
-    class={mentionRowClass({
-      selected: selected === index,
-      finger: onPhone(),
-      apart: index > 0 && !item.email,
-    })}
+    class={mentionRowClass(
+      selected === index,
+      onPhone(),
+      index > 0 && !item.email,
+    )}
     onpointerdown={press(index)}
     onclick={choose(index)}
     >{#if item.kind === CHANNEL_KIND}<Avatar

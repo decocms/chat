@@ -181,6 +181,7 @@ await trial("edit a message", `/b/${room}?t=${thread}`, async (page, who) => {
       .locator("[data-chat-message]")
       .filter({ hasText: "Reviso o texto amanhã." }),
   ).toHaveCount(1);
+  MINE.ana = "Reviso o texto amanhã.";
 });
 
 await trial("the mention list", `/b/${room}?t=${thread}`, async (page, who) => {

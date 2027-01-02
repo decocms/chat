@@ -36,7 +36,7 @@
     { state: geometry, layer } = room.layout;
   provideRichFileIndex(room.owner.richFiles);
   provideBackCloses(room.layout);
-  providePhoneBar(() => $phoneBar && $geometry.mobile);
+  providePhoneBar(() => read.phoneBar && read.layout.mobile);
   provideAgentRoom(agentRoomOf(room, read));
   $effect(() => room.close);
 </script>
