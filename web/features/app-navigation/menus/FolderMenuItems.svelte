@@ -51,7 +51,7 @@
   {controller}
   id={folder.id}
   {lang}
-  moving={!!$mutations.pending.rail}
+  moving={!!mutations.current.pending.rail}
 />
 <DropdownMenuItem
   class={ITEM}

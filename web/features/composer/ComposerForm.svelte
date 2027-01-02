@@ -19,7 +19,10 @@
   import type { ComposerProps } from "./types";
   import { typingLine } from "./typing";
   import TypingLine from "./TypingLine.svelte";
-  /** The box of a thread, its draft and what you do with it (form/form.svelte.ts). It is made again for each thread. */
+  /**
+   * The box of a thread, its draft and what you do with it (form/form.svelte.ts). It takes its draft once, when it is
+   * made, so each host must make it again for another room or thread, with a {#key} around it.
+   */
   const props: ComposerProps = $props();
   const uid = $props.id();
   const entry = props.drafts.entry({
@@ -92,7 +95,7 @@
         : "Refinando transcrição…"}
     />{/if}
   {#if sendsVoice()}<WaitLine
-      data-voice-sending
+      data-voice-sending=""
       text={t("Enviando mensagem de voz…")}
     />{/if}
   <ChatField

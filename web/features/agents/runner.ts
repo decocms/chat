@@ -3,7 +3,7 @@ import { get, readable, writable, type Readable } from "svelte/store";
 import type { FetchLike } from "../../app/transport";
 import { createAgentLease, agentClock, type AgentClock } from "./lease";
 import { RUNNER_TTL } from "./model";
-export const LOCAL_RUNNER_ORIGIN = "http://127.0.0.1:47321";
+const LOCAL_RUNNER_ORIGIN = "http://127.0.0.1:47321";
 const Ping = z.object({ rooms: z.array(z.string()) });
 const Where = z.object({
   folder: z.optional(z.nullable(z.string())),
@@ -25,7 +25,7 @@ const FolderRefused = z.object({
   field: z.optional(z.string()),
 });
 /** Why the runner refused a folder (cli/roomFolder.ts checkFolder) or a profile (cli/claudeProfile.ts checkProfile), or `failed` (no answer, or one it cannot read). */
-export const FOLDER_ERRORS = [
+const FOLDER_ERRORS = [
   "absolute",
   "missing",
   "notDir",
@@ -49,7 +49,7 @@ export type FolderChange = { path?: string; profile?: string };
 /** The emerging permission name is not in every installed DOM declaration.
  * Query the actual browser method with its original receiver, then narrow its
  * result; no permission request, network probe or assertion is substituted. */
-export async function localNetworkPermission(): Promise<PermissionState | null> {
+async function localNetworkPermission(): Promise<PermissionState | null> {
   if (typeof navigator === "undefined" || !navigator.permissions) return null;
   try {
     const query: unknown = Reflect.get(navigator.permissions, "query");
@@ -287,10 +287,9 @@ export function createLocalRunner(
   };
   return self;
 }
-export type LocalRunner = ReturnType<typeof createLocalRunner>;
 /** The id the server gives a machine id that another person registered first (src/ownSession.ts with "m_", used by
  *  ownMachine in src/agent.ts): sha256 of "<id>|<email>", 32 hex. */
-export async function personMachineId(machine: string, email: string) {
+async function personMachineId(machine: string, email: string) {
   const digest = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(`${machine}|${email}`),

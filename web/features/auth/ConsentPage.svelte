@@ -33,14 +33,14 @@
   $effect(() => untrack(start));
 </script>
 
-<AuthFrame title={consentTitle(lang, $view)}>
-  {#if consentPending($view)}<p role="status" class="sr-only">
+<AuthFrame title={consentTitle(lang, view.current)}>
+  {#if consentPending(view.current)}<p role="status" class="sr-only">
       {authText(lang, "loading")}
     </p>
-  {:else if $view.context}<ConsentRequest
-      context={$view.context}
+  {:else if view.current.context}<ConsentRequest
+      context={view.current.context}
       {search}
       {lang}
     />
-  {:else}<ConsentFailed view={$view} {search} {lang} {load} />{/if}
+  {:else}<ConsentFailed view={view.current} {search} {lang} {load} />{/if}
 </AuthFrame>

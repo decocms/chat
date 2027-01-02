@@ -10,15 +10,15 @@
  * - "now-1M" - 1 month ago
  */
 
-export type TimeUnit = "m" | "h" | "d" | "w" | "M";
+type TimeUnit = "m" | "h" | "d" | "w" | "M";
 
-export interface ParsedExpression {
+interface ParsedExpression {
   isNow: boolean;
   offset: number;
   unit: TimeUnit | null;
 }
 
-export interface TimeExpressionResult {
+interface TimeExpressionResult {
   valid: boolean;
   date: Date | null;
   error?: string;
@@ -37,7 +37,7 @@ const UNIT_LABELS: Record<TimeUnit, string> = {
 /**
  * Parse a time expression string into its components
  */
-export function parseExpression(expression: string): ParsedExpression | null {
+function parseExpression(expression: string): ParsedExpression | null {
   const trimmed = expression.trim();
 
   if (trimmed === "now") {
@@ -106,16 +106,9 @@ export function expressionToDate(
 }
 
 /**
- * Format a Date as a time expression (best effort)
- */
-export function dateToExpression(date: Date): string {
-  return date.toISOString();
-}
-
-/**
  * Format a Date for display in local time
  */
-export function formatDateTimeLocal(date: Date): string {
+function formatDateTimeLocal(date: Date): string {
   return date.toLocaleString(undefined, {
     year: "numeric",
     month: "short",
@@ -123,25 +116,6 @@ export function formatDateTimeLocal(date: Date): string {
     hour: "2-digit",
     minute: "2-digit",
   });
-}
-
-/**
- * Format a Date for input value (YYYY-MM-DDTHH:MM format for datetime-local)
- */
-export function formatForDateTimeInput(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  return `${year}-${month}-${day}T${hours}:${minutes}`;
-}
-
-/**
- * Check if a string is a valid time expression
- */
-export function isValidExpression(expression: string): boolean {
-  return expressionToDate(expression).valid;
 }
 
 /**
@@ -155,7 +129,7 @@ export function isTimeExpression(expression: string): boolean {
 /**
  * Get a human-readable label for a time expression
  */
-export function getExpressionLabel(expression: string): string {
+function getExpressionLabel(expression: string): string {
   const trimmed = expression.trim();
 
   if (trimmed === "now") {
@@ -200,13 +174,6 @@ export const QUICK_RANGES: QuickRange[] = [
   { label: "Last 7 days", from: "now-7d", to: "now", value: "7d" },
   { label: "Last 30 days", from: "now-30d", to: "now", value: "30d" },
 ];
-
-/**
- * Find a quick range by its value
- */
-export function findQuickRange(value: string): QuickRange | undefined {
-  return QUICK_RANGES.find((r) => r.value === value);
-}
 
 /**
  * Get display text for a time range

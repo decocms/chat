@@ -1,4 +1,4 @@
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import { issueOf } from "../snackbar/errors";
 import type {
   AccessContext,
@@ -34,7 +34,7 @@ export function createLoginSession(
   search: string,
   clock: AuthClock = authClock,
 ) {
-  const state = writable<LoginView>({
+  const state = createCell<LoginView>({
     context: null,
     loading: false,
     error: "",
@@ -43,7 +43,7 @@ export function createLoginSession(
   return {
     state,
     load() {
-      if (!owner.active() || get(state).loading) return;
+      if (!owner.active() || state.peek().loading) return;
       state.update((s) => ({ ...s, loading: true, error: "" }));
       return owner.run(
         (signal) => api.login(search, signal),
@@ -75,7 +75,7 @@ export function createAccessSession(
   clock: AuthClock = authClock,
   continuation?: string,
 ) {
-  const state = writable<AccessView>({
+  const state = createCell<AccessView>({
     context: null,
     loading: false,
     busy: false,
@@ -104,7 +104,7 @@ export function createAccessSession(
       error: errorText(error),
       signedOut,
     }));
-    if (!signedOut && get(state).context?.state === "asked") schedule();
+    if (!signedOut && state.peek().context?.state === "asked") schedule();
   };
   const schedule = () => {
     stopPoll();
@@ -117,9 +117,9 @@ export function createAccessSession(
   function ask() {
     if (
       !active ||
-      get(state).loading ||
-      get(state).busy ||
-      get(state).context?.state !== "ask"
+      state.peek().loading ||
+      state.peek().busy ||
+      state.peek().context?.state !== "ask"
     )
       return;
     state.update((s) => ({ ...s, busy: true, error: "" }));
@@ -135,9 +135,9 @@ export function createAccessSession(
   function answer(yes: boolean) {
     if (
       !active ||
-      get(state).loading ||
-      get(state).busy ||
-      get(state).context?.state !== "invited"
+      state.peek().loading ||
+      state.peek().busy ||
+      state.peek().context?.state !== "invited"
     )
       return;
     state.update((s) => ({ ...s, busy: true, error: "" }));
@@ -151,7 +151,7 @@ export function createAccessSession(
     );
   }
   function load() {
-    if (!active || get(state).loading || get(state).busy) return;
+    if (!active || state.peek().loading || state.peek().busy) return;
     stopPoll();
     state.update((s) => ({ ...s, loading: true, error: "" }));
     return owner.run(
@@ -191,7 +191,7 @@ export function createConsentSession(
   clock: AuthClock = authClock,
   initialFailure = false,
 ) {
-  const state = writable<ConsentView>({
+  const state = createCell<ConsentView>({
     context: null,
     loading: false,
     error: initialFailure ? "consent-failed" : "",
@@ -202,7 +202,7 @@ export function createConsentSession(
   return {
     state,
     load() {
-      if (!owner.active() || get(state).loading) return;
+      if (!owner.active() || state.peek().loading) return;
       state.update((s) => ({
         ...s,
         loading: true,
