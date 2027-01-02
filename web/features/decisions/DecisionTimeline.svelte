@@ -38,9 +38,7 @@
           aria-hidden="true"
           class={[
             "absolute left-[26px] z-[1] w-px -translate-x-1/2 bg-border",
-            dayIndex === 0
-              ? "top-[18px] -bottom-1.5"
-              : "inset-y-0 -bottom-1.5",
+            dayIndex === 0 ? "top-[18px] -bottom-1.5" : "inset-y-0 -bottom-1.5",
           ]}
         ></span>
         <span
