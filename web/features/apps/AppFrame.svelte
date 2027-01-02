@@ -20,7 +20,8 @@
   const frameName = appDocumentFrameName();
   const app = createAppFrame(
     () => props,
-    () => props.owner.state.current,
+    // Read at each call, and followed by nothing: the frame belongs to the app that was open when it was made.
+    () => props.owner.state.peek(),
     untrack(() => ({ inline, requireOpeningConsent })),
   );
   const { openingQuestion, question } = app;
