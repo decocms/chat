@@ -141,67 +141,74 @@ const scroll = (page: Page) =>
     box.scrollTop = box.scrollHeight;
     await frame();
   });
-/** Bruno types and stops in the thread on screen: each one draws the room again, and changes nothing of the 60 messages
+/** Two times, two people start to type in the thread on screen, then they stop (a start soon after a stop of the same person is
+ *  dropped, root-room/typers.ts TYPING_QUIET_MS): each one draws the room again, and changes nothing of the 60 messages
  *  (only the line over the composer). The room sends its events every 150 ms (DATAFLOW_FLUSH_MS): they are further
  *  apart, so each one draws. */
 const APART = 250,
-  EVENTS = 12;
-const sockets = new Map<number, Promise<WebSocket>>();
-const openSocket = (port: number, room: string) =>
+  TYPISTS = ["bruno", "clara"] as const,
+  EVENTS = 4 * TYPISTS.length,
+  PAUSE = 1700,
+  QUIET_MS = EVENTS * APART + PAUSE;
+type Typist = (typeof TYPISTS)[number];
+const sockets = new Map<string, Promise<WebSocket>>();
+const openSocket = (port: number, room: string, who: Typist) =>
   new Promise<WebSocket>((done, fail) => {
     const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/${room}`, {
       headers: {
-        cookie: `dev_as=${encodeURIComponent(PEOPLE.bruno)}`,
+        cookie: `dev_as=${encodeURIComponent(PEOPLE[who])}`,
         origin: ORIGIN,
       },
     } as unknown as string[]);
     socket.onopen = () => done(socket);
-    socket.onerror = () => fail(new Error("Bruno has no socket"));
-    socket.onclose = () => void sockets.delete(port);
-    socket.addEventListener("message", ({ data }) => {
-      const frame = JSON.parse(String(data)) as { id?: string; error?: object };
-      if (frame.id?.startsWith("quiet-") && frame.error)
-        throw new Error(`typing was refused: ${String(data)}`);
-    });
+    socket.onerror = () => fail(new Error(`${who} has no socket`));
   });
-/** Counts in `window.name` how many times the line "digitando" comes or goes, for the next quiet events. */
+/** Counts in `window.name` how many times the line "digitando" changes, for the next quiet events. */
 const countTyping = (page: Page) =>
-  page.evaluate(
-    (ms) => {
-      const shown = () =>
-        !!document
-          .querySelector("[data-typing-indicator]")
-          ?.textContent?.trim();
-      let count = 0,
-        before = shown();
-      window.name = "0";
-      const watch = new MutationObserver(() => {
-        if (shown() === before) return;
-        before = !before;
-        window.name = String(++count);
-      });
-      watch.observe(document.body, {
-        childList: true,
-        subtree: true,
-        characterData: true,
-      });
-      setTimeout(() => watch.disconnect(), ms);
-    },
-    EVENTS * APART + 350,
-  );
+  page.evaluate((ms) => {
+    const line = () =>
+      document.querySelector("[data-typing-indicator]")?.textContent ?? "";
+    let count = 0,
+      before = line();
+    window.name = "0";
+    const watch = new MutationObserver(() => {
+      if (line() === before) return;
+      before = line();
+      window.name = String(++count);
+    });
+    watch.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    setTimeout(() => watch.disconnect(), ms);
+  }, QUIET_MS + 350);
 async function quiet(port: number, world: World) {
-  if (!sockets.has(port)) sockets.set(port, openSocket(port, world.site));
-  const socket = await sockets.get(port)!;
-  for (let n = 0; n < EVENTS; n++) {
-    socket.send(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: `quiet-${n}`,
-        method: n % 2 ? "typing.end" : "typing.start",
-        params: { thread: world.threads.old },
-      }),
-    );
-    await new Promise((done) => setTimeout(done, APART));
+  for (const method of [
+    "typing.start",
+    "typing.end",
+    "",
+    "typing.start",
+    "typing.end",
+  ]) {
+    if (!method) {
+      await new Promise((done) => setTimeout(done, PAUSE));
+      continue;
+    }
+    for (const who of TYPISTS) {
+      const key = `${port} ${who}`;
+      if (!sockets.has(key))
+        sockets.set(key, openSocket(port, world.site, who));
+      (await sockets.get(key)!).send(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: "quiet",
+          method,
+          params: { thread: world.threads.old },
+        }),
+      );
+      await new Promise((done) => setTimeout(done, APART));
+    }
   }
 }
 const actions: Record<string, (one: One) => Promise<void>> = {
@@ -214,18 +221,18 @@ const actions: Record<string, (one: One) => Promise<void>> = {
     await shows(page, text);
   },
   "scroll up and down": ({ page }) => scroll(page),
-  "12 quiet room events": async ({ page, world, port, round }) => {
+  "8 quiet room events": async ({ page, world, port, round }) => {
     // In the first rounds, which are not measured: the events do reach the page, one by one.
     if (round < WARM) await countTyping(page);
     await quiet(port, world);
     if (round >= WARM) return;
     await page.waitForTimeout(400);
     const seen = await page.evaluate(() => Number(window.name));
-    if (seen < EVENTS - 2)
+    if (seen < EVENTS - 1)
       throw new Error(`Only ${seen} of ${EVENTS} events were drawn`);
   },
   // What the page spends with nothing to do for as long as the quiet events take.
-  "nothing, as long": ({ page }) => page.waitForTimeout(EVENTS * APART),
+  "nothing, as long": ({ page }) => page.waitForTimeout(QUIET_MS),
   "go back to the room": ({ page, world }) => back(page, world),
 };
 /** What the page holds for the messages on screen. */
@@ -328,9 +335,11 @@ for (let session = 0; session < SESSIONS; session++) {
       }
   } finally {
     for (const one of sides) {
-      const socket = one && (await sockets.get(one.port));
-      socket?.close();
-      if (one) sockets.delete(one.port);
+      for (const who of TYPISTS) {
+        const key = `${one?.port} ${who}`;
+        (await sockets.get(key))?.close();
+        sockets.delete(key);
+      }
       await one?.stop();
     }
   }
