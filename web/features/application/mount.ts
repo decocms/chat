@@ -2,6 +2,7 @@ import { mount, unmount } from "svelte";
 import Application from "./Application.svelte";
 
 import { applicationShellVersion } from "./version";
+import { loadsEarly } from "../deferred-view/early";
 import { reloadForNewBuild } from "../deferred-view/staleBuild";
 import {
   browserWarmEnv,
@@ -26,9 +27,10 @@ export function mountApplication(
   // The app's first frame after its first render: the boot mark "app".
   view?.requestAnimationFrame(() => markBoot("app"));
   // Any lazy chunk (not only createDeferredModule's) from an older deploy: Vite reports it here. Reload once
-  // (staleBuild); preventDefault keeps Vite from throwing while the page goes away.
+  // (staleBuild); preventDefault keeps Vite from throwing while the page goes away. Not for a chunk that nobody waits
+  // for yet (early.ts).
   const onPreloadError = (event: Event) => {
-    if (reloadForNewBuild()) event.preventDefault();
+    if (!loadsEarly() && reloadForNewBuild()) event.preventDefault();
   };
   view?.addEventListener("vite:preloadError", onPreloadError);
   // The lazy chunks of this build go to the HTTP cache, so a deploy while the tab is open does not need that reload.

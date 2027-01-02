@@ -9,8 +9,13 @@
   let {
     snapshot,
     services,
-  }: { snapshot: RootRoomSnapshot; services: BrowserApplicationServices } =
-    $props();
+    onretrycode,
+  }: {
+    snapshot: RootRoomSnapshot;
+    services: BrowserApplicationServices;
+    /** The room's code did not load (RoomShell): what asks for it again. */
+    onretrycode?: () => void;
+  } = $props();
   const application = untrack(() => services.state);
   const target = $derived.by(() => {
     const { route } = application.current;
@@ -49,6 +54,7 @@
   });
   const home = onCurrent(() => services.actions.home());
   const retry = onCurrent(() => services.actions.retryRoom());
+  const retryCode = onCurrent(() => onretrycode?.());
   // The loading room's ←: the same back as the room's top bar (navigation/back.ts).
   const back = onCurrent(() => services.actions.back(services.actions.home));
 </script>
@@ -72,6 +78,13 @@
     t={services.t}
     onhome={home}
     onretry={retry}
+  />{:else if onretrycode}<RoomNotice
+    phase="no-code"
+    generation={snapshot.generation}
+    title={services.t("Não deu para carregar esta tela.")}
+    t={services.t}
+    onhome={home}
+    onretry={retryCode}
   />{:else}<div
     data-room-status={snapshot.phase}
     data-room-generation={snapshot.generation}

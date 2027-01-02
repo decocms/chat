@@ -5,15 +5,21 @@ type BundleItem =
   | {
       type: "chunk";
       fileName: string;
+      /** The module that an import() of this chunk gives. */
+      facadeModuleId?: string | null;
       imports: readonly string[];
       dynamicImports: readonly string[];
     }
   | { type: "asset"; fileName: string };
 
+/** What web/main.ts loads early on some pages only: a tab that began on another page still needs these files later. */
+const SOME_PAGES =
+  /\/web\/features\/(room-shell\/RoomScene|home\/HomePanel|application\/HomeInbox)\.svelte$/;
+
 /** The JS chunks that the page does not load at start. At start it loads the entry, its static imports, and one of the
  *  entry's own dynamic imports (web/main.ts: the app or the auth page) with its static imports. Sorted, so the same
  *  build gives the same HTML. */
-function lazyChunkFiles(
+export function lazyChunkFiles(
   bundle: Record<string, BundleItem>,
   entry: string,
 ): string[] {
@@ -27,7 +33,12 @@ function lazyChunkFiles(
   visit(entry);
   const first = bundle[entry];
   if (first?.type === "chunk")
-    for (const next of first.dynamicImports) visit(next);
+    for (const next of first.dynamicImports) {
+      const item = bundle[next];
+      if (item?.type === "chunk" && SOME_PAGES.test(item.facadeModuleId ?? ""))
+        continue;
+      visit(next);
+    }
   return Object.values(bundle)
     .filter(
       (item) =>
