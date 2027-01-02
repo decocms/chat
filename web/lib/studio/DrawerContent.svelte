@@ -26,7 +26,7 @@
     drawerPlaceClass,
     type DrawerContext,
   } from "./drawer";
-  import DrawerGrown from "./DrawerGrown.svelte";
+  import DrawerBox from "./DrawerBox.svelte";
   import DrawerPanel from "./DrawerPanel.svelte";
   import DrawerSurface from "./DrawerSurface.svelte";
 
@@ -58,10 +58,7 @@
     presented = $state(false);
   // Mounted while open or still sliding out; the engine says when it is fully closed.
   const mounted = $derived(drawer.open() || presented);
-  const close = () => drawer.close();
-  const present = (shown: boolean) => {
-    presented = shown;
-  };
+  const present = (shown: boolean) => void (presented = shown);
 </script>
 
 {#if mounted}<DrawerPrimitive.Portal>
@@ -74,19 +71,17 @@
       class={drawerPlaceClass(side, fill, grow)}
       onpresented={present}
     >
-      {#if grow}<DrawerGrown bind:lift look={grow.lift} {foot}
-          >{@render body()}</DrawerGrown
-        >{:else}{@render body()}{/if}
+      <DrawerBox bind:lift {grow} {foot}
+        ><DrawerSurface
+          bind:ref={surface}
+          {side}
+          {closeLabel}
+          {surfaceClass}
+          {grow}
+          class={className}
+          onclose={drawer.close}
+          {children}
+        /></DrawerBox
+      >
     </DrawerPanel>
   </DrawerPrimitive.Portal>{/if}
-
-{#snippet body()}<DrawerSurface
-    bind:ref={surface}
-    {side}
-    {closeLabel}
-    {surfaceClass}
-    {grow}
-    class={className}
-    onclose={close}
-    {children}
-  />{/snippet}
