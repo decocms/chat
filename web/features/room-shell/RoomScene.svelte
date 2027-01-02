@@ -15,24 +15,23 @@
   );
   const read: SceneRead = {
     get app() {
-      return $application;
+      return application.current;
     },
     get phoneBar() {
-      return $phoneBar;
+      return phoneBar.current;
     },
     get view() {
       return $view;
     },
     get layout() {
-      return $geometry;
+      return room.layout.state.current;
     },
     get layer() {
-      return $layer;
+      return room.layout.layer.current;
     },
   };
   const room = untrack(() => openRoom(props, read));
-  const view = room.owner.state,
-    { state: geometry, layer } = room.layout;
+  const view = room.owner.state;
   provideRichFileIndex(room.owner.richFiles);
   providePhoneBar(() => read.phoneBar && read.layout.mobile);
   provideAgentRoom(agentRoomOf(room, read));

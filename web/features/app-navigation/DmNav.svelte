@@ -78,7 +78,7 @@
     state: nav,
   } = $derived(controller);
   const { me, online, now } = $derived(personal.current);
-  const current = () => $nav.roomId ?? null;
+  const current = () => nav.current.roomId ?? null;
   // "Você" is in the Inbox's DMs tab (`flat`), newest first as the others (msg 4594).
   const dms = $derived(dmList(me, facts.current, current(), flat));
   let list = $state.raw<HTMLElement | null>(null);

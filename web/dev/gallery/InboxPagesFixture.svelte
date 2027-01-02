@@ -19,10 +19,9 @@
     params.get("theme") === "dark" ? "dark" : "light";
   const { owner, reads, flying, pins, rowsOf, room, vb, wait } =
     inboxPages(params);
-  const view = owner.state;
   owner.open();
   $effect(() => () => owner.dispose());
-  const inbox = $derived($view);
+  const inbox = $derived(owner.state.current);
   const foot = $derived(inboxFoot(owner, inbox));
   let pinAdded = $state(false);
   const addPin = () => {

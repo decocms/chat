@@ -59,7 +59,7 @@
       dms={switcherDms(me)}
       facts={facts.current}
       now={personal.current.now}
-      current={$nav.roomId}
+      current={nav.current.roomId}
       {lang}
       onhome={home}
       onnavigate={navigate}

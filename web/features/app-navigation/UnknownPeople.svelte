@@ -25,7 +25,7 @@
   };
 </script>
 
-{#if draft.current.unknown && draft.current.unknown.roomId === $nav.roomId}<aside
+{#if draft.current.unknown && draft.current.unknown.roomId === nav.current.roomId}<aside
     data-view="home-notice"
     role="status"
     class={[

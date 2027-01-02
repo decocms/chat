@@ -1,4 +1,4 @@
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import type { RoomFile } from "../../app/panels";
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import type { FilesRoom } from "./types";
@@ -26,7 +26,7 @@ export function createFilesSession(
   roomId: string,
   clock: FilesClock = defaultClock,
 ) {
-  const state = writable<FilesState>({
+  const state = createCell<FilesState>({
     kind: "all",
     directory: "",
     pending: null,
@@ -49,7 +49,7 @@ export function createFilesSession(
     loadTimer = null;
   };
   const reconciled = () => {
-    const pending = get(state).pending;
+    const pending = state.peek().pending;
     if (!pending?.ack || !canonical) return;
     const confirmed = pending.pin
       ? canonical.pins?.some(
@@ -83,11 +83,15 @@ export function createFilesSession(
       // Each reconnect state has a fresh partial index. Ordinary panel renders do not reset a request.
       if (
         freshSnapshot ||
-        (room.filesAll && (get(state).loading || get(state).loadError))
+        (room.filesAll && (state.peek().loading || state.peek().loadError))
       ) {
         cancelLoadTimer();
         ++loadSequence;
-        state.update((value) => ({ ...value, loading: false, loadError: "" }));
+        state.update((value) =>
+          value.loading || value.loadError
+            ? { ...value, loading: false, loadError: "" }
+            : value,
+        );
       }
       reconciled();
     },
@@ -102,7 +106,7 @@ export function createFilesSession(
       return true;
     },
     async load(request: FileRequest) {
-      if (!active || !canonical || canonical.filesAll || get(state).loading)
+      if (!active || !canonical || canonical.filesAll || state.peek().loading)
         return;
       const ticket = ++loadSequence;
       state.update((value) => ({ ...value, loading: true, loadError: "" }));
@@ -114,7 +118,7 @@ export function createFilesSession(
           loading: false,
           loadError: result.error,
         }));
-      else if (get(state).loading) {
+      else if (state.peek().loading) {
         loadTimer = clock.schedule(() => {
           if (!active || ticket !== loadSequence) return;
           loadTimer = null;
@@ -128,7 +132,7 @@ export function createFilesSession(
       // An ACK confirms acceptance; only the authoritative full index ends loading.
     },
     async toggle(selected: RoomFile, request: FileRequest) {
-      if (!active || !canonical || get(state).pending) return;
+      if (!active || !canonical || state.peek().pending) return;
       const file = currentFile(canonical, selected);
       if (!file) return;
       const pin = canonical.pins?.find(
@@ -160,9 +164,9 @@ export function createFilesSession(
         pending: value.pending ? { ...value.pending, ack: true } : null,
       }));
       reconciled();
-      if (get(state).pending)
+      if (state.peek().pending)
         pinTimer = clock.schedule(() => {
-          if (!active || ticket !== sequence || !get(state).pending) return;
+          if (!active || ticket !== sequence || !state.peek().pending) return;
           pinTimer = null;
           state.update((value) => ({
             ...value,

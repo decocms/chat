@@ -31,7 +31,9 @@
     shell.welcome,
     () => shell.phone,
     () =>
-      $threadsBox && desk.landing !== "failed" && $inboxPage.phase !== "error",
+      threadsBox.current &&
+      desk.landing !== "failed" &&
+      inboxPage.current.phase !== "error",
   );
   const arrival = new Arrival(place, () => welcomeLanding.current);
   function onkeydown(event: KeyboardEvent) {
@@ -42,7 +44,7 @@
 </script>
 
 <svelte:window {onkeydown} />
-<div data-app-shell class={frameClass(shell, arrival, $railNames)}>
+<div data-app-shell class={frameClass(shell, arrival, railNames.current)}>
   {#if !place.denied}
     <ShellNavigation {shell} inInbox={listBox.beside} />
     {#if shell.account.me && place.framed}<ShellSidebar

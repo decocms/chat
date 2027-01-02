@@ -1,5 +1,6 @@
 import type { Snippet } from "svelte";
-import type { Readable } from "svelte/store";
+import type { Reading } from "../../lib/cell.svelte";
+import type { Occurrence } from "../../lib/event";
 import type { DocumentPane } from "../documents/types";
 import type { PhoneLayer } from "../phone-bar/layers";
 
@@ -41,9 +42,12 @@ export type RoomLayoutCells = {
   documentContent?: HTMLElement;
 };
 export type RoomLayoutController = {
-  readonly state: Readable<RoomLayoutState>;
+  readonly state: Reading<RoomLayoutState>;
+  /** Each change, in its own tick: the room measures the chat and draws before the page moves. What only draws reads
+   *  `state`. */
+  readonly changed: Occurrence<RoomLayoutState>;
   /** The phone's bottom bar (web/features/phone-bar): its map, the map's actions or its composer, over the room. */
-  readonly layer: Readable<PhoneLayer | null>;
+  readonly layer: Reading<PhoneLayer | null>;
   openLayer(layer: PhoneLayer): void;
   /** Closes every layer, then runs `then`. */
   closeLayer(then?: () => void): void;

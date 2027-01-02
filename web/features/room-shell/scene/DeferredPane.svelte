@@ -13,7 +13,7 @@
     children: Snippet<[T]>;
   } = $props();
   const code = untrack(() => props.view.state);
-  const loaded = $derived($code);
+  const loaded = $derived(code.current);
   const retry = () => void props.view.retry();
 </script>
 

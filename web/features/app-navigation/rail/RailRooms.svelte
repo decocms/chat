@@ -40,10 +40,16 @@
     save: (next) => controller.rail(next),
   });
   const drawing = $derived(
-    railDrawing(drag.shape, me, facts.current, $nav.roomId, unfolded.has),
+    railDrawing(
+      drag.shape,
+      me,
+      facts.current,
+      nav.current.roomId,
+      unfolded.has,
+    ),
   );
   const isCurrent = (room: RoomSummary) =>
-    (inInbox ? null : $nav.roomId) === room.id;
+    (inInbox ? null : nav.current.roomId) === room.id;
   const searchQuiet = (element: HTMLElement) =>
     controller.openSearch(element, drawing.quiet);
   // The rail decides what a drag does (`manual`), so the list reports no move of its own.

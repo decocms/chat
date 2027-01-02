@@ -21,8 +21,8 @@
   const geometry = untrack(() => props.layout.state);
   const at = new PhonePlace(
     props,
-    () => $geometry,
-    () => $docDecisionsOpen,
+    () => geometry.current,
+    () => docDecisionsOpen.current,
   );
   const { t } = at;
   const turns = new RowTurns(
