@@ -1,9 +1,0 @@
-{
-  "web/features/pins/PinnedItems.svelte": {
-    "no-mixed-runes-and-stores": 1,
-    "prefer-runes": 1
-  },
-  "web/features/pins/session.ts": {
-    "prefer-runes": 1
-  }
-}
