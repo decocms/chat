@@ -955,8 +955,10 @@ try {
       other = await idOf(attached);
     /** The captions of the file's player in the viewer. */
     const captions = async (id: string, page = ana) => {
+      // A new load, as in a new tab. A reload just after only the hash changed can come while the viewer writes its
+      // history entry, and then the address has no file.
+      await page.goto("about:blank");
       await page.goto(`${base}/b/${files}#f${id}`);
-      await page.reload();
       const player = page.locator(
         `[data-file-viewer][data-file-id="${id}"] audio`,
       );
