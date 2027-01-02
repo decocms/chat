@@ -61,15 +61,15 @@ A difference can be correct. If you want the change, say so in the pull request,
 
 `scripts/evidence/regressions.ts` has the known faults. Each run with `evidence_seed` must be red, except that `slow` must be red in the timing part:
 
-| `evidence_seed` | Fault                                                                                      |
-| --------------- | ------------------------------------------------------------------------------------------ |
-| `shift`         | An element moves 2 px                                                                      |
-| `label`         | An `aria-label` is lost                                                                    |
-| `focus`         | The focus does not come back after a dialog                                                |
-| `handler`       | An event handler does not run                                                              |
-| `constant`      | A reactive value does not change                                                           |
-| `slow`          | An interaction does more work                                                              |
-| `scroll`        | Seven faults, each in its own `scroll:` scenario. Each scenario must be red at "Positions" |
+| `evidence_seed` | Fault                                                                                     |
+| --------------- | ----------------------------------------------------------------------------------------- |
+| `shift`         | An element moves 2 px                                                                     |
+| `label`         | An `aria-label` is lost                                                                   |
+| `focus`         | The focus does not come back after a dialog                                               |
+| `handler`       | An event handler does not run                                                             |
+| `constant`      | A reactive value does not change                                                          |
+| `slow`          | An interaction does more work                                                             |
+| `scroll`        | Six faults, each in its own `scroll:` scenarios. Each scenario must be red at "Positions" |
 
 If you change the comparison, run `main` against `main` two times and run each fault again.
 

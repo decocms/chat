@@ -50,9 +50,9 @@ export const regressions: Record<string, Seed> = {
 
 const VIEWPORT = "web/features/chat-viewport/controller.ts",
   LEAVE = "scroll: leave the room";
-/** One fault for each scroll scenario (scenarios/scroll.ts). Each of them must be red, by its positions. */
+/** Each scroll scenario (scenarios/scroll.ts) has one of these faults. Each of them must be red, by its positions. */
 regressions.scroll = {
-  what: "Seven faults in the scroll of the chat, each in its own scenario",
+  what: "Six faults in the scroll of the chat, each in its own scenarios",
   edits: [
     {
       // Older messages take the place of the ones that the person reads.
@@ -63,8 +63,8 @@ regressions.scroll = {
     {
       // The ↓ button says one message too many.
       file: "web/features/chat/timeline/LatestButton.svelte",
-      from: "count={$below?.count ?? 0}",
-      to: `count={($below?.count ?? 0) + Number(${during("scroll: new messages")})}`,
+      from: "count={below?.current.count ?? 0}",
+      to: `count={(below?.current.count ?? 0) + Number(${during("scroll: new messages")})}`,
     },
     {
       // The chat does not follow its end when something in it grows late.

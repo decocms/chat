@@ -8,7 +8,7 @@ This list has each feature that a person can see in `web/`. It says what covers 
 - The last part of this file, "What the check hides or ignores", says what the check does not compare.
 - **none** means that no automatic check covers it. Check it by hand and say so in the pull request.
 
-Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none.
+Of 326 features, 225 have a check on a desktop, 209 on a phone, and 75 have none.
 
 ## `features/account`
 
@@ -631,6 +631,9 @@ In one scenario:
 | `reminders`                                                                        | The server's reading of when a reminder runs. The scenario gives the answer after the first step                         | No model answers in CI                                                              | **Nothing**                                                                  |
 | `incoming call`, and the calls                                                     | The call service. It is a stand-in                                                                                       | It is an outside service                                                            | **Nothing** compares a real call                                             |
 | `scroll: phone keyboard`                                                           | A real keyboard. The scenario makes the visual viewport shorter, as an iPhone does                                       | Chromium has no phone keyboard                                                      | **Nothing** compares a real phone                                            |
+| `scroll: late pictures`, on a phone                                                | A picture that is fully over the reader. There its row is partly on the screen                                           | A phone draws few rows                                                              | The same scenario on a desktop                                               |
+| `scroll: older messages`                                                           | The notice 'Sem conexão. Reconectando…' of a page that takes 10 seconds. The scenario makes that time 2 minutes          | It holds the page for two steps, which can take longer on a slow machine            | **Nothing**                                                                  |
+| `scroll: unread line`, and its two other orders                                    | The app's own timing. The scenario waits for the saved copy of the room, or holds the read that fills it                 | The chat draws other rows when the room opens before that read ends                 | The three scenarios: all the news, a part or none                            |
 
 In all scenarios:
 
