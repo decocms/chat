@@ -38,6 +38,10 @@ export function createChatPresence(props: () => ChatProps, rows: ChatRows) {
   }
   const under = $derived.by(underNow);
   return {
+    /** The chat's clock: up to 30 seconds late. */
+    get now() {
+      return now;
+    },
     get statuses() {
       return agents.statuses;
     },

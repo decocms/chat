@@ -5,7 +5,6 @@
     ChatMessage,
   } from "../../../app/chatTypes";
   import MovedLink from "./MovedLink.svelte";
-  import { isoTime } from "./time";
   /** A moved message's trace (shared/presenceLine.ts moveText): reply_to is the message, so it keeps its own line with
    *  its link. */
   let {
@@ -32,5 +31,7 @@
       {onopen}
       {vb}
     />{/if}
-  <time datetime={isoTime(message.ts)}>{vb.hhmm(message.ts)}</time>
+  <time datetime={new Date(message.ts).toISOString()}
+    >{vb.hhmm(message.ts)}</time
+  >
 </p>

@@ -1,9 +1,15 @@
 <script lang="ts">
   import type { ChatBridge } from "../../../app/chatTypes";
   import { dayLabel } from "../model";
-  let { ts, vb }: { ts: number; vb: Pick<ChatBridge, "t" | "locale"> } =
+  let {
+    ts,
+    now,
+    vb,
+  }: { ts: number; now: number; vb: Pick<ChatBridge, "t" | "locale"> } =
     $props();
-  const label = () => dayLabel(ts, Date.now(), vb.locale, (text) => vb.t(text));
+  // The chat's clock can be a little late: right after midnight, a message that just came is newer than it.
+  const label = () =>
+    dayLabel(ts, Math.max(now, ts), vb.locale, (text) => vb.t(text));
 </script>
 
 <div

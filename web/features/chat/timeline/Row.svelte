@@ -66,6 +66,7 @@
         {vb}
       />{/if}{#if startsDay()}<DayDivider
         ts={message.ts}
+        now={view.presence.now}
         {vb}
       />{/if}{#if isMessage}<Message
         {message}
