@@ -319,8 +319,8 @@ export default [
       );
       await t.step("the map, to the threads", openMap);
       await t.step("the threads", () => place("threads"));
-      await t.step("the pencil starts a thread", () =>
-        tap("[data-phone-bar-write]"),
+      await t.step("the + starts a thread", () =>
+        tap("[data-phone-top-new-thread]"),
       );
     },
   }),
