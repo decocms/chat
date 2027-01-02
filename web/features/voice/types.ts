@@ -1,4 +1,6 @@
+import type { Snippet } from "svelte";
 import type { ChatBridge } from "../../app/chatTypes";
+import type { Playback } from "./playback.svelte";
 import type { VoiceRecorder, VoiceView } from "./recorder";
 
 export type VoicePlayerProps = {
@@ -12,6 +14,12 @@ export type VoicePlayerProps = {
   label: string;
   t: ChatBridge["t"];
   locale?: string;
+  /** What is said in it, or why there is no text yet: its captions. */
+  text: string;
+  /** When each word of the text starts (shared/voiceWords.ts). */
+  words?: readonly number[];
+  /** Under the player of a message: its transcript, which follows the sound. */
+  under?: Snippet<[Playback]>;
   /** Nobody played it on this device yet: the dot beside the time. */
   unheard?: boolean;
   onplay?: () => void;

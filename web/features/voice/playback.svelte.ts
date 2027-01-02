@@ -19,6 +19,9 @@ export function createPlayback(props: () => VoicePlayerProps) {
   let speed = $state.raw(1);
   let dragging = false;
   let frame = 0;
+  /** The player knows the file, and `onmetadata` put it at the place that you picked. `readyState` says it a moment
+   *  before the event: a frame between the two would read 0 and lose the place. */
+  let known = false;
   let owned: string | undefined;
   /** The sound this player plays: the room's copy of the message does not change it in the middle. */
   let address: string | undefined;
@@ -34,12 +37,12 @@ export function createPlayback(props: () => VoicePlayerProps) {
   }
   /** The place that you picked, once the player knows the file. */
   function place() {
-    if (audio && audio.readyState > 0) audio.currentTime = pos / 1000;
+    if (audio && known) audio.currentTime = pos / 1000;
   }
   function follow() {
     cancelAnimationFrame(frame);
     if (!playing || !audio) return;
-    if (!dragging && !audio.seeking && audio.readyState > 0)
+    if (!dragging && !audio.seeking && known)
       pos = Math.min(props().ms, audio.currentTime * 1000);
     frame = requestAnimationFrame(follow);
   }
@@ -64,6 +67,14 @@ export function createPlayback(props: () => VoicePlayerProps) {
     if (!audio) return;
     if (playing) audio.pause();
     else void play(audio);
+  }
+  /** From a word of the text. */
+  function playFrom(to: number) {
+    // A word with a time after the end has no sound: a play from there would start again at 0.
+    if (to >= props().ms) return;
+    seek(to);
+    // The sound itself, not `playing`: its event comes a moment after a pause.
+    if (audio?.paused) void play(audio);
   }
   function seek(to: number) {
     pos = Math.max(0, Math.min(props().ms, to));
@@ -96,6 +107,7 @@ export function createPlayback(props: () => VoicePlayerProps) {
       return playing || !!pos;
     },
     toggle,
+    playFrom,
     nextSpeed() {
       speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!;
       if (audio) audio.defaultPlaybackRate = audio.playbackRate = speed;
@@ -112,6 +124,7 @@ export function createPlayback(props: () => VoicePlayerProps) {
     },
     // ---- what the `<audio>` tells ----
     onmetadata() {
+      known = true;
       if (pos) place();
     },
     onplay() {

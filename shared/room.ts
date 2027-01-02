@@ -148,7 +148,13 @@ export const EpicSchema = z.object({
 });
 export type Epic = z.infer<typeof EpicSchema>;
 /** A voice message's sound as the app draws it: how long it is, and its levels (0 to 100) from start to end. */
-export const VoiceSchema = z.object({ ms: num, wave: z.array(num) });
+export const VoiceSchema = z.object({
+  ms: num,
+  wave: z.array(num),
+  /** When each word of the message's text starts (shared/voiceWords.ts). Absent: an old message, no transcript, or a
+   *  text that is not what was said. A list of another length than the text's words says nothing. */
+  words: opt(z.array(num)),
+});
 export type Voice = z.infer<typeof VoiceSchema>;
 export const AttachmentSchema = z.object({
   id: str,

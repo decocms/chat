@@ -35,7 +35,7 @@ export function createVoiceApi(fetcher?: FetchLike) {
       audio: Blob,
       query: { lang: string; prompt: string },
       signal: AbortSignal,
-    ) {
+    ): Promise<SttResult> {
       const response = await api.stt.$post(
         { param: { id: encodeURIComponent(roomId) }, query },
         {
@@ -48,7 +48,7 @@ export function createVoiceApi(fetcher?: FetchLike) {
         },
       );
       try {
-        return SttResult.parse(await body(response)).text;
+        return SttResult.parse(await body(response));
       } catch (error) {
         if (error instanceof VoiceFailure) throw error;
         throw new VoiceFailure(0);

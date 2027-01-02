@@ -38,6 +38,7 @@
   mine={message.author === room.me}
   clientId={message.outgoing?.clientId}
   transcribing={message.outgoing?.transcribing}
+  text={message.text}
   transcript={transcribed() ? transcript : undefined}
   {editing}
   {vb}

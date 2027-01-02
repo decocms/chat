@@ -183,6 +183,8 @@ export const RoomEventSchemas = {
     text: str,
     edited: z.optional(num),
     deleted: z.optional(num),
+    // A voice message's: when each word of the new text starts (VoiceSchema `words`). Empty: not known any more.
+    words: z.optional(z.array(num)),
     // A rewrite by the room, not by its author (mentions-as-links plan §8): no "edited" mark, no wake.
     silent: z.optional(z.literal(true)),
   }),

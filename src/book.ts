@@ -110,6 +110,7 @@ import {
   validRev,
 } from "./bookChanges";
 import { matchesSuggestion } from "../shared/suggestions";
+import { moveWords } from "../shared/voiceWords";
 import {
   storedNotes,
   storedHashes,
@@ -121,6 +122,7 @@ import {
   storedPollRows,
 } from "./bookStored";
 import {
+  editedVoice,
   storedMessageRows,
   storedChoices,
   storedCard,
@@ -9438,14 +9440,17 @@ export class Book extends DurableObject<Env> {
       : await this.refsOf(row.text ?? "", row.author).catch(() => null); // raw-text: stored: refs index the stored text
     // The edited text carries its mentions as links (linkText above), so its old refs go (PR 3): they pointed at the
     // old text. The author rule lives in the UPDATE too: 0 rows = not yours, or deleted meanwhile.
+    // A voice message's word times follow its text.
+    const voice = editedVoice(row.files, row.text ?? "", text); // raw-text: the stored text against the edit
     const done = this.sql
       .exec(
-        `UPDATE messages SET text = ?1, edited = ?2, refs = NULL WHERE id = ?3 AND deleted IS NULL AND ${OWN_EDIT_SQL} RETURNING id`,
+        `UPDATE messages SET text = ?1, edited = ?2, refs = NULL, files = ?6 WHERE id = ?3 AND deleted IS NULL AND ${OWN_EDIT_SQL} RETURNING id`,
         storeText(text),
         now,
         id,
         by.email,
         by.agent ? 1 : 0,
+        voice?.files ?? row.files,
       )
       .toArray().length;
     if (!done) return forbidden("only its author can edit a message");
@@ -9456,7 +9461,13 @@ export class Book extends DurableObject<Env> {
       by.agent ? `${by.email}#agent` : by.email,
       now,
     );
-    this.broadcastAbout(id, { t: "msgEdit", id, text, edited: now });
+    this.broadcastAbout(id, {
+      t: "msgEdit",
+      id,
+      text,
+      edited: now,
+      words: voice?.words,
+    });
     this.ctx.waitUntil(this.relast(id));
     // A mention the edit added, and the new text of a thread's last line, reach the Inbox (src/forYou.ts).
     this.forYouTouch(id);
@@ -16539,7 +16550,19 @@ export class Book extends DurableObject<Env> {
               .filter((f) => ids.includes(f.id))
               .map((f) =>
                 f.id === voice?.file && f.type.startsWith("audio/")
-                  ? { ...f, voice: { ms: voice.ms, wave: voice.wave } }
+                  ? {
+                      ...f,
+                      voice: {
+                        ms: voice.ms,
+                        wave: voice.wave,
+                        // For the text as stored: cut, and with its mentions as links.
+                        words: moveWords(
+                          voice.words,
+                          String(m.text ?? ""), // raw-text: only to count and match its words
+                          text,
+                        ),
+                      },
+                    }
                   : f,
               )
           : [];

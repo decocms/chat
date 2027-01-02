@@ -454,6 +454,9 @@ The composer's microphone records a voice message (`web/features/voice`). Dictat
 7. In the chat, `VoiceMessage` is one card: the player and, under a line, two lines of the transcript, with "Ver tudo". "Transcrevendo…" and "Sem transcrição." use the same place. The waveform of each message fills its own height (`fitWave`), so a quiet or long message still shows its words. The time is the position and the length ("0:05 / 0:10") after the first play, and the speed is in the same row. The dot after the time shows that you did not play it on this device.
 8. The recorded time is the only clock of the live waveform (`voice/liveWave.ts`): it gives the levels and the position of the bars. Do not move the bars with a second timer. The waveform is a canvas, and nothing runs while the recording is paused.
 9. Only one sound plays at a time, an attached audio file too. An audio file that a person attaches keeps the browser's player.
+10. While a message plays, its text follows it (`voice/follow.svelte.ts`). The word of the moment has a mark, and the words to come are lighter. A click on a word plays from there. When the message has a time for each phrase only, the phrase has the mark, one on each line, and a click plays from the start of the phrase. In the closed text the two lines move with the voice. A pause keeps the mark, and the end takes it away. The marks are behind the text, not in it: a selection, a copy and a screen reader have the same text as before.
+11. The words are not buttons, so there is no Tab stop for each one. The keyboard has the waveform, a slider. While the sound is stopped, its value says the phrase at the position ("0:03 de 0:09. A onda responde…").
+12. A message with no word times (an old one, or a text that its author rewrote) is as before: no mark and no click. Each player also has its captions as a track: a phrase at a time, or the whole text when there are no times.
 
 ## Scheduled messages
 

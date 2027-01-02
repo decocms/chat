@@ -64,6 +64,16 @@ function leavesHole(room: Room, m: Message): boolean {
 }
 /** The newest messages that a state has of the thread it was asked for (Book.roomWindow). */
 const WINDOW = 60;
+/** A message's files with the word times of its edited text; an empty list takes them away. */
+const voiceWith = (files: Message["files"], words: number[]) =>
+  files?.map((file) =>
+    file.voice
+      ? {
+          ...file,
+          voice: { ...file.voice, words: words.length ? words : undefined },
+        }
+      : file,
+  );
 /** The messages of a resume that join the room: not the ones that leave a hole, but the asked thread's window does. */
 function resumedMessages(room: Room, state: Pick<Room, "messages" | "counts">) {
   const have = new Set(room.messages.map((m) => m.id)),
@@ -201,12 +211,20 @@ export function reduceRoom(
             // An edited text is stored with its mentions as links (PR 3): its old refs would point at the old text.
             ...(event.edited !== undefined ? { refs: undefined } : {}),
           };
+      const edit = (message: Message): Message =>
+        message.id === event.id
+          ? {
+              ...message,
+              ...patch,
+              ...(event.words && !event.deleted
+                ? { files: voiceWith(message.files, event.words) }
+                : {}),
+            }
+          : message;
       return {
         ...s,
-        messages: updateMessage(event.id, patch),
-        origins: s.origins?.map((message) =>
-          message.id === event.id ? { ...message, ...patch } : message,
-        ),
+        messages: s.messages.map(edit),
+        origins: s.origins?.map(edit),
       };
     }
     case "history":
