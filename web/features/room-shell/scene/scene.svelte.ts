@@ -76,10 +76,10 @@ export class Scene {
     loadPanes(room, read, page.doc);
     reportChat(room, read);
     this.panel = new RoomPanel(room, this.kind, read);
-    this.rowGuard = new RowGuard(
-      () => [read.layout.sheet, read.layout.pane, read.layer],
-      room.current,
-    );
+    this.rowGuard = new RowGuard(() => {
+      const { pane, sheet } = read.layout;
+      return `${sheet === "doc" ? pane : (sheet ?? "chat")} ${read.layer ?? ""}`;
+    }, room.current);
   }
   /** The layout is up. What it returns runs when the layout goes. */
   attach = (cells: RoomLayoutCells) => attachScene(this, cells);

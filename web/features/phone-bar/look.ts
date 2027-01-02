@@ -28,7 +28,7 @@ export const PILL_GRIP_ALONE = `${PILL_GRIP} -top-3 pt-4.5`;
 export const PILL_GRIP_FIELD = `${PILL_GRIP} -top-6 pt-7.5`;
 /** The bar inside the pill of a conversation's field, and at the foot of the open drawer: in the same place as alone. */
 export const PILL_JOINED =
-  "pointer-events-auto flex min-w-0 touch-none items-center gap-0.5 px-1.5 pb-1 font-sans select-none [:root[data-keyboard]_&]:hidden";
+  "pointer-events-auto flex min-w-0 touch-none items-center gap-0.5 px-1.5 pb-1 font-sans select-none [[data-composer]>*>&]:-mt-2 [:root[data-keyboard]_&]:hidden";
 
 /** The bar itself, in a room and on the home: the same size and surface, and the same place on the screen. */
 const PILL_BASE = `h-15 px-1.5 font-sans select-none ${PILL} ${PILL_GLASS} ${PILL_WIDTH}`;
@@ -47,7 +47,7 @@ export const PILL_HOME_TAB = "h-12 rounded-3xl **:data-rail-pill:hidden";
 
 /** One of the room's tabs in it, and Back: 44px at least, and narrower with very large text. */
 export const PILL_TAB =
-  "h-12 w-[min(3.375rem,17vw)] flex-none rounded-3xl **:data-rail-pill:hidden";
+  "h-12 w-[min(3.375rem,14.5vw)] flex-none rounded-3xl **:data-rail-pill:hidden";
 export const PILL_BACK = "h-12 w-[min(2.75rem,14vw)] shrink-0 rounded-3xl px-0";
 
 /** What is at each end of it: 60px. With very large text the ends stay narrow, so that the middle has room. */

@@ -146,6 +146,8 @@ export async function auditDesignSystemInbox(
         json: MeResult.parse({
           ...me,
           waits,
+          // The lists of everybody. The phone's bar of this flag has its own suite (phone-bottom-bar-browser.ts).
+          flags: { ...me.flags, phone_bar: undefined },
           counts: undefined,
           notification_level: "activity",
         }),

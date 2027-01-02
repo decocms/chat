@@ -3,9 +3,9 @@ import { visible } from "../../lib/visible";
 /** The two buttons that the bar has in each of its places. */
 const BUTTONS = ["[data-phone-bar-back]", "[data-phone-bar-place]"];
 
-/** The one of them that has the focus now. */
-export const heldButton = () =>
-  BUTTONS.find((button) => document.activeElement?.closest(button)) ?? null;
+/** The one of them that a node is, or is in. */
+export const buttonAt = (node: Element | null) =>
+  BUTTONS.find((button) => node?.closest(button)) ?? null;
 
 /** Nothing on screen has the focus: it went away with the row, the bar, the map or the search. */
 export function focusLost() {

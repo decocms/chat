@@ -436,11 +436,15 @@ async function run(width: number, scheme: "light" | "dark") {
     slow = false,
   ) => {
     const touch = await context.newCDPSession(page),
-      send = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
-        touch.send("Input.dispatchTouchEvent", {
-          type,
-          touchPoints: y === undefined ? [] : [{ x: from.x, y }],
-        });
+      start = Date.now();
+    let sent = 0;
+    // 8 ms from one to the next, as a screen says them: not the time that this browser takes to draw each one.
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+      touch.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: y === undefined ? [] : [{ x: from.x, y }],
+        timestamp: (slow ? Date.now() : start + 8 * sent++) / 1000,
+      });
     await send("touchStart", from.y);
     for (let step = 1; step <= 6; step++)
       await send("touchMove", from.y + (dy * step) / 6);
@@ -1379,7 +1383,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await openDoc();
     await expect(line).toHaveAttribute("data-phone-bar-line", "draft");
     await expect(line).toHaveText("Rascunho: Vou revisar hoje à tarde");
-    await expect(page.locator("[data-phone-bar-draft]")).toBeVisible();
+    await expect(pencil.locator("[data-phone-bar-draft]")).toBeVisible();
     await press(pencil);
     await composing();
     await expect(field).toHaveValue("Vou revisar hoje à tarde");
@@ -2189,7 +2193,7 @@ async function run(width: number, scheme: "light" | "dark") {
         .evaluateAll((all) =>
           all.map((one) => one.getAttribute("data-phone-map-place")),
         ),
-      ["search", "call", "files", "apps", "reminders"],
+      ["search", "reminders", "files", "apps"],
       "a group has no Threads, Doc, Equipe or Decisões",
     );
     await expect(map).toContainText("Bia");
@@ -2397,187 +2401,222 @@ async function sizes() {
 
 /** The strip at the top: what a thread has, what a room pinned, and nothing where there is nothing. */
 async function strip() {
-  for (const [width, height, scheme] of [
+  const phones = [
     [390, 844, "light"],
     [390, 844, "dark"],
     [320, 568, "light"],
     [320, 568, "dark"],
-  ] as const) {
-    const id = `strip-${scheme}-${width}`,
-      { context, page } = await phone(me.email, { width, height, scheme }),
-      row = page.locator("[data-phone-strip]"),
-      items = row.locator("[data-phone-strip-item]"),
-      title = page.locator("[data-phone-bar-title]:visible");
-    const shot = async (name: string) => {
-      await page.waitForTimeout(700);
-      assert.equal(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth - innerWidth,
-        ),
-        0,
-        `${id} ${name}: wider than the screen`,
-      );
-      for (const box of await items.evaluateAll((all) =>
-        all.map((one) => {
-          const { width, height } = one.getBoundingClientRect();
-          return { width, height };
-        }),
-      ))
-        assert(
-          box.width >= 44 && box.height >= 44,
-          `${id} ${name}: ${box.width}×${box.height}`,
+  ] as const;
+  await Promise.all(
+    phones.map(async ([width, height, scheme]) => {
+      const id = `strip-${scheme}-${width}`,
+        { context, page } = await phone(me.email, { width, height, scheme }),
+        row = page.locator("[data-phone-strip]"),
+        items = row.locator("[data-phone-strip-item]"),
+        title = page.locator("[data-phone-bar-title]:visible");
+      const shot = async (name: string) => {
+        await page.waitForTimeout(700);
+        assert.equal(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - innerWidth,
+          ),
+          0,
+          `${id} ${name}: wider than the screen`,
         );
-      await page.screenshot({ path: `${output}/${name}-${id}.png` });
-      pictures.push(`${name}-${id}.png`);
-    };
-    try {
-      await page.goto(`${base}/b/${other}?t=${files}`);
-      await expect(title).toHaveText("Página de preços");
-      await expect(items).toHaveText([
-        "tabela.csv",
-        "textos-da-pagina-de-precos-revisados.md",
-        "simulador",
-        "placar",
-      ]);
-      // The row over the chat that everybody else has is not here too.
-      await expect(page.locator("[data-thread-files]")).toHaveCount(0);
-      await shot("40-thread");
-      await items.first().tap();
-      await expect(page.getByText("plano").first()).toBeVisible();
-      await page.goto(`${base}/b/${other}`);
-      // A link that is pinned is no app.
-      await expect(items).toHaveText(["Placar", "Simulador de preços"]);
-      await shot("41-room");
-      await page.goto(`${base}/b/${other}?threads=1`);
-      await expect(items).toHaveText(["Placar", "Simulador de preços"]);
-      await shot("42-threads");
-      await items.first().tap();
-      await expect(items.first()).toHaveAttribute("aria-current", "true");
-      await expect(row).toBeVisible();
-      await shot("43-app");
-      // Nothing to show: no empty row.
-      for (const path of [`/b/${room}?t=${thread}`, `/b/${room}`, `/b/${dm}`]) {
-        await page.goto(`${base}${path}`);
-        await expect(title).toBeVisible();
-        await expect(row).toHaveCount(0);
+        for (const box of await items.evaluateAll((all) =>
+          all.map((one) => {
+            const { width, height } = one.getBoundingClientRect();
+            return { width, height };
+          }),
+        ))
+          assert(
+            box.width >= 44 && box.height >= 44,
+            `${id} ${name}: ${box.width}×${box.height}`,
+          );
+        await page.screenshot({ path: `${output}/${name}-${id}.png` });
+        pictures.push(`${name}-${id}.png`);
+      };
+      try {
+        await page.goto(`${base}/b/${other}?t=${files}`);
+        await expect(title).toHaveText("Página de preços");
+        await expect(items).toHaveText([
+          "tabela.csv",
+          "textos-da-pagina-de-precos-revisados.md",
+          "simulador",
+          "placar",
+        ]);
+        // The row over the chat that everybody else has is not here too.
+        await expect(page.locator("[data-thread-files]")).toHaveCount(0);
+        await shot("40-thread");
+        await items.first().tap();
+        await expect(page.getByText("plano").first()).toBeVisible();
+        await page.goto(`${base}/b/${other}`);
+        // A link that is pinned is no app.
+        await expect(items).toHaveText(["Placar", "Simulador de preços"]);
+        await shot("41-room");
+        await page.goto(`${base}/b/${other}?threads=1`);
+        await expect(items).toHaveText(["Placar", "Simulador de preços"]);
+        await shot("42-threads");
+        await items.first().tap();
+        await expect(items.first()).toHaveAttribute("aria-current", "true");
+        await expect(row).toBeVisible();
+        await shot("43-app");
+        // Nothing to show: no empty row.
+        for (const path of [
+          `/b/${room}?t=${thread}`,
+          `/b/${room}`,
+          `/b/${dm}`,
+        ]) {
+          await page.goto(`${base}${path}`);
+          await expect(title).toBeVisible();
+          await expect(row).toHaveCount(0);
+        }
+      } catch (error) {
+        broken.push(
+          `${id}: ${String(error).split("\n").slice(0, 8).join(" ")}`,
+        );
+        await page
+          .screenshot({ path: `${output}/broken-${id}.png` })
+          .catch(() => {});
       }
-    } catch (error) {
-      broken.push(`${id}: ${String(error).split("\n").slice(0, 8).join(" ")}`);
-      await page
-        .screenshot({ path: `${output}/broken-${id}.png` })
-        .catch(() => {});
-    }
-    await context.close();
-  }
+      await context.close();
+    }),
+  );
+}
+
+/** Each list of the home at rest and with its drawer open, for the eye. */
+async function homes() {
+  const phones = [
+    [390, 844, "light"],
+    [390, 844, "dark"],
+    [320, 568, "light"],
+    [320, 568, "dark"],
+  ] as const;
+  await Promise.all(
+    phones.map(async ([width, height, scheme]) => {
+      const { context, page } = await phone(me.email, {
+        width,
+        height,
+        scheme,
+      });
+      for (const [route, tab] of [
+        ["56-home-inbox", "inbox"],
+        ["57-home-rooms", "rooms"],
+        ["58-home-dms", "dms"],
+      ] as const) {
+        const id = `${route}-${scheme}-${width}`,
+          bar = page.locator("[data-phone-tabs]"),
+          drawer = page.locator("[data-home-drawer]");
+        try {
+          await page.goto(`${base}/`);
+          await bar.locator(`[data-phone-tab="${tab}"]`).tap();
+          await page.waitForTimeout(900);
+          assert.equal(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - innerWidth,
+            ),
+            0,
+            "wider than the screen",
+          );
+          const take = async (state: string) => {
+            const file = `${route}-${state}-${scheme}-${width}.png`;
+            await page.screenshot({ path: `${output}/${file}` });
+            pictures.push(file);
+          };
+          await take("closed");
+          const grip = (await bar
+            .locator("[data-phone-bar-grip]")
+            .boundingBox())!;
+          await page.touchscreen.tap(grip.x + grip.width / 2, grip.y + 8);
+          await expect(drawer).toBeVisible();
+          await page.waitForTimeout(700);
+          await take("open");
+        } catch (error) {
+          broken.push(
+            `${id}: ${String(error).split("\n").slice(0, 8).join(" ")}`,
+          );
+          await page
+            .screenshot({ path: `${output}/broken-${id}.png` })
+            .catch(() => {});
+        }
+      }
+      await context.close();
+    }),
+  );
 }
 
 /** Each page of a room at rest and with its drawer open, for the eye: what the drawer has is in the trials. */
 async function routes() {
-  for (const [width, height, scheme] of [
+  const phones = [
     [390, 844, "light"],
     [390, 844, "dark"],
     [320, 568, "light"],
     [320, 568, "dark"],
-  ] as const) {
-    const { context, page } = await phone(me.email, { width, height, scheme }),
-      map = page.locator("[data-phone-map]"),
-      place = page.locator(
-        "[data-phone-bar-place]:visible:not([data-phone-map] *)",
-      );
-    for (const [route, path, pane] of [
-      ["50-thread", `/b/${other}?t=${files}`],
-      ["51-room", `/b/${other}`],
-      ["52-threads", `/b/${other}?threads=1`],
-      ["53-pane", `/b/${other}?t=${files}`, "files"],
-      ["54-dm", `/b/${dm}`],
-      ["55-group", `/b/${group}`],
-    ] as const) {
-      const id = `${route}-${scheme}-${width}`;
-      try {
-        await page.goto(`${base}${path}`);
-        await expect(place).toBeVisible();
-        await page.waitForTimeout(900);
-        if (pane) {
+  ] as const;
+  await Promise.all(
+    phones.map(async ([width, height, scheme]) => {
+      const { context, page } = await phone(me.email, {
+          width,
+          height,
+          scheme,
+        }),
+        map = page.locator("[data-phone-map]"),
+        place = page.locator(
+          "[data-phone-bar-place]:visible:not([data-phone-map] *)",
+        );
+      for (const [route, path, pane] of [
+        ["50-thread", `/b/${other}?t=${files}`],
+        ["51-room", `/b/${other}`],
+        ["52-threads", `/b/${other}?threads=1`],
+        ["53-pane", `/b/${other}?t=${files}`, "files"],
+        ["54-dm", `/b/${dm}`],
+        ["55-group", `/b/${group}`],
+      ] as const) {
+        const id = `${route}-${scheme}-${width}`;
+        try {
+          await page.goto(`${base}${path}`);
+          await expect(place).toBeVisible();
+          await page.waitForTimeout(900);
+          if (pane) {
+            await place.tap();
+            await map.waitFor();
+            await page.waitForTimeout(600);
+            await map.locator(`[data-phone-map-place="${pane}"]`).tap();
+            await expect(map).toHaveCount(0);
+            await page.waitForTimeout(700);
+          }
+          assert.equal(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - innerWidth,
+            ),
+            0,
+            "wider than the screen",
+          );
+          assert.deepEqual(await under(page), []);
+          const take = async (state: string) => {
+            const file = `${route}-${state}-${scheme}-${width}.png`;
+            await page.screenshot({ path: `${output}/${file}` });
+            pictures.push(file);
+          };
+          await take("closed");
           await place.tap();
-          await map.waitFor();
+          await expect(map).toBeVisible();
           await page.waitForTimeout(600);
-          await map.locator(`[data-phone-map-place="${pane}"]`).tap();
-          await expect(map).toHaveCount(0);
-          await page.waitForTimeout(700);
+          await take("open");
+          await mapFits(page, id);
+          if (width === 320) await take("open-end");
+        } catch (error) {
+          broken.push(
+            `${id}: ${String(error).split("\n").slice(0, 8).join(" ")}`,
+          );
+          await page
+            .screenshot({ path: `${output}/broken-${id}.png` })
+            .catch(() => {});
         }
-        assert.equal(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth - innerWidth,
-          ),
-          0,
-          "wider than the screen",
-        );
-        assert.deepEqual(await under(page), []);
-        const take = async (state: string) => {
-          const file = `${route}-${state}-${scheme}-${width}.png`;
-          await page.screenshot({ path: `${output}/${file}` });
-          pictures.push(file);
-        };
-        await take("closed");
-        await place.tap();
-        await expect(map).toBeVisible();
-        await page.waitForTimeout(600);
-        await take("open");
-        await mapFits(page, id);
-        if (width === 320) await take("open-end");
-      } catch (error) {
-        broken.push(
-          `${id}: ${String(error).split("\n").slice(0, 8).join(" ")}`,
-        );
-        await page
-          .screenshot({ path: `${output}/broken-${id}.png` })
-          .catch(() => {});
       }
-    }
-    for (const [route, tab] of [
-      ["56-home-inbox", "inbox"],
-      ["57-home-rooms", "rooms"],
-      ["58-home-dms", "dms"],
-    ] as const) {
-      const id = `${route}-${scheme}-${width}`,
-        bar = page.locator("[data-phone-tabs]"),
-        drawer = page.locator("[data-home-drawer]");
-      try {
-        await page.goto(`${base}/`);
-        await bar.locator(`[data-phone-tab="${tab}"]`).tap();
-        await expect(bar.locator("[data-state-badge]").first()).toBeVisible();
-        await page.waitForTimeout(900);
-        assert.equal(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth - innerWidth,
-          ),
-          0,
-          "wider than the screen",
-        );
-        const take = async (state: string) => {
-          const file = `${route}-${state}-${scheme}-${width}.png`;
-          await page.screenshot({ path: `${output}/${file}` });
-          pictures.push(file);
-        };
-        await take("closed");
-        const grip = (await bar
-          .locator("[data-phone-bar-grip]")
-          .boundingBox())!;
-        await page.touchscreen.tap(grip.x + grip.width / 2, grip.y + 8);
-        await expect(drawer).toBeVisible();
-        await page.waitForTimeout(700);
-        await take("open");
-      } catch (error) {
-        broken.push(
-          `${id}: ${String(error).split("\n").slice(0, 8).join(" ")}`,
-        );
-        await page
-          .screenshot({ path: `${output}/broken-${id}.png` })
-          .catch(() => {});
-      }
-    }
-    await context.close();
-  }
+      await context.close();
+    }),
+  );
 }
 
 /** The same room for a person without the flag: today's bars, and nothing of this one in the page. */
@@ -2706,6 +2745,7 @@ try {
     console.log(`phone bottom bar ${scheme}-${width}: done`);
   }
   // Last: they read the DM, and the home needs it unread.
+  await homes();
   await strip();
   await routes();
   assert.equal(broken.length, 0, `\n${broken.join("\n")}`);

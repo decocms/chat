@@ -1,5 +1,5 @@
 import { tick, untrack } from "svelte";
-import { closedByKey, focusButton, focusLost, heldButton } from "./rowFocus";
+import { closedByKey, buttonAt, focusButton, focusLost } from "./rowFocus";
 
 /** The bar changes its place as the page changes (the field's pill, alone, none over the search), and the composer over a
  *  pane takes it: the button that had the focus has it in the next one, and what closed leaves the focus on what opens it
@@ -10,6 +10,8 @@ export class BarTurns {
   #current: () => boolean;
   #byKey = false;
   #held: string | null = null;
+  /** What had the focus last. */
+  #last: Element | null = null;
   constructor(
     here: () => string,
     composing: () => boolean,
@@ -20,7 +22,9 @@ export class BarTurns {
     // Before a row goes: what had the focus in it has it in the other one after.
     $effect.pre(() => {
       void here();
-      this.#held = heldButton();
+      // The field's pill can take its row away first: the focus went with it, and nothing else has it.
+      const gone = this.#last && !this.#last.isConnected && focusLost();
+      this.#held = buttonAt(gone ? this.#last : document.activeElement);
     });
     $effect(() => {
       const now = { here: here(), composing: composing() },
@@ -46,6 +50,9 @@ export class BarTurns {
         if (this.#current() && focusLost()) focusButton(button, look);
       });
   }
+  noteFocus = (event: FocusEvent) => {
+    this.#last = event.target instanceof Element ? event.target : null;
+  };
   noteKey = (event: KeyboardEvent) => {
     this.#byKey = closedByKey(event);
   };

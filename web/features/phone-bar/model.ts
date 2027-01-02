@@ -143,14 +143,19 @@ const placeOf = (
 
 /** What is large in the drawer of each page, in its order: what you do there first. The bar under it has Threads and the
  *  chat, but not over a pane. */
-function mainPlaces({ here, thread, threads }: PlacesInput): MapPlace["id"][] {
+function mainPlaces({
+  call,
+  here,
+  thread,
+  threads,
+}: PlacesInput): MapPlace["id"][] {
   if (here !== "chat" && here !== "threads")
     return ["threads", "chat", "doc", "people"];
   if (here === "chat" && thread !== "main")
     return ["doc", "files", "apps", "search"];
   return threads
     ? ["new", "search", "doc", "people"]
-    : ["search", "call", "files", "apps"];
+    : ["search", call ? "call" : "reminders", "files", "apps"];
 }
 const SMALL: readonly MapPlace["id"][] = [
   "doc",

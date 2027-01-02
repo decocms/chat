@@ -174,7 +174,6 @@ const barComposer = ({
   // Around what floats here, the conversation is to touch.
   "pointer-events-none [&>*]:pointer-events-auto",
   !writes && PILL_CARD,
-  rowInConversation && "has-[[data-archived-composer]]:pb-2",
   (composing || (talk && !rowInConversation)) && [
     PILL_FOOT,
     "[:root[data-keyboard]_&]:pb-2",

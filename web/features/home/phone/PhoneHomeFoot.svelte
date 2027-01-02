@@ -34,7 +34,7 @@
   const page = $state({ open: false });
   // The bar comes back in the place of the drawer's foot.
   const guard = new RowGuard(
-    () => page.open,
+    () => String(page.open),
     () => true,
   );
   const open = () => {
