@@ -11271,3 +11271,18 @@ an image somewhere else.
 - Risk: low while it is off. On: each `room.get` reads about 8 rows in D1, so a round with no hub costs about as much as one analysis of today; with the hub, a change costs one small request.
 - Undo: Revert the pull request, and `deco-chat mirror off` (deletes the files).
 - Status: open
+
+### 2027-01-02 · fix/mirror-fill-size · Mirror schema 2: each value stored once
+
+- Agent: claude-opus-5-5
+- Context: On Gui's Mac the mirror used about 3.7 kB for each message (179 MB for 48k): `messages.json` repeated the text and every column, `search` repeated `text` when it had no link, `rooms.state` repeated the threads and tasks, and the WAL grew to 38 MB.
+- Decision:
+  - `messages.json` keeps only the fields with no column, without null fields and without `client_id` (the sender tab's own id for its pending send). A reader gets the message back as the JSON plus the columns.
+  - `messages.search` is NULL when it equals `text`; FTS indexes `coalesce(search, text)` through a view.
+  - `rooms.state` drops `epics`, `roomTasks`, `docs`, `doc` (their tables and columns) and `origins` (messages that a room view reads from the server).
+  - `journal_size_limit` 8 MB and a WAL checkpoint after each round.
+  - Schema 2: a file of schema 1 is deleted and filled again (it is a cache), so each mirror that is on now fills once more after the update.
+- Other options: a contentless FTS table with no `search` column (about 200 bytes less for each message, but it needs SQLite 3.43 in every reader); compress the JSON (a Rust reader would need the same codec); migrate the rows in place (more code for a cache).
+- Risk: low. A reader of schema 1 must read `schema_version` (docs/mirror.md says so); the desktop does not read the file yet.
+- Undo: Revert the pull request. The next hub deletes the schema 2 file and fills a schema 1 one.
+- Status: open

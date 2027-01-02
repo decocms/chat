@@ -242,3 +242,94 @@ test("search and local read: accents and prefixes; a room not fresh is not answe
   mirror.setLive(false);
   expect(mirrorRoom(mirror, "r1", NOW + 11 * 60_000)).toBeNull();
 });
+
+test("fill: a room larger than a round's budget goes on where it stopped, round after round", async () => {
+  const server = fakeServer();
+  for (let i = 1; i <= 9000; i++) server.put(msg(i, NOW - DAY + i, `m ${i}`));
+  const mirror = (await openMirror(home, ME))!;
+  const stats = mirrorStats();
+  const { createContentRpcClient } = await import("../shared/contentRpc");
+  const client = createContentRpcClient(countingFetch(server.fetcher as typeof fetch, stats, { until: 0 }), "http://x/api/rpc");
+  const sync = mirrorSync({ mirror, client, stats, now: () => NOW, budget: 3 });
+  await sync.round(["r1"]);
+  expect(mirror.cursor("r1")).toMatchObject({ filled_at: null, fill_next: 9000 - 2 * 2000 });
+  expect(rows(mirror, "SELECT count(*) AS n FROM messages")).toEqual([{ n: 4000 }]);
+  for (let i = 0; i < 5 && !mirror.cursor("r1")?.filled_at; i++) await sync.round();
+  expect(mirror.cursor("r1")).toMatchObject({ fill_next: null, filled_at: NOW });
+  expect(rows(mirror, "SELECT count(*) AS n FROM messages")).toEqual([{ n: 9000 }]);
+  expect(stats.requests).toBe(1 + 5); // one room.get and five ranges: nothing read twice
+});
+
+test("hub: the first fill goes on by itself until every room is filled", async () => {
+  const server = fakeServer();
+  for (let i = 1; i <= 5000; i++) server.put(msg(i, Date.now() - DAY + i, `m ${i}`));
+  const { hubMirror } = await import("./mirror");
+  const hub = (await hubMirror({ home, account: ME, fetch: server.fetcher as typeof fetch, url: "http://x/api/rpc", budget: 2, paceMs: 5 }))!;
+  void hub.round(["r1", "r2"]);
+  void hub.round(["r3"]); // a `mirror sync` while a round runs: its rooms are not lost
+  const filled = () => ["r1", "r2", "r3"].every((id) => hub.mirror.cursor(id)?.filled_at);
+  for (let i = 0; i < 200 && !filled(); i++) await new Promise((r) => setTimeout(r, 10));
+  expect(filled()).toBe(true);
+  expect(hub.mirror.getMeta("pending")).toBe("[]");
+  hub.close();
+});
+
+/** A message shaped like real ones: long text, an agent's fields, some with a mention link, null fields and a
+ *  client_id, as messages.getMany sends them. */
+const realistic = (id: number): Message =>
+  ({
+    id,
+    thread: id % 3 ? "main" : "e1",
+    author: id % 2 ? ME : BIA,
+    ts: NOW - DAY + id,
+    text: `${id % 5 < 2 ? "[@Bia](https://chat.decocms.com/u/0b5e1a2c3d4e5f60718293a4b5) " : ""}Subi o deploy da vitrine nova e conferi o checkout; ${"o cupom de frete grátis aplica no carrinho e a página de produto carrega em menos de dois segundos. ".repeat(4)}`,
+    kind: id % 2 ? "agent" : null,
+    via: id % 2 ? "Claude Opus 5.5" : null,
+    agent_id: id % 2 ? "a_0123456789abcdef0123456789abcdef" : undefined,
+    agent_name: id % 2 ? "claude" : undefined,
+    agent_kind: id % 2 ? "claude" : undefined,
+    card: null,
+    choices: null,
+    poll: null,
+    reply_to: null,
+    edited: null,
+    deleted: null,
+    for_who: null,
+    tag: null,
+    client_id: crypto.randomUUID(),
+  }) as unknown as Message;
+
+test("size: no field stored twice; a message reads back as the server sent it", async () => {
+  const { server, mirror, sync } = await setup();
+  for (let i = 1; i <= 2000; i++) server.put(realistic(i));
+  await sync.round(["r1"]);
+  const row = rows(mirror, "SELECT json, search FROM messages WHERE id = 3")[0] as { json: string; search: string | null };
+  expect(Object.keys(JSON.parse(row.json)).sort()).toEqual(["agent_kind", "agent_name", "via"]);
+  expect(row.search).toBeNull(); // no link: the flat text is the text
+  expect(rows(mirror, "SELECT search FROM messages WHERE id = 1")[0]!.search).toStartWith("@Bia Subi o deploy");
+  expect(Object.keys(JSON.parse(String(rows(mirror, "SELECT state FROM rooms")[0]!.state)))).not.toContain("epics");
+  // The reader gets the message back (without the nulls and the sender tab's client_id), and the room its threads.
+  const { client_id: _c, ...sent } = realistic(1) as Message & { client_id: string };
+  const clean = Object.fromEntries(Object.entries(sent).filter(([, v]) => v !== null && v !== undefined));
+  const room = mirror.room("r1")!;
+  expect(room.messages[0]).toEqual(clean as unknown as Message);
+  expect(room.epics.map((e) => [e.title, e.tasks.map((t) => t.title)])).toEqual([["Lançamento do site", ["Publicar"]]]);
+  expect(room.docs).toEqual({ e1: "Plano: publicar na segunda" });
+  // Search still finds the flat words of a message with a link, and of one without.
+  const db = (await openMirrorReadOnly(home, ME))!;
+  expect(searchMirror(db, "bia vitrine", undefined, 5000).messages.length).toBe(800);
+  expect(searchMirror(db, "cupom frete", undefined, 5000).messages.length).toBe(2000);
+  mirror.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  const perMessage = statSync(mirrorFile(home, ME)).size / 2000;
+  expect(perMessage).toBeLessThan(1400);
+});
+
+test("schema: a file of another schema version is deleted and made again", async () => {
+  const old = (await openMirror(home, ME))!;
+  old.setMeta("schema_version", "1");
+  old.db.exec("INSERT INTO rooms (id, state, from_ts, synced_at) VALUES ('r1', '{}', 0, 0)");
+  old.close();
+  const mirror = (await openMirror(home, ME))!;
+  expect(mirror.getMeta("schema_version")).toBe("2");
+  expect(mirror.rooms()).toEqual([]);
+});

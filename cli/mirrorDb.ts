@@ -11,7 +11,7 @@ import type { Epic, Message, Room, Task } from "../shared/room";
 import { privateAskForOther } from "../shared/replica/privacy";
 import { searchableText } from "../shared/inline/flatten";
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 /** The default cutoff: messages older than this are not mirrored (like WhatsApp desktop). */
 export const MIRROR_DAYS = 90;
 
@@ -50,6 +50,7 @@ export function clearMirrors(home: string) {
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
+PRAGMA journal_size_limit = 8388608;
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS rooms (
   id TEXT PRIMARY KEY,
@@ -64,6 +65,7 @@ CREATE TABLE IF NOT EXISTS rooms (
   newest_id INTEGER NOT NULL DEFAULT 0,
   from_ts INTEGER NOT NULL,
   filled_at INTEGER,
+  fill_next INTEGER,
   synced_at INTEGER NOT NULL,
   live INTEGER NOT NULL DEFAULT 0
 );
@@ -105,7 +107,7 @@ CREATE TABLE IF NOT EXISTS messages (
   agent_id TEXT,
   ts INTEGER NOT NULL,
   text TEXT NOT NULL,
-  search TEXT NOT NULL,
+  search TEXT,
   edited INTEGER,
   deleted INTEGER,
   reply_to INTEGER,
@@ -118,16 +120,19 @@ CREATE INDEX IF NOT EXISTS messages_thread ON messages (room_id, thread, id);
 CREATE INDEX IF NOT EXISTS messages_ts ON messages (ts);
 `;
 const FTS = `
-CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(search, content='messages', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2');
+-- raw-text: search is the flat copy; a NULL search means the stored text has no link, so text is the same words
+CREATE VIEW IF NOT EXISTS messages_search AS SELECT rowid AS mrow, coalesce(search, text) AS search FROM messages;
+CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(search, content='messages_search', content_rowid='mrow', tokenize='unicode61 remove_diacritics 2');
 CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
-  INSERT INTO messages_fts (rowid, search) VALUES (new.rowid, new.search);
+  INSERT INTO messages_fts (rowid, search) VALUES (new.rowid, coalesce(new.search, new.text));
 END;
 CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
-  INSERT INTO messages_fts (messages_fts, rowid, search) VALUES ('delete', old.rowid, old.search);
+  INSERT INTO messages_fts (messages_fts, rowid, search) VALUES ('delete', old.rowid, coalesce(old.search, old.text));
 END;
-CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE OF search ON messages BEGIN
-  INSERT INTO messages_fts (messages_fts, rowid, search) VALUES ('delete', old.rowid, old.search);
-  INSERT INTO messages_fts (rowid, search) VALUES (new.rowid, new.search);
+-- raw-text: as above, coalesce(search, text) is the flat text
+CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE OF text, search ON messages BEGIN
+  INSERT INTO messages_fts (messages_fts, rowid, search) VALUES ('delete', old.rowid, coalesce(old.search, old.text));
+  INSERT INTO messages_fts (rowid, search) VALUES (new.rowid, coalesce(new.search, new.text));
 END;
 CREATE VIRTUAL TABLE IF NOT EXISTS threads_fts USING fts5(title, doc, content='threads', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2');
 CREATE TRIGGER IF NOT EXISTS threads_ai AFTER INSERT ON threads BEGIN
@@ -150,12 +155,17 @@ export type RoomCursor = {
   newest_id: number;
   from_ts: number;
   filled_at: number | null;
+  /** A fill in progress: the next message id to read, going down (null: no fill in progress). */
+  fill_next: number | null;
   synced_at: number;
   live: number;
 };
+const CURSOR = "id, rev, at, eh, newest_id, from_ts, filled_at, fill_next, synced_at, live";
 
-/** What a room keeps besides its messages: the Room minus messages and what is only true now or only per read. */
-export function roomState(room: Room): Omit<Room, "messages"> {
+/** What `rooms.state` keeps: the Room minus its messages, what is only true now or per read, and what has its own
+ *  table or column (epics and roomTasks: threads and tasks; docs: threads.doc; doc: rooms.doc). origins are messages
+ *  (the ones threads came from, and your own of 48 hours): a room view reads them from the server. */
+export function roomState(room: Room) {
   const {
     messages: _m,
     typing: _t,
@@ -165,9 +175,44 @@ export function roomState(room: Room): Omit<Room, "messages"> {
     receipts: _r,
     kept: _k,
     full: _f,
+    epics: _e,
+    roomTasks: _rt,
+    docs: _d,
+    doc: _doc,
+    origins: _or,
     ...rest
   } = room as Room & { kept?: unknown };
-  return { ...rest, typing: {}, online: [] };
+  return rest;
+}
+
+/** Fields of a Message that have their own column: `messages.json` holds the others only. */
+const COLUMNS = ["id", "thread", "author", "kind", "agent_id", "ts", "text", "edited", "deleted", "reply_to", "reactions", "files"] as const;
+/** The rest of a message for `messages.json`: no field that has a column, no null, no client_id (the sender tab's own
+ *  id for its pending send, nothing a reader needs). */
+export function messageRest(m: Message): Record<string, unknown> {
+  const rest: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(m)) if (v !== null && v !== undefined && k !== "client_id" && !(COLUMNS as readonly string[]).includes(k)) rest[k] = v;
+  return rest;
+}
+type MessageRow = { id: number; thread: string; author: string; kind: string | null; agent_id: string | null; ts: number; text: string; edited: number | null; deleted: number | null; reply_to: number | null; reactions: string | null; files: string | null; json: string };
+const MESSAGE_COLS = "id, thread, author, kind, agent_id, ts, text, edited, deleted, reply_to, reactions, files, json";
+/** A message row back as the Message the server sent (less null fields and client_id). */
+export function rowMessage(r: MessageRow): Message {
+  return {
+    ...(JSON.parse(r.json) as object),
+    id: r.id,
+    thread: r.thread,
+    author: r.author,
+    ts: r.ts,
+    text: r.text, // raw-text: the stored markdown, as it was sent
+    ...(r.kind !== null ? { kind: r.kind } : {}),
+    ...(r.agent_id !== null ? { agent_id: r.agent_id } : {}),
+    ...(r.edited !== null ? { edited: r.edited } : {}),
+    ...(r.deleted !== null ? { deleted: r.deleted } : {}),
+    ...(r.reply_to !== null ? { reply_to: r.reply_to } : {}),
+    ...(r.reactions !== null ? { reactions: JSON.parse(r.reactions) } : {}),
+    ...(r.files !== null ? { files: JSON.parse(r.files) } : {}),
+  } as Message;
 }
 
 /** A message that this account must not keep: another person's Claude's private ask, or a reply to one
@@ -186,6 +231,15 @@ export async function openMirror(home: string, account: string) {
   const file = mirrorFile(home, account);
   const db = open(file, false);
   chmodSync(file, 0o600);
+  let version: string | undefined;
+  try {
+    version = (db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value: string } | undefined)?.value;
+  } catch {} // a new file: no meta yet
+  if (version && version !== String(SCHEMA_VERSION)) {
+    db.close();
+    for (const name of ["", "-wal", "-shm"]) rmSync(file + name, { force: true });
+    return openMirror(home, account); // another schema: the mirror is a cache, it fills again
+  }
   db.exec(SCHEMA);
   let fts = true;
   try {
@@ -230,17 +284,22 @@ export function readOnlySql(sql: string): string | null {
 }
 
 const json = (v: unknown) => (v === undefined ? null : JSON.stringify(v));
+/** An epic for `threads.json`: without its tasks (the tasks table) and its null fields. */
+const epicRest = (e: Epic) => Object.fromEntries(Object.entries(e).filter(([k, v]) => k !== "tasks" && v !== null && v !== undefined));
 
 export function mirrorOn(db: Sqlite, account: string, fts = true) {
   // raw-text: `text` is the stored markdown as the server sends it (a renderer draws its links); `search` is it read
   // flat (searchableText), which FTS indexes and search answers from.
+  // flat (searchableText), kept only when it differs from `text` (NULL: the same; FTS reads coalesce(search, text)).
   const upsertMessage = db.prepare(`INSERT INTO messages (room_id, id, thread, author, kind, agent_id, ts, text, search, edited, deleted, reply_to, reactions, files, json)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (room_id, id) DO UPDATE SET thread = excluded.thread, author = excluded.author, kind = excluded.kind,
       agent_id = excluded.agent_id, ts = excluded.ts, text = excluded.text, search = excluded.search, edited = excluded.edited, deleted = excluded.deleted,
       reply_to = excluded.reply_to, reactions = excluded.reactions, files = excluded.files, json = excluded.json
-    WHERE messages.json != excluded.json`);
-  const messageJson = db.prepare(`SELECT json FROM messages WHERE room_id = ? AND id = ?`);
+    WHERE messages.json IS NOT excluded.json OR messages.text IS NOT excluded.text OR messages.thread IS NOT excluded.thread
+      OR messages.edited IS NOT excluded.edited OR messages.deleted IS NOT excluded.deleted OR messages.reactions IS NOT excluded.reactions
+      OR messages.files IS NOT excluded.files OR messages.kind IS NOT excluded.kind OR messages.agent_id IS NOT excluded.agent_id`);
+  const messageRow = db.prepare(`SELECT ${MESSAGE_COLS} FROM messages WHERE room_id = ? AND id = ?`);
   const tx = <T>(fn: () => T): T => {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -254,41 +313,59 @@ export function mirrorOn(db: Sqlite, account: string, fts = true) {
   };
   const parentOf = (roomId: string, m: Message, batch: Map<number, Message>) => {
     if (m.reply_to == null) return undefined;
-    const row = batch.get(m.reply_to) ?? (messageJson.get(roomId, m.reply_to) as { json: string } | undefined);
-    return row && "json" in row ? (JSON.parse(row.json) as Message) : (row as Message | undefined);
+    const mine = batch.get(m.reply_to);
+    if (mine) return mine;
+    const row = messageRow.get(roomId, m.reply_to) as MessageRow | undefined;
+    return row ? rowMessage(row) : undefined;
+  };
+  /** The Room from its row and its tables: state, then threads with their tasks and docs, room tasks, the room doc. */
+  const assemble = (roomId: string, messages: Message[]): Room | null => {
+    const row = db.prepare(`SELECT state, doc FROM rooms WHERE id = ?`).get(roomId) as { state: string; doc: string } | undefined;
+    if (!row) return null;
+    const tasks = new Map<string, Task[]>();
+    for (const t of db.prepare(`SELECT thread_id, json FROM tasks WHERE room_id = ? ORDER BY thread_id, position`).all(roomId) as { thread_id: string; json: string }[])
+      tasks.set(t.thread_id, [...(tasks.get(t.thread_id) ?? []), JSON.parse(t.json) as Task]);
+    const docs: Record<string, string> = {};
+    const epics = (db.prepare(`SELECT id, doc, json FROM threads WHERE room_id = ? ORDER BY position`).all(roomId) as { id: string; doc: string | null; json: string }[]).map((t) => {
+      if (t.doc !== null) docs[t.id] = t.doc;
+      return { ...(JSON.parse(t.json) as Epic), tasks: tasks.get(t.id) ?? [] };
+    });
+    return { ...(JSON.parse(row.state) as Room), id: roomId, typing: {}, online: [], epics, roomTasks: tasks.get("main") ?? [], docs, doc: row.doc, messages };
   };
   return {
     db,
     account,
     fts,
     cursor(roomId: string): RoomCursor | null {
-      return (db.prepare(`SELECT id, rev, at, eh, newest_id, from_ts, filled_at, synced_at, live FROM rooms WHERE id = ?`).get(roomId) as RoomCursor | undefined) ?? null;
+      return (db.prepare(`SELECT ${CURSOR} FROM rooms WHERE id = ?`).get(roomId) as RoomCursor | undefined) ?? null;
     },
     rooms(): RoomCursor[] {
-      return db.prepare(`SELECT id, rev, at, eh, newest_id, from_ts, filled_at, synced_at, live FROM rooms ORDER BY synced_at`).all() as RoomCursor[];
+      return db.prepare(`SELECT ${CURSOR} FROM rooms ORDER BY synced_at`).all() as RoomCursor[];
     },
     /** The room's own fields (no messages) as the reducer needs them, or null. */
     state(roomId: string): Room | null {
-      const row = db.prepare(`SELECT state FROM rooms WHERE id = ?`).get(roomId) as { state: string } | undefined;
-      return row ? { ...(JSON.parse(row.state) as Room), messages: [] } : null;
+      return assemble(roomId, []);
     },
     /** The room with its mirrored messages (oldest first), for a local read. */
     room(roomId: string, fromId = 0): Room | null {
-      const row = db.prepare(`SELECT state FROM rooms WHERE id = ?`).get(roomId) as { state: string } | undefined;
-      if (!row) return null;
-      const messages = (db.prepare(`SELECT json FROM messages WHERE room_id = ? AND id > ? ORDER BY id`).all(roomId, fromId) as { json: string }[]).map((r) => JSON.parse(r.json) as Message);
-      return { ...(JSON.parse(row.state) as Room), messages };
+      return assemble(roomId, (db.prepare(`SELECT ${MESSAGE_COLS} FROM messages WHERE room_id = ? AND id > ? ORDER BY id`).all(roomId, fromId) as MessageRow[]).map(rowMessage));
     },
-    /** Writes the room's own fields, threads, tasks and docs (one transaction). `cursor`: what to set on its row. */
+    /** Sets cursor fields of a room that has a row (a fill's progress). */
+    setCursor(roomId: string, cursor: Partial<Pick<RoomCursor, "fill_next" | "filled_at" | "synced_at" | "live" | "from_ts">>) {
+      for (const [k, v] of Object.entries(cursor)) db.prepare(`UPDATE rooms SET ${k} = ? WHERE id = ?`).run(v, roomId);
+    },
+    /** Writes the room's own fields, threads, tasks and docs (one transaction). `cursor`: what to set on its row
+     *  (a key that is there, null included, is set; a missing key keeps the row's value). */
     putRoom(room: Room, cursor: Partial<Omit<RoomCursor, "id">>) {
       const state = roomState(room);
       tx(() => {
         const prev = this.cursor(room.id);
-        db.prepare(`INSERT INTO rooms (id, title, dm, archived, doc, state, rev, at, eh, newest_id, from_ts, filled_at, synced_at, live)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        const keep = <K extends Exclude<keyof RoomCursor, "id">>(k: K, fallback: RoomCursor[K]) => (k in cursor ? (cursor[k] as RoomCursor[K]) : (prev?.[k] ?? fallback));
+        db.prepare(`INSERT INTO rooms (id, title, dm, archived, doc, state, rev, at, eh, newest_id, from_ts, filled_at, fill_next, synced_at, live)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT (id) DO UPDATE SET title = excluded.title, dm = excluded.dm, archived = excluded.archived, doc = excluded.doc,
             state = excluded.state, rev = excluded.rev, at = excluded.at, eh = excluded.eh, newest_id = excluded.newest_id,
-            from_ts = excluded.from_ts, filled_at = excluded.filled_at, synced_at = excluded.synced_at, live = excluded.live`).run(
+            from_ts = excluded.from_ts, filled_at = excluded.filled_at, fill_next = excluded.fill_next, synced_at = excluded.synced_at, live = excluded.live`).run(
           room.id,
           room.book?.title ?? "",
           room.book?.dm ? 1 : 0,
@@ -299,10 +376,11 @@ export function mirrorOn(db: Sqlite, account: string, fts = true) {
           cursor.at ?? room.at ?? prev?.at ?? null,
           cursor.eh ?? room.eh ?? prev?.eh ?? null,
           Math.max(cursor.newest_id ?? 0, prev?.newest_id ?? 0),
-          cursor.from_ts ?? prev?.from_ts ?? 0,
-          cursor.filled_at ?? prev?.filled_at ?? null,
+          keep("from_ts", 0),
+          keep("filled_at", null),
+          keep("fill_next", null),
           cursor.synced_at ?? Date.now(),
-          cursor.live ?? prev?.live ?? 0,
+          keep("live", 0),
         );
         // Threads and tasks are replaced whole: the state has them all. A thread's doc comes only with a room.get of
         // that thread, so the one already here stays until a newer one comes.
@@ -317,7 +395,7 @@ export function mirrorOn(db: Sqlite, account: string, fts = true) {
         const putTasks = (threadId: string, tasks: readonly Task[]) =>
           tasks.forEach((t, i) => task.run(room.id, threadId, t.id, t.title, t.status, t.done ? 1 : 0, t.owner ?? null, t.due ?? null, i, JSON.stringify(t)));
         room.epics.forEach((e: Epic, i) => {
-          thread.run(room.id, e.id, e.title, e.status ?? null, e.owner ?? null, e.done ? 1 : 0, e.parent ?? null, e.pinned ? 1 : 0, e.created ?? null, e.last ?? null, i, docs[e.id] ?? keptDocs.get(e.id) ?? null, JSON.stringify({ ...e, tasks: undefined }));
+          thread.run(room.id, e.id, e.title, e.status ?? null, e.owner ?? null, e.done ? 1 : 0, e.parent ?? null, e.pinned ? 1 : 0, e.created ?? null, e.last ?? null, i, docs[e.id] ?? keptDocs.get(e.id) ?? null, JSON.stringify(epicRest(e)));
           putTasks(e.id, e.tasks);
         });
         putTasks("main", room.roomTasks ?? []);
@@ -339,7 +417,8 @@ export function mirrorOn(db: Sqlite, account: string, fts = true) {
           }
           newest = Math.max(newest, m.id);
           const text = m.deleted ? "" : m.text; // raw-text: stored as the server sends it; `search` is the flat copy
-          upsertMessage.run(roomId, m.id, m.thread, m.author, m.kind ?? null, m.agent_id ?? null, m.ts, text, searchableText(text), m.edited ?? null, m.deleted ?? null, m.reply_to ?? null, json(m.reactions && Object.keys(m.reactions).length ? m.reactions : undefined), json(m.files?.length ? m.files : undefined), JSON.stringify(m));
+          const flat = searchableText(text);
+          upsertMessage.run(roomId, m.id, m.thread, m.author, m.kind ?? null, m.agent_id ?? null, m.ts, text, flat === text ? null : flat, m.edited ?? null, m.deleted ?? null, m.reply_to ?? null, json(m.reactions && Object.keys(m.reactions).length ? m.reactions : undefined), json(m.files?.length ? m.files : undefined), JSON.stringify(messageRest(m)));
         }
         if (newest) db.prepare(`UPDATE rooms SET newest_id = max(newest_id, ?) WHERE id = ?`).run(newest, roomId);
       });
@@ -389,14 +468,15 @@ export function searchMirror(db: Sqlite, query: string, roomId?: string, limit =
   const fts = (db.prepare(`SELECT value FROM meta WHERE key = 'fts'`).get() as { value: string } | undefined)?.value === "1";
   const rooms = (db.prepare(`SELECT count(*) AS n FROM rooms WHERE ? IS NULL OR id = ?`).get(roomId ?? null, roomId ?? null) as { n: number }).n;
   if (!words.length) return { query, source: "mirror", rooms_searched: rooms, epics: [], messages: [] };
-  const like = words.map(() => `m.search LIKE ?`).join(" AND ");
+  // raw-text: coalesce(search, text) is the flat text (search is NULL only when the text has no link)
+  const like = words.map(() => `coalesce(m.search, m.text) LIKE ?`).join(" AND ");
   const messages = (
     fts
       ? db.prepare(`SELECT m.room_id, r.title AS room, m.id, m.thread, t.title AS topic, m.author, m.kind, m.ts, m.files, snippet(messages_fts, 0, '', '', '…', 24) AS snippet
           FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid JOIN rooms r ON r.id = m.room_id
           LEFT JOIN threads t ON t.room_id = m.room_id AND t.id = m.thread
           WHERE messages_fts MATCH ? AND (? IS NULL OR m.room_id = ?) AND m.deleted IS NULL ORDER BY m.ts DESC LIMIT ?`).all(match, roomId ?? null, roomId ?? null, limit)
-      : db.prepare(`SELECT m.room_id, r.title AS room, m.id, m.thread, t.title AS topic, m.author, m.kind, m.ts, m.files, substr(m.search, 1, 200) AS snippet
+      : db.prepare(`SELECT m.room_id, r.title AS room, m.id, m.thread, t.title AS topic, m.author, m.kind, m.ts, m.files, substr(coalesce(m.search, m.text), 1, 200) AS snippet
           FROM messages m JOIN rooms r ON r.id = m.room_id LEFT JOIN threads t ON t.room_id = m.room_id AND t.id = m.thread
           WHERE ${like} AND (? IS NULL OR m.room_id = ?) AND m.deleted IS NULL ORDER BY m.ts DESC LIMIT ?`).all(...words.map((w) => `%${w}%`), roomId ?? null, roomId ?? null, limit)
   ) as { room_id: string; room: string; id: number; thread: string; topic: string | null; author: string; kind: string | null; ts: number; files: string | null; snippet: string }[];
