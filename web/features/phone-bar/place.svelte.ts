@@ -9,7 +9,7 @@ import { roomSubtitle } from "../room-shell/phoneSubtitle";
 import type { SidePanelItem } from "../room-shell/sidePanel";
 import { epicStatus, threadTitle } from "../room-sidebar/model";
 import type { ThreadHeaderProps } from "../room-sidebar/types";
-import { topLine } from "./model";
+import { barLine, failedFile, topLine, type Unsent } from "./model";
 
 export type PhonePlaceProps = {
   presentation: ApplicationRoomPresentation;
@@ -43,12 +43,12 @@ export class PhonePlace {
     return this.#props.header.room;
   }
   /** What is on screen: the threads list, a pane, or the conversation. */
-  get here() {
+  here = $derived.by(() => {
     const { sheet, pane } = this.#geometry();
     if (sheet === "side") return "threads" as const;
     if (sheet !== "doc") return "chat" as const;
     return pane === "doc" && this.#decisions() ? ("decisions" as const) : pane;
-  }
+  });
   epic = $derived.by(() =>
     this.room.epics.find((item) => item.id === this.#props.header.thread),
   );
@@ -103,6 +103,19 @@ export class PhonePlace {
     return this.threadName === null
       ? this.subtitle
       : [this.roomTitle, this.tasks].filter(Boolean).join(" · ");
+  }
+  /** The second line of the bar. `unsent`: what the composer has that you did not send (null: nothing, or it cannot open
+   *  here). */
+  barLine(waiting: boolean, unsent: string | null, draft: Unsent | undefined) {
+    return barLine(
+      {
+        waiting: waiting && this.here !== "threads",
+        failed: draft ? failedFile(draft.attachments, this.t) : null,
+        draft: unsent,
+        normal: this.normal,
+      },
+      this.t,
+    );
   }
   /** The second line at the top of a conversation. */
   topLine(waiting: boolean) {

@@ -32,7 +32,7 @@
   };
   const foot = createAgentFoot(
     () => props,
-    () => $view,
+    () => view.current,
     showMine,
   );
   const { dialog } = foot;

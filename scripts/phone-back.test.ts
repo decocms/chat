@@ -2,10 +2,14 @@
  *  question, the emoji, the + menu, a message that you edit, "Encaminhar") before it leaves: web/features/phone-bar
  *  layers.ts `openView`. */
 import { describe, expect, test } from "bun:test";
-import { get, writable } from "svelte/store";
+import { get } from "svelte/store";
 import { deferPast } from "../web/features/phone-bar/deferPast";
 import { createRoomLayout } from "../web/features/room-layout/controller";
-import type { RoomLayoutBrowser } from "../web/features/room-layout/types";
+import type {
+  RoomLayoutBrowser,
+  RoomLayoutController,
+} from "../web/features/room-layout/types";
+import { keepEdit, takeEdit } from "../web/features/chat/editing";
 
 /** A browser's history of one tab: Back answers later, and what waits for the end of the task runs in `settle`. */
 function tab() {
@@ -230,17 +234,21 @@ describe("a view and the layers of the bar", () => {
 
 describe("what goes somewhere else", () => {
   const viewer = {
-    state: writable({ open: false }),
     closeUser() {},
     deferNavigation: () => false,
   };
+  const asks = (layout: RoomLayoutController) => ({
+    current: () => true,
+    fileOpen: () => false,
+    layer: () => get(layout.layer),
+  });
   test("another page waits until the views and their entries are gone", () => {
     const { history, layout, view, closed } = phone();
     view("selection");
     view("picker");
     history.settle();
     let over = -1;
-    const waits = deferPast(viewer, layout, { current: () => true }, () => {
+    const waits = deferPast(viewer, layout, asks(layout), () => {
       over = history.over();
     });
     expect(waits).toBe(true);
@@ -253,9 +261,27 @@ describe("what goes somewhere else", () => {
     const end = view("sheet");
     history.settle();
     end();
-    const answer = { current: () => true, keepComposer: true };
+    const answer = { ...asks(layout), keepComposer: true };
     expect(deferPast(viewer, layout, answer, () => {})).toBe(false);
     history.settle();
     expect(history.over()).toBe(0);
+  });
+});
+
+describe("the words of a message that Back left while you edited it", () => {
+  const edited = { room: "r", id: 7, me: "ana@example.test" };
+  test("come back once", () => {
+    keepEdit(edited, "Oi", "Oi, tudo bem?");
+    expect(takeEdit({ ...edited, id: 8 }, "Oi")).toBeNull();
+    expect(takeEdit({ ...edited, me: "bia@example.test" }, "Oi")).toBeNull();
+    expect(takeEdit(edited, "Oi")).toBe("Oi, tudo bem?");
+    expect(takeEdit(edited, "Oi")).toBeNull();
+  });
+  test("are old when the message changed, and nothing stays of a text that did not", () => {
+    keepEdit(edited, "Oi", "Oi, tudo bem?");
+    expect(takeEdit(edited, "Olá")).toBeNull();
+    keepEdit(edited, "Oi", "Oi");
+    keepEdit(edited, "Oi", "  ");
+    expect(takeEdit(edited, "Oi")).toBeNull();
   });
 });

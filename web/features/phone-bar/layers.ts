@@ -349,4 +349,3 @@ export function createPhoneLayers(options: {
     },
   };
 }
-export type PhoneLayers = ReturnType<typeof createPhoneLayers>;

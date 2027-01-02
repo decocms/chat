@@ -1,4 +1,4 @@
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import type { PushApi } from "./api";
 type Subscription = {
   endpoint: string;
@@ -29,7 +29,7 @@ export function createPushReconciler(
   port: SubscriptionPort,
   deadline = 20_000,
 ) {
-  const state = writable<PushState>({ status: "idle", error: "" });
+  const state = createCell<PushState>({ status: "idle", error: "" });
   let active = true,
     revision = 0,
     completed = 0,
@@ -181,7 +181,7 @@ export function createPushReconciler(
       return {
         local,
         settled,
-        confirmed: local && settled && get(state).status === "off",
+        confirmed: local && settled && state.peek().status === "off",
       };
     },
     dispose() {

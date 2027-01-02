@@ -30,6 +30,10 @@ const { room, thread, long } = seed;
 const MINE = { ana: "Reviso o texto hoje.", bia: "Eu confiro as imagens." };
 await seed.say(room, MINE.ana, seed.ana, thread);
 await seed.say(room, MINE.bia, seed.bia, thread);
+/** The same in the room's main chat, which has the three tabs at the foot. */
+const MAIN = { ana: "Levo as fotos.", bia: "Levo o convite." };
+await seed.say(room, MAIN.ana, seed.ana);
+await seed.say(room, MAIN.bia, seed.bia);
 
 const browser = await chromium.launch({
   headless: true,
@@ -211,14 +215,16 @@ await trial("the mention list", `/b/${room}?t=${thread}`, async (page, who) => {
 // The system's Back with something open over the conversation. With the flag it closes the one on top, and the next Back
 // leaves the page: no entry stays. Without it, Back leaves at once, as today.
 type Step = { open(page: Page, who: Who): Promise<void>; shows: string };
+const mine = (page: Page, who: Who) =>
+  (new URL(page.url()).searchParams.has("t") ? MINE : MAIN)[who];
 const sheetRow = (row: string) => async (page: Page, who: Who) =>
-  press((await hold(page, MINE[who])).locator(row));
+  press((await hold(page, mine(page, who))).locator(row));
 const tapOn = (selector: string) => (page: Page) =>
   press(page.locator(`${selector}:visible`).first());
 const OVER: Record<string, Step[]> = {
   "the sheet": [
     {
-      open: async (page, who) => void (await hold(page, MINE[who])),
+      open: async (page, who) => void (await hold(page, mine(page, who))),
       shows: "[data-message-sheet]",
     },
   ],
@@ -249,21 +255,25 @@ const OVER: Record<string, Step[]> = {
     { open: tapOn("[data-forward-open]"), shows: "[data-forward-picker]" },
   ],
 };
-for (const [name, steps] of Object.entries(OVER))
-  await trial(
-    `Back closes ${name}`,
-    `/b/${room}?t=${thread}`,
-    async (page, who) => {
-      const url = page.url();
+const PLACES = [
+  { at: "", path: `/b/${room}?t=${thread}`, tabs: 0 },
+  { at: " with the tabs", path: `/b/${room}`, tabs: 1 },
+];
+for (const { at, path, tabs } of PLACES)
+  for (const [name, steps] of Object.entries(OVER))
+    await trial(`Back closes ${name}${at}`, path, async (page, who) => {
+      const url = page.url(),
+        foot = page.locator("[data-phone-room-tabs]:visible");
+      await expect(foot).toHaveCount(who === "ana" ? tabs : 0);
       for (const step of steps) {
         await step.open(page, who);
         await expect(page.locator(step.shows).first()).toBeVisible();
       }
       await page.waitForTimeout(500);
       await page.screenshot({
-        path: `${output}/open-${name.replaceAll(" ", "-")}-${who}.png`,
+        path: `${output}/open-${`${name}${at}`.replaceAll(" ", "-")}-${who}.png`,
       });
-      if (who === "ana")
+      if (who === "ana") {
         for (const [index, step] of [...steps.entries()].reverse()) {
           await page.goBack();
           await expect(page.locator(`${step.shows}:visible`)).toHaveCount(0);
@@ -274,10 +284,50 @@ for (const [name, steps] of Object.entries(OVER))
             ).toBeVisible();
           await page.waitForTimeout(700);
         }
+        await expect(foot).toHaveCount(tabs);
+      }
       await page.goBack();
       await expect.poll(() => page.url()).toBe("about:blank");
-    },
-  );
+    });
+
+// Back is no Cancelar: what was typed is there the next time, also after another tab of the room.
+await trial(
+  "Back keeps the words of an edit",
+  `/b/${room}`,
+  async (page, who) => {
+    if (who === "bia") return;
+    const box = page.locator("[data-message-editor] textarea"),
+      edit = async (text: string) => {
+        await sheetRow("[data-sheet-edit]")(page, who);
+        await expect(box).toHaveValue(text);
+      },
+      tab = (id: string) =>
+        press(page.locator(`[data-phone-room-tab="${id}"]:visible`));
+    const typed = "Levo as fotos e o bolo.";
+    await edit(MAIN.ana);
+    await box.fill(typed);
+    await page.waitForTimeout(700);
+    await page.goBack();
+    await expect(box).toHaveCount(0);
+    await edit(typed);
+    await box.blur();
+    await tab("threads");
+    await expect(page.locator("[data-room-layout]")).toHaveAttribute(
+      "data-sheet",
+      "side",
+    );
+    await tab("chat");
+    await expect(page.locator("[data-room-layout]")).not.toHaveAttribute(
+      "data-sheet",
+      "side",
+    );
+    await expect(box).toHaveCount(0);
+    await edit(typed);
+    await press(page.locator("[data-message-editor-cancel]"));
+    await expect(box).toHaveCount(0);
+    await edit(MAIN.ana);
+  },
+);
 
 await trial(
   "answer from the sheet",

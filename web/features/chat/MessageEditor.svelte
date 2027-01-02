@@ -15,7 +15,7 @@
   const props: EditorProps = $props();
   const uid = $props.id();
   const editor = createMessageEditor(() => props);
-  backCloses(() => true, editor.cancel);
+  backCloses(() => true, editor.leave);
 </script>
 
 <div data-message-editor={props.message.id} class="relative space-y-1 pt-0.5">

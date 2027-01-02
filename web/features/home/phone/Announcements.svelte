@@ -37,7 +37,7 @@
   const update = () => props.home.personal.state.current.updateAvailable;
   // How many rows the user center has (the bar's avatar shows the number).
   const count = () =>
-    userCenterCount({ update: update(), pwa: $pwa, me: props.me });
+    userCenterCount({ update: update(), pwa: pwa.current, me: props.me });
   const rooms = $derived($company ?? NO_ROOMS);
   const places = $derived($orgs);
   const open = $derived(

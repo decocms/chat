@@ -297,9 +297,11 @@ A test, only for the people of the flag `phone_bar` (`src/flags.ts`; [architectu
 
 A phone has one of three shapes (`web/features/phone-bar`). `RoomHeader` stays mounted with nothing drawn (`bare`): it keeps the page's title, the icon's dot and ⌘⇧E, and it draws the search's field.
 
-- **A conversation** (a room's main chat, a thread, a DM, a group, "chat") has one row at the top and its field at the foot, always open. It has no bar and no pencil.
+- **A conversation** (a room's main chat, a thread, a DM, a group, "chat") has one row at the top and its field at the foot, always open. It has no pencil.
 - **The search** has only its field at the top.
-- **A list or a pane** (the threads list, the Doc, Equipe, Arquivos and the others) has the bar at the foot and no row at the top.
+- **A list or a pane** (the threads list, the Doc, Equipe, Arquivos and the others) has the bar at the foot.
+
+The room's main chat and its threads list share **Inbox · Threads · Chat** in the pilot (Gimenes, room b1e9be13fb69, messages 12863 and 12883). Inbox opens the home Inbox. Threads and Chat replace the room's current main view. The field and tabs share the pill in the main chat. The threads list keeps search, the room map and New thread at the top. A thread, DM or group keeps its own conversation header and composer. When the keyboard shows, the room tabs give their space to the conversation.
 
 **A conversation** (the owner's decision, 2027-01-01):
 
@@ -310,7 +312,7 @@ A phone has one of three shapes (`web/features/phone-bar`). `RoomHeader` stays m
 - Your own "Feito" shows in that line at once. The card at the end of a done thread says only "Feito" with its icon (`chat/timeline/DoneCard`), because the room does not keep who marked it. A broadcast still names its recipient.
 - A finger's target is 44 px here too: under the box of a message that you edit, "Cancelar" and "Salvar" are two buttons and not the line about Esc and Enter (`EditorButtons`), and each row of the @, # and : lists is 44 px tall. @room, which calls everyone, has 8 px over it.
 - A message's sheet has one handle, the drawer's own.
-- The system's Back closes what is open over the conversation, the one on top first, and then it leaves: a message's sheet, "Apagar mensagem?", the message's history, the emoji, the + menu, a message that you edit (as Cancelar), "Encaminhar para…" and then its selection. The swipe from the edge and ← do the same. Each has one entry in the history (`phone-bar/backCloses.svelte.ts`, `layers.ts`). One that opens as another one closes takes its entry.
+- The system's Back closes what is open over the conversation, the one on top first, and then it leaves: a message's sheet, "Apagar mensagem?", the message's history, the emoji, the + menu, a message that you edit (what you typed is there the next time that you edit it, until the page loads again; Cancelar drops it), "Encaminhar para…" and then its selection. The swipe from the edge and ← do the same. Each has one entry in the history (`phone-bar/backCloses.svelte.ts`, `layers.ts`). One that opens as another one closes takes its entry.
 - Where you can't write, a card has the field's place, as wide and at least as tall: an archived room, a receive-only one, "Ligue seu agent", a forward selection, and "Só quem está na sala escreve aqui." for a person who is not in the room.
 - The conversation stays at its end when the keyboard opens or the field gets taller (`chat-viewport/controller.ts`).
 - The room that still loads draws the same row and the same field (`SkeletonPhoneTop`, `SkeletonField`), so nothing moves when it comes.

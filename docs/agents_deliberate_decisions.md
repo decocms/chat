@@ -52,6 +52,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 
 ## Entries
 
+### 2027-01-01 · feat/phone-room-tabs · Share room navigation with the composer
+
+- Agent: Codex
+- Context: Gimenes approved the pilot in room b1e9be13fb69 (messages 12863 and 12883). The room's main chat and threads list use Inbox, Threads and Chat. An individual thread keeps its composer and the Back button at the top.
+- Decision: Reuse `PhoneBarItem` in `PhoneRoomTabs` so the list, composer, and loading state share the same three destinations and visual states. The room's existing navigation handles the Inbox and the two main views. New thread moves to the threads header.
+- Other options: Add those tabs inside a thread, where Back already returns to the previous screen and the tab row would reduce the space for messages.
+- Risk: Pilot only. Check the first frame, the keyboard, and the history when switching between the main chat and the list.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-20 · fix/open-thread-stays-in-list · Recency in every list; the open thread stays in the room's list
 
 - Agent: claude-opus-5-5
@@ -11184,7 +11194,7 @@ an image somewhere else.
 - Decision:
   - Only with the flag `phone_bar`, in a room on a phone. The same history has both (`web/features/phone-bar/layers.ts`).
   - These views open and close by themselves, so the entries follow them: a view says that it is open (`backCloses`), and the layout adds or removes entries after all the views of that moment changed. `RoomLayoutController.layer` does not name them, so what the map and the composer draw does not change.
-  - Back while you edit a message is Cancelar: the words are lost, as with Esc.
+  - Back while you edit a message closes the editor and keeps what you typed, in the memory of this page only (`chat/editing.ts`). The next edit of that message starts with it, if the message did not change. Cancelar and Esc drop it.
   - "Responder" in the sheet does not wait for the sheet's entry to go: an iPhone opens the keyboard only in the tap itself.
   - A reload keeps the entry and not the view: the entry goes at once.
 - Other options: The browser's CloseWatcher (Safari does not have it). An entry in the Drawer and the dialogs themselves (the map is a Drawer with an entry of its own, and every drawer of the app would change).

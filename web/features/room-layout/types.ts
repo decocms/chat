@@ -125,6 +125,8 @@ export type RoomLayoutProps = {
   phoneBar?: {
     /** The bar at rest, in the row of `tabbar`. */
     row: Snippet;
+    /** A read-only main conversation can still show its room tabs in this row. */
+    rowInConversation?: boolean;
     /** The composer is open: it takes the bar's place. */
     composing: boolean;
     /** A conversation: its field, or what has its place, is at the foot, and no bar. */
