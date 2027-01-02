@@ -53,7 +53,10 @@
     class="overflow-y-auto px-3 pb-3 font-sans text-sm text-foreground"
   >
     <div
-      class={["flex flex-col", first ? "gap-4" : "gap-2"]}
+      class={[
+        "flex flex-col [&_[data-add-to-group]]:size-11",
+        first ? "gap-4" : "gap-2",
+      ]}
       onclickcapture={level.guard}
     >
       {#if first}<HomeDrawerPage
