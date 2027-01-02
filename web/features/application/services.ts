@@ -118,7 +118,7 @@ type PagePreview = {
   /** The room's threads list. */
   list?: Room;
 };
-export type ApplicationPwa = Pick<
+type ApplicationPwa = Pick<
   PwaService,
   "account" | "beforeLogout" | "dispose" | "alert"
 >;
