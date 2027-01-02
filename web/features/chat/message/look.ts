@@ -49,12 +49,8 @@ export const nameColor = (message: ChatMessage, plain: string) =>
     : plain;
 /** Whose card a press on a bot's message opens: the bot's own (its name, its picture and, for a channel bot, who made
  *  it). */
-export const cardBot = (
-  room: string,
-  message: ChatMessage,
-  vb: ChatBridge,
-) => ({
-  name: authorName(room, message, vb),
+export const cardBot = (message: ChatMessage, vb: ChatBridge) => ({
+  name: messageAuthor(message, vb),
   kind: agentVia(message),
 });
 /** And on an agent's: the agent's own (older messages, with no @name, their person's). */
