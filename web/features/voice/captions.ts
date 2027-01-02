@@ -15,7 +15,7 @@ const ENDS = /[.!?…。！？]["'”’)\]]*$/u;
 const captionMark = new RegExp(INLINE_MARK);
 
 /** Keep the spoken part of an inline mark at the same source offsets as its word times. */
-function captionLine(line: string): string[] {
+function captionSource(line: string): string {
   let spoken = "";
   let at = 0;
   for (const match of line.matchAll(captionMark)) {
@@ -23,11 +23,17 @@ function captionLine(line: string): string[] {
     const body = label ?? code ?? strong ?? u ?? del ?? em ?? star ?? "";
     const prefix =
       strong !== undefined || u !== undefined || del !== undefined ? 2 : 1;
-    spoken += line.slice(at, match.index) + " ".repeat(prefix) + body;
+    const visible =
+      label !== undefined || code !== undefined ? body : captionSource(body);
+    spoken += line.slice(at, match.index) + " ".repeat(prefix) + visible;
     spoken += " ".repeat(match[0].length - prefix - body.length);
     at = match.index + match[0].length;
   }
-  spoken += line.slice(at);
+  return spoken + line.slice(at);
+}
+
+function captionLine(line: string): string[] {
+  const spoken = captionSource(line);
   return Array.from(line.matchAll(/\S+/g), ({ 0: word, index }) =>
     spoken.slice(index, index + word.length).replaceAll(" ", ""),
   );

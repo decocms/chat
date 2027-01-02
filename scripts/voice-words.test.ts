@@ -452,6 +452,14 @@ test("edited quote and code fences are not captions or spoken slider text", () =
   const plain = decodeURIComponent(voiceCaptions(text, [], 5000));
   expect(plain).toEndWith("\nAlpha Beta Gamma &gt; 0\n");
 });
+test("nested emphasis is spoken cleanly and inline code stays literal", () => {
+  const text = "Alpha **_Beta_** `_Gamma_`";
+  const phrases = voicePhrases(text, packStarts([0, 1000, 2000]), 5000);
+  expect(phraseAt(phrases, 3000)).toBe("Alpha Beta _Gamma_");
+  expect(decodeURIComponent(voiceCaptions(text, phrases, 5000))).toContain(
+    "Alpha <00:00:01.000>Beta <00:00:02.000>_Gamma_",
+  );
+});
 test("a displayed quote symbol keeps its own time", () => {
   const starts = packStarts([0, 1000, 1500]);
   const words = moveWords(starts, "guard > Beta", "> > Beta");
