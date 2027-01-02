@@ -37,8 +37,9 @@
       label: viewerText(lang, "reload"),
       run: () => location.reload(),
     });
+  const unconfirmed = $derived(view.closingUnconfirmed);
   $effect(() => {
-    if (view.closingUnconfirmed) return untrack(askReload);
+    if (unconfirmed) return untrack(askReload);
   });
   const leave = () => controller.closeNavigation();
   $effect(() => leave);
