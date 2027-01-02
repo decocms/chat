@@ -1106,6 +1106,18 @@
         anchor={selfAnchor}
         room={$view.sidebar.room.book.title}
       />
+      <!-- Your agents' usage (context, plan limits), as the others' rows show it and the sidebar foot's selfRows. -->
+      <AgentPresenceRows
+        presence={$view.sidebar.presence ?? { agents: [], sandboxes: [] }}
+        email={$view.sidebar.room.me}
+        me={$view.sidebar.room.me}
+        t={$view.sidebar.vb.t}
+        name={$view.sidebar.vb.name}
+        ago={$view.sidebar.vb.ago}
+        locale={$view.sidebar.locale}
+        surface="background"
+        large
+      />
     </div>{/if}{/snippet}
 <!-- "Fila e status" at the foot of "Adicionar agent": what you asked here that no agent closed, and your rules. -->
 {#snippet queuePanel()}{#if $view?.agents}<AgentQueue
