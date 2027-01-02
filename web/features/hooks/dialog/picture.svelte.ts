@@ -1,18 +1,23 @@
 import { forgetPicture } from "../../../lib/components/Avatar.svelte";
-import { avatarProblem, type Hook } from "../api";
+import { avatarProblem } from "../api";
 import type { Translate } from "../../../lib/translate";
-import type { HooksApi, Webhooks } from "./webhooks.svelte";
+import { pictureProblemText } from "./text";
 
-const problemText = (problem: "type" | "empty" | "size", t: Translate) =>
-  problem === "type"
-    ? t("Use uma imagem PNG, JPEG ou WebP.")
-    : problem === "empty"
-      ? t("A imagem está vazia. Escolha outra.")
-      : t("A imagem passa de 256 KB. Escolha uma menor.");
+/** A webhook or a bot of the room. */
+type Pictured = { id: string; avatar_url: string | null };
 
-/** The picture of a webhook. One file field serves all the cards: `pick` remembers whose picture it is. */
-export function createHookPicture(
-  props: () => { api: HooksApi; t: Translate; webhooks: Webhooks },
+/** The pictures of a list's rows. One file field serves them all: `pick` remembers whose picture it is. */
+export function createRowPicture<Row extends Pictured>(
+  props: () => {
+    api: {
+      setAvatar(id: string, file: Blob): Promise<Row>;
+      clearAvatar(id: string): Promise<Row>;
+    };
+    t: Translate;
+  },
+  list: () => { say(text: string): void; replace(next: Row): void },
+  /** Why the server refused it, when it has a reason that a person can use. */
+  refused: (reason: unknown, t: Translate) => string | null = () => null,
 ) {
   let input = $state.raw<HTMLInputElement>();
   let pickerFor = "";
@@ -29,25 +34,27 @@ export function createHookPicture(
     },
     /** A file the server would refuse says why, before the upload. */
     async send(file: File | undefined) {
-      const { api, t, webhooks } = props();
+      const { api, t } = props(),
+        { say, replace } = list();
       if (!file || !pickerFor) return;
       const problem = avatarProblem(file);
-      if (problem) return webhooks.say(problemText(problem, t));
-      webhooks.say("");
+      if (problem) return say(pictureProblemText(problem, t));
+      say("");
       try {
         const next = await api.setAvatar(pickerFor, file);
         if (next.avatar_url) forgetPicture(next.avatar_url);
-        webhooks.replace(next);
-      } catch {
-        webhooks.say(t("Não deu para enviar a imagem."));
+        replace(next);
+      } catch (reason) {
+        say(refused(reason, t) ?? t("Não deu para enviar a imagem."));
       }
     },
-    async remove(hook: Hook) {
-      const { api, t, webhooks } = props();
+    async remove(row: Row) {
+      const { api, t } = props(),
+        { say, replace } = list();
       try {
-        webhooks.replace(await api.clearAvatar(hook.id));
-      } catch {
-        webhooks.say(t("Não deu para remover a imagem."));
+        replace(await api.clearAvatar(row.id));
+      } catch (reason) {
+        say(refused(reason, t) ?? t("Não deu para remover a imagem."));
       }
     },
   };
