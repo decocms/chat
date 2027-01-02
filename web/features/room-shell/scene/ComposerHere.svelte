@@ -8,6 +8,7 @@
     stopForward,
   } from "../../forward/selection";
   import { PILL_LINE } from "../../phone-bar/look";
+  import PhoneRoomTabs from "../../phone-bar/PhoneRoomTabs.svelte";
   import SmartComposer from "../../smart-inbox/SmartComposer.svelte";
   import ArchivedComposer from "./ArchivedComposer.svelte";
   import type { Scene } from "./scene.svelte";
@@ -36,12 +37,19 @@
     return !hidden && !room.members.includes(room.me);
   };
   const offer = () => scene.services.pwa.offerOnSend();
+  const rest = $derived(writing.restWithTabs(joinedRoomTabs));
 </script>
 
+{#snippet joinedRoomTabs()}<PhoneRoomTabs
+    {t}
+    active="chat"
+    joined
+    onpick={scene.pickRoomTab}
+  />{/snippet}
 {#snippet field(placeholder: string | undefined)}<Composer
     {...composer}
     {placeholder}
-    rest={writing.rest}
+    {rest}
     covered={writing.covered}
     hidden={composer.hidden || writing.forwarding}
     onsend={offer}

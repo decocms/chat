@@ -1,9 +1,10 @@
-import { flushSync, untrack } from "svelte";
+import { flushSync, untrack, type Snippet } from "svelte";
 import { roomHasThread } from "../../../../shared/call";
 import type { ComposerRest } from "../../composer/types";
 import type { ForwardSelection } from "../../forward/selection";
 import { closeField, leaveField } from "../../phone-bar/closeField";
 import { fieldPlace } from "../../phone-bar/layers";
+import type { RoomLayoutProps } from "../../room-layout/types";
 import { threadTitle } from "../../room-sidebar/model";
 import type { RoomArchive } from "./archive.svelte";
 import type { RoomKind } from "./kind.svelte";
@@ -37,6 +38,21 @@ export class RoomWriting {
   /** Selection mode of "Encaminhar" in this thread: its bar takes the composer's place, as in WhatsApp. */
   forwarding = $derived.by(() => this.#picks());
   bar = $derived.by(() => this.#hasBar());
+  /** The pilot tabs belong to the room's main chat and threads list. */
+  tabsPage: "chat" | "threads" | null = $derived.by(() => {
+    const { view, layout } = this.#read;
+    if (
+      !this.bar ||
+      this.#kind.conversation ||
+      this.#kind.smart ||
+      this.#kind.channel ||
+      this.forwarding ||
+      view?.header.thread !== "main" ||
+      layout.sheet === "doc"
+    )
+      return null;
+    return layout.sheet === "side" ? "threads" : "chat";
+  });
   /** The composer can open: nothing has its place, and what you write would go. */
   writes = $derived.by(() => this.#canWrite());
   /** In a conversation it is always at the foot, with no layer of its own. Over a pane it opens from the bar. */
@@ -119,6 +135,21 @@ export class RoomWriting {
   get talk() {
     return this.bar && !this.#read.layout.sheet;
   }
+  barRow(row: Snippet): RoomLayoutProps["phoneBar"] {
+    if (!this.bar) return undefined;
+    return {
+      row,
+      composing: !!this.field,
+      talk: this.talk,
+      writes: this.writes,
+      rowInConversation: this.tabsPage === "chat" && !this.field,
+    };
+  }
+  restWithTabs(tabs: Snippet): ComposerRest | undefined {
+    return this.tabsPage === "chat" && this.field === "docked"
+      ? this.#atRest(tabs)
+      : this.rest;
+  }
   /** The field is open over a pane. */
   get composing() {
     return this.field === "open";
@@ -151,11 +182,12 @@ export class RoomWriting {
     const { room, thread } = composer;
     return room.members.includes(room.me) && roomHasThread(room, thread);
   }
-  #atRest(): ComposerRest {
+  #atRest(tabs?: Snippet): ComposerRest {
     const { layout, current } = this.#room;
     return {
       on: !this.field,
       docked: this.field === "docked",
+      tabs,
       wake: () => {
         if (current() && this.writes && this.field !== "docked")
           layout.openLayer("compose");
