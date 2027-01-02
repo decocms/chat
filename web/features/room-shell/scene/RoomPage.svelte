@@ -47,7 +47,7 @@
     },
     inbox: {
       get now() {
-        return $threads;
+        return threads.current;
       },
     },
     forward: {

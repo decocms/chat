@@ -18,6 +18,7 @@ import {
   draftText,
   failedFile,
   mapPlaces,
+  placeLabel,
   topLine,
 } from "../web/features/phone-bar/model";
 import { fieldPlace } from "../web/features/phone-bar/layers";
@@ -159,6 +160,13 @@ describe("the second line", () => {
     expect(draftText({ ...empty, voice: true })).toBe("");
     expect(draftText({ ...empty, quotes: 1 })).toBe("");
   });
+});
+
+test("the name that opens the map says where you are, its line, and what a tap does", () => {
+  const t = (text: string) => text,
+    label = (text: string) => placeLabel("Doc", { kind: "normal", text }, t);
+  expect(label("Sala")).toBe("Doc. Sala. Abrir o mapa da sala");
+  expect(label("")).toBe("Doc. Abrir o mapa da sala");
 });
 
 describe("the field's place", () => {
@@ -491,8 +499,12 @@ describe("what goes somewhere else", () => {
     });
     return {
       ...value,
+      asks: {
+        current: () => true,
+        fileOpen: () => get(open).open,
+        layer: () => get(value.layout.layer),
+      },
       viewer: {
-        state: open,
         openFile() {
           viewer.open({ roomId: "aaaaaaaaaaaa", id: "0f" });
           open.set({ open: true });
@@ -506,29 +518,25 @@ describe("what goes somewhere else", () => {
     };
   };
   test("from a file over the composer, no entry of either stays", () => {
-    const { history, layout, viewer } = withFile();
+    const { asks, history, layout, viewer } = withFile();
     layout.openLayer("compose");
     viewer.openFile();
     expect(history.at()).toBe(2);
     let went = 0;
-    expect(
-      deferPast(viewer, layout, { current: () => true }, () => went++),
-    ).toBe(true);
+    expect(deferPast(viewer, layout, asks, () => went++)).toBe(true);
     history.settle();
     expect(went).toBe(1);
     expect(layout.layer.peek()).toBeNull();
     expect(history.at()).toBe(0);
   });
   test("an answer keeps the open composer; anything else closes it first", () => {
-    const { history, layout, viewer } = withFile();
+    const { asks, history, layout, viewer } = withFile();
     layout.openLayer("compose");
-    const reply = { current: () => true, keepComposer: true };
+    const reply = { ...asks, keepComposer: true };
     expect(deferPast(viewer, layout, reply, () => {})).toBe(false);
     expect(layout.layer.peek()).toBe("compose");
     expect(history.at()).toBe(1);
-    expect(deferPast(viewer, layout, { current: () => true }, () => {})).toBe(
-      true,
-    );
+    expect(deferPast(viewer, layout, asks, () => {})).toBe(true);
     expect(layout.layer.peek()).toBeNull();
   });
 });

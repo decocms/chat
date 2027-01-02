@@ -557,7 +557,17 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       if (forThread(thread) && generation === services.router.generation())
         callback();
     };
-    return deferPast(viewer, layout, { current, keepComposer }, run);
+    return deferPast(
+      viewer,
+      layout,
+      {
+        current,
+        fileOpen: () => viewer.state.peek().open,
+        layer: () => layout.layer.peek(),
+        keepComposer,
+      },
+      run,
+    );
   }
   /** A line of the room in the snackbar ("Copiado"; "Thread deletada" with "Desfazer"). `text` is already in the
    *  person's language. */

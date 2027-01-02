@@ -615,7 +615,7 @@ test("the room's notices go with the room, not only the last one", async () => {
   const a = await app({ scope: true });
   await a.go({ roomId: ROOM, thread: "main" });
   const { notice } = a.view().header.vb,
-    left = () => get(snackbar.state).map((snack) => snack.text);
+    left = () => snackbar.state.peek().map((snack) => snack.text);
   notice!("Thread deletada", { label: "Desfazer", run: () => {} });
   notice!("Copiado");
   expect(left()).toEqual(["Copiado", "Thread deletada"]);

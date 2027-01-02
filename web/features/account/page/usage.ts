@@ -1,4 +1,5 @@
 import { recordSettingsUsage } from "../api";
+import { watch } from "../../../lib/cell.svelte";
 import type { DeviceLock } from "../device";
 import type { AccountBinding } from "../session";
 
@@ -18,8 +19,9 @@ export function settingsUsage(
     // The headings not counted yet, each with the timer that counts it.
     let waiting: { heading: Element; section: Section; timer?: number }[] = [];
     let acted: readonly Section[] = [];
-    let locked = false;
-    const canMeasure = () => !locked && !document.hidden && owns(binding);
+    let locked = lock.peek().locked;
+    const canMeasure = () =>
+      !lock.peek().locked && !document.hidden && owns(binding);
     const observing = (element: Element, visible: boolean) => {
       const entry = waiting.find(({ heading }) => heading === element);
       window.clearTimeout(entry?.timer);
@@ -88,11 +90,14 @@ export function settingsUsage(
     node.addEventListener("click", action, true);
     node.addEventListener("change", action, true);
     node.addEventListener("keydown", action, true);
-    const stopLock = lock.subscribe((state) => {
-      if (state.locked === locked) return;
-      locked = state.locked;
-      visibility();
-    });
+    const stopLock = watch(
+      () => lock.current.locked,
+      (next) => {
+        if (next === locked) return;
+        locked = next;
+        visibility();
+      },
+    );
     visibility();
     return {
       destroy() {

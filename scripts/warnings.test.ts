@@ -236,7 +236,7 @@ describe("connection", () => {
     return {
       clock,
       link,
-      phase: () => get(link.state),
+      phase: () => link.state.peek(),
       tries: () => reconnects,
     };
   };

@@ -169,3 +169,7 @@ export function mapPlaces(input: {
 
 /** After the bar comes back in the composer's place, a second tap of the same finger is not a press. */
 export const BAR_GUARD_MS = 600;
+
+/** What a screen reader says of the name that opens the map: where you are, the line under it, and what a tap does. */
+export const placeLabel = (title: string, line: BarLine, t: T) =>
+  [title, line.text, t("Abrir o mapa da sala")].filter(Boolean).join(". ");
