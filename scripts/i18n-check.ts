@@ -1,12 +1,13 @@
 import { inspectLegacyTranslations, translationKeys } from "./i18n-policy";
-const source = await Bun.file(
-  new URL("../web/features/application/copy.ts", import.meta.url),
-).text();
+const read = (name: string) =>
+  Bun.file(
+    new URL(`../web/features/application/${name}`, import.meta.url),
+  ).text();
 const {
   translations: EN,
   keys: dictionaryKeys,
   leftovers,
-} = inspectLegacyTranslations(source);
+} = inspectLegacyTranslations(await read("copy.ts"), await read("english.ts"));
 const keys = new Set(dictionaryKeys);
 for await (const file of new Bun.Glob("web/**/*.{svelte,ts}").scan("."))
   for (const key of translationKeys(await Bun.file(file).text(), file))

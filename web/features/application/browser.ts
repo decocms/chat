@@ -21,9 +21,9 @@ import { snackbar } from "../snackbar/store";
 /** How long "Não deu para sair." stays before the page reloads to check the session. */
 const LOGOUT_RELOAD_MS = 4_000;
 import {
-  resolveApplicationLanguage,
   applicationLocale,
   createApplicationCopy,
+  type ApplicationLanguage,
 } from "./copy";
 import { roomVisits } from "../navigation/recent";
 import { MOBILE_QUERY } from "../../lib/breakpoints";
@@ -43,15 +43,13 @@ function readIndexedDb(win: Window): IDBFactory | undefined {
 export function createBrowserApplicationServices(options: {
   window: Window & typeof globalThis;
   document: Document;
+  language: ApplicationLanguage;
   shellVersion: string | null;
   onIdentityReset?: () => void;
 }) {
   const win = options.window,
-    doc = options.document;
-  const language = resolveApplicationLanguage(
-    doc.cookie,
-    win.navigator.language,
-  );
+    doc = options.document,
+    language = options.language;
   const t = createApplicationCopy(language);
   let storage: Storage | null = null;
   try {
