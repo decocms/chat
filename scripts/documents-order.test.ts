@@ -59,8 +59,9 @@ function open() {
     ];
   };
   const say = (what: string) => log.push([what, ...view()]);
+  const drafts = createDocumentDrafts();
   const session = createDocumentSession({
-    drafts: createDocumentDrafts(),
+    drafts,
     request: ((command: RoomCommand) => {
       say(command.t);
       return new Promise((done) =>
@@ -98,6 +99,7 @@ function open() {
   });
   return {
     log,
+    drafts,
     session,
     say,
     hooks: () => hooks,
@@ -195,6 +197,23 @@ test("a tick in the text: it is there at once, one write goes, and the room's co
     ["no news", null, "preview", "idle", "one", "saving unconfirmed error"],
     ["came", null, "preview", "idle", "one", ""],
   ]);
+});
+
+test("the kept text of a thread that left the room: a newer one takes its place, the same one draws nothing", () => {
+  const { drafts, session } = open();
+  const room = { ...roomWith({}), epics: [] } as unknown as Room,
+    left = { account: ME, roomId: room.id, epicId: "t1" };
+  const kept = () => session.state.peek().orphaned.map((draft) => draft.text);
+  session.sync(room, "main");
+  drafts.set(left, { text: "old", scroll: 0 });
+  session.sync(room, "main");
+  expect(kept()).toEqual(["old"]);
+  const drawn = session.state.peek();
+  session.sync(room, "main");
+  expect(session.state.peek()).toBe(drawn);
+  drafts.set(left, { text: "newer", scroll: 0 });
+  session.sync(room, "main");
+  expect(kept()).toEqual(["newer"]);
 });
 
 afterEach(() => {

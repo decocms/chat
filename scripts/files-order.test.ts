@@ -215,6 +215,43 @@ test("the file that left the room is an error, and who left the room sees no fil
   expect(view()).toEqual([false, "idle", false, "", null]);
 });
 
+test("the connection comes back: the wait for the room's files ends, and so does its error", async () => {
+  const { log, files, request, answer } = viewer();
+  const index = () => {
+    const { indexPending, indexError } = files.state.peek();
+    return [indexPending, indexError];
+  };
+  const a = file("a1"),
+    part = () => roomWith([a], { filesAll: false }),
+    asks = () => log.filter((entry) => (entry as [string])[0] === "files.get");
+  files.sync(part(), request as never);
+  files.open({ roomId: "room01", id: "a1" });
+  await settle();
+  expect([index(), asks().length]).toEqual([[true, ""], 1]);
+  // Back with a part of the files while it waits: it asks again, and the first answer is not for it.
+  files.sync(part(), request as never, true);
+  await settle();
+  expect([index(), asks().length]).toEqual([[true, ""], 2]);
+  await answer(false);
+  expect(index()).toEqual([true, ""]);
+  await answer(false);
+  expect(index()).toEqual([false, "no"]);
+  // Back with all of them: nothing to wait for, and nothing that failed.
+  files.sync(roomWith([a]), request as never, true);
+  expect(index()).toEqual([false, ""]);
+  // The same while it waits.
+  files.sync(part(), request as never, true);
+  await settle();
+  expect(index()).toEqual([true, ""]);
+  files.sync(roomWith([a]), request as never, true);
+  expect(index()).toEqual([false, ""]);
+  // And with no new connection: the files come in an event.
+  files.sync(part(), request as never, true);
+  await settle();
+  files.sync(roomWith([a]), request as never);
+  expect(index()).toEqual([false, ""]);
+});
+
 test("the dialog keeps its file while it goes", () => {
   const shown = (open: boolean, name: string) =>
     ({ open, name, closingUnconfirmed: !open }) as never;
