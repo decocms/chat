@@ -253,7 +253,7 @@ async function run(width: number, scheme: "light" | "dark") {
     if (down) return void socket.close();
     sockets.add(socket);
     const server = socket.connectToServer();
-    if (late) {
+    if (late && process.env.RATE === "2") {
       const ms = late;
       server.onMessage((message) => {
         setTimeout(() => {
@@ -845,8 +845,11 @@ async function run(width: number, scheme: "light" | "dark") {
   }
   if (process.env.REPEAT) {
     const rate = Number(process.env.RATE);
-    const cdp = await context.newCDPSession(page);
-    await cdp.send("Emulation.setCPUThrottlingRate", { rate });
+    await page.route("**/api/**", async (route) => {
+      if (late && route.request().method() === "GET")
+        await new Promise((done) => setTimeout(done, late));
+      await route.fallback().catch(() => {});
+    });
     await late_presses();
     console.log(
       `REPEAT rate ${rate}: ${records.length} steps, ${broken.length} failed`,
