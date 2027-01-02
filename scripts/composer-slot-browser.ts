@@ -395,6 +395,9 @@ async function run(width: number, scheme: "light" | "dark") {
       made = asked;
       try {
         await open([]);
+        // After a load the room can still show the request that the last step answered, until the server's copy comes.
+        // A new request in that row would start the 400 ms without presses again, after the button was already there.
+        await expect(slot).toHaveCount(0);
         await run();
       } catch (error) {
         const line = String(error).replace(/\u001b\[\d+m/g, "");
