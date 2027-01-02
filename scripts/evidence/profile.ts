@@ -94,7 +94,7 @@ function init({ offset }: { offset: number }) {
     if (
       seen.tap &&
       !shown(
-        "[data-room-skeleton], [data-chat-message], [data-home-chat], [data-inbox-row], [data-composer]",
+        "[data-room-skeleton], [data-chat-message], [data-home-chat], [data-thread-inbox-row], [data-composer]",
       )
     )
       seen.blank = (seen.blank ?? 0) + 1;
@@ -280,7 +280,7 @@ try {
         await one.close();
       }
   if (profile.phone)
-    for (let round = -1; round < 8; round++)
+    for (let round = -1; round < 6; round++)
       // The first room opened from the phone's home: at once, and after the idle moment.
       for (const wait of [0, 4000])
         for (const { name: side, browser } of round % 2
@@ -291,7 +291,7 @@ try {
           await page.goto(ORIGIN + "/", { waitUntil: "commit" });
           const row = page
             .locator(
-              "main [data-inbox-row]:visible, [data-home-chat]:visible, main [data-room-id]:visible",
+              "main [data-thread-inbox-row]:visible",
             )
             .first();
           const there = await row.waitFor({ timeout: 15_000 }).then(
