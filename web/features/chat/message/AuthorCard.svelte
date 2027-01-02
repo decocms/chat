@@ -24,17 +24,16 @@
   // By the message only: an open card asks for its agent's state again when this object is new.
   const agentOf = () => cardAgent(message);
   const agent = $derived.by(agentOf);
-  const roomId = $derived(room.id);
-  const botOf = () => cardBot(roomId, message, vb);
+  const botOf = () => cardBot(message, vb);
   const bot = $derived.by(botOf);
-  // By its id only: a new copy of the message does not ask an open card's maker again.
+  // By the bot's id only. The room is read when the card asks (after the imports, so nothing follows it): with the room
+  // in this derived, an open card asked again at a new copy of the room, also with the same id.
   const made = $derived(channelBotId(message.author));
-  const makerOf = (id: string, bot: string) => async () => {
+  const makerOf = (bot: string) => async () => {
     const { createBotsApi } = await import("../../hooks/botsApi");
     const { botInfoOf } = await import("../../profile/botInfo");
-    return botInfoOf(await createBotsApi(id).list(), bot);
+    return botInfoOf(await createBotsApi(room.id).list(), bot);
   };
-  const botInfo = $derived(made ? makerOf(roomId, made) : null);
 </script>
 
 {#if message.author === "ai"}<CardPopover
@@ -45,8 +44,8 @@
   />{:else if isBot(message)}<CardPopover
     email={message.author}
     agent={bot}
-    picture={botAvatarUrl(roomId, message)}
-    {botInfo}
+    picture={botAvatarUrl(room.id, message)}
+    botInfo={made ? makerOf(made) : null}
     lang={cardLang(vb)}
     {label}
     class={className}

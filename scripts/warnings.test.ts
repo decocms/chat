@@ -236,7 +236,7 @@ describe("connection", () => {
     return {
       clock,
       link,
-      phase: () => get(link.state),
+      phase: () => link.state.peek(),
       tries: () => reconnects,
     };
   };
@@ -309,8 +309,8 @@ describe("a refused send", () => {
     if (typedAfter) entry.edit(typedAfter);
     await sending;
     await new Promise((r) => setTimeout(r, 0));
-    const s = get(entry.state);
-    const outbox = get(entry.outbox);
+    const s = entry.state.peek();
+    const outbox = entry.outbox.peek();
     drafts.dispose();
     return { s, outbox };
   }

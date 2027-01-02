@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { tick, untrack, type ComponentProps } from "svelte";
-  import { readable } from "svelte/store";
+  import { tick, untrack, type ComponentProps, type Snippet } from "svelte";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import { recordSettingsUsage } from "../account/api";
   import type { ComposerProps } from "../composer/types";
@@ -9,7 +8,7 @@
   import type { RoomLayoutController } from "../room-layout/types";
   import type { SidePanelItem } from "../room-shell/sidePanel";
   import type { ThreadHeaderProps } from "../room-sidebar/types";
-  import { BAR_GUARD_MS, barLine, draftText, failedFile } from "./model";
+  import { BAR_GUARD_MS, barLine, failedFile, unsentText } from "./model";
   import PhoneBarRow from "./PhoneBarRow.svelte";
   import { PhonePlace } from "./place.svelte";
   import PhoneRoomMap from "./PhoneRoomMap.svelte";
@@ -41,6 +40,7 @@
     onagents,
     onstartcall,
     onstartcallplain,
+    roomTabs,
   }: {
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
@@ -64,6 +64,7 @@
     onnewthread?: () => void;
     onPane(pane: DocumentPane): void;
     onagents?: () => void;
+    roomTabs?: Snippet;
   } & Pick<
     ComponentProps<typeof PhoneRoomMap>,
     "onstartcall" | "onstartcallplain"
@@ -105,23 +106,18 @@
           roomId: composer.room.id,
           thread: composer.thread,
         }).state
-      : readable(null),
+      : null,
   );
   const unsent = $derived(
-    $draft && writes && here !== "threads"
-      ? draftText({
-          text: $draft.text,
-          quotes: $draft.quotes.length,
-          attachments: $draft.attachments,
-          voice: recording,
-        })
+    draft && writes && here !== "threads"
+      ? unsentText(draft.current, recording)
       : null,
   );
   const line = $derived(
     barLine(
       {
         waiting: waits && here !== "threads",
-        failed: $draft ? failedFile($draft.attachments, t) : null,
+        failed: draft ? failedFile(draft.current.attachments, t) : null,
         draft: unsent,
         normal: at.normal,
       },
@@ -219,7 +215,7 @@
   }}
 />
 
-{#if here !== "chat" && here !== "search"}<PhoneBarRow
+{#if roomTabs}{@render roomTabs()}{:else if here !== "chat" && here !== "search"}<PhoneBarRow
     bind:root
     {t}
     title={at.title}

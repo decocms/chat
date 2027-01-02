@@ -19,7 +19,7 @@
   const props: ChatProps = $props();
   const unsent = $derived(props.outbox?.items);
   const view = createChatView(() => props, {
-    unsent: () => $unsent ?? [],
+    unsent: () => unsent?.current ?? [],
     selection: () => $forwardSelection,
     picking: () => $forwardPicking,
     started: () => startedThread.current,

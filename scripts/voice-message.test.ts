@@ -3,7 +3,6 @@
 import { plugin } from "bun";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { compile } from "svelte/compiler";
-import { get } from "svelte/store";
 import type { RoomCommand } from "../shared/commands";
 import { RoomCommandSchema } from "../shared/commands";
 import { VOICE_MAX_MS, VOICE_WAVE } from "../shared/composition";
@@ -606,7 +605,7 @@ test("a voice message is one msg: the sound, its levels, and the transcript as i
   const s = sending();
   s.entry.edit("typed, not sent");
   expect(s.send()).toBe(true);
-  const [item] = get(s.entry.outbox);
+  const [item] = s.entry.outbox.peek();
   expect(outboxMessage(item!, ME, 0)).toMatchObject({
     text: "",
     files: [{ type: "audio/mp4", voice: { ms: 4000, wave: [20, 80] } }],
@@ -620,7 +619,7 @@ test("a voice message is one msg: the sound, its levels, and the transcript as i
     files: ["f1"],
     voice: { file: "f1", ms: 4000, wave: [20, 80] },
   });
-  expect(get(s.entry.state).text).toBe("typed, not sent");
+  expect(s.entry.state.peek().text).toBe("typed, not sent");
   // The room has it: the sound kept on the device goes.
   s.entry.sync(
     {
@@ -633,7 +632,7 @@ test("a voice message is one msg: the sound, its levels, and the transcript as i
     },
     true,
   );
-  expect(get(s.entry.outbox)).toEqual([]);
+  expect(s.entry.outbox.peek()).toEqual([]);
   expect(await s.store.read(item!.clientId)).toBeUndefined();
 });
 test("no transcript: the sound goes all the same", async () => {
@@ -656,7 +655,7 @@ test("a failed upload keeps the sound, and the retry asks for no second transcri
   s.failUpload("Failed to fetch");
   s.send();
   await s.time.pass(10);
-  const [item] = get(s.entry.outbox);
+  const [item] = s.entry.outbox.peek();
   expect(item).toMatchObject({ status: "failed", error: "offline" });
   expect(await s.store.read(item!.clientId)).toBeDefined();
   s.failUpload();
@@ -675,7 +674,7 @@ test("an upload retry waits for the transcript already in progress", async () =>
   s.failUpload("Failed to fetch");
   s.send();
   await s.time.pass(10);
-  const [item] = get(s.entry.outbox);
+  const [item] = s.entry.outbox.peek();
   expect(item).toMatchObject({ status: "failed", error: "offline" });
 
   s.failUpload();
@@ -708,7 +707,7 @@ test("it goes to the thread that you left", async () => {
   s.failUpload("cancelled");
   s.send();
   await s.time.pass(10);
-  expect(get(s.entry.outbox)[0]).toMatchObject({ status: "sending" });
+  expect(s.entry.outbox.peek()[0]).toMatchObject({ status: "sending" });
   expect([...s.commands, ...sent]).toHaveLength(1);
 });
 test("it goes when you leave the thread before its file is closed", async () => {
@@ -748,7 +747,7 @@ test("it goes when you leave while its sound goes up", async () => {
   abort();
   await s.time.pass(120_000);
   expect(sent).toHaveLength(1);
-  expect(get(s.entry.outbox)[0]).toMatchObject({ status: "sending" });
+  expect(s.entry.outbox.peek()[0]).toMatchObject({ status: "sending" });
 });
 test("in a composer with no chat, a failed voice message comes back to the box", async () => {
   const s = sending();
@@ -757,8 +756,8 @@ test("in a composer with no chat, a failed voice message comes back to the box",
   s.send(() => back++);
   await s.time.pass(10);
   expect(back).toBe(1);
-  expect(get(s.entry.outbox)).toEqual([]);
-  expect(get(s.entry.keptVoice)).toMatchObject({ ms: 4000 });
+  expect(s.entry.outbox.peek()).toEqual([]);
+  expect(s.entry.keptVoice.peek()).toMatchObject({ ms: 4000 });
 });
 test("a transcript over the limit goes whole as a file", async () => {
   const s = sending({ transcribe: async () => "palavra ".repeat(700) });
