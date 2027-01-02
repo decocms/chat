@@ -460,7 +460,7 @@ The composer's microphone records a voice message (`web/features/voice`). Dictat
 9. Only one sound plays at a time, an attached audio file too. An audio file that a person attaches keeps the browser's player.
 10. While a message plays, its text follows it (`voice/follow.svelte.ts`). The word of the moment has a mark, and the words to come are lighter. A click on a word plays from there. When the message has a time for each phrase only, the phrase has the mark, one on each line, and a click plays from the start of the phrase. In the closed text the two lines move with the voice. A pause keeps the mark, and the end takes it away. The marks are behind the text, not in it: a selection, a copy and a screen reader have the same text as before.
 11. The words are not buttons, so there is no Tab stop for each one. The keyboard has the waveform, a slider. While the sound is stopped, its value says the phrase at the position ("0:03 de 0:09. A onda responde…").
-12. A message with no word times (an old one, or a text that its author rewrote) is as before: no mark and no click. Each player also has its captions as a track: a phrase at a time, or the whole text when there are no times.
+12. A message with no word times (an old one, or a text that its author rewrote) is as before: no mark and no click. Each player also has its captions as a track: a phrase at a time, or the whole text when there are no times. A voice message that opens as a file has the same track in the browser's player. An attached audio file, or a voice message with no transcript, has no track.
 
 ## Scheduled messages
 

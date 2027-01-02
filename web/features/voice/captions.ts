@@ -40,7 +40,7 @@ function captionLine(line: string): string[] {
 }
 
 /** Hide the transcript's markup while keeping the indices of its stored word times. */
-function captionTokens(text: string): string[] {
+export function captionTokens(text: string): string[] {
   const lines = flatText(text).split("\n");
   const tokens: string[] = [];
   const words = (line: string) => line.match(/\S+/g) ?? [];
