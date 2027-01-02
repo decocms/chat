@@ -1,0 +1,12 @@
+name: apps harness (throwaway)
+on: { push: { branches: [throwaway/apps-harness-join] } }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { part: ["steps desktop", "steps phone"] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm i --no-save playwright-core@1.56.1
+      - run: node run.mjs ${{ matrix.part }}
