@@ -345,6 +345,19 @@ export default [
         status: "doing",
         note: "Revendo os preços",
       });
+      // Svelte warns of a value that is read after its part of the page is gone, now and then twice more or less.
+      // The first warning stays, so one that is new or gone is still seen.
+      await t.page.addInitScript(() => {
+        const warn = console.warn;
+        let told = false;
+        console.warn = (...what: unknown[]) => {
+          if (String(what[0]).endsWith("/e/derived_inert")) {
+            if (told) return;
+            told = true;
+          }
+          warn.apply(console, what);
+        };
+      });
       // The queue shows 4 until you ask for more.
       for (const what of ["preços", "rodapé", "busca", "menu", "login", "logo"])
         await ana.say(site, `Confere a parte: ${what}.`);
