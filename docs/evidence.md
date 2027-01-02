@@ -81,6 +81,7 @@ If you change the comparison, run `main` against `main` two times and run each f
 - Work that a Durable Object alarm does later, such as a scheduled message. The Worker clock is in the future. Only the scenarios with the variable `EVIDENCE_ALARMS` (the broadcasts) have alarms.
 - The order of a direct message and its thread in the Inbox when the same message made both new. The server reads the time two times, so the order changes from one message to the next. The scenario "broadcast: follow" makes one of them newer.
 - Which page comes first after a sign-out. The scenarios "sign out" hold `/api/me` back, because its 401 can send the app to `/login` before `/login?out=1`.
+- Real MCP servers, and the server's part of a connection. In the scenario "the connections of a room" the page gets each answer of `/api/books/<room>/connections` from the script: the list, a refused address, a save that nobody can confirm, the tools, the sign-out, the removal, and an app that does not open. An app that opens from a server is not in it.
 - Slow networks, very long rooms and hours of use.
 
 `docs/evidence-coverage.md` lists each feature and what covers it. Its last part lists each place where the check hides or ignores something, and what compares it instead.

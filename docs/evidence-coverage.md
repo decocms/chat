@@ -8,7 +8,7 @@ This list has each feature that a person can see in `web/`. It says what covers 
 - The last part of this file, "What the check hides or ignores", says what the check does not compare.
 - **none** means that no automatic check covers it. Check it by hand and say so in the pull request.
 
-Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none.
+Of 324 features, 224 have a check on a desktop, 207 on a phone, and 74 have none.
 
 ## `features/account`
 
@@ -86,17 +86,17 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/apps`
 
-| Feature                                                    | Desktop                                        | Phone                     |
-| ---------------------------------------------------------- | ---------------------------------------------- | ------------------------- |
-| Apps panel: list of connected apps and room apps           | `side panel` (seen), studio-session-browser.ts | studio-session-browser.ts |
-| Open an app from the panel's list                          | studio-session-browser.ts                      | studio-session-browser.ts |
-| 'Allow this app' question before it runs                   | studio-session-browser.ts                      | studio-session-browser.ts |
-| Agent-opened app runs, its tool error does not replay      | direct-mcp-browser.ts                          | **none**                  |
-| App loses its rights after it navigates away               | inline-app-open-browser.ts                     | **none**                  |
-| App bar: reload, pin, put in the doc, new tab, full screen | **none**                                       | **none**                  |
-| Share a room app, private or public link                   | **none**                                       | **none**                  |
-| Connect an app by its address                              | **none**                                       | **none**                  |
-| Room apps uploaded as HTML (apps/name.html)                | app-navigation-probe.ts                        | **none**                  |
+| Feature                                                    | Desktop                                        | Phone                       |
+| ---------------------------------------------------------- | ---------------------------------------------- | --------------------------- |
+| Apps panel: list of connected apps and room apps           | `side panel` (seen), studio-session-browser.ts | studio-session-browser.ts   |
+| Open an app from the panel's list                          | studio-session-browser.ts                      | studio-session-browser.ts   |
+| 'Allow this app' question before it runs                   | studio-session-browser.ts                      | studio-session-browser.ts   |
+| Agent-opened app runs, its tool error does not replay      | direct-mcp-browser.ts                          | **none**                    |
+| App loses its rights after it navigates away               | inline-app-open-browser.ts                     | **none**                    |
+| App bar: reload, pin, put in the doc, new tab, full screen | **none**                                       | **none**                    |
+| Share a room app, private or public link                   | **none**                                       | **none**                    |
+| Connect an app by its address                              | `the connections of a room`                    | `the connections of a room` |
+| Room apps uploaded as HTML (apps/name.html)                | app-navigation-probe.ts                        | **none**                    |
 
 ## `features/auth`
 
@@ -626,6 +626,7 @@ In one scenario:
 | `broadcast: follow`                                                                | The order of a direct message and its thread in the list. A later message makes one of them newer                        | The server reads the time two times for one message                                 | **Nothing**                                                                  |
 | `doc not saved`                                                                    | The save of the doc while its socket is cut                                                                              | The scenario needs unsaved text                                                     | Its first steps write and save with the socket open                          |
 | `agent cards`, `the team's agents`                                                 | The server's own answer about the computer, the limits and the context of an agent. The scenario puts them in the answer | Only a runner on a real computer reports them                                       | **Nothing** in this check compares the server's part                         |
+| `the connections of a room`                                                        | The server's answers about connected apps. The scenario gives all of them                                                | No MCP server can be reached in CI                                                  | **Nothing** in this check compares the server's part                         |
 | `reminders`                                                                        | The server's reading of when a reminder runs. The scenario gives the answer after the first step                         | No model answers in CI                                                              | **Nothing**                                                                  |
 | `incoming call`, and the calls                                                     | The call service. It is a stand-in                                                                                       | It is an outside service                                                            | **Nothing** compares a real call                                             |
 

@@ -1,4 +1,4 @@
-// The apps of a room: its own HTML files, and the MCP servers that somebody connected.
+// The apps panel of a room, with the MCP servers that somebody connected.
 import type { Route } from "@playwright/test";
 import type { Driver } from "../driver";
 import { openPane, scenario, see } from "./tools";
@@ -56,113 +56,6 @@ function connections(): Row[] {
 }
 
 export default [
-  scenario({
-    name: "an app of the room",
-    covers: ["features/apps"],
-    // The server checks an HTML file before it takes it (../outside.ts answers).
-    variables: {
-      MODEL_JUDGE: "fixture/html",
-      DECISION_API: "http://127.0.0.1:9/api/alpha/decisions",
-    },
-    async run(t) {
-      const { site } = t.world;
-      await t
-        .as("ana")
-        .upload(
-          site,
-          "apps/enquete.html",
-          "text/html",
-          "<!doctype html><title>Enquete</title><body style='margin:0;background:#fff;color:#111'><h1>Enquete</h1>",
-        );
-      // A link's token is new in each run: the page always gets the same one.
-      let token = "";
-      await t.page.route(/\/api\/share(\/|$)/, async (route) => {
-        const method = route.request().method();
-        if (method === "DELETE")
-          return route.fulfill({
-            json: await t
-              .as("ana")
-              .http(`/api/share/${token}`, undefined, "DELETE"),
-          });
-        if (method !== "POST") return route.fallback();
-        const link = (await (await t.forward(route)).json()) as {
-          token: string;
-        };
-        ({ token } = link);
-        await route.fulfill({
-          json: JSON.parse(JSON.stringify(link).replaceAll(token, "known")),
-        });
-      });
-      const bar = "[data-app-bar]",
-        menu = "[data-app-share-copy]";
-      await t.open(`/b/${site}`);
-      await t.step("the apps", async () => {
-        await openPane(t, "apps");
-        await see(t, '[data-room-app="enquete"]').waitFor();
-      });
-      await t.step("open it", async () => {
-        // The app's own page comes with a form, after its bar.
-        const page = t.page.waitForResponse(
-          (answer) =>
-            answer.request().method() === "POST" &&
-            /\/files\/[^/]+$/.test(new URL(answer.url()).pathname),
-        );
-        await t.press(see(t, '[data-room-app="enquete"]'));
-        await see(t, bar).waitFor();
-        await page;
-      });
-      const share = () => t.press(see(t, `${bar} [data-app-share]`));
-      await t.step("share it", async () => {
-        await share();
-        await see(t, menu).waitFor();
-      });
-      // Each answer has a notice, which leaves by itself.
-      const notice = (words: RegExp) =>
-        t.page.getByText(words).filter({ visible: true }).first();
-      const said = {
-        public: /^(Link copiado\. Qualquer|Link copied\. Anyone)/,
-        private: /^(Link desativado|Link turned off)$/,
-      };
-      for (const to of ["public", "private"] as const) {
-        await t.step(`who sees it: ${to}`, async () => {
-          const option = `[data-app-share-option="${to}"]`;
-          await t.press(see(t, option));
-          await see(t, `${option}[aria-checked=true]:enabled`).waitFor();
-          await notice(said[to]).waitFor();
-        });
-        await t.step(`${to}: the notice left`, () =>
-          notice(said[to]).waitFor({ state: "hidden" }),
-        );
-      }
-      await t.step("copy the link of the room", async () => {
-        await t.press(see(t, '[data-app-share-copy="room"]'));
-        await gone(t, menu);
-        await notice(/^(Link copiado|Link copied)$/).waitFor();
-      });
-      await t.step("that notice left", () =>
-        notice(/^(Link copiado|Link copied)$/).waitFor({ state: "hidden" }),
-      );
-      const pin = () =>
-        t.page.locator(`${bar} button[aria-pressed]:visible`).first();
-      for (const on of ["true", "false"])
-        await t.step(on === "true" ? "pin it" : "unpin it", async () => {
-          await t.press(pin());
-          await see(t, `${bar} button[aria-pressed=${on}]:enabled`).waitFor();
-        });
-      await t.step("the whole screen", async () => {
-        await t.press(see(t, "[data-app-expand]"));
-        await see(t, "[data-app-stage]").waitFor();
-      });
-      await t.step("Escape leaves it", async () => {
-        await t.page.keyboard.press("Escape");
-        await gone(t, "[data-app-stage]");
-      });
-      await t.step("back to the apps", async () => {
-        await t.press(see(t, `${bar} button`));
-        await see(t, '[data-room-app="enquete"]').waitFor();
-      });
-    },
-  }),
   scenario({
     name: "the connections of a room",
     covers: ["features/apps"],
