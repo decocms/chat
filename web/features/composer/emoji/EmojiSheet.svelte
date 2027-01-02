@@ -23,9 +23,7 @@
   } = $props();
   backCloses(
     () => opening.open,
-    () => {
-      opening.open = false;
-    },
+    () => opening.close(),
   );
   const button = () =>
     opening.trigger({

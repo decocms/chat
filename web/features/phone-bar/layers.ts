@@ -156,8 +156,8 @@ export function createPhoneLayers(options: {
     entry && depth
       ? { token: entry.token, stack: entry.stack.slice(0, depth) }
       : null;
-  /** Closes down to `depth` layers, then runs `then`. */
-  function closeTo(depth: number, then?: () => void) {
+  /** Closes down to `depth` layers, then runs `then`. `view`: only views that closed by themselves. */
+  function closeTo(depth: number, then?: () => void, view?: boolean) {
     if (!active) return;
     if (pending) {
       pending = {
@@ -178,7 +178,7 @@ export function createPhoneLayers(options: {
       then?.();
       return;
     }
-    pending = { depth, then };
+    pending = { depth, then, view };
     wait();
     browser.history.back();
   }
@@ -202,8 +202,7 @@ export function createPhoneLayers(options: {
     const keep = depth - (have - open.length);
     while (depth > keep && entry.stack[depth - 1] === VIEW) depth--;
     if (depth === entry.stack.length) return;
-    closeTo(depth);
-    if (pending) pending.view = true;
+    closeTo(depth, undefined, true);
   }
   /** After the views that open and close together. */
   function fitSoon() {
