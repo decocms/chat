@@ -52,7 +52,7 @@
     },
     forward: {
       get selection() {
-        return $forwardSelection;
+        return forwardSelection.current;
       },
     },
     doc: {
