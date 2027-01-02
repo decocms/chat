@@ -22,16 +22,10 @@ import type {
   RoomLayoutState,
   RoomLayoutCells,
 } from "./types";
-export type {
-  RoomLayoutController,
-  RoomLayoutOptions,
-  RoomLayoutState,
-  RoomLayoutCells,
-} from "./types";
 
 /** A Viewer completion must cross the sheet gate at execution time, not just
  * when the original gesture was queued. Each owner/intent executes at most once. */
-export function createRoomLayoutIntents(options: {
+function createRoomLayoutIntents(options: {
   current(): boolean;
   deferSheet(callback: () => void): boolean;
 }) {

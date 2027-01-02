@@ -8,8 +8,7 @@
     /** The gallery gives its own; the app's is holdMusic(). */
     music?: HoldMusic;
   } = $props();
-  const player = $derived((music ?? holdMusic()).state);
-  const view = $derived($player);
+  const view = $derived((music ?? holdMusic()).state.current);
 </script>
 
 {#if view.playing && view.song}<span

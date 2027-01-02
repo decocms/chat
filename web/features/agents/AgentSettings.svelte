@@ -16,8 +16,7 @@
     lang = "pt",
     email = "",
   }: AgentSettingsProps = $props();
-  const store = untrack(() => owner.state);
-  const view = $derived($store);
+  const view = $derived(owner.state.current);
   const text = (key: Parameters<typeof agentText>[1]) => agentText(lang, key);
   const grouped = () =>
     view.grants ? grantGroups(view.grants, Date.now()) : [];

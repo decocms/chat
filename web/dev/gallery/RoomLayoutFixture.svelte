@@ -48,7 +48,7 @@
       controller={page.owner}
       {labels}
       overlayOpen={page.inboxOpen}
-      document={surface}
+      documentPane={surface}
     >
       {#snippet overlay()}<section
           data-layout-inbox
