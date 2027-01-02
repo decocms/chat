@@ -2,7 +2,7 @@
 // connects. Pure: the picture at a moment, so the component only draws and the test reads each step.
 
 /** What you type to open Claude Code. */
-export const OPEN_COMMAND = "claude";
+const OPEN_COMMAND = "claude";
 const CHAR_MS = 120;
 const PASTE_MS = 28;
 /** One step after another, in ms: how long each one stays before the next starts. */

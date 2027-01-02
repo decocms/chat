@@ -1,12 +1,14 @@
 <script lang="ts">
+  import type { HTMLInputAttributes } from "svelte/elements";
   import { AVATAR_TYPES } from "../api";
 
-  /** The file field behind the picture buttons. The browser's file window is the only part that a person sees. */
+  /** The file field behind the picture buttons of a webhook or a bot. The browser's file window is the only part that a person sees. */
   let {
     input = $bindable(),
     label,
     onchoose,
-  }: {
+    ...rest
+  }: Omit<HTMLInputAttributes, "type" | "accept" | "class"> & {
     input?: HTMLInputElement;
     label: string;
     onchoose: (file: File | undefined) => void;
@@ -27,6 +29,6 @@
   {accept}
   class="hidden"
   aria-label={label}
-  data-hook-file
+  {...rest}
   onchange={choose}
 />

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { readable } from "svelte/store";
   import { createCopyNotice } from "./copyNotice.svelte";
   import LiveFrame from "./LiveFrame.svelte";
   import { hasUnloadedFile, pinIds, pinnedBy } from "./model";
@@ -19,9 +18,8 @@
 
   /** The room's "Fixados": the pins, their menu, and the row that pins a link. */
   const props: PinnedItemsProps = $props();
-  const noApp = readable(null);
-  const openApp = $derived(props.activeApp ?? noApp);
-  const pinState = $derived(props.session.state);
+  const openApp = $derived(props.activeApp);
+  const pinState = $derived(props.session.state.current);
   const live = $derived(
     props.session.active && props.session.roomId === props.room.id,
   );
@@ -78,7 +76,7 @@
   data-pins
 >
   <PinStatus
-    view={$pinState}
+    view={pinState}
     unloaded={hasUnloadedFile(props.room)}
     {live}
     onretry={retryFiles}
@@ -87,9 +85,9 @@
   <PinCopyNotice result={copyNotice.result} t={props.t} />
   <PinList
     room={props.room}
-    view={$pinState}
+    view={pinState}
     {live}
-    openApp={$openApp}
+    openApp={$openApp ?? null}
     isPressed={opening.isLiveOpen}
     {menu}
     {actions}
@@ -97,7 +95,7 @@
   />
   <PinAdd
     session={props.session}
-    view={$pinState}
+    view={pinState}
     {live}
     {interactive}
     onsave={save}
