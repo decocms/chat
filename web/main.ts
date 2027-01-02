@@ -3,27 +3,25 @@ import { syncThemeColor } from "./features/pwa/themeColor";
 import { readAccountCopy } from "./features/state/accountCache";
 import { preloadedViews } from "./features/deferred-view/preloaded";
 import {
-  resolveApplicationLanguage,
-  setEnglish,
-} from "./features/application/copy";
+  loadWords,
+  pageLanguage,
+  signInLanguage,
+} from "./features/application/pageLanguage";
 
 syncThemeColor(document);
 /** How long the first frame waits at most for the account's saved copy (IndexedDB: a few ms) and, with one, for the
  *  home's code (the HTTP cache). */
 const ACCOUNT_COPY_WAIT_MS = 600;
-/** The English words come beside the page's own code, and before its first frame. */
-const loadEnglish = () =>
-  import("./features/application/english").then(({ EN }) => setEnglish(EN));
 
 if (document.querySelector('meta[name="vb-page"]')) {
   const target = document.getElementById("app");
   if (!target) throw new Error("Missing page root");
+  const language = signInLanguage(document);
   const [{ mountAuthPage }] = await Promise.all([
     import("./features/auth/mount"),
-    // The server says the language of these pages, so they take the words always.
-    loadEnglish(),
+    loadWords(language),
   ]);
-  mountAuthPage(target, document);
+  mountAuthPage(target, document, language);
 } else if (
   new URLSearchParams(location.search).get("preview") === "onboarding-flow"
 ) {
@@ -33,6 +31,7 @@ if (document.querySelector('meta[name="vb-page"]')) {
 } else {
   const target = document.getElementById("app");
   if (!target) throw new Error("Missing application root");
+  const language = pageLanguage(document, navigator.language);
   // The account's saved copy is read while the app's code loads: the first frame draws it (state/accountCache.ts).
   const copy = readAccountCopy(window);
   // With a copy, the home's code too (the phone's home, the computer's Inbox): the first frame is the list, not a
@@ -67,14 +66,12 @@ if (document.querySelector('meta[name="vb-page"]')) {
     .catch(() => {});
   const [{ mountApplication }] = await Promise.all([
     import("./features/application/mount"),
-    resolveApplicationLanguage(document.cookie, navigator.language) === "en"
-      ? loadEnglish()
-      : undefined,
+    loadWords(language),
     Promise.race([
       home,
       new Promise((done) => setTimeout(done, ACCOUNT_COPY_WAIT_MS)),
     ]),
     handOff,
   ]);
-  mountApplication(target, document);
+  mountApplication(target, document, language);
 }

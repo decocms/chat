@@ -1,7 +1,10 @@
 import { mount } from "svelte";
 import { AuthPageMetadata } from "../../../shared/authPage";
 import AuthRoot from "./AuthRoot.svelte";
-function readAuthPageMetadata(document: Document) {
+function readAuthPageMetadata(
+  document: Document,
+  lang: AuthPageMetadata["lang"],
+) {
   const consentFailure = document.querySelector(
     'meta[name="vb-consent-failure"]',
   );
@@ -19,7 +22,7 @@ function readAuthPageMetadata(document: Document) {
     page: document
       .querySelector('meta[name="vb-page"]')
       ?.getAttribute("content"),
-    lang: document.documentElement.lang.startsWith("en") ? "en" : "pt",
+    lang,
     autoAccess:
       document
         .querySelector('meta[name="vb-auto-access"]')
@@ -42,10 +45,14 @@ function restoreAuthTheme(
     /* System theme remains usable when storage is unavailable. */
   }
 }
-export function mountAuthPage(target: Element, document: Document) {
+export function mountAuthPage(
+  target: Element,
+  document: Document,
+  lang: AuthPageMetadata["lang"],
+) {
   restoreAuthTheme(document);
   return mount(AuthRoot, {
     target,
-    props: { metadata: readAuthPageMetadata(document) },
+    props: { metadata: readAuthPageMetadata(document, lang) },
   });
 }
