@@ -17,24 +17,25 @@ export type ThreadCardModel = {
   news: number;
 };
 
-/** The threads that started from this message. */
+const NONE: ThreadCardModel[] = [];
+/** The threads that started from this message. Nearly every message has none: the same empty list, so a room event
+ *  draws nothing for it. */
 export const threadCards = (
   room: Room,
   messageId: number,
   unreadIn: ChatBridge["unreadIn"],
-): ThreadCardModel[] =>
-  room.epics
-    .filter((epic) => epic.from_msg === messageId)
-    .map((epic) => ({
-      epic,
-      face: epic.broadcast?.sender ?? epic.owner,
-      files: treeFiles(room, epic.id),
-      last: room.messages
-        .filter((message) => message.thread === epic.id)
-        .at(-1),
-      count: messageCount(room, epic.id),
-      news: unreadIn && followsThread(room, epic) ? unreadIn(epic.id) : 0,
-    }));
+): ThreadCardModel[] => {
+  const epics = room.epics.filter((epic) => epic.from_msg === messageId);
+  if (!epics.length) return NONE;
+  return epics.map((epic) => ({
+    epic,
+    face: epic.broadcast?.sender ?? epic.owner,
+    files: treeFiles(room, epic.id),
+    last: room.messages.filter((message) => message.thread === epic.id).at(-1),
+    count: messageCount(room, epic.id),
+    news: unreadIn && followsThread(room, epic) ? unreadIn(epic.id) : 0,
+  }));
+};
 
 export type BroadcastCard = NonNullable<ReturnType<typeof broadcastCardState>>;
 /** A broadcast's thread as its card shows it: done once the room says so, or at once after its recipient's click

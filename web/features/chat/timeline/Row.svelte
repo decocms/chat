@@ -2,89 +2,69 @@
   import type {
     ChatActions,
     ChatBridge,
-    ChatMessage,
     ChatProps,
   } from "../../../app/chatTypes";
-  import type { Room } from "../../../../shared/room";
-  import { rowKey } from "../../composer/outbox";
   import Message from "../Message.svelte";
-  import { newDay } from "../model";
   import UnreadDivider from "../UnreadDivider.svelte";
   import DayDivider from "./DayDivider.svelte";
+  import { createChatRow, type RowProps } from "./rowNow.svelte";
   import { clipClass, rowClass } from "./rowClass";
-  import { followed, isMessageRow } from "./rows";
   import SmallLine from "./SmallLine.svelte";
   import type { ChatView } from "./view.svelte";
   /** Each row in a grid of one track: a row that arrives opens its height from 0 (grid-template-rows), fades in and
    *  grows from 96%, as a new row in the user center (arrivals.ts). It is clipped only while it opens. Nearly every row
    *  is a message, so it is drawn here, with no component between. */
-  let {
-    message,
-    before,
-    next,
-    unread,
-    view,
-    room,
-    vb,
-    actions,
-  }: {
-    message: ChatMessage;
-    before: ChatMessage | undefined;
-    next: ChatMessage | undefined;
+  const props: RowProps & {
     /** The line of unread messages goes over this row. */
     unread: ChatProps["unread"];
     view: ChatView;
-    room: Room;
     vb: ChatBridge;
     actions: ChatActions;
   } = $props();
-  const key = () => rowKey(message, room.me);
-  const arriving = $derived(view.rows.arriving(key()));
-  const isMessage = $derived(isMessageRow(room, message, view.rows.replies));
-  const previous = $derived(followed(room, before, message, view.rows.replies));
-  const fresh = (face: string) => view.presence.isFresh(key(), face);
-  const sending = (row: ChatMessage | undefined) =>
-    row?.outgoing?.status === "sending";
-  // Of your messages on their way, only the last one says so.
-  const quiet = () => sending(message) && sending(next);
-  const startsDay = () => newDay(before, message);
+  const row = createChatRow(() => props);
   function settle(event: AnimationEvent) {
-    if (event.target === event.currentTarget) view.rows.settle(key());
+    if (event.target === event.currentTarget) row.settle();
   }
 </script>
 
 <div
-  data-chat-row={message.id}
-  data-chat-ts={message.ts}
-  data-chat-arrive={arriving || undefined}
-  class={rowClass(arriving)}
+  data-chat-row={props.message.id}
+  data-chat-ts={props.message.ts}
+  data-chat-arrive={row.now.arriving || undefined}
+  class={rowClass(row.now.arriving)}
   onanimationend={settle}
 >
-  <div class={clipClass(arriving)}>
-    {#if unread}<UnreadDivider
-        count={unread.count}
-        {vb}
-      />{/if}{#if startsDay()}<DayDivider
-        ts={message.ts}
-        now={view.presence.now}
-        {vb}
-      />{/if}{#if isMessage}<Message
-        {message}
-        {previous}
-        typing={room.typing[message.id]}
-        {vb}
-        {room}
-        {actions}
-        footer={view.presence.footers.get(message.id)}
-        line={view.presence.hasLine(key())}
-        {fresh}
-        onpick={view.forwarding.pick}
-        chipMotion={view.rows.chips.get(message.id)}
-        quiet={quiet()}
-        answered={view.rows.answered.has(message.id)}
-        liveApps={view.rows.liveApps}
-        onretry={view.outbox?.retry}
-        ondiscard={view.outbox?.discard}
-      />{:else}<SmallLine {message} {view} {room} {vb} {actions} />{/if}
+  <div class={clipClass(row.now.arriving)}>
+    {#if props.unread || row.now.startsDay}{#if props.unread}<UnreadDivider
+          count={props.unread.count}
+          vb={props.vb}
+        />{/if}{#if row.now.startsDay}<DayDivider
+          ts={props.message.ts}
+          now={props.view.presence.now}
+          vb={props.vb}
+        />{/if}{/if}{#if row.now.isMessage}<Message
+        message={props.message}
+        previous={row.now.previous}
+        typing={row.now.typing}
+        vb={props.vb}
+        room={props.room}
+        actions={props.actions}
+        footer={row.now.footer}
+        line={row.now.line}
+        fresh={row.fresh}
+        onpick={props.view.forwarding.pick}
+        chipMotion={row.now.chipMotion}
+        quiet={row.now.quiet}
+        answered={row.now.answered}
+        liveApps={props.view.rows.liveApps}
+        onretry={props.view.outbox?.retry}
+        ondiscard={props.view.outbox?.discard}
+      />{:else}<SmallLine
+        message={props.message}
+        view={props.view}
+        room={props.room}
+        vb={props.vb}
+        actions={props.actions}
+      />{/if}
   </div>
 </div>

@@ -60,9 +60,11 @@ export function createMessageView(
   // click anywhere on the message picks it. Links, files and buttons in it do nothing meanwhile.
   function isSelecting() {
     const selection = stores.selection();
+    // Nearly always: the row then does not read the room, which is new at each event.
+    if (!selection) return false;
     return (
       inRoom() &&
-      selection?.room === room().id &&
+      selection.room === room().id &&
       selection.thread === message().thread
     );
   }
@@ -77,7 +79,8 @@ export function createMessageView(
   const editable = () => inRoom() && canEditMessage(room(), message());
   function isEditing() {
     const edit = stores.editing();
-    return edit?.room === room().id && edit.id === message().id && editable();
+    if (!edit) return false;
+    return edit.room === room().id && edit.id === message().id && editable();
   }
   const editing = $derived.by(isEditing);
 
@@ -92,9 +95,8 @@ export function createMessageView(
   // An app on a line of its own (a doc marker) is drawn in place, where the room's apps can run (actions.apps).
   function partsNow() {
     const { text, deleted } = message();
-    return props().actions.apps && text && !deleted
-      ? messageAppParts(text)
-      : null;
+    const parts = text && !deleted ? messageAppParts(text) : null;
+    return parts && props().actions.apps ? parts : null;
   }
   const appParts = $derived.by(partsNow);
   /** Its sound, if it was recorded in the composer: the player takes the place of the file, and its text is the
@@ -139,15 +141,10 @@ export function createMessageView(
   }
   const starts = $derived.by(startsNow);
   function isHot() {
-    const { id, kind: by, author } = message(),
-      { fireCard } = props().actions;
-    return (
-      !origin() &&
-      by === "agent" &&
-      author === room().me &&
-      fireCard?.id === id &&
-      fireCard.hot
-    );
+    const { id, kind: by, author } = message();
+    if (by !== "agent" || origin()) return false;
+    const { fireCard } = props().actions;
+    return author === room().me && fireCard?.id === id && fireCard.hot;
   }
   const fireHot = $derived.by(isHot);
   const isForMe = () =>

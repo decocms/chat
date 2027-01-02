@@ -5,6 +5,7 @@ import type { OutboxItem } from "../../composer/outbox";
 import { createArrivals, createChipArrivals, motionAllowed } from "../arrivals";
 import { liveMessageApps } from "../messageApps";
 import { optimisticReactions } from "../optimisticReactions";
+import { kept } from "./kept";
 import { answeredRows, arrivalRows, threadRows, unreadRow } from "./rows";
 
 export type ChatRows = ReturnType<typeof createChatRows>;
@@ -15,10 +16,12 @@ export function createChatRows(
 ) {
   const room = () => props().room;
   // The replies of the room by the message they answer: read once per change, not once per row (each row's askDone).
-  const repliesNow = () => replyIndex(room().messages);
+  // The messages apart from the room: most events (who types, who read) leave them as they are.
+  const messages = $derived.by(() => room().messages);
+  const repliesNow = () => replyIndex(messages);
   const replies = $derived.by(repliesNow);
   const rowsNow = () => threadRows(room(), props().list, replies, unsent());
-  const rows = $derived.by(rowsNow);
+  const rows = $derived.by(kept(rowsNow));
   $effect(() => {
     optimisticReactions.sync(room().id, props().list, room().me);
   });
