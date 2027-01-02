@@ -199,6 +199,7 @@ async function shell(
   } = {},
 ) {
   const kept = page(options);
+  let told!: () => void;
   let parts!: {
     state: Store<Record<string, unknown>>;
     personal: Store<Record<string, unknown>>;
@@ -220,7 +221,7 @@ async function shell(
     if (ready) return ready;
     const { createCell, createEvent, writable } = app;
     let started = false;
-    const state = writable({
+    const state = createCell({
       route: options.route ?? home,
       href: "http://chat.test/",
       navigationGeneration: 0,
@@ -228,6 +229,7 @@ async function shell(
       sessionDenied: false,
       lifecycle: "idle",
     });
+    const changed = createEvent();
     const personal = createCell({
       me: options.me ?? null,
       error: "",
@@ -241,6 +243,7 @@ async function shell(
     const settings = createCell({ open: false });
     const events = { on: () => () => {} };
     parts = { state, personal, facts: drawn };
+    told = () => changed.tell(state.peek());
     const session = {
       state: personal,
       facts: drawn,
@@ -265,12 +268,14 @@ async function shell(
     const nothing = { subscribe: writable(null).subscribe };
     ready = {
       state,
+      changed,
       personal: session,
       rootRoom: {
-        state: writable({ room: null, roomId: null, thread: "main" }),
+        state: createCell({ room: null, roomId: null, thread: "main" }),
+        published: createEvent(),
       },
-      phoneBar: writable(false),
-      pagePreview: nothing,
+      phoneBar: createCell(false),
+      pagePreview: createCell(null),
       stateModule: { setThreads() {} },
       account: {
         state: settings,
@@ -297,6 +302,7 @@ async function shell(
       start: say("start", () => {
         started = true;
         state.update((value: object) => ({ ...value, lifecycle: "started" }));
+        changed.tell(state.peek());
       }),
       dispose: say("end the services", () => {}),
     };
@@ -336,6 +342,7 @@ async function shell(
         route,
         navigationGeneration: (value.navigationGeneration as number) + 1,
       }));
+      told();
       return flush();
     },
     /** The account as /api/me gives it, or the same one again (`again`): a new object each time. */

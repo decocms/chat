@@ -30,8 +30,8 @@
   const shell: Shell = new Shell(services, effects, callHub().setMe, {
     app: () => application.current,
     room: () => room.current.room,
-    inbox: () => $inbox,
-    pill: () => $phoneBar,
+    inbox: () => inbox.current,
+    pill: () => phoneBar.current,
   });
   const inbox = shell.inbox.state;
   // The phone's keyboard, `data-keyboard` on <html>: the foot bar hides on it, not on the composer's focus (msg 3238).

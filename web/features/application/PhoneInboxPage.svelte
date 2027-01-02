@@ -33,7 +33,7 @@
     facts: props.services.personal.facts,
     callbacks: props.services.navigation.callbacks,
   }));
-  const view = $derived($inbox);
+  const view = $derived(inbox.current);
   const me = () => personal.current.me ?? null;
   const lang = () => (props.services.language === "en" ? "en" : "pt");
   const rows = $derived(inboxRows(facts.current, view.threads, me()));

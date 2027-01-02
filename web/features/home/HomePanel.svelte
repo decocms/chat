@@ -29,7 +29,7 @@
   const threads = new PhoneInbox(() => ({
     facts: facts(),
     me: account().me,
-    view: $inbox,
+    view: inbox?.current,
   }));
   const waits = $derived(byImportance(account().me?.waits ?? NO_WAITS));
   const desk = new Desk(() => waits);
@@ -51,7 +51,12 @@
     pill={props.pill}
   />
 {:else if mobile.current && account().me && roomRows(facts(), "all").length}
-  <PhoneHome home={props} me={account().me!} inbox={threads} view={$inbox} />
+  <PhoneHome
+    home={props}
+    me={account().me!}
+    inbox={threads}
+    view={inbox?.current}
+  />
 {:else}
   <DeskHome home={props} {desk} />
 {/if}
