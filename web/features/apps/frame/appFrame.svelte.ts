@@ -248,7 +248,8 @@ export function createAppFrame(
   $effect(() => {
     props().room;
     props().lang;
-    bridge?.update();
+    // It reads the session (`current`): only the room and the language run this again.
+    untrack(() => bridge?.update());
   });
   return {
     openingQuestion: openingConsent.question,
