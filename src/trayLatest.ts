@@ -89,16 +89,24 @@ export function notesOf(raw: unknown, version: string): ReleaseNote[] {
   if (!Array.isArray(raw)) return [];
   const clean = (l: unknown) =>
     typeof l === "string" ? l.replace(/\s+/g, " ").trim() : "";
-  // The lines, 1-3 short ones, each with its sentence by position ("" when it has none, or one too long): a line left out
-  // takes its sentence with it, so the two never shift.
-  const lines = (v: unknown, d: unknown) => {
+  // The lines, 1-3 short ones, each with its sentence by position ("" when it has none, or one too long) and its phone
+  // mark (true only when it says true): a line left out takes both with it, so they never shift.
+  const lines = (v: unknown, d: unknown, p?: unknown) => {
     const ds = Array.isArray(d) ? d : [];
+    const ps = Array.isArray(p) ? p : [];
     const pairs = (Array.isArray(v) ? v : [])
-      .map((l, i) => [clean(l), clean(ds[i])] as const)
+      .map((l, i) => [clean(l), clean(ds[i]), ps[i] === true] as const)
       .filter(([l]) => l && [...l].length <= NOTE_CHARS)
       .slice(0, NOTE_LINES)
-      .map(([l, x]) => [l, [...x].length <= NOTE_DESC_CHARS ? x : ""] as const);
-    return { lines: pairs.map(([l]) => l), descs: pairs.map(([, x]) => x) };
+      .map(
+        ([l, x, on]) =>
+          [l, [...x].length <= NOTE_DESC_CHARS ? x : "", on] as const,
+      );
+    return {
+      lines: pairs.map(([l]) => l),
+      descs: pairs.map(([, x]) => x),
+      phone: pairs.map(([, , on]) => on),
+    };
   };
   const seen = new Set<string>();
   const out: ReleaseNote[] = [];
@@ -108,11 +116,12 @@ export function notesOf(raw: unknown, version: string): ReleaseNote[] {
     en?: unknown;
     pt_desc?: unknown;
     en_desc?: unknown;
+    phone?: unknown;
   }[]) {
     const v = typeof n?.version === "string" ? n.version : "";
     if (!new RegExp(`^${VERSION}$`).test(v) || newer(v, version) || seen.has(v))
       continue;
-    const pt = lines(n.pt, n.pt_desc),
+    const pt = lines(n.pt, n.pt_desc, n.phone),
       en = lines(n.en, n.en_desc);
     if (!pt.lines.length) continue;
     seen.add(v);
@@ -122,6 +131,7 @@ export function notesOf(raw: unknown, version: string): ReleaseNote[] {
       en: en.lines,
       ...(pt.descs.some(Boolean) ? { pt_desc: pt.descs } : {}),
       ...(en.descs.some(Boolean) ? { en_desc: en.descs } : {}),
+      ...(pt.phone.some(Boolean) ? { phone: pt.phone } : {}),
     });
   }
   return out
