@@ -80,6 +80,7 @@ const browser = await chromium.launch({
 const report: string[] = [];
 /** The steps that failed: each one runs, and the run says all of them at its end. */
 const broken: string[] = [];
+const records: unknown[] = [];
 let shown: Page | null = null,
   step = "start";
 
@@ -439,11 +440,12 @@ async function run(width: number, scheme: "light" | "dark") {
   };
 
   /** What a press must not do, each from a clean room. One that fails does not stop the others. */
+  let asks = 0;
   async function trials() {
     const option = (n: number) => page.locator(`[data-ask-option="${n}"]`),
       ONE = phone ? "Pede permissão" : "Seu Claude pede permissão",
       DENY = phone ? "Conta como Negar" : "O texto conta como Negar",
-      permission = (command: string) =>
+      permission = (word: string, command = `${word}-${++asks}`) =>
         ask(
           `⏸ Seu Claude pede permissão: **Bash** · ${command}\n\`bun run ${command}\`\n\nSó vale a resposta da sua conta logada aqui.`,
           ["Aprovar", "Negar"],
@@ -462,10 +464,20 @@ async function run(width: number, scheme: "light" | "dark") {
         history.pushState(null, "", to);
         dispatchEvent(new PopStateEvent("popstate", { state: null }));
       }, path);
-    const { id: other } = await post("/api/books", { title: "Outra sala" });
+    const { id: other } = process.env.REPEAT
+      ? { id: room }
+      : await post("/api/books", { title: "Outra sala" });
     const trial = async (name: string, run: () => Promise<void>) => {
+      if (
+        process.env.REPEAT &&
+        name !== "the request on screen closes in the terminal" &&
+        name !== "the connection drops while you write the answer"
+      )
+        return;
       step = name;
-      const asked: number[] = [];
+      said.length = 0;
+      const had = broken.length,
+        asked: number[] = [];
       made = asked;
       try {
         await open([]);
@@ -480,81 +492,22 @@ async function run(width: number, scheme: "light" | "dark") {
           .screenshot({ path: `${output}/broken-${broken.length}.png` })
           .catch(() => {});
       }
+      if (process.env.REPEAT) {
+        const log = await page
+          .evaluate(() => (window as unknown as { pressLog: unknown }).pressLog)
+          .catch(String);
+        records.push({
+          name,
+          failed: broken.length > had ? broken.at(-1) : null,
+          log,
+          said: [...said],
+        });
+        await writeFile(`${output}/press.json`, JSON.stringify(records));
+      }
       await drop(false);
       for (const id of asked) await gone(id).catch(() => {});
     };
 
-    if (process.env.REPEAT) {
-      const all: unknown[] = [];
-      let failed = 0;
-      for (let i = 0; i < Number(process.env.REPEAT) * 2; i++) {
-        const whole = i % 2 === 0,
-          one: Record<string, unknown> = { i, whole };
-        said.length = 0;
-        try {
-          await open([]);
-          one.askedAt = await page.evaluate(() =>
-            Math.round(performance.now()),
-          );
-          const id = await permission("publicar");
-          await press(button("open"));
-          one.opened = await option(2)
-            .waitFor({ timeout: 5_000 })
-            .then(
-              () => true,
-              () => false,
-            );
-          if (!one.opened) {
-            failed++;
-            await page.screenshot({ path: `${output}/press-${i}.png` });
-            // Would a second press help the person?
-            await press(button("open"));
-            one.second = await option(2)
-              .waitFor({ timeout: 5_000 })
-              .then(
-                () => true,
-                () => false,
-              );
-          }
-          one.log = await page.evaluate(
-            () => (window as unknown as { pressLog: unknown }).pressLog,
-          );
-          if (whole) {
-            await press(option(2));
-            await expect(title).toHaveText(DENY);
-            await field.fill("roda os testes antes");
-            await drop(true);
-            await page.waitForTimeout(4_000);
-            await expect(title).toHaveText(DENY, { timeout: 1_000 });
-            await expect(button("back")).toBeVisible();
-            one.kept = await field.inputValue();
-            await page.mouse.move(5, 5);
-            await page.waitForTimeout(350);
-            await drop(false);
-            await press(button("back"));
-            await field.fill("");
-          }
-          await deny(id);
-        } catch (error) {
-          one.error = String(error).slice(0, 600);
-          await page
-            .screenshot({ path: `${output}/error-${i}.png` })
-            .catch(() => {});
-          await drop(false);
-          for (const id of made) await gone(id).catch(() => {});
-        }
-        made.length = 0;
-        one.said = [...said];
-        all.push(one);
-        await writeFile(`${output}/press.json`, JSON.stringify(all));
-        if (!one.opened || one.error)
-          console.log(`REPEAT ${i} ${JSON.stringify(one).slice(0, 3000)}`);
-      }
-      console.log(
-        `REPEAT presses ${all.length}: the card did not open ${failed} times, other errors ${all.filter((one) => (one as { error?: string }).error).length}`,
-      );
-      return;
-    }
     await trial("a double tap on Responder", async () => {
       const id = await permission("publicar");
       await expect(title).toHaveText(ONE);
@@ -831,12 +784,21 @@ async function run(width: number, scheme: "light" | "dark") {
         await theirs.close();
       }
     });
+    if (process.env.REPEAT) return;
     step = "after the trials";
     await open([]);
     await expect(slot).toHaveCount(0);
   }
   if (process.env.REPEAT) {
-    await trials();
+    const rate = Number(process.env.RATE);
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate });
+    const until = Date.now() + 13 * 60_000;
+    while (Date.now() < until) await trials();
+    console.log(
+      `REPEAT rate ${rate}: ${records.length} steps, ${broken.length} failed`,
+    );
+    for (const line of broken) console.log(`REPEAT failed ${line}`);
     await context.close();
     return;
   }

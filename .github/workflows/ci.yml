@@ -51,16 +51,17 @@ jobs:
   browser-composer-paste:
     if: ${{ github.event_name != 'pull_request' && !inputs.evidence_head }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         app: [744ae0cdd, 485e48aa3, d1c27b82c]
-        shard: [1, 2]
+        shard: [1, 2, 4]
     env:
       CI: "true"
       TEST_APP_REVISION: ${{ github.sha }}
       REPEAT: "30"
+      RATE: ${{ matrix.shard }}
       TEST_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/composer-paste-browser/report
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
