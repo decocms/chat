@@ -3,7 +3,6 @@
 // steps, in the same order, passed on Svelte stores.
 //   bun test scripts/navigation-order.test.ts
 import { expect, test } from "bun:test";
-import { writable } from "svelte/store";
 import { fakePersonal } from "./fake-personal";
 import { createAppNavigationSession } from "../web/features/app-navigation/controller";
 import { createNavigationPresentation } from "../web/features/app-navigation/presentation";
@@ -39,14 +38,22 @@ function app() {
       },
     },
   });
-  const pending = writable({
-    pending: {} as Record<string, boolean>,
-    issues: {} as Record<string, string>,
-  });
+  /** The rooms session: who waits for an action of a kind to end goes on when none is pending. */
+  let free = () => {};
+  const pending = {
+    busy: false,
+    end() {
+      pending.busy = false;
+      free();
+    },
+  };
   const nav = createAppNavigationSession(
     personal,
     {
-      state: pending,
+      settled: () =>
+        pending.busy
+          ? new Promise<void>((go) => (free = go))
+          : Promise.resolve(),
       drawRail: () => ({ settle: (how: string) => log.push(["drawn", how]) }),
       rail: async () => (log.push(["rail"]), true),
       folder: async (_: string, patch: { name: string }) =>
@@ -171,12 +178,12 @@ test("a result of the search: the dialog is closed when the app goes there", asy
 
 test("a folder waits for the rail's change before it, and its name field is open at once", async () => {
   const { nav, pending, log } = app();
-  pending.set({ pending: { rail: true }, issues: {} });
+  pending.busy = true;
   nav.newFolder(A);
   expect(nav.state.peek().folderName?.made).toBe(true);
   await settle();
   expect(log).toEqual([]);
-  pending.set({ pending: {}, issues: {} });
+  pending.end();
   await settle();
   expect(log).toEqual([["rail"], ["drawn", "ok"], ["folder", "Aurora"]]);
 });

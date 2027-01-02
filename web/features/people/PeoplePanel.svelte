@@ -59,8 +59,7 @@
   /** "Equipe": who is in the room, who was invited, who asks to enter, and who may walk in. */
   const props: PeoplePanelProps = $props();
   const requests = createPanelRequests(() => props);
-  const requestState = requests.state;
-  const view = $derived($requestState);
+  const view = $derived(requests.state.current);
   let root: HTMLElement | null = null;
   const removal = createRemoval(
     () => props.room,

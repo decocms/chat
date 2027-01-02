@@ -49,7 +49,7 @@
     rel="noopener noreferrer"
     class={buttonVariants()}>{viewerText(props.lang, "download")}</a
   >{:else if props.view.phase === "ready"}
-  {#if kind === "markdown" && $sourceMode === "code"}<pre
+  {#if kind === "markdown" && sourceMode.current === "code"}<pre
       data-file-source
       class="m-0 max-w-full overflow-auto whitespace-pre-wrap break-words font-mono text-sm">{props
         .content.text ?? ""}</pre>

@@ -5,12 +5,20 @@
     searchPlaceholder,
     type SearchFilter,
   } from "../../chat/roomSearch";
+  import { cn } from "../../../lib/studio/cn";
   import RoomSearchField from "../../chat/RoomSearchField.svelte";
   import type { RoomHeaderProps, Translate } from "./types";
 
   /** A phone's search: its field takes the place of the title, and the results are under the bar. */
-  const { header, t }: Pick<RoomHeaderProps, "header"> & { t: Translate } =
-    $props();
+  const {
+    header,
+    pill,
+    t,
+  }: Pick<RoomHeaderProps, "header"> & {
+    /** With the phone's bottom bar: as round as the message field. */
+    pill: boolean;
+    t: Translate;
+  } = $props();
   const search = (next: SearchFilter) =>
     roomSearch.set({ room: header.room.id, ...next });
 </script>
@@ -24,5 +32,5 @@
   vb={header.vb}
   focus
   phone
-  class="h-11 min-w-0 flex-1 pl-3 md:hidden"
+  class={cn("h-11 min-w-0 flex-1 pl-3 md:hidden", pill && "rounded-full!")}
 />

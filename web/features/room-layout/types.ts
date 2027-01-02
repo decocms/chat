@@ -122,11 +122,14 @@ export type RoomLayoutProps = {
     row: Snippet;
     /** The composer is open: it takes the bar's place. */
     composing: boolean;
+    /** A conversation: its field, or what has its place, is at the foot, and no bar. */
+    talk: boolean;
     /** The composer stays on screen under an open pane, with what it has to say (its slot) and to write from there. */
     writes: boolean;
   };
   documentToolbar: Snippet;
-  document: Snippet;
+  /** What the panel has: the doc, the files… */
+  documentPane: Snippet;
   /** Desktop, no pane open: a card beside the chat with every item of the right panel (wide screens only). */
   idle?: Snippet;
   /** Desktop, the panel open: the column's own header (its chips, expand, ◫), at its top. */

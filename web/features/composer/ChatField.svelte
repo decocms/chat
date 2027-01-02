@@ -6,6 +6,7 @@
   import EmojiPicker from "./EmojiPicker.svelte";
   import { FieldParts } from "./field/field.svelte";
   import FieldActions from "./field/FieldActions.svelte";
+  import FieldIcon from "./field/FieldIcon.svelte";
   import FieldMirror from "./field/FieldMirror.svelte";
   import FormatHints from "./field/FormatHints.svelte";
   import { emojiButton, FIELD_BOX, rowClass, textClass } from "./field/look";
@@ -58,7 +59,13 @@
         ><Icon icon="trash-01" size={16} /></IconButton
       >{/if}
     <div class={["relative", box.dictating && "hidden"]}>
-      <MoreMenu {field} menu={props.menu} textarea={box.textarea} t={props.t} />
+      <MoreMenu
+        {field}
+        pill={props.settles}
+        menu={props.menu}
+        textarea={box.textarea}
+        t={props.t}
+      />
     </div>
     <label for={props.id} class="sr-only">{props.label}</label>
     <!-- While you dictate, the box is a recording bar: a red dot and the time, the text as it comes, a trash on the left
@@ -114,12 +121,14 @@
           label={props.t("Emoji")}
           size="icon"
           data-composer-emoji
-          class={emojiButton(box.dictating)}
-          disabled={field.off}><Icon icon="face-smile" size={16} /></IconButton
+          class={emojiButton(box.dictating, props.settles)}
+          disabled={field.off}
+          ><FieldIcon icon="face-smile" pill={props.settles} /></IconButton
         >{/snippet}
     </EmojiPicker>
     <FieldActions
       {field}
+      pill={props.settles}
       state={box}
       sendDisabled={props.sendDisabled}
       t={props.t}
