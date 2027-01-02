@@ -2,7 +2,6 @@
 // NewThreadLauncher once), a bottom drawer on a phone. The Inbox's + menu and ⌥⌘N open it with a room picker in its
 // header; a room's + opens it in that room, with no picker. Its composer is the room's ChatField. Enter makes the thread
 // with the text as its first message and opens it; ⌘Enter makes it and keeps you where you are.
-import { get } from "svelte/store";
 import { createCell } from "../../lib/cell.svelte";
 import type { RunRoomCommand } from "./newThread";
 import { newThreadId, threadTitle } from "../chat/model";

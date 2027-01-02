@@ -10,7 +10,6 @@ import { paneFocus } from "../web/features/room-layout/focus";
 import type { ContentRpcClient } from "../shared/contentRpc";
 import { STUDIO_SESSION_HEADER, type Connection } from "../shared/schemas";
 import type { RoomCache } from "../web/features/room-cache/store";
-import { get, type Readable } from "svelte/store";
 import { createEvent } from "../web/lib/event";
 import { createApplicationServices } from "../web/features/application/services";
 import { createRoomResources } from "../web/features/application/roomResources";
@@ -350,13 +349,13 @@ async function app(
     page: () => ({ path: href.replace("http://x", ""), at: entryPlace(entry) }),
     panes,
     /** The links of the room's messages. */
-    rich: () => get(scene!.state)!.viewer.actions!,
+    rich: () => scene!.state.peek()!.viewer.actions!,
     /** The room's controller, also to read it after the room closed. */
     scene: () => scene!,
     /** What the room gives to its view. */
-    view: () => get(scene!.state)!,
+    view: () => scene!.state.peek()!,
     /** How many times the room was drawn. */
-    draws: () => get(scene!.state)!.chatRevision,
+    draws: () => scene!.state.peek()!.chatRevision,
     attachChat: (element: HTMLElement) => scene!.attachChat(element),
     /** A live event of the open room (/realtime). */
     async live(event: unknown) {
@@ -1172,9 +1171,6 @@ test("a change of the layout: the room measures the chat before the next line, s
 type Owned = {
   update(change: (value: Record<string, unknown>) => unknown): void;
 };
-/** What a reader has of a state now: of a store, or of a cell. */
-const held = <T>(state: Readable<T> | { peek(): T }) =>
-  "peek" in state ? state.peek() : get(state);
 
 /** An open room, and what can happen to it from outside of its own events. */
 async function midway() {
@@ -1198,9 +1194,9 @@ async function midway() {
         happens = null;
         if (now) {
           now();
-          early = (held(a.scene().state)?.chatRevision ?? drawn) - drawn;
+          early = (a.scene().state.peek()?.chatRevision ?? drawn) - drawn;
           // The first thing that runs after the room took the event.
-          queueMicrotask(() => (then = held(a.scene().state)));
+          queueMicrotask(() => (then = a.scene().state.peek()));
         }
         return view;
       }) as never,
@@ -1251,7 +1247,7 @@ async function midway() {
       return {
         early,
         now: then?.chat?.room.messages.find((m) => m.id === id)?.agent_name,
-        draws: (held(a.scene().state)?.chatRevision ?? drawn) - drawn,
+        draws: (a.scene().state.peek()?.chatRevision ?? drawn) - drawn,
       };
     },
   };
@@ -1293,18 +1289,18 @@ test("a closed room: its readers have nothing, and late news draws nothing", asy
     pinned = a.view().sidebar.activePinApp!;
   a.end();
   expect(scope.current()).toBe(false);
-  expect(held(scope.state)).toBeNull();
+  expect(scope.state.peek()).toBeNull();
   for (const happen of Object.values(outside)) happen();
   await settle();
-  expect(held(scope.state)).toBeNull();
-  expect(held(pinned)).toBeNull();
+  expect(scope.state.peek()).toBeNull();
+  expect(pinned.peek()).toBeNull();
 });
 
 test("the room closes in the middle of its own event: nothing of it is drawn after", async () => {
   const { a, message } = await midway();
   const scope = a.scene();
   const seen = await message(10, () => scope.dispose());
-  const last = held(scope.state);
+  const last = scope.state.peek();
   a.end();
   expect(seen).toMatchObject({ early: 0, now: undefined, draws: 0 });
   expect(last).toBeNull();

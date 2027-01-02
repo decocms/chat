@@ -30,7 +30,6 @@
   } from "../composer/asks";
   import { replyIndex } from "../chat-interactive/eligibility";
   import { rowKey, withOutbox, type OutboxItem } from "../composer/outbox";
-  import { readable } from "svelte/store";
   import { optimisticReactions } from "./optimisticReactions";
   import type { ChatMessage, ChatProps } from "../../app/chatTypes";
   import {
@@ -92,8 +91,9 @@
     onmention,
     unread = null,
   }: ChatProps = $props();
-  const hidden = readable({ show: false, count: 0, mentions: 0 });
-  const jump = $derived(below ?? hidden);
+  const jump = $derived(
+    below?.current ?? { show: false, count: 0, mentions: 0 },
+  );
   // The row the "N mensagens não lidas" line goes over: the first one that holds the first unread message.
   const unreadAt = $derived.by(() => {
     if (!unread) return -1;
@@ -667,9 +667,9 @@
           </p>{/if}
       </div>{/if}
     {#if onlatest}<JumpToLatest
-        show={$jump.show}
-        count={$jump.count}
-        mentions={$jump.mentions}
+        show={jump.show}
+        count={jump.count}
+        mentions={jump.mentions}
         {vb}
         onclick={onlatest}
         {onmention}
