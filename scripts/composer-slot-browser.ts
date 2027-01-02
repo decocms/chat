@@ -640,7 +640,7 @@ async function run(width: number, scheme: "light" | "dark") {
       await expect(title).toHaveText("O arquivo não fechou.");
       await expect(button("result")).toHaveText("Recarregar");
       await shot("26-reload");
-      // The room changes, and the state of the file with it: the row is the same one, and does not come in again.
+      // A message comes and the room draws again: the row is the same one, and does not come in a second time.
       const made = await row.elementHandle();
       await post(
         `/api/books/${room}/post`,

@@ -1,7 +1,7 @@
+import { untrack } from "svelte";
 import type { DeferredModuleState } from "../../deferred-view/module";
 import type { FileViewer } from "../../file-viewer/session";
 import { viewerText } from "../../file-viewer/copy";
-import { noticeWhile } from "../../snackbar/noticeWhile.svelte";
 import { holdNotice } from "../../snackbar/store";
 import type { OpenedRoom } from "./openRoom";
 
@@ -27,10 +27,10 @@ export class ViewerWait {
       if (read.file.open) void room.views.viewer.ensure();
     });
     // The room says "O arquivo não fechou." (catalogue C22) until it is solved.
-    noticeWhile(
-      () => !this.#loaded && read.file.closingUnconfirmed,
-      () => this.#sayClosing(),
-    );
+    $effect(() => {
+      if (this.#loaded || !read.file.closingUnconfirmed) return;
+      return untrack(() => this.#sayClosing());
+    });
     const waiting = $derived.by(() => read.file.open && !this.#loaded);
     $effect(() => {
       this.#slow = false;

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { RichActions } from "../rich-text/types";
-  import { noticeWhile } from "../snackbar/noticeWhile.svelte";
   import { holdNotice } from "../snackbar/store";
   import { viewerText } from "./copy";
   import FileStage from "./fullscreen/FileStage.svelte";
@@ -38,7 +37,12 @@
       label: viewerText(lang, "reload"),
       run: () => location.reload(),
     });
-  noticeWhile(() => view.closingUnconfirmed, askReload);
+  // Its own value: while the file is closed, `view` is a new object each time the room draws its scene again, and the
+  // notice would go and come in a second time.
+  const unconfirmed = $derived(view.closingUnconfirmed);
+  $effect(() => {
+    if (unconfirmed) return untrack(askReload);
+  });
   const leave = () => controller.closeNavigation();
   $effect(() => leave);
 </script>
