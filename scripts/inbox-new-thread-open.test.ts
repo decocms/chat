@@ -10,12 +10,15 @@ import { paneFocus } from "../web/features/room-layout/focus";
 import type { ContentRpcClient } from "../shared/contentRpc";
 import { STUDIO_SESSION_HEADER, type Connection } from "../shared/schemas";
 import type { RoomCache } from "../web/features/room-cache/store";
-import { get } from "svelte/store";
+import { get, type Readable } from "svelte/store";
 import { createEvent } from "../web/lib/event";
 import { createApplicationServices } from "../web/features/application/services";
 import { createRoomResources } from "../web/features/application/roomResources";
 import { createRoomScope } from "../web/features/room-scope/controller";
-import type { RoomScope } from "../web/features/room-scope/types";
+import type {
+  RoomScope,
+  RoomScopePresentation,
+} from "../web/features/room-scope/types";
 import { createRoomLayout } from "../web/features/room-layout/controller";
 import { paneFocus } from "../web/features/room-layout/focus";
 import type { RoomLayoutController } from "../web/features/room-layout/types";
@@ -1178,4 +1181,146 @@ test("a change of the layout: the room measures the chat before the next line, s
     a.end();
     Object.assign(globalThis, real);
   }
+});
+
+/** The state of a session, as its owner changes it. */
+type Owned = {
+  update(change: (value: Record<string, unknown>) => unknown): void;
+};
+/** What a reader has of a state now: of a store, or of a cell. */
+const held = <T>(state: Readable<T> | { peek(): T }) =>
+  "peek" in state ? state.peek() : get(state);
+
+/** An open room, and what can happen to it from outside of its own events. */
+async function midway() {
+  const view = {
+    pane: "people",
+    sheet: null,
+    documentVisible: false,
+    mobile: false,
+    sidebarCollapsed: false,
+  };
+  let happens: (() => void) | null = null,
+    drawn = 0,
+    early = 0,
+    then: RoomScopePresentation | null = null;
+  const a = await app({
+    scope: true,
+    layout: {
+      // The room asks for its layout while it gives an event to its sessions: some of them have it, and some do not.
+      read: (() => {
+        const now = happens;
+        happens = null;
+        if (now) {
+          now();
+          early = (held(a.scene().state)?.chatRevision ?? drawn) - drawn;
+          // The first thing that runs after the room took the event.
+          queueMicrotask(() => (then = held(a.scene().state)));
+        }
+        return view;
+      }) as never,
+    },
+  });
+  await a.go({ roomId: ROOM });
+  const apps = a.view().apps.owner.state as unknown as Owned,
+    agents = a.view().trigger!.owner,
+    company = a.services.navigation.company as unknown as Owned;
+  const scope = a.scene(),
+    roster = [{ email: ME, name: "novo", agent_id: "one" }];
+  return {
+    a,
+    outside: {
+      apps: () => apps.update((s) => ({ ...s, url: "https://x" })),
+      // As the session does it: its state, then the word to who listens (agents/room.ts `update`).
+      agents: () => {
+        (agents.state as unknown as Owned).update((s) => ({
+          ...s,
+          data: { claude_on: false, sandboxes: [], agents: [], roster },
+        }));
+        (agents.changed as unknown as { tell(value: unknown): void }).tell(
+          agents.state.peek(),
+        );
+      },
+      company: () => company.update(() => [{ id: "other", title: "Outra" }]),
+      me: () => a.services.personal.alerted(ROOM, OLD),
+      // Not from a state: its session asks for the draw itself.
+      file: () =>
+        void scope.actions.openSideFile({
+          id: "f",
+          name: "f.txt",
+          type: "text/plain",
+          size: 1,
+          ts: 1,
+        }),
+    },
+    /** A message of an agent comes, and `during` happens before all the sessions of the room have it. */
+    async message(id: number, during: () => void) {
+      drawn = a.view().chatRevision;
+      happens = during;
+      const line = { ...message(id, "main"), agent_id: "one" };
+      await a.live({
+        t: "msg",
+        m: { ...line, agent_name: "velho", kind: "agent" },
+      });
+      expect(happens).toBeNull();
+      return {
+        early,
+        now: then?.chat?.room.messages.find((m) => m.id === id)?.agent_name,
+        draws: (held(a.scene().state)?.chatRevision ?? drawn) - drawn,
+      };
+    },
+  };
+}
+
+// `draws` is the most that a person's device did before; one draw that has it all is better.
+for (const [what, name, draws] of [
+  ["apps", "velho", 1],
+  ["agents", "novo", 2],
+  ["company", "velho", 1],
+  ["me", "velho", 2],
+  ["file", "velho", 1],
+] as const)
+  test(`news of ${what} in the middle of a room's event: drawn after it, whole, in the same tick`, async () => {
+    const { a, outside, message } = await midway();
+    const seen = await message(10, outside[what]);
+    a.end();
+    expect(seen).toMatchObject({ early: 0, now: name });
+    expect(seen.draws).toBeGreaterThan(0);
+    expect(seen.draws).toBeLessThanOrEqual(draws);
+  });
+
+test("news from outside of the room's events: each draws the room one time, the apps' none", async () => {
+  const { a, outside } = await midway();
+  const seen: Record<string, number> = {};
+  for (const [what, happen] of Object.entries(outside)) {
+    const before = a.view().chatRevision;
+    happen();
+    await settle();
+    seen[what] = a.view().chatRevision - before;
+  }
+  a.end();
+  expect(seen).toEqual({ apps: 0, agents: 1, company: 1, me: 1, file: 1 });
+});
+
+test("a closed room: its readers have nothing, and late news draws nothing", async () => {
+  const { a, outside } = await midway();
+  const scope = a.scene(),
+    pinned = a.view().sidebar.activePinApp!;
+  a.end();
+  expect(scope.current()).toBe(false);
+  expect(held(scope.state)).toBeNull();
+  for (const happen of Object.values(outside)) happen();
+  await settle();
+  expect(held(scope.state)).toBeNull();
+  expect(held(pinned)).toBeNull();
+});
+
+test("the room closes in the middle of its own event: nothing of it is drawn after", async () => {
+  const { a, message } = await midway();
+  const scope = a.scene();
+  const seen = await message(10, () => scope.dispose());
+  const last = held(scope.state);
+  a.end();
+  expect(seen).toMatchObject({ early: 0, now: undefined, draws: 0 });
+  expect(last).toBeNull();
 });
