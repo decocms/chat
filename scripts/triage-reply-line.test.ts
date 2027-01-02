@@ -3,7 +3,6 @@
 // same in a real browser, with the clicks: scripts/triage-reply-browser.ts.
 //   bun test scripts/triage-reply-line.test.ts
 import { expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { RoomCommand } from "../shared/commands";
 import type { Room } from "../shared/room";
 import type { ChatMessage } from "../web/app/chatTypes";
@@ -98,7 +97,7 @@ test("a retry goes, once and with the same id, after the phone's reply field clo
   await entry.submit();
   close();
   await Bun.sleep(0);
-  const [refused] = get(entry.outbox);
+  const [refused] = entry.outbox.peek();
   expect(refused?.status).toBe("failed");
 
   retryReply(entry, { room, upload }, request, refused!.clientId);

@@ -27,11 +27,9 @@
     ),
   );
   const authorized = $derived.by(() => {
-    $root.generation;
-    $root.room;
-    $root.connection;
-    $application.navigationGeneration;
-    $application.sessionDenied;
+    // `roomScope` reads both stores without a subscription.
+    $root;
+    $application;
     return presentation.services.roomScope();
   });
 </script>

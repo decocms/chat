@@ -29,8 +29,8 @@
     class?: string;
     [key: `data-${string}`]: string | undefined;
   } = $props();
-  const tintStore = $derived(shownRoomTint(tint, title, guess));
-  const shown = $derived($tintStore);
+  const known = $derived(shownRoomTint(tint, title, guess));
+  const shown = $derived(known.current);
   const look = $derived(placePill(shown));
 </script>
 

@@ -1,6 +1,8 @@
 import { composerError } from "../composer/model";
 import type { DocumentPane } from "../documents/types";
 import { paneIcons, paneLabel } from "../documents/paneIcons";
+import { epicStatus, epicStatusLook } from "../room-sidebar/model";
+import type { Epic } from "../../../shared/room";
 import type { SidePanelItem } from "../room-shell/sidePanel";
 import type { IconName } from "../../lib/studio/icons";
 
@@ -9,9 +11,28 @@ type T = (text: string, vars?: Record<string, string | number>) => string;
 /** The bar's second line says one thing: what waits for you here, else what you left unsent (and why, when a file of it
  *  did not go), else where you are. */
 export type BarLine = {
-  kind: "waiting" | "failed" | "draft" | "normal";
+  kind: "waiting" | "failed" | "draft" | "done" | "normal";
   text: string;
 };
+/** The same line at the top of a conversation. Its field is on screen with what you left unsent, so the line does not say
+ *  that; it says that the thread is done. */
+export function topLine(
+  input: { waiting: boolean; done: boolean; room: string; normal: string },
+  t: T,
+): BarLine {
+  if (input.waiting) return { kind: "waiting", text: t("Esperando você") };
+  if (input.done)
+    return {
+      kind: "done",
+      text: [t("Feito"), input.room].filter(Boolean).join(" · "),
+    };
+  return { kind: "normal", text: input.normal };
+}
+/** In the map, under the open thread's name: its status, and how many of its tasks are done. */
+export const threadLine = (epic: Epic | undefined, tasks: string, t: T) =>
+  [epic ? t(epicStatusLook(epicStatus(epic)).label) : "", tasks]
+    .filter(Boolean)
+    .join(" · ");
 export function barLine(
   input: {
     waiting: boolean;
@@ -47,6 +68,22 @@ export function draftText(input: {
   if (input.attachments.length) return input.attachments[0]!.name;
   return input.voice || input.quotes ? "" : null;
 }
+
+/** The same, of a draft as the composer has it now. */
+export const unsentText = (
+  draft: {
+    text: string;
+    quotes: readonly unknown[];
+    attachments: readonly { name: string }[];
+  },
+  voice: boolean,
+) =>
+  draftText({
+    text: draft.text,
+    quotes: draft.quotes.length,
+    attachments: draft.attachments,
+    voice,
+  });
 
 /** The file of the draft that did not go: why, then its name. */
 export function failedFile(
@@ -132,3 +169,7 @@ export function mapPlaces(input: {
 
 /** After the bar comes back in the composer's place, a second tap of the same finger is not a press. */
 export const BAR_GUARD_MS = 600;
+
+/** What a screen reader says of the name that opens the map: where you are, the line under it, and what a tap does. */
+export const placeLabel = (title: string, line: BarLine, t: T) =>
+  [title, line.text, t("Abrir o mapa da sala")].filter(Boolean).join(". ");

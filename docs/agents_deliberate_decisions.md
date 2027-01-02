@@ -11054,6 +11054,63 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2027-01-01 · feat/phone-bar-no-arrow · The phone's message box closes with no button
+
+- Agent: claude-opus-5-6
+- Context: The owner chose "Sem botão" of three mocks: the arrow beside the field goes away. It is for the people of the flag `phone_bar` only. The request gives the ways back (the keyboard, a tap on the conversation, a pull down, the system's Back) and asks for a choice where they can be confused with something else.
+- Decision:
+  - What is not clear leaves the field open. A field that stays too long costs one more tap. A field that closes while you use it costs more.
+  - The keyboard is read from `data-keyboard` (`app-navigation/keyboard.ts`: the visual viewport and the focus), the same value that hides the bars, and not from a second measure. Where a browser makes the page smaller for the keyboard (no visual viewport change), this way does not work, and the other three do.
+  - It waits 180 ms, because the focus that goes from one field to another drops the keyboard for a moment.
+  - A tap on a link or a picture does only that. It does not also close the field.
+  - A tap on the conversation does not close a dictation or a recording. The system's Back does, as before, and loses nothing.
+  - After you send, the field stays open with its keyboard, as before.
+- Other options: To close on the blur of the field (the emoji list, the + menu and another app take the focus too). To close with every tap outside the field.
+- Risk: medium. Tested with a simulated visual viewport, not with a phone's real keyboard.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · feat/phone-conversation-field · A conversation on a phone has its names at the top and an open field
+
+- Agent: claude-opus-5-6
+- Context: The owner accepted this design for the thread, for the people of the flag `phone_bar` only. In a conversation the bar and its pencil go away: one row at the top has Voltar, the name and the search, and the message field is always at the foot. It replaces the part of "The phone's message box closes with no button" about a conversation; over a pane that part is as before.
+- Decision:
+  - The field of a conversation has no history entry. The system's Back leaves the conversation, also with the keyboard open in a browser that gives the page that Back.
+  - The ways that closed the field only take its focus now. They keep the same rules for what is not clear.
+  - The threads list and the panes keep the search in the map. The design took it out everywhere because it expected a search field in the list, and a phone's list has none.
+  - While the room's search is open there is no bar at the foot, also when it was opened from the list or from a pane: ← beside its field is the one way back. The coordinator asked for this in a conversation; the search is one page, so it is the same everywhere.
+  - An answer with a tap (a permission, a question) does not put the focus in the field of a conversation. The keyboard would cover what you just answered.
+  - With the phone's bottom bar on, a scroll position that the browser changed because the chat got shorter is not a person who scrolled up. The chat viewport compares the distance to the end with the height that the chat had.
+- Other options: The bar changes into the field (the version before). Tabs in the room's chat and in the list (they come in another pull request).
+- Risk: medium. Tested with a simulated keyboard, not with a phone's real one.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · ci/svelte-doctor · Svelte Doctor blocks a pull request, with every rule
+
+- Agent: claude-opus-5-6
+- Context: Gimenes chose to make Svelte Doctor a blocking check with all of its rules, and to fix the old findings in later pull requests. Gimenes made this choice after seeing that the tool has many false positives. We satisfy each rule anyway, also where the code is correct. Gimenes did not say how the check lets the old findings pass until then.
+- Decision:
+  - A new development dependency: `svelte-doctor` 0.4.4, exact version, with its optional dependency knip. Its `check` command makes no network request and starts no process with the options that we use. It writes a history next to what it scans, so the check scans a copy in a temporary folder and gives it no token.
+  - The version goes up to 1.10.231. The CLI does not change, but the release gate counts `bun.lock` as a file that ships.
+  - The record is a count for each file and rule, in one JSON file for each feature or lib folder, so that two fixes in different folders do not conflict. The tool's own baseline has the line in each fingerprint, so an edit above an old finding makes it new.
+  - The check scans two trees with the same tool: the pull request and its base branch. A count that goes up for a file and a rule fails. A pull request that fixes findings does not change the record. Thus, the open pull requests of the lots pass and do not conflict in the record files.
+  - The second scan is necessary because nobody has to lower the record. With the record as the limit, a folder that a lot made clean could go back to its old count, and no one would see it.
+  - On the base branch's tree, the rules scan only the files that the pull request changes. Two full scans made `verify` more than one minute longer. The other files have the same findings in the two trees, except for a rule that reads more than one file. No such rule has a finding in the record. When the quick comparison finds something, or a rule is above the record, the check scans the full base tree before it answers.
+  - A new file passes when the total of its folder for the rule does not go up, because the lots split large files into parts. The folder is the folder of one record file. A fix in another folder pays for nothing.
+  - A record cannot go up. When `main` has more findings than the record, the pull requests that add nothing still pass: if not, one bad merge stops all of them. The findings must be at most the record only when the branch changes the record or the tool, because a new version finds the same in the two trees. A renamed file keeps its counts.
+  - The rules run on `web/` alone. The dead code phase runs on the whole repository and keeps only the findings in `web/`: on `web/` alone it reports 48 more exports, which the Worker, the scripts or the tests use.
+  - Without `node_modules` next to the scanned folder, the tool leaves the dead code phase out and does not say so. That is how the first measure had 3,660 findings. With the phase, the same commit (56d2d689) has 4,029.
+  - Files with known findings are in each scan, one for each part of it. If the tool does not report them, the check fails, because the tool does not stop when one of its parts fails.
+  - The tool's rule for an unused file (`files`) never fires with knip 6.59, so the check asks knip for that list. The check tells knip the files that a program starts from and that knip cannot see: the scripts of the HTML pages, the files of `import.meta.glob`, the entry points of `scripts/build-*.ts` and the type tests. Without this, 246 files are "unused" and 229 of them are in use (the design system, the service worker), and a new story could never pass. This is not a configuration of knip, and it is in the check for a reviewer to see.
+  - The tool skips folders with names such as `build`. The check gives them another name in its copy, so `web/build/` counts too. File types that the tool does not read, links, JSDoc tags that knip obeys and patches of the tool fail.
+  - On a manual run, the check gets the merge base with `main` from GitHub itself. The checkout has only the branch's last commits, and that run also posts `ci-ok`. This needs no change of the workflow file, which AGENTS.md leaves to a human.
+  - The check stops after 6 minutes in CI, so that its message comes before the end of the job (10 minutes).
+- Other options: Require a clean scan now (each open pull request fails until the last fix). Make each fix lower the record (a check that fails for a pull request that only improves, and conflicts between the lots). Use the record as the only limit (one scan, but a fixed finding can come back). No allowance for a new file (most splits fail). One total for all of `web/` (a fix far away pays for a new finding). Leave the dead code phase out (not every rule).
+- Risk: medium. In one folder, a new finding in a new file can take the place of one that the same pull request fixed. The rules can ask for a change that makes good code worse, and only a person can see that. A count does not see a finding that replaces another one of the same rule in the same file. The ways around that stay are in docs/workflow.md, for the reviewer.
+- Undo: Remove `check:svelte-doctor` from `check:ci`, the script, `scripts/data/svelte-doctor/` and the dependency.
+- Status: open
+
 ### 2027-01-01 · fix/reminder-delete-focus · Lembretes: the focus after a row leaves
 
 - Agent: claude-opus-5-6

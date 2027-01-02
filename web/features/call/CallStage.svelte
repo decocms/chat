@@ -48,8 +48,7 @@
     staged = true,
     ...props
   }: CallStageProps = $props();
-  const callState = $derived(props.call.state);
-  const view = $derived($callState);
+  const view = $derived(props.call.state.current);
   // They live with the call, not with the stage: closing it (`staged`) keeps the person on it, the link and the wait.
   const people = createStagePeople(
     () => props,

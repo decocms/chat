@@ -1,6 +1,7 @@
 import { createAction } from "../optimistic";
 import { agentIdentityRead } from "./authority";
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
+import { createEvent, type Occurrence } from "../../lib/event";
 import type { AgentGrantsResult } from "../../../shared/schemas";
 import { createAgentsApi, agentsUnauthenticated, type AgentsApi } from "./api";
 import {
@@ -42,7 +43,8 @@ export function createAgentAccountSession(
 ) {
   const api = options.api ?? createAgentsApi(),
     clock = options.clock ?? agentClock,
-    state = writable<AgentAccountState>(blank()),
+    state = createCell<AgentAccountState>(blank()),
+    changed = createEvent<AgentAccountState>(),
     reader = createAgentLease(clock),
     writer = createAgentLease(clock);
   let active = true,
@@ -54,11 +56,17 @@ export function createAgentAccountSession(
     readTicket = 0,
     readPromise: Promise<void> | null = null,
     timer: unknown | null = null;
+  function put(next: AgentAccountState) {
+    state.set(next);
+    changed.tell(next);
+  }
+  const update = (change: (value: AgentAccountState) => AgentAccountState) =>
+    put(change(state.peek()));
   /** The grants being revoked: they leave the canonical copy when it is done. */
   let revoking: string[] = [];
   const action = createAction(
     (phase) =>
-      state.update((value) => ({
+      update((value) => ({
         ...value,
         phase,
         error:
@@ -71,7 +79,7 @@ export function createAgentAccountSession(
     clock,
   );
   const revoked = () => {
-    const grants = get(state).grants;
+    const grants = state.peek().grants;
     return (
       !!grants &&
       revoking.every((id) => !grants.agents.some((grant) => grant.id === id))
@@ -91,7 +99,7 @@ export function createAgentAccountSession(
     action.reset(null);
     writer.cancel();
     clearTimer();
-    state.set({ ...blank(), readError: "read-failed" });
+    put({ ...blank(), readError: "read-failed" });
   }
   function settle() {
     // Current canonical absence is sufficient to stop a repeated revoke; it does not claim who removed the grants.
@@ -99,7 +107,7 @@ export function createAgentAccountSession(
   }
   function schedule() {
     clearTimer();
-    const grants = get(state).grants;
+    const grants = state.peek().grants;
     if (
       active &&
       watchers &&
@@ -128,7 +136,7 @@ export function createAgentAccountSession(
     transientFailure = false;
     const ticket = ++readTicket,
       provingIdentity = identityRequired;
-    state.update((value) => ({ ...value, loading: true, readError: "" }));
+    update((value) => ({ ...value, loading: true, readError: "" }));
     const job = reader
       .run(
         (signal) =>
@@ -143,7 +151,7 @@ export function createAgentAccountSession(
           if (provingIdentity) options.onIdentityProved?.();
           denied = false;
           identityRequired = false;
-          state.update((value) => ({
+          update((value) => ({
             ...value,
             grants,
             loading: false,
@@ -161,7 +169,7 @@ export function createAgentAccountSession(
             deny();
             options.onUnauthorized?.();
           }
-          state.update((value) => ({
+          update((value) => ({
             ...value,
             loading: false,
             readError:
@@ -180,6 +188,8 @@ export function createAgentAccountSession(
   return {
     account,
     state,
+    /** Each change, in its tick: a room's agents act on your first agent (room.ts `onAccount`). */
+    changed: changed as Occurrence<AgentAccountState>,
     current,
     deny,
     refresh,
@@ -187,7 +197,7 @@ export function createAgentAccountSession(
     // Capture the ticket before Home starts. Never resume polling or replace a newer read.
     onVisibleGrants() {
       const eligible = () => {
-        const value = get(state);
+        const value = state.peek();
         return (
           current() &&
           !identityRequired &&
@@ -206,7 +216,7 @@ export function createAgentAccountSession(
         if (ticket !== readTicket || !grants.agents.length || !eligible())
           return;
         transientFailure = false;
-        state.update((value) => ({ ...value, grants, readError: "" }));
+        update((value) => ({ ...value, grants, readError: "" }));
       };
     },
     watch() {
@@ -225,13 +235,13 @@ export function createAgentAccountSession(
             readTicket++;
             reader.cancel();
             readPromise = null;
-            state.update((value) => ({ ...value, loading: false }));
+            update((value) => ({ ...value, loading: false }));
           }
         }
       };
     },
     async revoke(ids: readonly string[]) {
-      const grants = get(state).grants;
+      const grants = state.peek().grants;
       if (!current() || action.busy() || !grants || !ids.length) return;
       const selected = [...new Set(ids)];
       if (
@@ -254,14 +264,14 @@ export function createAgentAccountSession(
       if (outcome === "ok") options.onChanged?.();
       if (outcome !== "refused") await refresh(outcome === "ok");
       if (outcome === "ok" && action.busy())
-        state.update((value) => ({
+        update((value) => ({
           ...value,
           phase: "unconfirmed",
           error: "canonical-unconfirmed",
         }));
     },
     review() {
-      if (!active || get(state).phase !== "unconfirmed") return;
+      if (!active || state.peek().phase !== "unconfirmed") return;
       writer.cancel();
       action.reset();
     },
@@ -274,7 +284,7 @@ export function createAgentAccountSession(
       reader.cancel();
       writer.cancel();
       readPromise = null;
-      state.set(blank());
+      put(blank());
     },
   };
 }
