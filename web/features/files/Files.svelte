@@ -28,8 +28,8 @@
     };
   };
   $effect(() => untrack(start));
-  const fileState = $derived(session.state);
-  const view = $derived(filesModel(room, $fileState));
+  const fileState = $derived(session.state.current);
+  const view = $derived(filesModel(room, fileState));
   $effect(() => {
     session.sync(room);
   });
@@ -75,14 +75,14 @@
     <FilesBrowser
       {room}
       {view}
-      pending={$fileState.pending}
+      pending={fileState.pending}
       {vb}
       {session}
       {request}
       {onopenfile}
       {onfolderchange}
     />
-  {:else if !$fileState.loading && !$fileState.loadError}<PaneEmpty
+  {:else if !fileState.loading && !fileState.loadError}<PaneEmpty
       icon={paneIcons.files}
       title={vb.t("Nenhum arquivo ainda")}
       description={vb.t(
@@ -94,7 +94,7 @@
       onask={ask}
     />{/if}
   <FilesStatus
-    load={$fileState}
+    load={fileState}
     filled={!!room.files?.length}
     {vb}
     onretry={retry}

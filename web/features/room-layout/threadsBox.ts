@@ -1,4 +1,4 @@
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import { THREADS_CLOSED_KEY, threadsClosedBefore } from "./model";
 
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
@@ -15,14 +15,17 @@ export function createThreadsBox(storage: () => Storage | null) {
       return false;
     }
   };
-  const store = writable(read());
+  const closed = createCell(read());
   return {
-    subscribe: store.subscribe,
+    get current() {
+      return closed.current;
+    },
+    peek: closed.peek,
     /** A room may have changed the choice since: read it again. */
-    sync: () => store.set(read()),
+    sync: () => closed.set(read()),
     toggle() {
-      const next = !get(store);
-      store.set(next);
+      const next = !closed.peek();
+      closed.set(next);
       try {
         storage()?.setItem(THREADS_CLOSED_KEY, next ? "1" : "0");
       } catch {

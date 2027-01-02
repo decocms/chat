@@ -1,4 +1,4 @@
-import { writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import type { Connection } from "../../../shared/schemas";
 import type { AppTarget } from "./model";
 /** cut: the detail is only the start of a longer text. */
@@ -42,7 +42,7 @@ export function questionBeforeOpening(
 }
 /** A rendered button owns one exact question; an old A button can never decide unseen B. */
 export function createAppConsent(current: () => boolean) {
-  const question = writable<AppQuestion | null>(null),
+  const question = createCell<AppQuestion | null>(null),
     queue: { question: AppQuestion; resolve(value: boolean): void }[] = [];
   let active = true;
   function cancel() {

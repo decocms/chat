@@ -272,7 +272,7 @@ export function createOnboardingSession(
       state.update((s) => ({
         ...s,
         busy: false,
-        error: get(creator.state).error || "network",
+        error: creator.state.peek().error || "network",
       }));
   }
   const owner = {

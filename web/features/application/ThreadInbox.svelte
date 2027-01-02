@@ -38,10 +38,10 @@
     holding: props.holding ?? false,
     onmore: props.onmore,
   }));
-  const menuState = $derived(props.menuOwner?.state);
+  const menuState = $derived(props.menuOwner?.state.current);
   const menu = new RowMenu(() => ({
     owner: props.menuOwner,
-    binding: $menuState?.binding ?? null,
+    binding: menuState?.binding ?? null,
     draft: (key) => props.drafts?.get(key),
   }));
 </script>

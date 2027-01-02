@@ -1,7 +1,6 @@
 // The picture of a page that slides in on a phone (services `pagePreview`): when there is one, and
 // that it changes nothing by itself. The route, the room and what you read change only when the page takes its place.
 import { expect, test } from "bun:test";
-import { get } from "svelte/store";
 import type { HomeApi } from "../web/features/home/api";
 import type { RoomEvent } from "../shared/room";
 import { createApplicationServices } from "../web/features/application/services";
@@ -127,9 +126,9 @@ async function app(
     services,
     slides,
     sent,
-    picture: () => get(services.pagePreview),
+    picture: () => services.pagePreview.peek(),
     thread: () => {
-      const { route } = get(services.state);
+      const { route } = services.state.peek();
       return route.kind === "room" ? route.target.thread : null;
     },
   };
@@ -215,6 +214,6 @@ test("the foot bar's Inbox slides the thread out, over it in the history, wherev
   expect(slides).toHaveLength(1);
   expect(slides[0]!.motion).toBe("out");
   slides[0]!.update();
-  expect(get(services.state).route).toEqual({ kind: "home" });
+  expect(services.state.peek().route).toEqual({ kind: "home" });
   services.dispose();
 });

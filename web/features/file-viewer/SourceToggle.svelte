@@ -2,7 +2,7 @@
   import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
   import { viewerText } from "./copy";
-  import { sourceMode, type SourceMode } from "./sourceMode";
+  import { chooseSourceMode, sourceMode, type SourceMode } from "./sourceMode";
   import { reportSourceMode } from "./api";
   /** "Renderizado | Código" in a file's title bar: a Markdown file formatted, or its source. `roomId`: the file's
    *  room, for the `file_source_mode` event. */
@@ -18,11 +18,14 @@
   data-file-source-toggle
   class="shrink-0"
   bind:value={
-    () => $sourceMode,
+    () => sourceMode.current,
     (next) => {
       // A click on the chosen option sends "": the choice stays.
-      if ((next === "rendered" || next === "code") && next !== $sourceMode) {
-        sourceMode.set(next as SourceMode);
+      if (
+        (next === "rendered" || next === "code") &&
+        next !== sourceMode.peek()
+      ) {
+        chooseSourceMode(next as SourceMode);
         reportSourceMode(roomId, next);
       }
     }

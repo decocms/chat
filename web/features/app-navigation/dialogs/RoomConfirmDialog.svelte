@@ -21,7 +21,7 @@
   } = $derived(props.controller);
   const room = $derived(
     personal.current.me?.books.find(
-      (room) => room.id === $nav[`${props.kind}Id`],
+      (room) => room.id === nav.current[`${props.kind}Id`],
     ),
   );
   const words = $derived(

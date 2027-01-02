@@ -24,7 +24,7 @@
   const view = untrack(() => props.owner.state);
   const list = createAgentRows(
     () => props,
-    () => $view,
+    () => view.current,
   );
 </script>
 

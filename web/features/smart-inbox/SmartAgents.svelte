@@ -46,8 +46,8 @@
   }));
   const text = (key: Parameters<typeof homeText>[1]) => homeText(lang, key);
   const isLocal = (machine: string) => onThisComputer(runner.current, machine);
-  const never = $derived(neverHere($view.data, isLocal, lang));
-  const lines = $derived(usageLines($view.data?.mine, $view.now));
+  const never = $derived(neverHere(view.current.data, isLocal, lang));
+  const lines = $derived(usageLines(view.current.data?.mine, view.current.now));
   // Asks this computer's runner which agents it has, so "Ligar como" knows this computer.
   $effect(() => {
     if (phone || !open) return;

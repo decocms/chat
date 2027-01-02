@@ -1,4 +1,4 @@
-import { writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import { createAuthApi, type AuthApi } from "../auth/api";
 import type { Room } from "../../../shared/room";
 import type { RequestRoomCommand } from "../../app/roomConnection";
@@ -143,6 +143,19 @@ type Options = {
   color: (room: Room) => string;
   onMode?: (mode: DocumentMode) => void;
 };
+const sameDraft = (a: OrphanedDocumentDraft, b?: OrphanedDocumentDraft) =>
+  a.epicId === b?.epicId &&
+  a.revision === b.revision &&
+  a.roomId === b.roomId &&
+  a.account === b.account;
+const sameView = (a: DocumentView, b: DocumentView) =>
+  (Object.keys(b) as (keyof DocumentView)[]).every(
+    (key) =>
+      a[key] === b[key] ||
+      (key === "orphaned" &&
+        a.orphaned.length === b.orphaned.length &&
+        a.orphaned.every((draft, at) => sameDraft(draft, b.orphaned[at]))),
+  );
 export function createDocumentSession(options: Options) {
   const schedule = options.schedule ?? setTimeout,
     cancel = options.cancel ?? clearTimeout;
@@ -166,9 +179,12 @@ export function createDocumentSession(options: Options) {
     readPending: false,
     fallbackUnconfirmed: false,
   };
-  const state = writable(value),
+  const state = createCell(value),
+    /** What is so already tells nobody: a room's event that did not change the doc draws nothing. */
     publish = (patch: Partial<DocumentView>) => {
-      value = { ...value, ...patch };
+      const next = { ...value, ...patch };
+      if (sameView(value, next)) return;
+      value = next;
       state.set(value);
     };
   let active = true,
