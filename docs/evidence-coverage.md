@@ -8,22 +8,22 @@ This list has each feature that a person can see in `web/`. It says what covers 
 - The last part of this file, "What the check hides or ignores", says what the check does not compare.
 - **none** means that no automatic check covers it. Check it by hand and say so in the pull request.
 
-Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none.
+Of 325 features, 237 have a check on a desktop, 219 on a phone, and 62 have none.
 
 ## `features/account`
 
-| Feature                                        | Desktop           | Phone             |
-| ---------------------------------------------- | ----------------- | ----------------- |
-| Settings page opens with its sections          | `settings`        | `settings`        |
-| Change your name and photo                     | `settings`        | `settings`        |
-| How you sign in: other emails and friends list | `settings` (seen) | `settings` (seen) |
-| Connected AI clients list, disconnect one      | `settings` (seen) | `settings` (seen) |
-| Approve everything switch                      | `settings` (seen) | `settings` (seen) |
-| Notification level                             | `settings` (seen) | `settings` (seen) |
-| Theme choice (system, light, dark)             | `settings` (seen) | `settings` (seen) |
-| Language choice                                | `settings` (seen) | `settings` (seen) |
-| Device lock with Face ID / passkey             | **none**          | **none**          |
-| Sign out                                       | `sign out`        | `sign out`        |
+| Feature                                        | Desktop                                       | Phone                                         |
+| ---------------------------------------------- | --------------------------------------------- | --------------------------------------------- |
+| Settings page opens with its sections          | `settings`                                    | `settings`                                    |
+| Change your name and photo                     | `settings`                                    | `settings`                                    |
+| How you sign in: other emails and friends list | `settings` (seen)                             | `settings` (seen)                             |
+| Connected AI clients list, disconnect one      | `connected agents`                            | `connected agents`                            |
+| Approve everything switch                      | `my account`                                  | `my account`                                  |
+| Notification level                             | `my account`                                  | `my account`                                  |
+| Theme choice (system, light, dark)             | `my account`                                  | `my account`                                  |
+| Language choice                                | `my account`                                  | `my account`                                  |
+| Device lock with Face ID / passkey             | `lock of this device`, `lock without Face ID` | `lock of this device`, `lock without Face ID` |
+| Sign out                                       | `sign out`                                    | `sign out`                                    |
 
 ## `features/agents`
 
@@ -34,13 +34,13 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 | Agent status word and week-usage gauge in the row | `agents at the foot` (seen), `agent on and off` (seen) | `agents at the foot` (seen), room-layout-browser.ts |
 | Turn an agent on or off in this room              | `agent on and off`                                     | **none**                                            |
 | Remove an agent                                   | `settings` (seen)                                      | `settings` (seen), room-layout-browser.ts           |
-| Edit an agent: name, picture, folder              | **none**                                               | **none**                                            |
-| Add an agent from one of your computers           | `agents`                                               | `agents`, room-layout-browser.ts                    |
-| Add an agent by prompt, with the tutorial film    | `agents` (seen)                                        | `agents` (seen), room-layout-browser.ts             |
+| Edit an agent: name, picture, folder              | `edit my agent`                                        | `edit my agent`                                     |
+| Add an agent from one of your computers           | `add an agent from my computers`                       | `add an agent from my computers`                    |
+| Add an agent by prompt, with the tutorial film    | `add an agent from my computers`                       | `add an agent from my computers`                    |
 | Agent start stages and what to do when it fails   | `resume an agent` (seen)                               | `resume an agent` (seen)                            |
-| Agent queue and 'always approve' rules            | **none**                                               | **none**                                            |
+| Agent queue and 'always approve' rules            | `the queue of my agents`                               | `the queue of my agents`                            |
 | Setup instructions card in a room with no agent   | room-layout-browser.ts                                 | room-layout-browser.ts                              |
-| Agent notices over the chat                       | **none**                                               | **none**                                            |
+| Agent notices over the chat                       | `agents that wait`                                     | **none**                                            |
 
 ## `features/application`
 
@@ -82,7 +82,7 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 | Accept a room invite or a message request                                    | `requests`                                    | `requests`                                            |
 | Company rooms: find and join                                                 | **none**                                      | **none**                                              |
 | Settings page sidebar and your face on the rail                              | `settings` (seen)                             | **none**                                              |
-| Guide menu: onboarding again, news, feedback                                 | **none**                                      | **none**                                              |
+| Guide menu: onboarding again, news, feedback                                 | `feedback and news`                           | **none**                                              |
 
 ## `features/apps`
 
@@ -93,10 +93,10 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 | 'Allow this app' question before it runs                   | studio-session-browser.ts                      | studio-session-browser.ts |
 | Agent-opened app runs, its tool error does not replay      | direct-mcp-browser.ts                          | **none**                  |
 | App loses its rights after it navigates away               | inline-app-open-browser.ts                     | **none**                  |
-| App bar: reload, pin, put in the doc, new tab, full screen | **none**                                       | **none**                  |
-| Share a room app, private or public link                   | **none**                                       | **none**                  |
+| App bar: reload, pin, put in the doc, new tab, full screen | `an app of the room`                           | `an app of the room`      |
+| Share a room app, private or public link                   | `an app of the room`                           | `an app of the room`      |
 | Connect an app by its address                              | **none**                                       | **none**                  |
-| Room apps uploaded as HTML (apps/name.html)                | app-navigation-probe.ts                        | **none**                  |
+| Room apps uploaded as HTML (apps/name.html)                | `an app of the room`, app-navigation-probe.ts  | `an app of the room`      |
 
 ## `features/auth`
 
@@ -253,10 +253,10 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/feedback`
 
-| Feature                    | Desktop  | Phone    |
-| -------------------------- | -------- | -------- |
-| Send feedback with prints  | **none** | **none** |
-| News of the newest version | **none** | **none** |
+| Feature                    | Desktop             | Phone    |
+| -------------------------- | ------------------- | -------- |
+| Send feedback with prints  | `feedback and news` | **none** |
+| News of the newest version | `feedback and news` | **none** |
 
 ## `features/files`
 
@@ -280,10 +280,10 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/forward`
 
-| Feature                          | Desktop                  | Phone    |
-| -------------------------------- | ------------------------ | -------- |
-| Pick messages to forward or copy | `message actions` (seen) | **none** |
-| Choose where to forward          | `message actions` (seen) | **none** |
+| Feature                          | Desktop            | Phone              |
+| -------------------------------- | ------------------ | ------------------ |
+| Pick messages to forward or copy | `forward messages` | `forward messages` |
+| Choose where to forward          | `forward messages` | `forward messages` |
 
 ## `features/home`
 
@@ -302,11 +302,12 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/hooks`
 
-| Feature                                                | Desktop              | Phone                |
-| ------------------------------------------------------ | -------------------- | -------------------- |
-| Webhooks of a thread: make, name, picture, URL, revoke | **none**             | **none**             |
-| Bots of a room: add, picture, wake agents, remove      | `agent cards` (seen) | `agent cards` (seen) |
-| BOT tag by a webhook's name                            | **none**             | **none**             |
+| Feature                                                | Desktop               | Phone                 |
+| ------------------------------------------------------ | --------------------- | --------------------- |
+| Webhooks of a thread: make, name, picture, URL, revoke | `webhooks`            | `webhooks`            |
+| Bots of a room: add, picture, wake agents, remove      | `bots of a room`      | `bots of a room`      |
+| A bot that you have, in one more room                  | `a bot that you have` | `a bot that you have` |
+| BOT tag by a webhook's name                            | **none**              | **none**              |
 
 ## `features/link-preview`
 
@@ -332,11 +333,11 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/notifications`
 
-| Feature                                               | Desktop  | Phone    |
-| ----------------------------------------------------- | -------- | -------- |
-| Turn on notifications and sound for this device       | **none** | **none** |
-| Offer to turn on notifications                        | **none** | **none** |
-| Tab title, icon dot and app badge with what is unread | **none** | **none** |
+| Feature                                               | Desktop                  | Phone                    |
+| ----------------------------------------------------- | ------------------------ | ------------------------ |
+| Turn on notifications and sound for this device       | `alerts of this device`  | `alerts of this device`  |
+| Offer to turn on notifications                        | `offer of notifications` | `offer of notifications` |
+| Tab title, icon dot and app badge with what is unread | **none**                 | **none**                 |
 
 ## `features/onboarding`
 
@@ -381,9 +382,9 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 ## `features/pwa`
 
-| Feature              | Desktop  | Phone          |
-| -------------------- | -------- | -------------- |
-| App offer on Android | **none** | `inbox` (seen) |
+| Feature              | Desktop  | Phone              |
+| -------------------- | -------- | ------------------ |
+| App offer on Android | **none** | `offer of the app` |
 
 ## `features/reminders`
 
@@ -513,18 +514,18 @@ Of 324 features, 223 have a check on a desktop, 206 on a phone, and 75 have none
 
 | Feature                                       | Desktop                                   | Phone                                     |
 | --------------------------------------------- | ----------------------------------------- | ----------------------------------------- |
-| Tasks of a thread: add, check, rename, delete | `tasks and doc`                           | `tasks and doc`                           |
+| Tasks of a thread: add, check, rename, delete | `tasks and doc`, `edit the tasks`         | `tasks and doc`, `edit the tasks`         |
 | Owner and due day of a task                   | `tasks and doc`                           | `tasks and doc`                           |
 | Who is doing a task now                       | `a task in progress` (seen), `agent work` | `a task in progress` (seen), `agent work` |
 
 ## `features/user-center`
 
-| Feature                                          | Desktop                                     | Phone                                       |
-| ------------------------------------------------ | ------------------------------------------- | ------------------------------------------- |
-| New version row: update, or read what's new      | `update row` (seen), room-layout-browser.ts | `update row` (seen), room-layout-browser.ts |
-| 'What's new' dialog                              | room-layout-browser.ts                      | room-layout-browser.ts                      |
-| Notices box: offers and questions of your agents | **none**                                    | **none**                                    |
-| Offer of the desktop app                         | `inbox` (seen)                              | **none**                                    |
+| Feature                                          | Desktop                                                          | Phone                                        |
+| ------------------------------------------------ | ---------------------------------------------------------------- | -------------------------------------------- |
+| New version row: update, or read what's new      | `a new version`, room-layout-browser.ts                          | `a new version`, room-layout-browser.ts      |
+| 'What's new' dialog                              | `a new version`, room-layout-browser.ts                          | `a new version`, room-layout-browser.ts      |
+| Notices box: offers and questions of your agents | `agents that wait`, `offer of the app`, `offer of notifications` | `offer of notifications`, `offer of the app` |
+| Offer of the desktop app                         | `offer of the app`                                               | **none**                                     |
 
 ## `features/voice`
 
