@@ -3,7 +3,6 @@
   import { showDmFoot } from "../../application/dmFoot";
   import { docDecisionsOpen } from "../../documents/decisionsInDoc";
   import { forwardSelection } from "../../forward/selection";
-  import type { RoomLayoutCells } from "../../room-layout/types";
   import RoomLayout from "../../room-layout/RoomLayout.svelte";
   import { PHONE_THREAD_BAR_SPACE } from "../shape";
   import SidePanelCard from "../SidePanelCard.svelte";
@@ -64,11 +63,6 @@
   const scene = untrack(() => new Scene(props, room, read, page));
   const { kind, call, writing, panel, way } = scene;
   const { t } = scene.services;
-  const oncells = (cells: RoomLayoutCells) => {
-    writing.cell = cells.composer;
-    writing.chat = cells.chat;
-    return way.edge(cells);
-  };
   // A thread the Inbox opened beside its list (`?inbox=1`) has no room sidebar either: its room's agents go to the
   // shell's user center the same way, from this view's own connection (no second socket).
   $effect(() => (kind.noSidebar ? showDmFoot(dmAgents) : undefined));
@@ -117,7 +111,7 @@
   panelHeader={panel.any ? panelHeader : undefined}
   launcher={read.view && panel.launcher ? launcher : undefined}
   onChatSurface={room.owner.attachChat}
-  onCells={oncells}
+  onCells={scene.attach}
   tabbar={kind.threadBarSpace && !writing.bar ? threadBarRow : undefined}
   phoneBar={writing.barRow(phoneBarRow)}
   documentPane={panes}

@@ -4,6 +4,7 @@
   import DrawerContent from "../../../lib/studio/DrawerContent.svelte";
   import SheetTitle from "../../../lib/studio/SheetTitle.svelte";
   import type { Translate } from "../../../lib/translate";
+  import { backCloses } from "../../phone-bar/backCloses.svelte";
   import EmojiGrid from "../EmojiGrid.svelte";
   import type { EmojiOpening, TriggerProps } from "./opening.svelte";
   /** The picker on a phone or a touch screen: a sheet from the bottom. */
@@ -20,6 +21,10 @@
     trigger: Snippet<[TriggerProps]> | undefined;
     data: Record<`data-${string}`, string | undefined>;
   } = $props();
+  backCloses(
+    () => opening.open,
+    () => opening.close(),
+  );
   const button = () =>
     opening.trigger({
       "aria-haspopup": "dialog",

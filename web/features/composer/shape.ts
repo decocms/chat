@@ -31,8 +31,9 @@ export const COMPOSER_REST = [
 ].join(" ");
 /** The field's row in the phone's pill: 60px with one line, as the bar. */
 export const COMPOSER_PILL_ROW = "min-h-15 px-1.5 py-2.5";
-/** Its controls: with very large text they stay narrow, so that the words have room. */
-export const COMPOSER_PILL_CONTROL = "h-10 w-[min(2.5rem,13vw)]";
+/** Its controls: with very large text they stay narrow, so that the words have room, and round, in the middle of the line. */
+export const COMPOSER_PILL_CONTROL =
+  "size-[min(2.5rem,13vw)] my-[calc((2.5rem-min(2.5rem,13vw))/2)]";
 const COMPOSER_PILL =
   "bg-background *:data-chat-box:bg-transparent *:data-chat-box:shadow-none *:data-composer-suggestions:left-0 *:data-composer-suggestions:mb-2 *:data-composer-suggestions:max-w-full";
 /** Open over a pane: the same surface as the bar, in its place, and as tall with one line. No button on the screen closes

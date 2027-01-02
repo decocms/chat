@@ -1,3 +1,5 @@
+import { visible } from "../../lib/visible";
+
 /**
  * The ways out of the phone's composer, with no button on the screen: the keyboard closes, a tap on the conversation, a
  * pull down on the field. Over a pane they go back to the bar (the system's Back is layers.ts; Escape is PhoneRoomBar).
@@ -51,7 +53,7 @@ export function closeField({
   const now = () => win.performance.now();
   const shown = (within: ParentNode, what: string) =>
     [...within.querySelectorAll<HTMLElement>(what)].some(
-      (node) => node.dataset.state !== "closed" && node.checkVisibility(),
+      (node) => node.dataset.state !== "closed" && visible(node),
     );
   const isField = (node: EventTarget | null) =>
     node instanceof win.HTMLTextAreaElement && composer.contains(node);

@@ -305,11 +305,8 @@ test("the places of the room", () => {
   expect(visit("doc", { here: "doc" })).toEqual([]);
   expect(visit("files", { here: "doc" })).toEqual(["pane files"]);
   docDecisionsOpen.set(true);
-  let decisions = true;
-  const stop = docDecisionsOpen.subscribe((open) => (decisions = open));
   expect(visit("doc", { here: "decisions" })).toEqual(["pane doc"]);
-  expect(decisions).toBe(false);
-  stop();
+  expect(docDecisionsOpen.peek()).toBe(false);
 });
 test("a level stays drawn while the map closes, and the tap that opened it presses nothing under it", () => {
   const { layer, props } = map();
