@@ -67,7 +67,7 @@
   hidden={props.hidden}
   class={formClass(props)}
 >
-  {#if props.rest && !form.resting && !props.hidden}<IconButton
+  {#if props.rest && !props.rest.docked && !form.resting && !props.hidden}<IconButton
       label={t("Fechar a caixa de mensagem")}
       size="icon"
       data-composer-close
@@ -103,7 +103,6 @@
     state={field}
     resting={form.resting}
     settles={!!props.rest}
-    closes={!!props.rest}
     onvoicestate={props.rest?.onvoice}
     account={props.room.me}
     value={form.draft.text}

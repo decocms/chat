@@ -2,6 +2,8 @@ import { flushSync, untrack } from "svelte";
 import { roomHasThread } from "../../../../shared/call";
 import type { ComposerRest } from "../../composer/types";
 import type { ForwardSelection } from "../../forward/selection";
+import { closeField, leaveField } from "../../phone-bar/closeField";
+import { fieldPlace } from "../../phone-bar/layers";
 import { threadTitle } from "../../room-sidebar/model";
 import type { RoomArchive } from "./archive.svelte";
 import type { RoomKind } from "./kind.svelte";
@@ -30,13 +32,21 @@ export class RoomWriting {
   waits = $state(false);
   /** The composer's cell, once the layout is up. */
   cell: HTMLElement | null = null;
+  /** The chat's cell, at the same time. */
+  chat: HTMLElement | null = null;
   /** Selection mode of "Encaminhar" in this thread: its bar takes the composer's place, as in WhatsApp. */
   forwarding = $derived.by(() => this.#picks());
   bar = $derived.by(() => this.#hasBar());
   /** The composer can open: nothing has its place, and what you write would go. */
   writes = $derived.by(() => this.#canWrite());
-  composing = $derived.by(
-    () => this.writes && this.#layered && this.#read.layout.sheet !== "side",
+  /** In a conversation it is always at the foot, with no layer of its own. Over a pane it opens from the bar. */
+  field = $derived.by(() =>
+    fieldPlace(
+      this.writes,
+      this.talk,
+      this.#read.layout.sheet,
+      this.#read.layer,
+    ),
   );
   rest: ComposerRest | undefined = $derived.by(() =>
     this.bar ? this.#atRest() : undefined,
@@ -74,14 +84,15 @@ export class RoomWriting {
     this.#archive = archive;
     this.#read = read;
     this.#forward = forward;
-    // What took the composer's place (a forward, an archived room) ends its layer too.
+    // What took the composer's place (a forward, an archived room) ends its layer too, and so does the conversation: its
+    // field has no layer.
     $effect(() => {
-      if (read.view && this.#layered && !this.writes)
+      if (read.view && this.#strayLayer)
         untrack(() => room.layout.closeLayer());
     });
     // Closed, the field is not on screen: it does not keep the focus, or a phone's keyboard.
     $effect(() => {
-      if (!this.bar || this.composing) return;
+      if (!this.bar || this.field) return;
       const focused = document.activeElement;
       if (
         focused instanceof HTMLTextAreaElement &&
@@ -89,14 +100,37 @@ export class RoomWriting {
       )
         focused.blur();
     });
+    $effect(() => this.#waysOut());
+  }
+  /** No button closes the field: the keyboard, a tap on the conversation, a pull down. */
+  #waysOut() {
+    const { field, cell: composer, chat } = this;
+    if (!field || !composer || !chat) return;
+    const close = () => {
+      if (this.#room.current()) this.#room.layout.closeLayer();
+    };
+    return untrack(() =>
+      field === "docked"
+        ? leaveField({ composer, chat })
+        : closeField({ composer, chat, close }),
+    );
+  }
+  /** A conversation is on screen, with the phone's bar on: no list and no pane is over it. */
+  get talk() {
+    return this.bar && !this.#read.layout.sheet;
+  }
+  /** The field is open over a pane. */
+  get composing() {
+    return this.field === "open";
   }
   /** How many messages "Encaminhar" has. */
   get picked() {
     return this.#forward.selection?.ids.length ?? 0;
   }
-  get #layered() {
+  get #strayLayer() {
     const { layer } = this.#read;
-    return layer === "compose" || layer === "dialog";
+    if (layer === "compose") return !this.writes || this.field === "docked";
+    return layer === "dialog" && !this.writes;
   }
   #picks() {
     const chat = this.#read.view?.chat;
@@ -120,9 +154,11 @@ export class RoomWriting {
   #atRest(): ComposerRest {
     const { layout, current } = this.#room;
     return {
-      on: !this.composing,
+      on: !this.field,
+      docked: this.field === "docked",
       wake: () => {
-        if (current() && this.writes) layout.openLayer("compose");
+        if (current() && this.writes && this.field !== "docked")
+          layout.openLayer("compose");
       },
       close: () => {
         if (current()) layout.closeLayer();

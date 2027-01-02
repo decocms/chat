@@ -7,6 +7,7 @@
     forwardPicking,
     stopForward,
   } from "../../forward/selection";
+  import { PILL_LINE } from "../../phone-bar/look";
   import SmartComposer from "../../smart-inbox/SmartComposer.svelte";
   import ArchivedComposer from "./ArchivedComposer.svelte";
   import type { Scene } from "./scene.svelte";
@@ -28,6 +29,12 @@
   const smartWrites = (on: boolean) => {
     writing.smartWrites = on;
   };
+  /** In a conversation, one line says why there is no field. */
+  const readOnly = () => {
+    if (!writing.talk || scene.archive.on || scene.kind.channel) return false;
+    const { hidden, room } = composer;
+    return !hidden && !room.members.includes(room.me);
+  };
   const offer = () => scene.services.pwa.offerOnSend();
 </script>
 
@@ -46,9 +53,13 @@
     oncancel={stopForward}
     onforward={pickPlace}
     oncopy={copyPicked}
-  />{/if}{#if scene.kind.channel}{#if !writing.forwarding}<p
+  />{:else if readOnly()}<p data-phone-read-only class={PILL_LINE}>
+    {t("Só quem está na sala escreve aqui.")}
+  </p>{/if}{#if scene.kind.channel}{#if !writing.forwarding}<p
       data-receive-only
-      class="px-4 py-3 text-center text-sm text-muted-foreground"
+      class={writing.talk
+        ? PILL_LINE
+        : "px-4 py-3 text-center text-sm text-muted-foreground"}
     >
       {t("Esta conversa é só para receber.")}
     </p>{/if}{:else if scene.archive.on}{#if !writing.forwarding}<ArchivedComposer
