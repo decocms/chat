@@ -1,8 +1,7 @@
 import { fakePersonal } from "./fake-personal";
 import { createPageSearch } from "../web/features/application/pageSearch";
 import { describe, expect, test } from "bun:test";
-import { get } from "svelte/store";
-import { createCell } from "../web/lib/cell.svelte";
+import { createCell, watch } from "../web/lib/cell.svelte";
 import { createEvent } from "../web/lib/event";
 import { cursorAfter, decodeCursor, encodeCursor } from "../shared/inboxCursor";
 import type { InboxThread } from "../shared/schemas";
@@ -103,10 +102,10 @@ function setup(total: number, room?: string, opaque = false) {
     owner,
     reads,
     rest,
-    view: () => get(owner.state),
-    ids: () => get(owner.state).threads.map((row) => row.thread),
+    view: () => owner.state.peek(),
+    ids: () => owner.state.peek().threads.map((row) => row.thread),
     async more(long = true) {
-      owner.loadMore(get(owner.state).binding!, long);
+      owner.loadMore(owner.state.peek().binding!, long);
       await rest();
     },
     /** Something waits on you in a thread: it has a new message, and /api/me's waits changed. */
@@ -139,7 +138,7 @@ function setup(total: number, room?: string, opaque = false) {
     server: () => threads,
     /** The server's threads that are not in the list, and that no next page has. */
     hidden() {
-      const { threads: rows, next } = get(owner.state);
+      const { threads: rows, next } = owner.state.peek();
       const loaded = new Set(rows.map((row) => row.thread)),
         end = decodeCursor(next);
       return threads
@@ -217,11 +216,14 @@ function setup(total: number, room?: string, opaque = false) {
       await rest();
       return due.length;
     },
-    /** Each state that the list publishes from now on. */
+    /** What the page draws from now on. */
     watch(look: (ids: string[]) => void) {
-      return owner.state.subscribe((value) => {
-        if (value.binding) look(value.threads.map((row) => row.thread));
-      });
+      return watch(
+        () => owner.state.current,
+        (value) => {
+          if (value.binding) look(value.threads.map((row) => row.thread));
+        },
+      );
     },
     remove(id: string) {
       const row = threads.find((row) => row.thread === id);
@@ -256,7 +258,10 @@ function footOf(
     if (ask === "stop") stopped = true;
     else void list.owner.loadMore(view.binding, ask === "long");
   };
-  const stop = list.owner.state.subscribe(() => queueMicrotask(look));
+  const stop = watch(
+    () => list.owner.state.current,
+    () => queueMicrotask(look),
+  );
   return {
     stop,
     /** "Mostrar mais". */
@@ -798,26 +803,29 @@ for (const room of [undefined, "room"])
           if (lastFailed) throw Error("no network");
         });
         const problems: string[] = [];
-        const stop = list.owner.state.subscribe((value) => {
-          if (!value.binding) return;
-          const ids = value.threads.map((row) => row.thread),
-            now = new Set(ids),
-            mine = new Set(list.server().map((row) => row.thread));
-          if (now.size !== ids.length) problems.push("a row is there twice");
-          const lost = new Set(list.hidden());
-          for (const id of had)
-            if (mine.has(id) && !now.has(id) && lost.has(id))
-              problems.push(`${id} went away`);
-          if (failedAt && value.next && !value.moreFailed && !clicked)
-            problems.push("the button went away");
-          failedAt = value.moreFailed ? value.next : null;
-          if (value.phase !== "loading") loadingFrom = null;
-          else loadingFrom ??= list.now();
-          if (loadingFrom !== null && list.now() - loadingFrom > 20_000)
-            problems.push("a refresh is longer than 20 s");
-          clicked = false;
-          had = ids;
-        });
+        const stop = watch(
+          () => list.owner.state.current,
+          (value) => {
+            if (!value.binding) return;
+            const ids = value.threads.map((row) => row.thread),
+              now = new Set(ids),
+              mine = new Set(list.server().map((row) => row.thread));
+            if (now.size !== ids.length) problems.push("a row is there twice");
+            const lost = new Set(list.hidden());
+            for (const id of had)
+              if (mine.has(id) && !now.has(id) && lost.has(id))
+                problems.push(`${id} went away`);
+            if (failedAt && value.next && !value.moreFailed && !clicked)
+              problems.push("the button went away");
+            failedAt = value.moreFailed ? value.next : null;
+            if (value.phase !== "loading") loadingFrom = null;
+            else loadingFrom ??= list.now();
+            if (loadingFrom !== null && list.now() - loadingFrom > 20_000)
+              problems.push("a refresh is longer than 20 s");
+            clicked = false;
+            had = ids;
+          },
+        );
         list.owner.open();
         await list.pass(60_000);
         for (let step = 0; step < 20; step++) {

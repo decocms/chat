@@ -67,8 +67,8 @@
   data-home-inbox
   class="flex h-full min-h-0 min-w-0 flex-col"
 >
-  {#if !mobile.current}{#if $inbox.binding}{#key $inbox.binding}<Snapshot
-          value={$inbox.binding}
+  {#if !mobile.current}{#if inbox.current.binding}{#key inbox.current.binding}<Snapshot
+          value={inbox.current.binding}
           >{#snippet children(binding)}<HomeDesk
               {owner}
               {binding}

@@ -338,7 +338,7 @@
     else if (homeLeft) {
       homeLeft = false;
       untrack(() => {
-        const binding = $inboxView.binding;
+        const binding = inboxView.current.binding;
         if (binding) inbox.refreshSoon(binding, BACK_AT_LIST_MS);
       });
     }
@@ -361,7 +361,7 @@
       pageInbox &&
       !application.current.sessionDenied &&
       personal.current.me &&
-      !$inboxView.binding
+      !inboxView.current.binding
     )
       untrack(() => inbox.open(undefined, inboxPage));
   });
@@ -435,7 +435,9 @@
           inboxThreadRows(
             facts.current,
             "threads",
-            new Set($inboxView.threads.map((thread) => threadKey(thread))),
+            new Set(
+              inboxView.current.threads.map((thread) => threadKey(thread)),
+            ),
             personal.current.me.notification_level,
           ),
           roomRows(facts.current, "dms", null).map(conversationFacts),

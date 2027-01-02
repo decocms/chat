@@ -178,7 +178,7 @@ export function inboxPages(params: URLSearchParams) {
 }
 
 type Owner = ReturnType<typeof inboxPages>["owner"];
-type View = Parameters<Parameters<Owner["state"]["subscribe"]>[0]>[0];
+type View = Owner["state"]["current"];
 /** What the room's list reads of the Inbox's pages. */
 export const forYou = (inbox: View, foot: ReturnType<typeof inboxFoot>) => ({
   ids: new Set(inbox.threads.map((row) => row.thread)),

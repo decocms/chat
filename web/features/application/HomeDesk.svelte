@@ -41,7 +41,7 @@
   const thread = deskActions(owner, opening, services, () => ({
     open,
     facts: facts.current,
-    inbox: $inbox,
+    inbox: inbox.current,
     me: personal.current.me,
   }));
   function keys(event: KeyboardEvent) {

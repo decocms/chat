@@ -52,7 +52,7 @@
       t: props.services.t,
     }),
   );
-  const view = () => $inbox;
+  const view = () => inbox.current;
   const route = () => application.current.route;
   const me = () => personal.current.me ?? null;
   const lang = () => (services.language === "en" ? "en" : "pt");
