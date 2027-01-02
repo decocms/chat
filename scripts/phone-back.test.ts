@@ -9,6 +9,7 @@ import type {
   RoomLayoutController,
 } from "../web/features/room-layout/types";
 import { keepEdit, takeEdit } from "../web/features/chat/editing";
+import { startDrawerMotion } from "../web/lib/studio/drawer";
 
 /** A browser's history of one tab: Back answers later, and what waits for the end of the task runs in `settle`. */
 function tab() {
@@ -318,6 +319,99 @@ describe("what goes somewhere else", () => {
       expect(layout.layer.peek()).toBe(layer);
       expect(history.over()).toBe(under);
     });
+});
+
+/** The drawer's own engine, with a panel 400px tall and no frames between the start and the end of a slide. */
+function drawer(onclose: () => void) {
+  const win = Object.assign(new EventTarget(), {
+    performance: { now: () => 0 },
+    matchMedia: () =>
+      Object.assign(new EventTarget(), { matches: true as boolean }),
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame() {},
+  });
+  const part = () =>
+    Object.assign(new EventTarget(), {
+      ownerDocument: { defaultView: win },
+      getBoundingClientRect: () => ({ height: 400, width: 390 }),
+      getAnimations: () => [],
+      querySelectorAll: () => [],
+    }) as unknown as HTMLElement;
+  const surface = part();
+  const engine = startDrawerMotion({
+    side: () => "bottom",
+    panel: part(),
+    scrim: part(),
+    surface,
+    request: (open) => {
+      if (!open) onclose();
+    },
+    presented() {},
+  });
+  engine.sync(true);
+  const touch = (type: string, y: number, at: number) => {
+    const event = new Event(type);
+    for (const [key, value] of Object.entries({
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      button: 0,
+      clientX: 100,
+      clientY: y,
+      timeStamp: at,
+    }))
+      Object.defineProperty(event, key, { value });
+    return event;
+  };
+  return {
+    sync: (open: boolean) => engine.sync(open),
+    /** A finger goes `down` px in `ms`. */
+    pull(down: number, ms: number) {
+      // The engine asks if the touch began in an element that is scrolled: here it did not.
+      const had = Reflect.get(globalThis, "Element");
+      Reflect.set(globalThis, "Element", had ?? class {});
+      surface.dispatchEvent(touch("pointerdown", 500, 0));
+      if (had === undefined) Reflect.deleteProperty(globalThis, "Element");
+      win.dispatchEvent(touch("pointermove", 500 + down, ms));
+      win.dispatchEvent(touch("pointerup", 500 + down, ms));
+    },
+  };
+}
+
+describe("a message's sheet that a finger closes (#1956)", () => {
+  const sheet = () => {
+    const value = phone();
+    let closes = 0;
+    const end = value.view("sheet");
+    const panel = drawer(() => {
+      closes++;
+      panel.sync(false);
+      end();
+    });
+    value.history.settle();
+    return { ...value, ...panel, closes: () => closes };
+  };
+  test("a flick takes its entry with it, and the next Back leaves the conversation once", () => {
+    const { history, pull, closes, closed, left } = sheet();
+    expect(history.over()).toBe(1);
+    // Under a quarter of the panel: only its speed closes it.
+    pull(60, 60);
+    expect(closes()).toBe(1);
+    history.settle();
+    expect([history.over(), left()]).toEqual([0, 0]);
+    history.back();
+    expect(left()).toBe(1);
+    expect(closed).toEqual([]);
+  });
+  test("a slow short pull keeps the sheet, and Back closes it", () => {
+    const { history, pull, closes, closed, left } = sheet();
+    pull(60, 600);
+    history.settle();
+    expect([closes(), history.over()]).toEqual([0, 1]);
+    history.back();
+    expect(closed).toEqual(["sheet"]);
+    expect([history.over(), left()]).toEqual([0, 0]);
+  });
 });
 
 describe("the words of a message that Back left while you edited it", () => {
