@@ -29,7 +29,7 @@ export type LigarOption = {
  * One option per agent installed on a computer whose app is open, this computer first. The first one that is not here
  * yet is picked, so "Ligar" is one click. A name is asked only for "Novo agent" (the wizard, AgentAddWizard).
  */
-export function ligarOptions(
+function ligarOptions(
   data: AgentsResult,
   isLocal: (machine: string) => boolean,
   lang: "pt" | "en",

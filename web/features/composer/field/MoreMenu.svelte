@@ -1,17 +1,20 @@
 <script lang="ts">
-  import Icon from "../../../lib/studio/Icon.svelte";
   import IconButton from "../../../lib/studio/IconButton.svelte";
   import type { FieldParts } from "./field.svelte";
-  import { MORE_BUTTON, MORE_MENU } from "./look";
+  import FieldIcon from "./FieldIcon.svelte";
+  import { MORE_MENU, moreButton } from "./look";
   import type { ChatFieldProps } from "./types";
   /** The + on the left, and its menu. */
   let {
     field,
+    pill,
     menu,
     textarea,
     t,
   }: {
     field: FieldParts;
+    /** The field is in the phone's pill. */
+    pill: boolean;
     menu: ChatFieldProps["menu"];
     textarea: HTMLTextAreaElement | null;
     t: ChatFieldProps["t"];
@@ -29,14 +32,14 @@
 <IconButton
   label={t("Mais opções")}
   size="icon"
-  class={MORE_BUTTON}
+  class={moreButton(pill)}
   data-composer-more
   aria-haspopup="menu"
   aria-expanded={menus.open}
   disabled={field.off}
   onpointerdown={press}
   onkeydown={menus.buttonKey}
-  onclick={menus.toggle}><Icon icon="plus" size={16} /></IconButton
+  onclick={menus.toggle}><FieldIcon icon="plus" {pill} /></IconButton
 >
 {#if menus.open}<div
     bind:this={menus.node}

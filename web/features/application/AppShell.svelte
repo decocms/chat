@@ -655,7 +655,7 @@
       return true;
     }
   });
-  let welcome = $state<WelcomeSession | null>(null),
+  let welcome = $state.raw<WelcomeSession | null>(null),
     welcomeOpen = $state(false),
     welcomeWanted = false;
   $effect(() => {
@@ -664,7 +664,7 @@
     untrack(() => {
       const storage = welcomeStorage;
       const session = createWelcomeSession(email, storage, welcomeFlags.reset);
-      const { progress } = get(session.state);
+      const { progress } = session.state.peek();
       welcome = session;
       // The DM with @chat that the welcome became was open when the page was left: a reload opens it again.
       let dmOpen = false;
@@ -679,12 +679,12 @@
       }
     });
   });
-  const welcomeView = $derived(welcome?.state ?? null);
+  const welcomeView = $derived(welcome?.state.current ?? null);
   // Whether the DM with @chat (the welcome, over) is the page now, kept for a reload.
   $effect(() => {
     const email = personal.current.me?.email;
     if (!welcome || !email) return;
-    const open = welcomeShown && !!$welcomeView?.progress.finished;
+    const open = welcomeShown && !!welcomeView?.progress.finished;
     try {
       if (open) welcomeStorage?.setItem(WELCOME_DM_OPEN_KEY, email);
       else welcomeStorage?.removeItem(WELCOME_DM_OPEN_KEY);
@@ -704,7 +704,7 @@
   function openWelcome() {
     if (!current()) return;
     // Online before the end: the row is the Inbox's. After the end it is your DM with @chat: it opens the conversation.
-    if ($welcomeView?.live.online && !$welcomeView.progress.finished) {
+    if (welcomeView?.live.online && !welcomeView.progress.finished) {
       welcomeOpen = false;
       void services.navigation.callbacks.smartInbox?.().catch(() => {});
       return;
@@ -736,15 +736,15 @@
   // The conversation became your DM with @chat (WelcomeChat says when: after its last line, not on the click).
   let welcomeOver = $state(false);
   const welcomeRow = $derived(
-    $welcomeView
+    welcomeView
       ? rowState(
           {
-            ...$welcomeView.progress,
+            ...welcomeView.progress,
             finished: welcomeShown
               ? welcomeOver
-              : $welcomeView.progress.finished,
+              : welcomeView.progress.finished,
           },
-          $welcomeView.live,
+          welcomeView.live,
         )
       : "connect",
   );
@@ -753,7 +753,7 @@
   const welcomeFirstRun = $derived(
     welcomeFirst &&
       application.current.route.kind === "home" &&
-      !$welcomeView?.progress.finished,
+      !welcomeView?.progress.finished,
   );
   // A first run that just ended here (Pular, or the end) still follows the conversation: the sidebar comes in after
   // the guide answered, not on the click (revealOf).
@@ -763,8 +763,8 @@
         ? welcomeReveal
         : 0
       : welcomeShown &&
-          $welcomeView &&
-          (welcomeFirst || !$welcomeView.progress.finished)
+          welcomeView &&
+          (welcomeFirst || !welcomeView.progress.finished)
         ? welcomeReveal
         : "all",
   );
@@ -960,7 +960,7 @@
 <!-- One "chat" row: once the welcome is your DM with @chat, the pinned "chat" (ChatPinned, always drawn since #1379,
      with a stand-in before the Inbox has a line) is that row, and this one goes. It used to wait for the Inbox's row in
      /api/me, so a new account (an Inbox with no line yet) had two "chat" rows. -->
-{#snippet welcomeTop()}{#if $welcomeView && welcomeRow !== "dm"}<WelcomeRow
+{#snippet welcomeTop()}{#if welcomeView && welcomeRow !== "dm"}<WelcomeRow
       lang={services.language}
       state={welcomeRow}
       current={welcomeShown}
@@ -1150,7 +1150,7 @@
               ? () => toggleThreadsKeepingFocus(threadsBox.toggle)
               : undefined}
             counts={smartCounts}
-            top={welcome && $welcomeView ? welcomeTop : undefined}
+            top={welcome && welcomeView ? welcomeTop : undefined}
             search={inboxSearch}
             searchLabel={searchInbox
               ? services.t("Buscar no Inbox")
@@ -1511,7 +1511,7 @@
       openThread={services.actions.openInboxThread}
     />{/if}
   {#if personal.current.me}<BroadcastComposer
-      bind:open={$broadcastComposerOpen}
+      bind:open={() => broadcastComposerOpen.current, broadcastComposerOpen.set}
       me={personal.current.me}
       lang={services.language === "en" ? "en" : "pt"}
       t={services.t}

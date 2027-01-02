@@ -1,5 +1,5 @@
 import { issueOf } from "../snackbar/errors";
-import { get, writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import {
   canAct,
   isListed,
@@ -29,7 +29,7 @@ export type PeopleState = {
 export const waitingFor = ({ pending, issues }: PeopleState) =>
   Object.keys(pending).filter((email) => issues[email] !== "unconfirmed");
 export function createPeopleSession(roomId: string, clock = defaultClock) {
-  const state = writable<PeopleState>({
+  const state = createCell<PeopleState>({
     draft: "",
     pending: {},
     issues: {},
@@ -98,9 +98,9 @@ export function createPeopleSession(roomId: string, clock = defaultClock) {
       if (active) state.update((s) => ({ ...s, draft }));
     },
     /** Why the last action on this email failed, or "". */
-    issue: (email: string) => get(state).issues[email] ?? "",
+    issue: (email: string) => state.peek().issues[email] ?? "",
     /** An action on this email is on its way, or not confirmed yet. */
-    isPending: (email: string) => email in get(state).pending,
+    isPending: (email: string) => email in state.peek().pending,
     async copy(email: string, write: () => Promise<void>) {
       if (!active) return;
       const ticket = ++copySequence;
@@ -140,7 +140,7 @@ export function createPeopleSession(roomId: string, clock = defaultClock) {
         return false;
       }
       const token = Symbol(),
-        submitted = get(state).draft;
+        submitted = state.peek().draft;
       operations.set(email, { token, action, ack: false });
       state.update((s) => {
         const issues = { ...s.issues },
