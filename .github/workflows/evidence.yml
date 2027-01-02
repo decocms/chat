@@ -175,7 +175,7 @@ jobs:
         env:
           PROFILE: ${{ matrix.profile }}
         run: >-
-          bun scripts/evidence/profile.ts --head .evidence/out/head --state .evidence/out/state
+          bun scripts/evidence/profile.ts --base .evidence/out/base --head .evidence/out/head --state .evidence/out/state
           --out .evidence/results --profile "$PROFILE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() }}

@@ -16,13 +16,18 @@
     cube = $state<RailCube | null>(null);
   $effect(() => {
     if (!canvas) return;
-    const mounted = mountRailCube(
-      canvas,
-      Math.round(36 * (globalThis.devicePixelRatio || 1)),
-    );
-    cube = mounted;
+    const strip = canvas;
+    let mounted: RailCube | undefined;
+    const wait = requestIdleCallback(() => {
+      mounted = mountRailCube(
+        strip,
+        Math.round(36 * (globalThis.devicePixelRatio || 1)),
+      );
+      cube = mounted;
+    });
     return () => {
-      mounted.stop();
+      cancelIdleCallback(wait);
+      mounted?.stop();
       cube = null;
     };
   });

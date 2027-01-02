@@ -1,8 +1,13 @@
 // Throw-away: where the time goes on one build. Clean rounds give the times; traced rounds (with CPU samples) the causes.
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import type { BrowserContext, CDPSession, Page } from "@playwright/test";
+import type {
+  Browser,
+  BrowserContext,
+  CDPSession,
+  Page,
+} from "@playwright/test";
 import { launchBrowser, openContext, PROFILES, requireBuild } from "./driver";
 import { NOW, type World } from "./seed";
 import { ORIGIN, startServer } from "./server";
@@ -10,6 +15,7 @@ import { ORIGIN, startServer } from "./server";
 const { values } = parseArgs({
   options: {
     head: { type: "string" },
+    base: { type: "string" },
     state: { type: "string" },
     out: { type: "string" },
     profile: { type: "string" },
@@ -43,9 +49,16 @@ const CATEGORIES = [
   "disabled-by-default-v8.cpu_profiler",
 ];
 
-const server = await startServer({ build, state }),
-  browser = await launchBrowser(server.port);
-await server.clock(NOW);
+const sides = [];
+for (const [name, folder] of [
+  ["base", resolve(values.base!)],
+  ["head", build],
+] as const) {
+  requireBuild(folder);
+  const server = await startServer({ build: folder, state });
+  await server.clock(NOW);
+  sides.push({ name, server, browser: await launchBrowser(server.port) });
+}
 
 /** What the person waits for: seen by each frame. */
 function init({ offset }: { offset: number }) {
@@ -135,6 +148,9 @@ async function newPage(context: BrowserContext, net: boolean) {
     cdp = await context.newCDPSession(page);
   await cdp.send("Performance.enable");
   await cdp.send("Network.enable");
+  await cdp.send("Network.setBlockedURLs", {
+    urls: ["https://*", "http://localhost*"],
+  });
   if (net)
     await cdp.send("Network.emulateNetworkConditions", {
       offline: false,
@@ -145,19 +161,13 @@ async function newPage(context: BrowserContext, net: boolean) {
   if (CPU > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU });
   return { page, cdp };
 }
-async function context() {
+async function context(browser: Browser) {
   const made = await openContext(browser, profile, "ana");
+  // A route turns the HTTP cache off; the addresses of other places are blocked in `newPage`.
+  await made.unrouteAll();
   made.setDefaultTimeout(60_000);
   await made.addInitScript(init, { offset: NOW - Date.now() });
   return made;
-}
-async function traced(page: Page, name: string, run: () => Promise<void>) {
-  await browser.startTracing(page, { categories: CATEGORIES });
-  await run();
-  await writeFile(
-    join(out, `trace-${profile.name}-${name}.json`),
-    await browser.stopTracing(),
-  );
 }
 
 async function load(page: Page, cdp: CDPSession, path: string) {
@@ -207,7 +217,7 @@ async function load(page: Page, cdp: CDPSession, path: string) {
       );
     });
   const atSeen = await metrics(cdp);
-  await page.waitForTimeout(CPU > 1 ? 5000 : 2500);
+  await page.waitForTimeout(CPU > 1 ? 2500 : 1200);
   const inPage = await page.evaluate(() => {
     const own = window as unknown as {
       __seen: Record<string, number>;
@@ -241,153 +251,22 @@ async function load(page: Page, cdp: CDPSession, path: string) {
 }
 
 try {
-  // 1. Cold start (nothing cached) and the next start (HTTP cache, code cache, the saved account).
   const pages = { home: "/", room: `/b/${world.site}` };
-  for (let round = -1; round < 6; round++)
-    for (const net of [false, true])
-      for (const [name, path] of Object.entries(pages)) {
-        const one = await context();
-        for (const start of ["cold", "warm", "warm2"] as const) {
-          if (start === "warm2" && net) continue;
-          const { page, cdp } = await newPage(one, net);
+  for (let round = -1; round < 10; round++)
+    for (const [name, path] of Object.entries(pages))
+      for (const { name: side, browser } of round % 2
+        ? [...sides].reverse()
+        : sides) {
+        const one = await context(browser);
+        for (const start of ["cold", "second", "third", "fourth"]) {
+          const { page, cdp } = await newPage(one, false);
           const got = await load(page, cdp, path);
           if (round >= 0)
-            say({ what: "start", name, start, net, round, ...got });
+            say({ what: "start", side, name, start, round, ...got });
           await page.close();
         }
         await one.close();
       }
-  for (const [name, path] of Object.entries(pages))
-    for (let round = 0; round < 2; round++) {
-      const one = await context();
-      for (const start of ["cold", "warm", "warm2"] as const) {
-        const { page, cdp } = await newPage(one, false);
-        await traced(page, `start-${name}-${start}-${round}`, async () => {
-          const got = await load(page, cdp, path);
-          say({ what: "traced start", name, start, round, ...got });
-        });
-        await page.close();
-      }
-      await one.close();
-    }
-
-  // 2. Actions in an open page.
-  const one = await context(),
-    { page, cdp } = await newPage(one, false);
-  await load(page, cdp, `/b/${world.site}`);
-  /** From the press to the frame that shows it. */
-  const go = (path: string, text: string) =>
-    page.evaluate(
-      ({ path, text }) =>
-        new Promise<number>((done, fail) => {
-          const link = document.createElement("a");
-          link.href = path;
-          link.dataset.nav = "";
-          document.body.append(link);
-          const from = performance.now();
-          link.click();
-          link.remove();
-          const look = () => {
-            const wanted = text
-              ? [...document.querySelectorAll("[data-chat-message]")].some(
-                  (row) =>
-                    row.textContent?.includes(text) &&
-                    row.getBoundingClientRect().height > 0,
-                )
-              : [
-                  ...document.querySelectorAll(
-                    '[data-home-chat], [data-room-id], #app a[href*="/b/"]',
-                  ),
-                ].some((row) => row.getBoundingClientRect().height > 0) &&
-                !document.querySelector("[data-chat-message]");
-            if (wanted)
-              requestAnimationFrame(() => done(performance.now() - from));
-            else if (performance.now() - from > 20_000)
-              fail(new Error(`never seen: ${path} ${text}`));
-            else requestAnimationFrame(look);
-          };
-          requestAnimationFrame(look);
-        }),
-      { path, text },
-    );
-  const room = `/b/${world.site}`;
-  const steps: [string, () => Promise<number>][] = [
-    [
-      "open a thread",
-      () =>
-        go(`${room}?t=${world.threads.prices}`, "O preço anual está certo?"),
-    ],
-    ["thread to room", () => go(room, "Votei. Quem falta?")],
-    ["room to home", () => go("/", "")],
-    ["open a room", () => go(room, "Votei. Quem falta?")],
-  ];
-  const round = async (number: number | string) => {
-    for (const [name, run] of steps) {
-      const before = await metrics(cdp);
-      let wait = -1;
-      try {
-        wait = await run();
-      } catch (error) {
-        console.log(name, String(error).slice(0, 300));
-      }
-      const atSeen = await metrics(cdp);
-      await page.waitForTimeout(CPU > 1 ? 1500 : 800);
-      say({
-        what: "action",
-        name,
-        round: number,
-        wait: Math.round(wait),
-        untilSeen: less(atSeen, before),
-        all: less(await metrics(cdp), before),
-      });
-    }
-  };
-  for (let n = 0; n < 14; n++) await round(n);
-  const idle = await metrics(cdp);
-  await page.waitForTimeout(6000);
-  say({ what: "idle 6 s", all: less(await metrics(cdp), idle) });
-  // A letter: 40 of them, one each 150 ms, in an empty field and then after it has text.
-  const letters = async (name: string) => {
-    const box = page.locator("[data-composer] textarea:visible").first();
-    await box.focus();
-    for (const part of ["empty", "with text"]) {
-      await page.evaluate(() => {
-        (window as unknown as { __events: unknown[] }).__events.length = 0;
-      });
-      const before = await metrics(cdp);
-      await page.keyboard.type("quarenta letras para medir o campo agora", {
-        delay: 150,
-      });
-      await page.waitForTimeout(300);
-      const all = less(await metrics(cdp), before);
-      say({
-        what: "40 letters",
-        name,
-        part,
-        all,
-        events: await page.evaluate(() =>
-          (
-            window as unknown as {
-              __events: [string, number, number, number][];
-            }
-          ).__events.map(([kind, ms, work]) => [kind, ms, Math.round(work)]),
-        ),
-      });
-    }
-    await box.fill("");
-    await page.waitForTimeout(500);
-  };
-  await letters("clean 1");
-  await letters("clean 2");
-  await letters("clean 3");
-  await traced(page, "actions", async () => {
-    for (let n = 0; n < 4; n++) {
-      await page.evaluate((n) => performance.mark(`round-${n}`), n);
-      await round(`traced ${n}`);
-    }
-  });
-  await traced(page, "letters", () => letters("traced"));
-  await one.close();
 } catch (error) {
   console.log(String(error));
   process.exitCode = 1;
@@ -396,10 +275,8 @@ try {
     join(out, `profile-${profile.name}.json`),
     JSON.stringify(results),
   );
-  await browser.close();
-  await server.stop();
+  for (const { browser, server } of sides) {
+    await browser.close();
+    await server.stop();
+  }
 }
-if (profile.phone)
-  await cp(join(build, "dist/assets"), join(out, "assets"), {
-    recursive: true,
-  });
