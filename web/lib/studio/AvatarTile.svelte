@@ -56,13 +56,6 @@
   // Typed loosely on the way through: the primitive's prop union is too large for TypeScript to re-check after a spread.
   const passthrough = $derived<Record<string, unknown>>(rest);
   const picture = createTilePicture(() => url, backOnline.on);
-  // The image on the page. After its first picture the primitive does not follow the next ones, so they are heard here.
-  const arrived = () => {
-    picture.status = "loaded";
-  };
-  const missed = () => {
-    picture.status = "error";
-  };
 </script>
 
 <AvatarRoot
@@ -89,8 +82,8 @@
         loading="lazy"
         alt="Avatar"
         class="object-cover"
-        onload={arrived}
-        onerror={missed}
+        onload={picture.arrived}
+        onerror={picture.missed}
       />
     {/key}
     <AvatarTileFallback

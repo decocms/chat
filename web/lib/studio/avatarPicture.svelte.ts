@@ -34,17 +34,23 @@ export function createTilePicture(
       attempt++;
     }),
   );
+  const hear = (next: Status) => {
+    const now = url();
+    if (next === "loaded" && now) markAvatarShown(now);
+    if (now !== heard.url || next !== heard.status)
+      heard = { url: now, status: next };
+  };
   return {
     get status() {
       return status;
     },
-    /** From the primitive, and from the image on the page. */
+    /** From the primitive. */
     set status(next) {
-      const now = url();
-      if (next === "loaded" && now) markAvatarShown(now);
-      if (now !== heard.url || next !== heard.status)
-        heard = { url: now, status: next };
+      hear(next);
     },
+    /** From the image on the page: it is here, or it does not come. */
+    arrived: () => hear("loaded"),
+    missed: () => hear("error"),
     /** The key of the image: a new number draws it again. */
     get attempt() {
       return attempt;

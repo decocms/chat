@@ -64,7 +64,7 @@ for (const first of ["loads now", "was shown before"])
     const { picture, show, online, stop } = tile(v1);
     // The image on the page tells its load also when it came from the cache.
     if (first === "loads now") picture.status = "loaded";
-    else picture.status = "loaded";
+    else picture.arrived();
     // The same photo of the same subject, in a new object.
     show(v1);
     show(v2);
@@ -72,7 +72,7 @@ for (const first of ["loads now", "was shown before"])
     online();
     expect(picture.attempt).toBe(0);
     // The image on the page says it: the primitive does not ask after "loaded".
-    picture.status = "error";
+    picture.missed();
     expect(picture.status).toBe("error");
     online();
     expect(picture.attempt).toBe(1);
