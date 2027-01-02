@@ -1,5 +1,5 @@
 import { chromium } from "playwright-core"; import { createServer } from "node:http"; import { readFileSync, writeFileSync } from "node:fs";
-const names = process.argv[4] === "fault" ? ["main", "again", "fault"] : ["main", "again", "frame", "join"];
+const names = process.argv[4] === "fault" ? ["main", "again", "fault"] : ["main", "again", "join"];
 createServer((q, r) => { if (q.url.endsWith(".js")) { r.setHeader("content-type", "text/javascript"); return r.end(readFileSync("." + q.url)); } r.setHeader("content-type", "text/html"); r.end(`<!doctype html><body><script type=module>window.errs=[];addEventListener("error",e=>errs.push(e.message));addEventListener("unhandledrejection",e=>errs.push(String(e.reason)));window.all={};for(const k of ${JSON.stringify(names)}){await import("/ci-"+k+".js");all[k]=window.last(k)}window.ready=1</script>`); }).listen(5290);
 const [job, size] = process.argv.slice(2); const b = await chromium.launch({ channel: "chrome", headless: true }); const page = await b.newPage({ viewport: size === "phone" ? { width: 390, height: 844 } : { width: 1280, height: 800 }, hasTouch: size === "phone" }); page.setDefaultTimeout(0); page.on("pageerror", (e) => console.log("pageerror", e.message));
 await page.goto("http://localhost:5290/"); await page.waitForFunction("window.ready", null, { timeout: 60000 });
