@@ -2377,7 +2377,6 @@ async function off() {
 try {
   await off();
   await sizes();
-  await strip();
   for (const [width, scheme] of [
     [390, "light"],
     [360, "dark"],
@@ -2385,6 +2384,8 @@ try {
     await run(width, scheme);
     console.log(`phone bottom bar ${scheme}-${width}: done`);
   }
+  // Last: they read the DM, and the home needs it unread.
+  await strip();
   assert.equal(broken.length, 0, `\n${broken.join("\n")}`);
 } finally {
   await writeFile(
