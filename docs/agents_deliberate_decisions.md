@@ -11255,3 +11255,13 @@ an image somewhere else.
 - Risk: low. An agent that works at the start turns the cube a moment later.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-02 · chore/decisions-api-v1 · The local fixture path also moves to v1
+
+- Agent: claude-opus-5-5
+- Context: OpenRouter made the Decisions API stable at `/api/v1/decisions` (2026-12-15). The production URL moves there. The local fixture (`DECISION_API=http://127.0.0.1:<port>/api/alpha/decisions`) copies the production path.
+- Decision: The fixture path moves to `/api/v1/decisions` too: `src/decision-provider.ts` accepts only the v1 path, and the fixtures, screens and docs use it. A local `.dev.vars` that still has the alpha path now fails the check, and Jev returns null until you change it.
+- Other options: Accept the alpha and the v1 paths for the fixture (a second path that no production call uses). Keep the fixture on alpha (the fixture and production paths are different).
+- Risk: low. Only local development and the test fixtures use the fixture path.
+- Undo: Revert the pull request.
+- Status: open

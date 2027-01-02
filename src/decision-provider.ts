@@ -1,6 +1,5 @@
 import * as z from "zod/mini";
-export const PRODUCTION_DECISION_API =
-  "https://openrouter.ai/api/alpha/decisions";
+export const PRODUCTION_DECISION_API = "https://openrouter.ai/api/v1/decisions";
 const Config = z.object({
   DEV_EMAIL: z.optional(z.string()),
   DECISION_API: z.optional(z.string()),
@@ -17,7 +16,7 @@ export function decisionProvider(input: unknown): {
   if (DECISION_API === undefined)
     return { url: PRODUCTION_DECISION_API, kind: "production" };
   const match =
-    /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/api\/alpha\/decisions$/.exec(
+    /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/api\/v1\/decisions$/.exec(
       DECISION_API,
     );
   const port = match?.[1];

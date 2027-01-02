@@ -37,7 +37,7 @@ export async function shadowJev(
   const out: ShadowEntry[] = [];
   for (const m of msgs) {
     try {
-      const res = await fetchImpl("https://openrouter.ai/api/alpha/decisions", {
+      const res = await fetchImpl("https://openrouter.ai/api/v1/decisions", {
         method: "POST",
         headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "content-type": "application/json", "x-title": "deco.chat CLI" },
         body: JSON.stringify({

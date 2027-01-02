@@ -64,7 +64,7 @@ export async function startReviewModelFixture(base: string) {
   };
   const server = createServer(async (request, response) => {
     request.setTimeout(10_000, () => request.destroy());
-    if (request.method !== "POST" || request.url !== "/api/alpha/decisions") {
+    if (request.method !== "POST" || request.url !== "/api/v1/decisions") {
       evidence.invalid++;
       response.writeHead(404).end();
       return;
@@ -125,7 +125,7 @@ export async function startReviewModelFixture(base: string) {
   if (!address || typeof address === "string")
     throw Error("Missing local model fixture address");
   return {
-    url: `http://127.0.0.1:${address.port}/api/alpha/decisions`,
+    url: `http://127.0.0.1:${address.port}/api/v1/decisions`,
     evidence,
     async close() {
       server.closeAllConnections();
