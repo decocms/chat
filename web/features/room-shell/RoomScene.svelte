@@ -1,5 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { provideBackCloses } from "../phone-bar/backCloses.svelte";
+  import { providePhoneBar } from "../phone-bar/here";
   import { provideAgentRoom } from "../profile/agentLive";
   import { provideRichFileIndex } from "../rich-text/fileContext";
   import { agentRoomOf } from "./scene/agentRoom";
@@ -32,6 +34,8 @@
   const room = untrack(() => openRoom(props, read));
   const view = room.owner.state;
   provideRichFileIndex(room.owner.richFiles);
+  provideBackCloses(room.layout);
+  providePhoneBar(() => read.phoneBar && read.layout.mobile);
   provideAgentRoom(agentRoomOf(room, read));
   $effect(() => room.close);
 </script>

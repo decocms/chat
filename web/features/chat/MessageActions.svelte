@@ -1,5 +1,6 @@
 <script lang="ts">
   import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
+  import { backCloses } from "../phone-bar/backCloses.svelte";
   import ActionsBar from "./actions/ActionsBar.svelte";
   import ActionsSheet from "./actions/ActionsSheet.svelte";
   import {
@@ -12,6 +13,18 @@
   const props: MessageActionsProps = $props();
   const acting = createMessageActions(() => props);
   const { copy, removal } = acting;
+  backCloses(
+    () => props.sheet,
+    () => props.setSheet(false),
+  );
+  backCloses(
+    () => removal.asking,
+    () => removal.setAsking(false),
+  );
+  backCloses(
+    () => acting.showingHistory,
+    () => acting.setShowingHistory(false),
+  );
 </script>
 
 <div data-message-actions data-chat-hover-only class="contents">
