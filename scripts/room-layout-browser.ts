@@ -1,7 +1,12 @@
 // Actual production RoomLayout in a public, synthetic gallery fixture. No backend or canonical room is fabricated.
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { chromium, expect as baseExpect, type Page } from "@playwright/test";
+import {
+  chromium,
+  expect as baseExpect,
+  type BrowserContext,
+  type Page,
+} from "@playwright/test";
 import { resolve } from "node:path";
 import { galleryPath, serveBuiltGallery } from "./browser-static-gallery";
 const expect = baseExpect.configure({ timeout: 30_000 });
@@ -785,6 +790,46 @@ try {
   await toggle.click();
   await expect(firstPin).toBeVisible();
   assert.deepEqual(errors, []);
+
+  // A reminder that started a thread with a file (Gui #13281, the PWA): the card takes the whole column, the file goes
+  // under it, and the title never wraps a letter per line. They were side by side, each half as wide.
+  for (const theme of ["light", "dark"]) {
+    checkpoint(`phone/thread-card-with-file-${theme}`);
+    const cardContext: BrowserContext = await browser!.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      reducedMotion: "reduce",
+    });
+    const at: Page = await cardContext.newPage();
+    await at.goto(
+      `${base}${galleryPath}?probe=system-lines&card&theme=${theme}`,
+      { waitUntil: "domcontentloaded" },
+    );
+    const card = at.locator('[data-thread-card="morning"]'),
+      file = at.getByRole("link", {
+        name: "apps/morning-deco-2027-01-02.html",
+      });
+    await expect(card).toBeVisible();
+    await card.scrollIntoViewIfNeeded();
+    const box = (await card.boundingBox())!,
+      chip = (await file.boundingBox())!,
+      title = (await card.locator("strong").boundingBox())!;
+    if (process.env.TEST_SCREENS_DIR)
+      await at.screenshot({
+        path: `${process.env.TEST_SCREENS_DIR}/phone-${theme}-390.png`,
+      });
+    assert(
+      box.width >= 390 - 2 * 24,
+      `the card is ${box.width}px wide in a 390px column`,
+    );
+    assert(
+      chip.y >= box.y + box.height,
+      `the file (y ${chip.y}) is under the card (bottom ${box.y + box.height})`,
+    );
+    assert(title.height < 40, `the title is ${title.height}px tall`);
+    await cardContext.close();
+  }
 
   // The new version's row (Gimenes, 2026-12-31): a click or a tap anywhere on it updates, once; "O que há de novo" opens
   // the notes and does not update. The keyboard stops once for each.
