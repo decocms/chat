@@ -1,6 +1,7 @@
 import { mount, unmount } from "svelte";
 import Application from "./Application.svelte";
 
+import type { ApplicationLanguage } from "./copy";
 import { applicationShellVersion } from "./version";
 import { reloadForNewBuild } from "../deferred-view/staleBuild";
 import {
@@ -14,14 +15,19 @@ import { markBoot, startRum } from "../rum/browser";
 /** The single Svelte root; domain views are composed inside the component. */
 export function mountApplication(
   target: HTMLElement,
-  doc: Document = document,
+  doc: Document,
+  language: ApplicationLanguage,
 ) {
   const view = doc.defaultView;
   // Browser RUM first, so an error while the app mounts is seen (web/features/rum/).
   if (view) startRum(view);
   const instance = mount(Application, {
     target,
-    props: { document: doc, shellVersion: applicationShellVersion(doc) },
+    props: {
+      document: doc,
+      language,
+      shellVersion: applicationShellVersion(doc),
+    },
   });
   // The app's first frame after its first render: the boot mark "app".
   view?.requestAnimationFrame(() => markBoot("app"));

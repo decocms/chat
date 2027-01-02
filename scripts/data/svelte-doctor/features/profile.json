@@ -1,5 +1,0 @@
-{
-  "web/features/profile/ProfileSettings.svelte": {
-    "no-unnecessary-derived-dependency": 1
-  }
-}

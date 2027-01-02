@@ -4,15 +4,18 @@
   import TooltipProvider from "../../lib/studio/TooltipProvider.svelte";
   import RoomShell from "../room-shell/RoomShell.svelte";
   import { createBrowserApplicationServices } from "./browser";
+  import type { ApplicationLanguage } from "./copy";
   import { createRoomResources } from "./roomResources";
 
   let {
     browser = window,
     document: doc = document,
+    language,
     shellVersion,
   }: {
     browser?: Window & typeof globalThis;
     document?: Document;
+    language: ApplicationLanguage;
     shellVersion: string | null;
   } = $props();
   const resources = untrack(createRoomResources);
@@ -20,6 +23,7 @@
     createBrowserApplicationServices({
       window: browser,
       document: doc,
+      language,
       shellVersion,
       onIdentityReset: resources.reset,
     }),
