@@ -260,6 +260,134 @@ test("fill: a room larger than a round's budget goes on where it stopped, round 
   expect(stats.requests).toBe(1 + 5); // one room.get and five ranges: nothing read twice
 });
 
+test("history: a partial 90-day fill restarts for all history and keeps the rows it has", async () => {
+  const { server, mirror } = await setup();
+  server.put(msg(1, NOW - 200 * DAY, "older row"));
+  server.put(msg(2, NOW - 91 * DAY, "just outside the cutoff"));
+  server.put(msg(2001, NOW - 40 * DAY, "warm row"));
+  for (let id = 3997; id <= 4001; id++) server.put(msg(id, NOW - DAY, "recent row"));
+  const { createContentRpcClient } = await import("../shared/contentRpc");
+  const client = createContentRpcClient(server.fetcher as typeof fetch, "http://x/api/rpc");
+  const sync = mirrorSync({ mirror, client, now: () => NOW, budget: 2 });
+  const ids = () => rows(mirror, "SELECT id FROM messages ORDER BY id").map((row) => row.id);
+  const recent = [3997, 3998, 3999, 4000, 4001];
+
+  expect((await sync.round(["r1"])).left).toEqual(["r1"]);
+  expect(mirror.cursor("r1")).toMatchObject({ filled_at: null, fill_next: 2001, from_ts: NOW - 90 * DAY });
+  expect(ids()).toEqual(recent);
+  sync.history();
+  expect((await sync.round()).left).toEqual(["r1"]);
+  expect(mirror.cursor("r1")).toMatchObject({ filled_at: null, fill_next: 2001, from_ts: 0 });
+  expect(ids()).toEqual(recent);
+  await sync.round();
+  expect(mirror.cursor("r1")).toMatchObject({ filled_at: NOW, fill_next: null, from_ts: 0 });
+  expect(ids()).toEqual([1, 2, 2001, ...recent]);
+});
+
+test("history: a restarted hub repairs a live room that was marked filled at the old cutoff", async () => {
+  const { server, mirror, sync } = await setup();
+  server.put(msg(1, NOW - 200 * DAY, "older row"));
+  server.put(msg(2, NOW - DAY, "warm row"));
+  await sync.round(["r1"], { live: true });
+  mirror.setMeta("days", "all");
+  expect(mirror.cursor("r1")).toMatchObject({ filled_at: NOW, from_ts: NOW - 90 * DAY, live: 1 });
+  expect(mirrorRoom(mirror, "r1", NOW)).toBeNull();
+  mirror.close();
+
+  const { hubMirror } = await import("./mirror");
+  const hub = (await hubMirror({ home, account: ME, fetch: server.fetcher as typeof fetch, url: "http://x/api/rpc" }))!;
+  try {
+    for (let attempt = 0; attempt < 175 && hub.mirror.cursor("r1")?.from_ts !== 0; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(hub.mirror.cursor("r1")).toMatchObject({ fill_next: null, from_ts: 0 });
+    expect(mirrorRoom(hub.mirror, "r1", Date.now())?.room.messages.map((message) => message.id)).toEqual([1, 2]);
+  } finally {
+    hub.close();
+  }
+});
+
+test("history: a manual request during the hub's range read never finishes at the old cutoff", async () => {
+  const server = fakeServer();
+  server.put(msg(1, NOW - 200 * DAY, "older row"));
+  server.put(msg(2, NOW - DAY, "warm row"));
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let held = false;
+  const fetcher = async (url: string | URL | Request, init?: RequestInit) => {
+    const batch = JSON.parse(String(init?.body)) as { method: string }[];
+    if (!held && batch.some((call) => call.method === "messages.getMany")) {
+      held = true;
+      started.resolve();
+      await release.promise;
+    }
+    return server.fetcher(url, init);
+  };
+  const { hubMirror } = await import("./mirror");
+  const hub = (await hubMirror({ home, account: ME, fetch: fetcher as typeof fetch, url: "http://x/api/rpc", budget: 2, paceMs: 5 }))!;
+  try {
+    const running = hub.round(["r1"]);
+    await started.promise;
+    hub.history();
+    const manual = hub.round(["r1"]);
+    release.resolve();
+    expect((await manual).left).toEqual(["r1"]);
+    await running;
+    expect(hub.mirror.cursor("r1")?.filled_at).toBeNull();
+    for (let attempt = 0; attempt < 100 && !hub.mirror.cursor("r1")?.filled_at; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(hub.mirror.cursor("r1")).toMatchObject({ fill_next: null, from_ts: 0 });
+    expect(rows(hub.mirror, "SELECT id FROM messages ORDER BY id")).toEqual([{ id: 1 }, { id: 2 }]);
+  } finally {
+    release.resolve();
+    hub.close();
+  }
+});
+
+test("history: a room the active round already visited gets another round", async () => {
+  const { server, mirror, sync } = await setup();
+  server.put(msg(1, NOW - 200 * DAY, "older row"));
+  server.put(msg(2, NOW - DAY, "warm row"));
+  await sync.round(["r1", "r2"]);
+  mirror.close();
+
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let held = false;
+  const fetcher = async (url: string | URL | Request, init?: RequestInit) => {
+    const batch = JSON.parse(String(init?.body)) as { method: string; params: { room: string } }[];
+    if (!held && batch.some((call) => call.method === "room.get" && call.params.room === "r2")) {
+      held = true;
+      started.resolve();
+      await release.promise;
+    }
+    return server.fetcher(url, init);
+  };
+  const { hubMirror } = await import("./mirror");
+  const hub = (await hubMirror({ home, account: ME, fetch: fetcher as typeof fetch, url: "http://x/api/rpc", budget: 4, paceMs: 5 }))!;
+  try {
+    const running = hub.round();
+    await started.promise;
+    for (let attempt = 0; attempt < 100 && hub.mirror.cursor("r1")?.synced_at === NOW; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(hub.mirror.cursor("r1")?.synced_at).not.toBe(NOW);
+    hub.history();
+    release.resolve();
+    expect((await running).left).toEqual([]);
+    expect(hub.mirror.cursor("r1")?.filled_at).toBeNull();
+    for (let attempt = 0; attempt < 100 && !hub.mirror.cursor("r1")?.filled_at; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(hub.mirror.cursor("r1")).toMatchObject({ fill_next: null, from_ts: 0 });
+    expect(rows(hub.mirror, "SELECT id FROM messages WHERE room_id = 'r1' ORDER BY id")).toEqual([{ id: 1 }, { id: 2 }]);
+  } finally {
+    release.resolve();
+    hub.close();
+  }
+});
+
 test("hub: the first fill goes on by itself until every room is filled", async () => {
   const server = fakeServer();
   for (let i = 1; i <= 5000; i++) server.put(msg(i, Date.now() - DAY + i, `m ${i}`));

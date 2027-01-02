@@ -18,7 +18,7 @@ import { isRoomEventValue, type RoomStateEvent } from "../shared/events";
 import type { Message, Room } from "../shared/room";
 import { reduceRoom } from "../shared/replica/reduce";
 import { resumeOf } from "../shared/replica/sync";
-import { MIRROR_DAYS, type Mirror } from "./mirrorDb";
+import { MIRROR_DAYS, type Mirror, type RoomCursor } from "./mirrorDb";
 
 /** ids per messages.getMany call, calls per HTTP batch (docs/content-rpc.md limits). */
 const IDS_PER_CALL = 100,
@@ -74,6 +74,8 @@ export function mirrorSync(deps: {
   const now = deps.now ?? Date.now;
   let days = deps.days ?? MIRROR_DAYS;
   const cutoff = () => (Number.isFinite(days) ? now() - days * 86_400_000 : 0);
+  const needsHistory = (cursor: RoomCursor) => days === Infinity && cursor.from_ts !== 0;
+  const needsFill = (cursor: RoomCursor | null) => !cursor?.filled_at || needsHistory(cursor);
   let spent = 0;
   /** One HTTP request of a round (`round` true) counts against its budget; a live event's read does not. */
   const spend = (round: boolean) => {
@@ -138,9 +140,9 @@ export function mirrorSync(deps: {
    *  stopped: each range read is written at once with the next id to read (`fill_next`), so a room larger than a
    *  round's budget fills over several rounds instead of starting again each time. A refill corrects the rows it has
    *  range by range (a message the server no longer sends is in `missing` and goes). */
-  const fill = async (id: string, live: boolean, round: boolean, given?: RoomStateEvent) => {
+  const fill = async (id: string, live: boolean, round: boolean, given?: RoomStateEvent): Promise<void> => {
     let c = mirror.cursor(id);
-    if (c?.fill_next == null) {
+    if (c?.fill_next == null || needsHistory(c)) {
       const state = given ?? (await stateOf(id, round));
       const room = reduceRoom(null, state, id)!;
       const from = cutoff();
@@ -159,6 +161,8 @@ export function mirrorSync(deps: {
       const low = Math.max(1, next - IDS_PER_CALL * CALLS_PER_BATCH + 1);
       const ids = Array.from({ length: next - low + 1 }, (_, i) => low + i);
       const { messages, gone } = await byIds(id, ids, round);
+      // A history request can arrive during the read. Start again at the wider cutoff before completing this fill.
+      if (needsHistory(c)) return fill(id, live, round);
       mirror.putMessages(id, messages.filter((m) => m.ts >= from), gone);
       read += messages.length;
       next = messages.some((m) => m.ts < from) ? 0 : low - 1;
@@ -173,10 +177,11 @@ export function mirrorSync(deps: {
   /** One room brought up to date: resumed from its cursor, else filled. */
   const sync = async (id: string, live: boolean, round: boolean) => {
     const c = mirror.cursor(id);
-    if (!c?.filled_at) return fill(id, live, round);
+    if (!c || needsFill(c)) return fill(id, live, round);
     const have = mirror.state(id);
     const resume = resumeOf(have && c.newest_id ? { messages: [{ id: c.newest_id } as Message], at: c.at ?? undefined, eh: c.eh ?? undefined, rev: c.rev ?? undefined } : null);
     const state = await stateOf(id, round, resume);
+    if (needsHistory(c)) return fill(id, live, round);
     if (!state.resume && !c.live) return fill(id, live, round, state);
     const next = reduceRoom(have, state, id)!;
     // The window moves forward each day: what left it goes.
@@ -191,6 +196,7 @@ export function mirrorSync(deps: {
 
   return {
     stats,
+    needsFill,
     /** A room event of the hub's socket. `live`: the socket heard every event before this one. */
     notice(n: { book: string; ids: number[]; kind: string }, live = true): Promise<unknown> {
       return step(n.book, async () => {
@@ -198,7 +204,7 @@ export function mirrorSync(deps: {
         if (!c) return sync(n.book, live, false);
         // A fill in progress: its rounds finish it; a room event's messages still land, and a change of the room's
         // lists makes the next round resume it from the fill's rev.
-        if (!c.filled_at && (n.kind === "state" || !n.ids.length)) return mirror.setLive(false, n.book);
+        if (needsFill(c) && (n.kind === "state" || !n.ids.length)) return mirror.setLive(false, n.book);
         if (n.kind === "state" || !n.ids.length) return sync(n.book, live, false);
         const { messages, gone } = await byIds(n.book, n.ids, false);
         mirror.putMessages(n.book, messages.filter((m) => m.ts >= c.from_ts), gone);
@@ -210,7 +216,7 @@ export function mirrorSync(deps: {
     async round(rooms?: readonly string[], opts: { live?: boolean; all?: boolean } = {}) {
       spent = 0;
       const known = mirror.rooms();
-      const want = [...new Set([...(rooms ?? []), ...known.filter((c) => opts.all || !c.live || !c.filled_at).map((c) => c.id)])];
+      const want = [...new Set([...(rooms ?? []), ...known.filter((c) => opts.all || !c.live || needsFill(c)).map((c) => c.id)])];
       const queue = [...want];
       const left: string[] = [];
       let stop = false;
@@ -254,6 +260,7 @@ export function mirrorRoom(mirror: Pick<Mirror, "cursor" | "room" | "getMeta">, 
   const c = mirror.cursor(id);
   const hubLive = now - Number(mirror.getMeta("hub_live_at") ?? 0) < 2 * 60_000;
   if (!c?.filled_at || (!(c.live && hubLive) && now - c.synced_at > freshMs)) return null;
+  if (c.from_ts !== 0 && mirror.getMeta("days") === "all") return null;
   const room = mirror.room(id);
   return room ? { room, from: 0, syncedAt: c.synced_at } : null;
 }
@@ -283,28 +290,33 @@ export async function hubMirror(deps: {
   let seq = Number(mirror.getMeta("seq")) || 0,
     live = false,
     running: Promise<{ synced: number; left: string[] }> | null = null,
+    historyQueued = false,
     soon: ReturnType<typeof setTimeout> | undefined;
   /** Rooms to fill that have no row yet (a room event named them, or `mirror sync` listed them): kept in meta, so a
    *  new hub goes on with them. */
   const wanted = new Set<string>(JSON.parse(mirror.getMeta("pending") ?? "[]") as string[]);
   const keepWanted = () => mirror.setMeta("pending", JSON.stringify([...wanted]));
   /** Rooms still to fill: listed and not there yet, or there with a fill in progress. */
-  const unfilled = () => wanted.size + mirror.rooms().filter((c) => !c.filled_at).length;
+  const unfilled = () => wanted.size + mirror.rooms().filter(sync.needsFill).length;
   const round = (rooms: readonly string[] = [], all = false): Promise<{ synced: number; left: string[] }> => {
     for (const id of rooms) wanted.add(id);
     keepWanted();
     // A round that runs now takes the new rooms in its next pass: they are in `wanted`.
     if (running) return running;
     const asked = [...wanted];
+    historyQueued = false;
     return (running = sync
       .round(asked, { live, all })
       .then((out) => {
         // Done with: filled, or dropped (no access) or failed with no row (its next room event brings it back).
-        for (const id of asked) if (!out.left.includes(id) && (mirror.cursor(id)?.filled_at || !mirror.cursor(id))) wanted.delete(id);
+        for (const id of asked) {
+          const cursor = mirror.cursor(id);
+          if (!out.left.includes(id) && (!cursor || !sync.needsFill(cursor))) wanted.delete(id);
+        }
         keepWanted();
         // The first fill goes on by itself, one round after another within the budget, until no room is left. A room
         // that failed (not the budget, not a 429) waits for the 5-minute round instead.
-        if (out.left.length || wanted.size) later(pace);
+        if (out.left.length || wanted.size || historyQueued) later(pace);
         try {
           mirror.db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); // the WAL shrinks back (journal_size_limit) after a big fill
         } catch {}
@@ -340,7 +352,11 @@ export async function hubMirror(deps: {
     mirror,
     stats,
     round,
-    history: () => sync.history(),
+    history() {
+      sync.history();
+      // A room that already finished this round is not in its remaining queue.
+      if (running) historyQueued = true;
+    },
     /** A room event of the socket ({t:"room", book, ids, kind, seq}). */
     notice(n: { book: string; ids: number[]; kind: string; seq?: number }) {
       if (typeof n.seq === "number") {
