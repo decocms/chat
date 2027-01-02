@@ -318,9 +318,13 @@ export function createPhoneLayers(options: {
         return depth >= 0 ? "mine" : "none";
       }
       if (!entry) {
-        // Forward, to a layer that was closed: the page is the same, with nothing over it.
-        if (incoming) strip();
-        return "none";
+        if (!incoming) return "none";
+        // Forward, to the entry of something that closed: nothing opens, and the page goes back under it.
+        url = here();
+        pending = { depth: 0, view: true };
+        wait();
+        browser.history.back();
+        return "mine";
       }
       if (depth > 0 && incoming?.token === entry.token) {
         cut(incoming);

@@ -51,6 +51,11 @@ function tab() {
   };
   return {
     browser,
+    forward() {
+      if (at < entries.length - 1) at++;
+      onpop();
+      settle();
+    },
     /** Entries over the room's own. */
     over: () => at - 1,
     settle,
@@ -116,6 +121,27 @@ describe("Back with a view open", () => {
     history.back();
     expect(closed).toEqual(["picker", "selection"]);
     expect([history.over(), left()]).toEqual([0, 0]);
+  });
+  test("Forward after it opens nothing, and the next Back leaves", () => {
+    const { history, view, closed, left } = phone();
+    view("selection");
+    history.settle();
+    view("picker");
+    history.settle();
+    history.back();
+    history.back();
+    for (const _ of [1, 2]) {
+      history.forward();
+      expect(history.over()).toBe(0);
+    }
+    // What opens after that has its entry.
+    view("sheet");
+    history.settle();
+    history.back();
+    expect(closed).toEqual(["picker", "selection", "sheet"]);
+    expect([history.over(), left()]).toEqual([0, 0]);
+    history.back();
+    expect(left()).toBe(1);
   });
   test("a view that closes by itself takes its entry with it", () => {
     const { history, view, closed, left } = phone();

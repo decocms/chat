@@ -424,7 +424,9 @@ describe("the history of what the bar opens", () => {
     layout.openLayer("map");
     history.back();
     history.forward();
+    history.settle();
     expect(get(layout.layer)).toBeNull();
+    expect(history.at()).toBe(0);
     expect(history.browser.state()).not.toHaveProperty("vbPhoneLayer");
   });
   test("a reload keeps the layer; without the bar it goes", () => {
@@ -527,6 +529,18 @@ describe("what goes somewhere else", () => {
     history.settle();
     expect(went).toBe(1);
     expect(get(layout.layer)).toBeNull();
+    expect(history.at()).toBe(0);
+  });
+  test("from a file over a message that you edit, no entry of either stays", () => {
+    const { asks, history, layout, viewer } = withFile();
+    const end = layout.openView(() => end());
+    viewer.openFile();
+    expect(history.at()).toBe(2);
+    let went = 0;
+    expect(deferPast(viewer, layout, asks, () => went++)).toBe(true);
+    history.settle();
+    expect(went).toBe(1);
+    expect(layout.hasView()).toBe(false);
     expect(history.at()).toBe(0);
   });
   test("an answer keeps the open composer; anything else closes it first", () => {

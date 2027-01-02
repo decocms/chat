@@ -21,7 +21,9 @@ export function deferPast(
   run: () => void,
 ): boolean {
   // A file over the composer: its entry is on top of the composer's, so it goes first, or the composer's stays behind.
-  if (options.layer() && options.fileOpen()) viewer.closeUser();
+  // The same over a view (a message that you edit).
+  if ((options.layer() || layout.hasView()) && options.fileOpen())
+    viewer.closeUser();
   // The field of a conversation has no layer: what is open there is only a view that closes by itself (a message's sheet).
   const writing = () => {
     const layer = options.layer();

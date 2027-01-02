@@ -11197,6 +11197,7 @@ an image somewhere else.
   - Back while you edit a message closes the editor and keeps what you typed, in the memory of this page only (`chat/editing.ts`). The next edit of that message starts with it, if the message did not change. Cancelar and Esc drop it.
   - "Responder" in the sheet does not wait for the sheet's entry to go: an iPhone opens the keyboard only in the tap itself.
   - A reload keeps the entry and not the view: the entry goes at once.
+  - The browser's Forward to the entry of something that closed opens nothing: the page goes back at once, so no entry stays that does nothing. The map and the composer have the same rule now.
 - Other options: The browser's CloseWatcher (Safari does not have it). An entry in the Drawer and the dialogs themselves (the map is a Drawer with an entry of its own, and every drawer of the app would change).
 - Risk: medium. Each of these views now changes the history. Without the flag nothing changes.
 - Undo: Revert the pull request.

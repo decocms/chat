@@ -285,6 +285,11 @@ for (const { at, path, tabs } of PLACES)
           await page.waitForTimeout(700);
         }
         await expect(foot).toHaveCount(tabs);
+        // Forward opens nothing and leaves no entry.
+        await page.evaluate(() => history.forward());
+        await page.waitForTimeout(700);
+        assert.equal(page.url(), url);
+        await expect(page.locator(`${steps[0]!.shows}:visible`)).toHaveCount(0);
       }
       await page.goBack();
       await expect.poll(() => page.url()).toBe("about:blank");
