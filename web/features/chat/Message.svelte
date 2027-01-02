@@ -23,7 +23,7 @@
   const props: MessageProps = $props();
   const view = createMessageView(() => props, {
     selection: () => $forwardSelection,
-    editing: () => $editingMessage,
+    editing: () => editingMessage.current,
   });
   const { toolbar, attention } = view;
   const look = $derived(rowClass(view, !!props.origin));

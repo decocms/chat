@@ -10817,6 +10817,21 @@ an image somewhere else.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-31 · test/before-after-evidence · Before-and-after check in GitHub CI
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for evidence that the large refactors for svelte-doctor harm no UX, UI or feature on phone and desktop.
+- Decision:
+  - A new reusable workflow, `evidence.yml`, that `ci.yml` calls. GitHub starts only a workflow that is on `main`, and `ci.yml` already is. With the input `evidence_head`, all the other jobs of `ci.yml` skip and no `ci-ok` is posted.
+  - Each scenario has its own Worker and browser on each side. The clock of the Worker and of the browser is in 2030, so no alarm fires in a run.
+  - A difference counts only if no repeat agrees. A step that does not agree with itself is "unstable", and the run is then red, not green.
+  - One full run goes at a time: a concurrency group with `queue: max`, so the next ones wait and none is cancelled. `evidence.yml` has no trigger of its own, so this has no way around it.
+  - The report says which changed lines ran on each device. A line that did not run has no evidence.
+- Other options: Screens saved in the repository (each visual change must update them). Only the existing browser suites (they check their own cases and cannot see an unexpected change). A paid service for visual tests.
+- Risk: low. No product code changes. A full run uses about 13 jobs of the shared runners.
+- Undo: Delete `scripts/evidence/`, `evidence.yml` and the `evidence_*` inputs of `ci.yml`.
+- Status: open
+
 ### 2026-12-31 · fix/svelte-doctor-pilot · A state cell for sessions, and `cn` in its own file
 
 - Agent: claude-opus-5-6
@@ -11048,8 +11063,116 @@ an image somewhere else.
   - What you can do with a message is one list (`actions/messageActions.ts`). The bar, its menu and the phone's sheet draw it. Before, each had its own copy. The differences between the three stay: for example, the phone's sheet has "Responder" in a chat channel, and the bar does not.
   - The search in the sidebar asks the server again when the account changes to another email with the same words. Before, it kept the results of the account before.
   - `AskRun`, that nothing reaches today, stays and waits for a decision of the owner.
-  - The findings about Svelte stores stay (five). The stores are another work.
 - Other options: One controller for the full chat (each part then depends on all of it). The large files with the findings ignored (Gimenes said no).
 - Risk: medium. The focus, the scroll position and the time of the effects can change with a new component. The browser evidence and the tests of old against new compare them.
 - Undo: Revert the pull requests, the last one first.
+
+### 2027-01-01 · feat/phone-bar-no-arrow · The phone's message box closes with no button
+
+- Agent: claude-opus-5-6
+- Context: The owner chose "Sem botão" of three mocks: the arrow beside the field goes away. It is for the people of the flag `phone_bar` only. The request gives the ways back (the keyboard, a tap on the conversation, a pull down, the system's Back) and asks for a choice where they can be confused with something else.
+- Decision:
+  - What is not clear leaves the field open. A field that stays too long costs one more tap. A field that closes while you use it costs more.
+  - The keyboard is read from `data-keyboard` (`app-navigation/keyboard.ts`: the visual viewport and the focus), the same value that hides the bars, and not from a second measure. Where a browser makes the page smaller for the keyboard (no visual viewport change), this way does not work, and the other three do.
+  - It waits 180 ms, because the focus that goes from one field to another drops the keyboard for a moment.
+  - A tap on a link or a picture does only that. It does not also close the field.
+  - A tap on the conversation does not close a dictation or a recording. The system's Back does, as before, and loses nothing.
+  - After you send, the field stays open with its keyboard, as before.
+- Other options: To close on the blur of the field (the emoji list, the + menu and another app take the focus too). To close with every tap outside the field.
+- Risk: medium. Tested with a simulated visual viewport, not with a phone's real keyboard.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · feat/phone-conversation-field · A conversation on a phone has its names at the top and an open field
+
+- Agent: claude-opus-5-6
+- Context: The owner accepted this design for the thread, for the people of the flag `phone_bar` only. In a conversation the bar and its pencil go away: one row at the top has Voltar, the name and the search, and the message field is always at the foot. It replaces the part of "The phone's message box closes with no button" about a conversation; over a pane that part is as before.
+- Decision:
+  - The field of a conversation has no history entry. The system's Back leaves the conversation, also with the keyboard open in a browser that gives the page that Back.
+  - The ways that closed the field only take its focus now. They keep the same rules for what is not clear.
+  - The threads list and the panes keep the search in the map. The design took it out everywhere because it expected a search field in the list, and a phone's list has none.
+  - While the room's search is open there is no bar at the foot, also when it was opened from the list or from a pane: ← beside its field is the one way back. The coordinator asked for this in a conversation; the search is one page, so it is the same everywhere.
+  - An answer with a tap (a permission, a question) does not put the focus in the field of a conversation. The keyboard would cover what you just answered.
+  - With the phone's bottom bar on, a scroll position that the browser changed because the chat got shorter is not a person who scrolled up. The chat viewport compares the distance to the end with the height that the chat had.
+- Other options: The bar changes into the field (the version before). Tabs in the room's chat and in the list (they come in another pull request).
+- Risk: medium. Tested with a simulated keyboard, not with a phone's real one.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · ci/svelte-doctor · Svelte Doctor blocks a pull request, with every rule
+
+- Agent: claude-opus-5-6
+- Context: Gimenes chose to make Svelte Doctor a blocking check with all of its rules, and to fix the old findings in later pull requests. Gimenes made this choice after seeing that the tool has many false positives. We satisfy each rule anyway, also where the code is correct. Gimenes did not say how the check lets the old findings pass until then.
+- Decision:
+  - A new development dependency: `svelte-doctor` 0.4.4, exact version, with its optional dependency knip. Its `check` command makes no network request and starts no process with the options that we use. It writes a history next to what it scans, so the check scans a copy in a temporary folder and gives it no token.
+  - The version goes up to 1.10.231. The CLI does not change, but the release gate counts `bun.lock` as a file that ships.
+  - The record is a count for each file and rule, in one JSON file for each feature or lib folder, so that two fixes in different folders do not conflict. The tool's own baseline has the line in each fingerprint, so an edit above an old finding makes it new.
+  - The check scans two trees with the same tool: the pull request and its base branch. A count that goes up for a file and a rule fails. A pull request that fixes findings does not change the record. Thus, the open pull requests of the lots pass and do not conflict in the record files.
+  - The second scan is necessary because nobody has to lower the record. With the record as the limit, a folder that a lot made clean could go back to its old count, and no one would see it.
+  - On the base branch's tree, the rules scan only the files that the pull request changes. Two full scans made `verify` more than one minute longer. The other files have the same findings in the two trees, except for a rule that reads more than one file. No such rule has a finding in the record. When the quick comparison finds something, or a rule is above the record, the check scans the full base tree before it answers.
+  - A new file passes when the total of its folder for the rule does not go up, because the lots split large files into parts. The folder is the folder of one record file. A fix in another folder pays for nothing.
+  - A record cannot go up. When `main` has more findings than the record, the pull requests that add nothing still pass: if not, one bad merge stops all of them. The findings must be at most the record only when the branch changes the record or the tool, because a new version finds the same in the two trees. A renamed file keeps its counts.
+  - The rules run on `web/` alone. The dead code phase runs on the whole repository and keeps only the findings in `web/`: on `web/` alone it reports 48 more exports, which the Worker, the scripts or the tests use.
+  - Without `node_modules` next to the scanned folder, the tool leaves the dead code phase out and does not say so. That is how the first measure had 3,660 findings. With the phase, the same commit (56d2d689) has 4,029.
+  - Files with known findings are in each scan, one for each part of it. If the tool does not report them, the check fails, because the tool does not stop when one of its parts fails.
+  - The tool's rule for an unused file (`files`) never fires with knip 6.59, so the check asks knip for that list. The check tells knip the files that a program starts from and that knip cannot see: the scripts of the HTML pages, the files of `import.meta.glob`, the entry points of `scripts/build-*.ts` and the type tests. Without this, 246 files are "unused" and 229 of them are in use (the design system, the service worker), and a new story could never pass. This is not a configuration of knip, and it is in the check for a reviewer to see.
+  - The tool skips folders with names such as `build`. The check gives them another name in its copy, so `web/build/` counts too. File types that the tool does not read, links, JSDoc tags that knip obeys and patches of the tool fail.
+  - On a manual run, the check gets the merge base with `main` from GitHub itself. The checkout has only the branch's last commits, and that run also posts `ci-ok`. This needs no change of the workflow file, which AGENTS.md leaves to a human.
+  - The check stops after 6 minutes in CI, so that its message comes before the end of the job (10 minutes).
+- Other options: Require a clean scan now (each open pull request fails until the last fix). Make each fix lower the record (a check that fails for a pull request that only improves, and conflicts between the lots). Use the record as the only limit (one scan, but a fixed finding can come back). No allowance for a new file (most splits fail). One total for all of `web/` (a fix far away pays for a new finding). Leave the dead code phase out (not every rule).
+- Risk: medium. In one folder, a new finding in a new file can take the place of one that the same pull request fixed. The rules can ask for a change that makes good code worse, and only a person can see that. A count does not see a finding that replaces another one of the same rule in the same file. The ways around that stay are in docs/workflow.md, for the reviewer.
+- Undo: Remove `check:svelte-doctor` from `check:ci`, the script, `scripts/data/svelte-doctor/` and the dependency.
+- Status: open
+
+### 2027-01-01 · fix/reminder-delete-focus · Lembretes: the focus after a row leaves
+
+- Agent: claude-opus-5-6
+- Context: After a person deleted a reminder, the focus went to "Novo lembrete" or to nowhere, by chance: the answer to the delete and the room's new list come in any order. The request says that the focus goes to the next row's button, else the previous one's, else the panel's first control. It does not say which of the row's buttons.
+- Decision:
+  - It is the button that opens the reminder's text, the first of the row. Its name is the reminder's name, so a screen reader says where the person is. It is never disabled, and a second Enter does not ask to delete the next reminder.
+  - After the confirm, the focus goes there at once. It does not wait for the row to leave.
+  - When another device deletes the row that has the focus, the focus goes to the same place. If the focus is not in that row, nothing moves it.
+- Other options: The next row's "Apagar lembrete" (its name does not say which reminder, and it is disabled while a delete waits). "Novo lembrete" always (the person loses the place in the list).
+- Risk: low. Only the focus changes.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · fix/card-inline-chart-data · A stored chart is valid input for the card check
+
+- Agent: claude-opus-5-6
+- Context: The web showed "Sem dados" in a chart with `data` in the message. The server stores the checked card, and the web runs the same check on it again. The request does not say where to fix it.
+- Decision: The check (`shared/card.ts` `cardOf`) also reads its own output for `LineChart`, `AreaChart`, `BarChart` and `Sparkline`. The limits are the same. A test reads a stored card again for each component.
+- Other options: No check in the web for a stored card (the web then trusts old rows of the database). The given props in the stored card too (larger messages, and the cards that are already stored stay empty).
+- Risk: low. The stored form does not change, so the apps see the same cards.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-31 · fix/phone-back-pending-tap · A page on its way out opens no pane
+
+- Agent: claude-opus-5-6
+- Context: On a phone, Back changes the address at once, and the page changes when its slide is ready (up to about 200 ms later). A tap on the Doc in that time wrote its history entry at the next page's address. The Back was then taken as the Doc's own, so the page never changed: the room's Doc showed at a thread's address.
+- Decision:
+  - While Back (or the browser's forward) waits for its slide, a tap opens no pane, sheet or file, for everyone on a phone, and no layer of the phone's bottom bar. The tap is not kept for later, because its page is gone by then.
+  - A tap that goes to a page stops nothing: the address moves with the slide, and a link to another thread's doc opens the doc right after it.
+  - This stops after 1 second, so a slide that never comes does not hold the page.
+- Other options: Change the route before the slide (the browser would take its picture of the wrong page). Keep the tap and run it on the next page (it is another conversation).
+- Risk: low. A tap in that time does nothing; before, the Doc's stopped the Back.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-01 · feat/camera-warning · The camera dialog warns when the picture is black or stopped
+
+- Agent: claude-opus-5-6
+- Context: The camera's preview had only a name for a person who does not see it, and it said nothing when the camera was covered or unplugged. Gimenes approved the warning for everybody (mock "captions-mock", part 2, message 12738).
+- Decision:
+  - Nearly all black: the third brightest of 144 points is under 32 of 255 (40 to be good again), in three looks in a row, one each second. Not the mean: it called a face in a dark room black, and a covered lens with grey noise good.
+  - Stopped ("A câmera parou de enviar imagem."): the camera's track ended.
+  - No new picture ("Nenhuma imagem nova da câmera."): the track is muted or gives no frame, for a camera that once sent 5 frames or more between two looks, or that never gave a picture. These words are new, not in the mock: a camera that froze and a picture that does not change are the same from the page, so the words must be true for both.
+  - The frames are counted (`requestVideoFrameCallback`), not compared: a person who does not move still gives new ones. With the blur on, the blurred picture and the camera itself (in a second video) are both counted, because each can freeze alone. The blurred one is frozen after 5 looks and not 3, so that a slow machine gets no false warning. A hidden tab and a paused video say nothing.
+  - The warning is over the picture, in the call's dark chip. A screen reader gets the same words from one status line, with the camera's name and the blur; the chip itself is hidden from it, so that nothing is read twice.
+  - The words are also a WebVTT track with `kind="descriptions"`, the kind that HTML has for what a picture shows. No browser or screen reader reads such a track aloud today. The status line does not depend on it.
+  - The warning does not stop "Ligar a câmera": a dark room is a choice.
+- Other options: The dialog that stays open when the browser refuses the camera (in the mock, not in the approval: today's message stays). Say if the face is in the frame (it loads a model of 16 MB; not approved). An event for each warning (the browser has no way to send one; call events are counted on the server).
+- Risk: low. The limit for "nearly all black" is not measured with many cameras. A virtual camera that moved and then shows a still picture gets "Nenhuma imagem nova da câmera.", which is true.
+- Undo: Revert the pull request.
 - Status: open

@@ -1,4 +1,4 @@
-import { writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import { isGroupBook } from "../room-scope/groupBook";
 
 /** What the room's search looks for: words of the text, a member's own messages, or both. */
@@ -9,12 +9,18 @@ export const NO_SEARCH: SearchFilter = { text: "", person: "" };
  * The room's search, typed in the top bar and listed in the Search pane.
  * It belongs to one room: another room reads it as empty, so a search does not follow you to the next room.
  */
-export const roomSearch = writable<SearchFilter & { room: string }>({
+export const roomSearch = createCell<SearchFilter & { room: string }>({
   room: "",
   ...NO_SEARCH,
 });
 
-/** The search of `room`, or none when the store holds another room's. */
+/** You left `room`: its search ends. Another room's stays. */
+export const leaveSearch = (room: string) =>
+  roomSearch.update((now) =>
+    now.room === room ? { room: "", ...NO_SEARCH } : now,
+  );
+
+/** The search of `room`, or none when it is another room's. */
 export function searchOf(
   state: SearchFilter & { room: string },
   room: string,

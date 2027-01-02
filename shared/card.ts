@@ -362,12 +362,15 @@ const formatOf = (p: Record<string, unknown>) => ({
       ? p.currency
       : undefined,
 });
-/** LineChart / AreaChart / BarChart: rows of `data`, the `x` field, 1-8 `series` (docs/card-charts.md). */
+/** LineChart / AreaChart / BarChart: rows of `data`, the `x` field, 1-8 `series` (docs/card-charts.md). A stored chart
+ *  has no `data`: it has our own output, `labels` and the `slot` and `values` of each series. */
 const seriesChart =
   (type: string, cap: number, bars: boolean) =>
   (p: Record<string, unknown>) => {
     const data = Array.isArray(p.data) ? p.data : [];
-    if (data.length > cap)
+    const stored =
+      p.data === undefined && Array.isArray(p.labels) ? p.labels : undefined;
+    if ((stored ?? data).length > cap)
       throw new Error(`${type} has more than ${cap} rows in data`);
     const x = short(p.x, `${type}.x`) ?? "";
     const specs = Array.isArray(p.series) ? p.series : [];
@@ -377,7 +380,16 @@ const seriesChart =
       const f =
         short(own(s, "field") ? s.field : "", `${type}.series[${i}].field`) ??
         "";
-      const color = own(s, "color") ? Number(s.color) : NaN;
+      const color = own(s, "color")
+        ? Number(s.color)
+        : stored && own(s, "slot")
+          ? Number(s.slot) + 1
+          : NaN;
+      const values = stored && own(s, "values") ? s.values : undefined;
+      if (stored && (!Array.isArray(values) || values.length !== stored.length))
+        throw new Error(
+          `${type}.series[${i}].values needs one value per label`,
+        );
       return {
         label:
           short(own(s, "label") ? s.label : f, `${type}.series[${i}].label`) ??
@@ -386,16 +398,18 @@ const seriesChart =
           Number.isInteger(color) && color >= 1 && color <= 8
             ? color - 1
             : i % 8,
-        values: data.map((r) => finite(field(r, f))),
+        values: Array.isArray(values)
+          ? values.map(finite)
+          : data.map((r) => finite(field(r, f))),
       };
     });
     const dom = Array.isArray(p.yDomain) ? p.yDomain : [];
     const height = finite(p.height);
     return {
       title: short(p.title, `${type}.title`),
-      labels: data.map((r) =>
-        chartXLabel(valueText(field(r, x)).slice(0, 200)),
-      ),
+      labels: stored
+        ? stored.map((label) => valueText(label).slice(0, 200))
+        : data.map((r) => chartXLabel(valueText(field(r, x)).slice(0, 200))),
       series,
       stack: p.stack === true,
       horizontal: bars && p.horizontal === true,
@@ -592,7 +606,11 @@ const CATALOG: Record<
     props: (p) => {
       const height = finite(p.height);
       return {
-        values: numbers(p.data, 366, short(p.field, "Sparkline.field") ?? ""),
+        // A stored one has our own output, `values`.
+        values:
+          p.data === undefined
+            ? numbers(p.values, 366)
+            : numbers(p.data, 366, short(p.field, "Sparkline.field") ?? ""),
         ...formatOf(p),
         height: height === null ? 32 : Math.min(80, Math.max(24, height)),
       };

@@ -1,0 +1,76 @@
+{
+  "web/features/chat/Chat.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "excessive-reactive-subscriptions": 1,
+    "no-deep-derived-chain": 1,
+    "no-deep-nesting": 6,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 6,
+    "no-inline-object": 3,
+    "no-legacy-lifecycle": 1,
+    "no-mixed-runes-and-stores": 1,
+    "no-repeated-derived-allocation": 8,
+    "no-unnecessary-derived-dependency": 2,
+    "performance-budget": 1,
+    "prefer-runes": 1,
+    "prop-mutation": 2
+  },
+  "web/features/chat/Message.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-deep-derived-chain": 2,
+    "no-deep-nesting": 1,
+    "no-expensive-derived": 1,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 5,
+    "no-inline-object": 7,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 6,
+    "no-unnecessary-derived-dependency": 1,
+    "performance-budget": 1,
+    "prop-mutation": 10
+  },
+  "web/features/chat/MessageActions.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-deep-nesting": 3,
+    "no-expensive-derived": 1,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 17,
+    "no-inline-object": 5,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 4,
+    "no-unnecessary-state": 2,
+    "performance-budget": 1,
+    "prop-mutation": 4
+  },
+  "web/features/chat/MessageFooter.svelte": {
+    "component-complexity-score": 1,
+    "component-render-cost": 1,
+    "no-deep-nesting": 10,
+    "no-giant-component": 1,
+    "no-inline-event-handler": 9,
+    "no-inline-object": 7,
+    "no-legacy-lifecycle": 1,
+    "no-repeated-derived-allocation": 11,
+    "no-unnecessary-state": 1,
+    "performance-budget": 1,
+    "prop-mutation": 1
+  },
+  "web/features/chat/MessageReactions.svelte": {
+    "component-complexity-score": 1,
+    "no-inline-event-handler": 3,
+    "no-repeated-derived-allocation": 1,
+    "no-unnecessary-state": 1
+  },
+  "web/features/chat/editing.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/chat/roomSearch.ts": {
+    "prefer-runes": 1
+  },
+  "web/features/chat/threadUndo.ts": {
+    "prefer-runes": 1
+  }
+}

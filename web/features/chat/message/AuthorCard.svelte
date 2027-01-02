@@ -27,17 +27,14 @@
   const roomId = $derived(room.id);
   const botOf = () => cardBot(roomId, message, vb);
   const bot = $derived.by(botOf);
-  function botInfo() {
-    const made = channelBotId(message.author),
-      id = roomId;
-    return made
-      ? async () => {
-          const { createBotsApi } = await import("../../hooks/botsApi");
-          const { botInfoOf } = await import("../../profile/botInfo");
-          return botInfoOf(await createBotsApi(id).list(), made);
-        }
-      : null;
-  }
+  // By its id only: a new copy of the message does not ask an open card's maker again.
+  const made = $derived(channelBotId(message.author));
+  const makerOf = (id: string, bot: string) => async () => {
+    const { createBotsApi } = await import("../../hooks/botsApi");
+    const { botInfoOf } = await import("../../profile/botInfo");
+    return botInfoOf(await createBotsApi(id).list(), bot);
+  };
+  const botInfo = $derived(made ? makerOf(roomId, made) : null);
 </script>
 
 {#if message.author === "ai"}<CardPopover
@@ -49,7 +46,7 @@
     email={message.author}
     agent={bot}
     picture={botAvatarUrl(roomId, message)}
-    botInfo={botInfo()}
+    {botInfo}
     lang={cardLang(vb)}
     {label}
     class={className}

@@ -22,7 +22,7 @@
     unsent: () => $unsent ?? [],
     selection: () => $forwardSelection,
     picking: () => $forwardPicking,
-    started: () => $startedThread,
+    started: () => startedThread.current,
   });
   const copy = (event: ClipboardEvent) =>
     copySelection(event, props.list, props.vb);

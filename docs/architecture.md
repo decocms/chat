@@ -171,7 +171,7 @@ The web app on a phone moves between its pages as Android and iOS do, and a page
 
 A room replica is a copy of a room that a client builds from room events. The language-neutral specification, for the native clients too, is [replica.md](replica.md). The browser and the CLI use the same code for it, in `shared/replica/`. This code is isomorphic: it has no Svelte, no DOM and no `node:` imports.
 
-- `reduce.ts`: `reduceRoom`, the pure reducer (a room and one room event give the next room). `web/app/roomStore.ts` keeps only the Svelte store and calls it.
+- `reduce.ts`: `reduceRoom`, the pure reducer (a room and one room event give the next room). `web/features/root-room/session.ts` keeps the room that it gave; `web/app/roomStore.ts` keeps one for the browser tests.
 - `sync.ts`: `readByIds` (`messages.getMany` over the content API) and `messageEvents`/`batchEvents` (a read as room events). The ws-me data flow uses them.
 - `storage.ts`: the `ReplicaStorage` interface (`load`, `save`, `drop`, `keep`, `clear`, scoped to the account that saved the room) and its rules: the newest 400 messages, no typing and edit history, 7 days of age, one batched write for each quiet second.
 
@@ -229,7 +229,7 @@ A session (`session.ts`) owns its state. Code outside components does not subscr
 
 - **A cell** (`createCell`, `web/lib/cell.svelte.ts`) holds one value that its owner writes.
 - **A computed value** (`computed`, same file) is made from cells and other computed values when somebody reads it. A read immediately after a change has the change. Example: `me` of the personal session is `/api/me` with the waits overlay, the intents and the rooms of the state module over it. Do not copy one state into another when a computed value is possible.
-- **An event** (`createEvent`, `web/lib/event.ts`) says that something occurred: at once, in order, and each time. It holds no value. The owner changes all of its state first and then tells. The personal session has `identified` (another account), `answered` (the server's copy changed) and `followed`. When the owner knows who must act, use a call (`onServer`, `onIdentityChange`), not an event.
+- **An event** (`createEvent`, `web/lib/event.ts`) says that something occurred: at once, in order, and each time. It holds no value. The owner changes all of its state first and then tells. The personal session has `identified` (another account), `answered` (the server's copy changed) and `followed`. When the owner knows who must act, use a call (`onServer`, `onIdentityChange`), not an event. A call in a room has `changed` (the call's session, at each change of it) and `moved` (the hub: another call is the live one, or none is). The hub opens and closes the channel with them, and the hold music starts and stops with them.
 - **A watch** (`watch`, `web/lib/cell.svelte.ts`) does work with the latest value, one time per flush. It can miss values between two flushes. Use it to draw a presentation again, or to start a read that is due. Do not use it for an account change, for a send or for data that must not be lost.
 
 Read with `current` in a template, a `$derived` or a `computed`. Read with `peek()` in all other code: `current` in code that an effect calls makes the effect run again.
@@ -409,6 +409,16 @@ The microphone goes through RNNoise (`web/features/call/denoise.ts`) before it g
 ### Background blur
 
 The camera dialog (`CameraDialog`) shows the picture before it goes to the call. The person can put the background out of focus (`web/features/call/blur.ts`). A model finds the person in each frame, in the browser: no picture goes to a server for this. The runtime (`@mediapipe/tasks-vision`, 15 MB) and the model (`selfie_multiclass_256x256`, 16 MB) load only when the person turns the blur on. Only the background is blurred, at a quarter of the size, with the person cut out, so the colors of the person do not make a halo around them. The mask of each frame is mixed with the mask of the frame before, so the edge does not shake.
+
+The dialog also looks at the picture (`web/features/call/camera/cameraPicture.ts`). Once a second the browser makes it 16 by 9 pixels, and three looks in a row change what it says. A warning shows over the picture (`CameraView`) and goes away by itself.
+
+- **Nearly all black:** the third brightest of the 144 points is under 32 of 255. The mean is not used: a face that you see well in a dark room has a low mean, and a covered lens has grey noise. To be good again the picture needs 40, so that the warning does not come and go.
+- **Ended:** the track is not `live`.
+- **No new picture:** the track is `muted` or no frame came. This counts only for a camera that once sent 5 frames or more between two looks, or that never gave a picture. A virtual camera with a still picture sends a frame only when it changes, and Chrome then mutes its track. The page cannot tell a camera that froze from one that moved and now shows a still picture, so the words are true for both.
+- **With the blur on,** the page counts the frames of the picture that goes to the call and those of the camera. Each can freeze alone: the blur draws the last frame of a frozen camera again and again, and a blur that failed stops while the camera goes on. A slow machine can blur at less than one frame a second, so a blurred picture has two more looks.
+- A hidden tab and a paused video say nothing.
+
+No picture leaves the device for this. A person who does not see the preview gets its state in words, in a status line and in the picture's `descriptions` track: the camera's name, the warning, and the state of the blur.
 
 ## Permission rules ("Aprovar sempre")
 
