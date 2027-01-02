@@ -17,6 +17,7 @@
 //  j  a new thread that starts with a voice message
 //  l  the words: the one of the moment is marked, a click on a word plays from there, at another speed, paused, after an
 //     edit, with two players, and in a message that has no times
+//  m  opened as a file: a voice message has its words as captions, an attached sound has no track
 //  k  the bar and the message have no accessibility violations
 // Each look (phone and computer, light and dark) has its screenshots.
 import assert from "node:assert/strict";
@@ -924,6 +925,66 @@ try {
     await click(quoted, "Beta");
     await expect.poll(quoteSeek).toBeGreaterThanOrEqual(0.99);
     await play(quoted);
+  });
+
+  await run("m-file", ana, async () => {
+    const files = await newRoom("Files");
+    await open(ana, files);
+    stt = { text: SAID, words: TIMES };
+    await mic(ana).click();
+    await expect(ana.locator("[data-voice-clock]")).toHaveText("0:06");
+    await ana.locator("[data-voice-send]").click();
+    await expect(messages(ana)).toHaveCount(1);
+    await expect(ana.locator("[data-outgoing]")).toHaveCount(0);
+    await ana
+      .locator('[data-composer] input[type="file"]')
+      .setInputFiles(sound);
+    await expect(
+      ana.locator("[data-composer] [data-composer-attachment]"),
+    ).not.toContainText(/Uploading/);
+    await ana.locator("[data-composer-send]").click();
+    const attached = ana.locator("audio[data-message-audio][controls]");
+    await expect(attached).toHaveCount(1);
+    await expect(ana.locator("[data-outgoing]")).toHaveCount(0);
+    await messages(ana).locator("[data-voice-play]").click();
+    const idOf = async (audio: typeof attached) => {
+      await expect(audio).toHaveAttribute("src", /\/files\/[0-9a-f]+$/);
+      return (await audio.getAttribute("src"))!.split("/").at(-1)!;
+    };
+    const voice = await idOf(messages(ana).locator("audio")),
+      other = await idOf(attached);
+    /** The captions of the file's player in the viewer. */
+    const captions = async (id: string) => {
+      await ana.goto(`${base}/b/${files}#f${id}`);
+      await ana.reload();
+      const player = ana.locator(
+        `[data-file-viewer][data-file-id="${id}"] audio`,
+      );
+      await expect
+        .poll(() => player.evaluate((node: HTMLAudioElement) => node.duration))
+        .toBeGreaterThan(0);
+      await shot(ana, `m-${id === voice ? "voice" : "attached"}`);
+      return () =>
+        player.evaluate((node: HTMLAudioElement) =>
+          [...node.textTracks].map(({ kind, label, cues }) => ({
+            kind,
+            label,
+            said: [...(cues ?? [])].map((cue) =>
+              (cue as VTTCue).text.replace(/<[^>]*>/g, ""),
+            ),
+          })),
+        );
+    };
+    // The words of its message, a caption for each phrase.
+    const spoken = await captions(voice);
+    await expect.poll(async () => (await spoken())[0]?.said.length).toBe(4);
+    const [track, ...rest] = await spoken();
+    assert.deepEqual(rest, []);
+    assert.equal(track?.kind, "captions");
+    assert.equal(track.label, "Transcript");
+    assert.equal(track.said.join(" "), SAID);
+    // What the other file says is not known: no track, never an empty one.
+    assert.deepEqual(await (await captions(other))(), []);
   });
 
   // Every state of the approved mock, in each look.
