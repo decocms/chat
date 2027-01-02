@@ -6,6 +6,7 @@
   let {
     class: className,
     ref = $bindable(null),
+    loadingStatus = $bindable("loading"),
     children,
     ...rest
   }: Omit<AvatarPrimitive.RootProps, "style" | "class" | "child"> & {
@@ -13,7 +14,7 @@
   } = $props();
 </script>
 
-<AvatarPrimitive.Root bind:ref {...rest}>
+<AvatarPrimitive.Root bind:ref bind:loadingStatus {...rest}>
   {#snippet child({ props })}
     <span
       {...props}
