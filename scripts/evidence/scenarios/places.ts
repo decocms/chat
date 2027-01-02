@@ -828,6 +828,53 @@ export default [
     },
   }),
   scenario({
+    name: "a room's picture that did not come",
+    // The rail with the rooms is only on a computer.
+    only: "desktop",
+    covers: ["lib/studio", "lib/components"],
+    async run(t) {
+      let asked = 0,
+        online = false;
+      await t.page.route("**/api/me", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const me = (await (await t.forward(route)).json()) as Row;
+        await route.fulfill({
+          json: {
+            ...me,
+            books: (me.books as Row[]).map((room) =>
+              room.id === t.world.site ? { ...room, icon: 1 } : room,
+            ),
+          },
+        });
+      });
+      await t.page.route(`**/api/books/${t.world.site}/icon*`, (route) => {
+        asked++;
+        return online
+          ? route.fulfill({
+              contentType: "image/svg+xml",
+              body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#246"/></svg>',
+            })
+          : route.fulfill({ status: 503, body: "" });
+      });
+      await t.open("/");
+      if (!asked) throw new Error("No room asked for its picture");
+      await t.step("back online", async () => {
+        const before = asked;
+        online = true;
+        await t.page.evaluate(() => window.dispatchEvent(new Event("online")));
+        await see(t, `img[src*="/api/books/${t.world.site}/icon"]`).waitFor();
+        if (asked === before) throw new Error("It is not asked for again");
+      });
+      await t.step("online again leaves it alone", async () => {
+        const before = asked;
+        await t.page.evaluate(() => window.dispatchEvent(new Event("online")));
+        await t.page.waitForTimeout(500);
+        if (asked !== before)
+          throw new Error("A picture that is here is asked");
+      });
+    },
+  }),
+  scenario({
     name: "agent on and off",
     only: "desktop",
     covers: ["features/agents"],

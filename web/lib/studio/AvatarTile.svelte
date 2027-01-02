@@ -1,10 +1,10 @@
 <script lang="ts" module>
-  import { writable } from "svelte/store";
-  /** Bumped when the page is back online: a picture that failed (a room icon while offline) is asked for once more.
-   *  The primitive never retries an image by itself, so it kept the marble until a reload. */
-  const retry = writable(0);
+  import { createEvent } from "../event";
+  /** The page is back online: a picture that failed (a room icon while offline) is asked for once more. The primitive
+   *  never retries an image by itself, so it kept the marble until a reload. */
+  const backOnline = createEvent<void>();
   if (typeof window !== "undefined")
-    window.addEventListener("online", () => retry.update((n) => n + 1));
+    window.addEventListener("online", () => backOnline.tell());
 </script>
 
 <script lang="ts">
@@ -55,7 +55,7 @@
   const tile = () => avatarTileClass(fallback, muted, tone, shape);
   // Typed loosely on the way through: the primitive's prop union is too large for TypeScript to re-check after a spread.
   const passthrough = $derived<Record<string, unknown>>(rest);
-  const picture = createTilePicture(() => url, retry.subscribe);
+  const picture = createTilePicture(() => url, backOnline.on);
 </script>
 
 <AvatarRoot
