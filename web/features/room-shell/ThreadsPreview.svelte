@@ -10,6 +10,7 @@
   import type { Room } from "../../../shared/room";
   import type { BrowserApplicationServices } from "../application/browser";
   import type { ComposerDrafts } from "../composer/drafts";
+  import { PillsPlace, setPillsPlace } from "../list-pills/place.svelte";
   import { createPinsSession } from "../pins/session";
   import PinnedItems from "../pins/PinnedItems.svelte";
   import InboxList from "../room-sidebar/InboxList.svelte";
@@ -34,6 +35,7 @@
   const scopedForYou = $derived(firstScope(facts.current, room.id));
   // The Fixados block on top, as the room's list draws it (Sidebar's `pinned`), so the picture is the page.
   const pins = $derived(createPinsSession(room.id));
+  setPillsPlace(new PillsPlace(() => underBar));
 </script>
 
 <!-- The panel's own classes (RoomLayoutFrame: its box, and the 16px of a phone's fields). -->

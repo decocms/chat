@@ -220,8 +220,8 @@ describe("a view and the layers of the bar", () => {
     view("editor");
     history.settle();
     layout.openLayer("map");
-    layout.openLayer("actions");
-    expect(layout.layer.peek()).toBe("actions");
+    layout.openLayer("pins");
+    expect(layout.layer.peek()).toBe("pins");
     layout.closeLayer();
     history.settle();
     expect(layout.layer.peek()).toBeNull();

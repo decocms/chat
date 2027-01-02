@@ -1,9 +1,9 @@
 import type { RoomLayoutBrowser, RoomSheet } from "../room-layout/types";
 
-/** What the phone's bottom bar opens over a room: the map, its actions (over the map), the composer over a pane, and a
+/** What the phone's bottom bar opens over a room: the map, the room's pins (over the map), the composer over a pane, and a
  *  dialog of the composer (a poll, a time to send): over that composer, or alone in a conversation, where the field is
  *  always open and has no entry. */
-export type PhoneLayer = "map" | "actions" | "compose" | "dialog";
+export type PhoneLayer = "map" | "pins" | "compose" | "dialog";
 /** Where the field is on screen: always at the foot of a conversation, and open over a pane when its layer is. */
 export function fieldPlace(
   writes: boolean,
@@ -19,7 +19,7 @@ export function fieldPlace(
 }
 /** What opens over another layer, not in its place. */
 const OVER: Partial<Record<PhoneLayer, PhoneLayer>> = {
-  actions: "map",
+  pins: "map",
   dialog: "compose",
 };
 /** A view that the chat or the composer opens by itself: a message's sheet, a question, the emoji, the + menu, a message
@@ -35,7 +35,7 @@ const MARK = "vbPhoneLayer";
 const isLayer = (value: unknown): value is Item =>
   value === VIEW ||
   value === "map" ||
-  value === "actions" ||
+  value === "pins" ||
   value === "compose" ||
   value === "dialog";
 const fields = (state: unknown): Record<string, unknown> =>
@@ -59,7 +59,7 @@ const POP_MS = 1_500;
 
 /**
  * The history of those layers: one entry each, at the page's own address, so the system's Back closes the map, its
- * actions and the composer before it leaves the page. An entry copies the fields of the one under it (the room's sheet,
+ * pins and the composer before it leaves the page. An entry copies the fields of the one under it (the room's sheet,
  * the app's mark: navigation/back.ts), as a room sheet's does (room-layout/history.ts).
  *
  * Whatever goes somewhere else while a layer is open waits for the layer's own entry to go (`defer`), so no entry of a
@@ -223,7 +223,7 @@ export function createPhoneLayers(options: {
       return;
     }
     if (layer() === next) return;
-    // The actions open over the map, and a dialog over the composer; anything else takes the place of what is open.
+    // The pins open over the map, and a dialog over the composer; anything else takes the place of what is open.
     const on = OVER[next],
       top = layer();
     if (on ? top !== on && !(next === "dialog" && !top) : top) {
@@ -281,7 +281,7 @@ export function createPhoneLayers(options: {
     },
     /** Every layer closes, then `then` runs. The views under the layers stay. */
     close: (then?: () => void) => closeTo(belowLayers(), then),
-    /** One layer closes: the actions go back to the map, a dialog to the composer. */
+    /** One layer closes: the pins go back to the map, a dialog to the composer. */
     back: () => closeTo(Math.max(0, (entry?.stack.length ?? 0) - 1)),
     /** True: `callback` runs once the open layers are gone. */
     defer(callback: () => void) {

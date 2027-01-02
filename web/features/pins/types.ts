@@ -14,6 +14,9 @@ export type PinnedItemsProps = {
   request: RequestRoomCommand;
   onopenfile: (file: Attachment) => void;
   onopenapp: (app: PinAppTarget) => void;
+  /** A live pin opens in a window of the owner's, which stays when this list goes (the phone's drawer). Without it the
+   *  list has the window. */
+  onopenlive?: (id: string) => void;
   /** The app open in the right pane, if any; its pinned row is shown selected. */
   activeApp?: Reading<{ connection: string; tool: string } | null>;
   t: Translate;

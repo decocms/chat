@@ -10,7 +10,7 @@ export function createHomeBridge(
   current: () => boolean,
   ago: (ts: number) => string,
   openInbox: () => void,
-  now: Required<Pick<HomeBridge, "pill" | "away">> &
+  now: Required<Pick<HomeBridge, "pill" | "pills" | "away">> &
     Pick<HomeBridge, "smartTab">,
 ): HomeBridge {
   const { navigation, actions } = services,
@@ -43,6 +43,7 @@ export function createHomeBridge(
     get pill() {
       return now.pill;
     },
+    pills: now.pills,
     oninbox: openInbox,
     get away() {
       return now.away;

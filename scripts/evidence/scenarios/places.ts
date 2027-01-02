@@ -70,6 +70,7 @@ const BAR = {
     "features/composer",
   ],
 };
+const SEARCH = ':is([data-phone-map-search], [data-phone-map-place="search"])';
 function barOf(t: Driver) {
   /** What just came up takes no press for a moment, so that a second tap does not hit it. */
   const tap = async (selector: string) => {
@@ -77,10 +78,21 @@ function barOf(t: Driver) {
     await t.page.waitForTimeout(700);
     await see(t, selector).tap();
   };
+  const shown = async (selector: string) =>
+    !!(await t.page.locator(`${selector}:visible`).count());
   return {
     tap,
+    shown,
     openMap: () => tap("[data-phone-bar-place]"),
-    place: (id: string) => tap(`[data-phone-map-place="${id}"]`),
+    /** In the open drawer. The room's two lists can be in the bar instead: then the drawer closes first. */
+    place: async (id: string) => {
+      await see(t, "[data-phone-map]").waitFor();
+      if (await shown(`[data-phone-map-place="${id}"]`))
+        return tap(`[data-phone-map-place="${id}"]`);
+      await t.page.goBack();
+      await t.page.locator("[data-phone-map]").waitFor({ state: "detached" });
+      await tap(`[data-phone-room-tab="${id}"]`);
+    },
     /** The field of a conversation is always there. A build before that had a pencil for it, and a history entry. */
     write: async () => {
       if (await t.page.locator("[data-phone-bar-write]:visible").count())
@@ -88,16 +100,18 @@ function barOf(t: Driver) {
       else await tap("[data-composer] textarea");
     },
     leave: async () => {
-      if (await t.page.locator("[data-phone-room-top]:visible").count())
+      if (
+        await shown(':is([data-phone-room-top], [data-phone-room-bar="field"])')
+      )
         await field(t).blur();
       else await t.page.goBack();
     },
-    /** At the top of a conversation; in the map before that. */
+    /** In the drawer; at the top of a conversation in the builds before that. */
     search: async () => {
       if (await t.page.locator("[data-phone-top-search]:visible").count())
         return tap("[data-phone-top-search]");
       await tap("[data-phone-bar-place]");
-      await tap("[data-phone-map-search]");
+      await tap(SEARCH);
     },
   };
 }
@@ -221,8 +235,6 @@ export default [
         see(t, `[data-inbox-row="${threads.prices}"]`).tap(),
       );
       await t.step("the map", openMap);
-      await t.step("the actions", () => tap("[data-phone-map-more]"));
-      await t.step("Back goes to the map", () => t.page.goBack());
       await t.step("Back closes the map", () => t.page.goBack());
       await t.step("write", write);
       await t.step("a draft", () => field(t).fill("Falta uma foto."));
@@ -290,7 +302,7 @@ export default [
       await t.step("the chat", () => place("chat"));
       await doc("search");
       await t.step("the map, to search", openMap);
-      await t.step("search", () => tap("[data-phone-map-search]"));
+      await t.step("search", () => tap(SEARCH));
       await t.step("Escape in the search", escape);
     },
   }),
@@ -299,14 +311,16 @@ export default [
     only: "phone",
     ...BAR,
     async run(t) {
-      const { tap, openMap, place } = barOf(t),
-        actions = () => tap("[data-phone-map-more]"),
+      const { tap, openMap, place, shown } = barOf(t),
+        /** One level in, in the builds before. */
+        actions = async () => {
+          if (await shown("[data-phone-map-more]"))
+            await tap("[data-phone-map-more]");
+        },
         action = (id: string) => () => tap(`[data-phone-map-action="${id}"]`);
       await t.open(`/b/${t.world.site}?t=${t.world.threads.prices}`);
       await t.step("the map", openMap);
       await t.step("the actions", actions);
-      await t.step("the button goes back", () => tap("[data-phone-map-back]"));
-      await t.step("the actions again", actions);
       await t.step("copy the link", action("link"));
       await t.step("the map, to rename", openMap);
       await t.step("the actions, to rename", actions);
@@ -319,9 +333,12 @@ export default [
       );
       await t.step("the map, to the threads", openMap);
       await t.step("the threads", () => place("threads"));
-      await t.step("the + starts a thread", () =>
-        tap("[data-phone-top-new-thread]"),
-      );
+      await t.step("a new thread", async () => {
+        if (await shown("[data-phone-top-new-thread]"))
+          return tap("[data-phone-top-new-thread]");
+        await openMap();
+        await tap('[data-phone-map-place="new"]');
+      });
     },
   }),
   scenario({

@@ -52,6 +52,8 @@ export const COMPOSER_DOCKED = [
   PILL_STAYS,
   COMPOSER_PILL,
   "[&_textarea]:max-h-[min(10rem,30dvh)]",
+  // The bar is its last row, and the bar's handle has the top.
+  "[:root:not([data-keyboard])_&]:has-[[data-phone-room-bar]]:pt-2",
 ].join(" ");
 /** The button that closes it is for a screen reader and a keyboard: drawn, over the field, only with the focus. */
 export const COMPOSER_CLOSE =

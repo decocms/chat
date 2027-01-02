@@ -11286,3 +11286,50 @@ an image somewhere else.
 - Risk: low. A reader of schema 1 must read `schema_version` (docs/mirror.md says so); the desktop does not read the file yet.
 - Undo: Revert the pull request. The next hub deletes the schema 2 file and fills a schema 1 one.
 - Status: open
+
+### 2027-01-02 · feat/phone-strip · One strip for a thread's files and a room's apps
+
+- Agent: claude-opus-5-6
+- Context: The owner asked for the files and apps of a thread at the top of the phone, and for the pinned apps of a room in the same component. The files' row over the chat has no apps, and the pinned apps were only in the list of pins.
+- Decision:
+  - Only with the flag `phone_bar`, in a room on a phone. A new component, `PhoneStrip`, because `ThreadFiles` is a row of links with a title, for files only, and everybody else keeps it as it is.
+  - "Apps" of a thread are the app cards, the apps in a message's text and the room apps sent there. Each one is there one time, at the time of its last message. Apps in the thread's Doc are not there.
+  - "Pinned apps" has its exact meaning: pinned links, files and live sites are not in the strip.
+  - A pinned app opens at once. An app from a message opens as its card does.
+  - A DM and a group show the files of their conversation, which had no row before.
+- Other options: Change `ThreadFiles` for everybody. Put all pins in the strip.
+- Risk: low. Without the flag nothing changes.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-02 · feat/phone-drawer · A room on a phone has one bar with a drawer, and no row at the top
+
+- Agent: claude-opus-5-6
+- Context: The owner asked for a bar at the foot with a handle that opens a drawer, a drawer about the page that you are on, and no top bar. He approved a mock. The row at the top had Back, the name, the search and New thread, and the map had a second level with the actions.
+- Decision:
+  - Only with the flag `phone_bar`, in a room on a phone. The bar, the map and the composer are the same components in new places. `PhoneRoomTop`, `PhoneTopRow` and `PhoneRoomTabs` are gone.
+  - In a conversation the bar is the last row of the field's pill, so the two are one surface. The pill is 120 px tall with one line. With the row at the top gone, the conversation has 8 px less than before.
+  - A pull is the drawer engine's own drag, which starts on the bar (`pullDrawer`). Every other drawer of the app keeps its behaviour. The limit is 64 px, and not one third of the drawer, because this drawer is tall.
+  - The actions of the page are in the drawer's first level. Only the pins have a second one.
+  - The filters of the threads list are in the drawer. The line in the bar names the one that the list has.
+  - "Nova thread" and the search are in the drawer: two taps, where they had one.
+  - A bar that comes to the place of another one takes no press for 600 ms, as before, in the three places together (`RowGuard`).
+- Other options: The bar under the field as a second pill (two surfaces, and less room for the messages). The tasks as a place of a thread's drawer (they are in the Doc).
+- Risk: medium. The search and New thread are harder to find. Without the flag nothing changes.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2027-01-02 · feat/phone-home · The phone's home has the search in its bar, and its filters in the drawer
+
+- Agent: claude-opus-5-6
+- Context: The owner approved a mock with one bar and a drawer on each page, and nothing fixed at the top. The home had the search's field and the filters fixed at the top, and Você and the + in its bar.
+- Decision:
+  - Only with the flag `phone_bar`, on a phone. `PhoneTabs`, `PhoneBar`, `NewMessage` and the floating + are for everybody else again, with no second shape in them.
+  - The search takes Você's place in the bar, because it is used more. Você is Configurações, the last row of the drawer.
+  - The home's drawer and its "Nova conversa" have one history entry together, so Back closes the two at once.
+  - The search has its history entry when it opens, not at the first letter: with no field on the page, Back must have something to close.
+  - The mock also had "Salas da empresa" and "Pessoas" in the drawer. The first stays at the start of the list, with its dialog. The second is what "Nova conversa" shows.
+- Other options: Keep the field at the top and only move the filters (the owner asked for no top bar).
+- Risk: medium. The filters, a new conversation and your settings are one tap further. Without the flag nothing changes.
+- Undo: Revert the pull request.
+- Status: open

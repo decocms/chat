@@ -54,14 +54,17 @@ export function createPinOpening(
     },
     activate(id: string) {
       if (!interactive()) return;
-      const { room, session } = read();
+      const { onopenlive, room, session } = read();
       // Resolve again at the action boundary; a removed pin/file is not kept alive by a stale row closure.
       const pin = room.pins?.find((pin) => pin.id === id);
       if (!pin) return;
       const target = resolvePin(pin, room);
       if (target.kind === "file") read().onopenfile(target.file);
       if (target.kind === "app") read().onopenapp(target.app);
-      if (target.kind === "live") liveOpen = liveOpen === id ? null : id;
+      if (target.kind === "live") {
+        if (onopenlive) onopenlive(id);
+        else liveOpen = liveOpen === id ? null : id;
+      }
       if (target.kind === "file-unloaded") {
         requestedFrom = session;
         fileToOpen = id;

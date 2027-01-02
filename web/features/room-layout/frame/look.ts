@@ -136,8 +136,6 @@ export const attentionClass = (now: Arrangement): ClassValue => [
       ? "px-2"
       : "mr-2 px-2",
   beside(now),
-  // Under a list or a pane the row at the top is not drawn: its 52px stay free, so the conversation does not move.
-  now.phoneBar && !now.talk && !now.searching && "mt-13",
   (now.overlay || now.focus) && "hidden",
 ];
 
@@ -176,7 +174,6 @@ const barComposer = ({
   // Around what floats here, the conversation is to touch.
   "pointer-events-none [&>*]:pointer-events-auto",
   !writes && PILL_CARD,
-  rowInConversation && "has-[[data-archived-composer]]:pb-2",
   (composing || (talk && !rowInConversation)) && [
     PILL_FOOT,
     "[:root[data-keyboard]_&]:pb-2",

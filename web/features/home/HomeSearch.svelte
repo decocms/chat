@@ -17,6 +17,8 @@
     lang: HomeLanguage;
     /** The home stays built under the page it opened (HomePanel `away`): the search waits until it is back. */
     away?: boolean;
+    /** Something else closes the search (the phone's bar, ← beside it): × only takes the words away. */
+    stays?: boolean;
   } = $props();
   const view = $derived(props.search.state);
   const place = createHomeSearch(
@@ -40,7 +42,8 @@
     }
   };
   const clear = () => {
-    place.leave();
+    if (props.stays) place.edit("");
+    else place.leave();
     input?.focus();
   };
 </script>

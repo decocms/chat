@@ -11,11 +11,13 @@
   import type { PhoneInbox } from "./inbox.svelte";
   import NewButton from "./NewButton.svelte";
   import PhoneHomeBar from "./PhoneHomeBar.svelte";
+  import PhoneHomeHead from "./PhoneHomeHead.svelte";
   import PhoneThreads from "./PhoneThreads.svelte";
   /**
    * A phone: the home is the list of conversations, like a chat app (Gimenes #3800). Like WhatsApp's chats screen: its
    * own bar ("Conversas" / "Chats" and you; no inbox, Gimenes #4144), a search field and the list the foot bar picks
-   * (PhoneTabs). The bar's + makes a room or a message. The shell hides the app's phone bar and the DM list under this
+   * (PhoneTabs). The + makes a room or a message. With the phone's bar, its drawer does
+   * (PhoneHomeFoot), and the list starts with its name. The shell hides the app's phone bar and the DM list under this
    * layout.
    */
   const props: {
@@ -56,7 +58,7 @@
   data-home-tab={tab}
   class={[
     "min-h-full bg-background px-2 font-sans text-base leading-6 text-foreground",
-    // The last row scrolls clear of the floating +, or of the bar that has it.
+    // The last row scrolls clear of the floating +, or of the phone's bar.
     props.home.pill
       ? PILL_END
       : tab
@@ -64,7 +66,16 @@
         : "pb-[calc(8rem+env(safe-area-inset-bottom))]",
   ]}
 >
-  <PhoneHomeBar home={props.home} inbox={props.inbox} {t} {found} />
+  {#if props.home.pill}<PhoneHomeHead
+      home={props.home}
+      inbox={props.inbox}
+      {t}
+    />{:else}<PhoneHomeBar
+      home={props.home}
+      inbox={props.inbox}
+      {t}
+      {found}
+    />{/if}
   <Announcements home={props.home} me={props.me} hidden={found} />
   {#if !props.home.pill}<NewButton home={props.home} me={props.me} />{/if}
   {#if props.home.search && found}<HomeSearchResults

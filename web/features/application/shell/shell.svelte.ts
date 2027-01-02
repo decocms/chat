@@ -7,6 +7,7 @@ import { createAppBadge } from "../../notifications/appBadge";
 import { createOnboardingApi } from "../../onboarding/api";
 import { createOnboardingSession } from "../../onboarding/session";
 import { tour } from "../../onboarding/tour";
+import { PillsPlace } from "../../list-pills/place.svelte";
 import { rowAgo } from "../../room-sidebar/inbox";
 import type { BrowserApplicationServices } from "../browser";
 import {
@@ -190,6 +191,7 @@ export class Shell {
         get pill() {
           return now.pill();
         },
+        pills: new PillsPlace(now.pill),
         get away() {
           return kept.away;
         },

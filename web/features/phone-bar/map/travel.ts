@@ -5,14 +5,20 @@ import type { MapPlace } from "../model";
 import type { PhonePlace } from "../place.svelte";
 import type { PhoneRoomMapProps } from "./types";
 
-/** Where a tap in the map goes. Each one closes the map first, and waits for its history entry to go. */
+type TravelProps = Omit<PhoneRoomMapProps, "at" | "foot">;
+
+/** Where a tap in the drawer, or on the bar's tabs, goes. Each one closes the map first, and waits for its history entry to go. */
 export class MapTravel {
-  #props: PhoneRoomMapProps;
+  #props: TravelProps;
   #at: PhonePlace;
   #route: () => ApplicationRoute;
-  constructor(props: PhoneRoomMapProps, route: () => ApplicationRoute) {
+  constructor(
+    props: TravelProps,
+    at: PhonePlace,
+    route: () => ApplicationRoute,
+  ) {
     this.#props = props;
-    this.#at = props.at;
+    this.#at = at;
     this.#route = route;
   }
   /** Closes the map, then goes. */
@@ -58,7 +64,11 @@ export class MapTravel {
     else if (this.#at.here !== "chat") layout.closeSheet();
   }
   /** A place of this room. */
-  place = (place: MapPlace["id"]) =>
+  place = (place: MapPlace["id"]) => {
+    const { onnewthread, onstartcall } = this.#props;
+    if (place === "search") return this.search();
+    if (place === "call") return this.start(onstartcall);
+    if (place === "new") return onnewthread && this.go(onnewthread);
     this.go(() => {
       if (place === "threads") this.#threads();
       else if (place === "chat") this.#chat();
@@ -67,6 +77,14 @@ export class MapTravel {
         this.#props.onPane(place);
       }
     });
+  };
+  /** A call starts in the press itself, then the drawer closes. */
+  start(call: (() => void) | undefined) {
+    const { current, layout } = this.#props;
+    if (!call || !current()) return;
+    call();
+    layout.closeLayer();
+  }
   /** From a pane back to the open thread. */
   thread = () =>
     this.go(() => {

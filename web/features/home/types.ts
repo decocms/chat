@@ -4,6 +4,7 @@ import type { PwaService } from "../pwa/service";
 import type { PersonalSession } from "./personal";
 import type { RoomsSession } from "../rooms/session";
 import type { HomeLanguage } from "./copy";
+import type { PillsPlace } from "../list-pills/place.svelte";
 import type { RoomTarget } from "./model";
 import type { AccountSession } from "../account/session";
 import type { NewRoomSession } from "./session";
@@ -59,8 +60,11 @@ export type HomeBridge = {
   /** A phone's foot bar tab (PhoneTabs, drawn by the shell). Threads (the bar's Inbox): the threads for you, under the
    *  pinned "chat"; Salas: your rooms; DMs: your DMs and groups. No tab (no foot bar): every room, group and DM. */
   smartTab?: "threads" | "rooms" | "dms";
-  /** That bar is the floating one (the flag `phone_bar`), and the + is its round button. */
+  /** That bar is the floating one with a drawer (the flag `phone_bar`): the drawer has the filters, the + and you, and
+   *  the search opens from the bar. */
   pill?: boolean;
+  /** Where the list on screen says its filters, for that drawer. */
+  pills?: PillsPlace;
   /** The pinned "chat" on top of a phone's Inbox: opens the smart Inbox's room. */
   oninbox?: () => void;
   /** Another page is on screen, and the phone keeps this one under it, not drawn, so Back

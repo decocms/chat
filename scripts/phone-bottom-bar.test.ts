@@ -138,7 +138,7 @@ describe("the second line", () => {
     });
     expect(barLine({ ...line, waiting: true }, t).kind).toBe("waiting");
   });
-  test("at the top of a conversation: waiting, then done, then where you are; never the draft", () => {
+  test("in a conversation: waiting, then done, then where you are; never the draft", () => {
     const line = { done: true, room: "Produto", normal: "Produto · 1 de 2" };
     expect(topLine({ ...line, waiting: true }, t).kind).toBe("waiting");
     expect(topLine({ ...line, waiting: false }, t)).toEqual({
@@ -162,11 +162,12 @@ describe("the second line", () => {
   });
 });
 
-test("the name that opens the map says where you are, its line, and what a tap does", () => {
+test("the name that opens the drawer says where you are, its line, and what a tap does", () => {
   const t = (text: string) => text,
-    label = (text: string) => placeLabel("Doc", { kind: "normal", text }, t);
-  expect(label("Sala")).toBe("Doc. Sala. Abrir o mapa da sala");
-  expect(label("")).toBe("Doc. Abrir o mapa da sala");
+    label = (text: string, open = false) =>
+      placeLabel("Doc", { kind: "normal", text }, open, t);
+  expect(label("Sala")).toBe("Doc. Sala. Abrir ações");
+  expect(label("", true)).toBe("Doc. Fechar ações");
 });
 
 describe("the field's place", () => {
@@ -182,52 +183,101 @@ describe("the field's place", () => {
   });
 });
 
-describe("the map's places", () => {
-  const panes = (conversation = false, solo = false) =>
-    sidePanelItems({ conversation, solo, en: false, reminders: 2 });
+describe("the places in the drawer of each page", () => {
   const ids = (list: readonly { id: string }[]) => list.map((one) => one.id);
-  test("a room: the four main ones, then the rest", () => {
-    const { main, rest } = mapPlaces({
-      panes: panes(),
-      threads: true,
+  const at = (
+    more: Partial<Parameters<typeof mapPlaces>[0]> = {},
+    conversation = false,
+    solo = false,
+  ) =>
+    mapPlaces({
+      panes: sidePanelItems({ conversation, solo, en: false, reminders: 2 }),
+      threads: !conversation && !solo,
       chat: "Chat da sala",
       thread: "main",
       here: "chat",
+      starts: !conversation && !solo,
+      call: null,
       en: false,
+      ...more,
     });
-    expect(ids(main)).toEqual(["threads", "chat", "doc", "people"]);
-    expect(ids(rest)).toEqual(["files", "apps", "decisions", "reminders"]);
-    expect(main.filter((one) => one.current).map((one) => one.id)).toEqual([
-      "chat",
+  test("the room's chat and its threads list: a new thread, the search, the Doc and the people", () => {
+    for (const here of ["chat", "threads"] as const) {
+      const { main, rest } = at({ here });
+      expect(ids(main)).toEqual(["new", "search", "doc", "people"]);
+      expect(ids(rest)).toEqual(["files", "apps", "decisions", "reminders"]);
+      expect(rest.find((one) => one.id === "reminders")?.count).toBe("2");
+    }
+    // Who cannot write here starts no thread.
+    expect(ids(at({ starts: false }).main)).toEqual([
+      "search",
+      "doc",
+      "people",
     ]);
-    expect(rest.find((one) => one.id === "reminders")?.count).toBe("2");
   });
-  test("in a thread the room's chat is not where you are; its Doc is", () => {
-    const at = (here: "chat" | "doc") =>
-      mapPlaces({
-        panes: panes(),
-        threads: true,
-        chat: "Chat da sala",
-        thread: "abc",
-        here,
-        en: false,
-      })
-        .main.filter((one) => one.current)
-        .map((one) => one.id);
-    expect(at("chat")).toEqual([]);
-    expect(at("doc")).toEqual(["doc"]);
+  test("a thread: what it has, then the room's other places", () => {
+    const { main, rest } = at({ thread: "abc" });
+    expect(ids(main)).toEqual(["doc", "files", "apps", "search"]);
+    expect(ids(rest)).toEqual(["people", "decisions", "reminders"]);
   });
-  test("a DM or a group has no threads, Doc, Equipe or decisions", () => {
+  test("a pane: the bar has no tabs, so the lists are here, and it is where you are", () => {
+    const { main, rest } = at({ thread: "abc", here: "doc" });
+    expect(ids(main)).toEqual(["threads", "chat", "doc", "people"]);
+    expect(ids(rest)).toEqual([
+      "files",
+      "apps",
+      "decisions",
+      "reminders",
+      "search",
+    ]);
+    expect(ids(main.filter((one) => one.current))).toEqual(["doc"]);
+  });
+  test("a DM or a group: the call is large, and there is no list, Doc, Equipe or decisions", () => {
+    const { main, rest } = at({ call: "Ligar para Bia" }, true);
+    expect(ids(main)).toEqual(["search", "call", "files", "apps"]);
+    expect(main[1]!.label).toBe("Ligar para Bia");
+    expect(ids(rest)).toEqual(["reminders"]);
+    // No call here: another place has the room, so the four are full.
+    const quiet = at({ call: null }, true);
+    expect(ids(quiet.main)).toEqual(["search", "reminders", "files", "apps"]);
+    expect(quiet.rest).toEqual([]);
+  });
+  test("a thread with no threads list has the way back to its conversation", () => {
     const { main, rest } = mapPlaces({
-      panes: panes(true),
+      panes: [],
       threads: false,
       chat: "Conversa",
-      thread: "main",
+      thread: "t1",
       here: "chat",
+      starts: false,
+      call: null,
       en: false,
     });
-    expect(ids(main)).toEqual(["chat"]);
-    expect(ids(rest)).toEqual(["files", "apps", "reminders"]);
+    expect(ids([...main, ...rest])).toContain("chat");
+  });
+  test("every place of a room is in the drawer of each of its pages, or in the bar under it", () => {
+    const all = new Set([
+      ...sidePanelItems({
+        conversation: false,
+        solo: false,
+        en: false,
+        reminders: 2,
+      }).map(({ pane }) => pane as string),
+      "decisions",
+      "search",
+    ]);
+    for (const more of [
+      {},
+      { here: "threads" },
+      { thread: "abc" },
+      { here: "files" },
+      { here: "people", thread: "abc" },
+    ] as const) {
+      const { main, rest } = at(more),
+        shown = ids([...main, ...rest]);
+      expect(shown).toHaveLength(new Set(shown).size);
+      expect([...all].filter((id) => !shown.includes(id))).toEqual([]);
+    }
   });
 });
 
@@ -320,10 +370,10 @@ describe("the history of what the bar opens", () => {
     expect(left).toEqual([]);
     expect(history.at()).toBe(0);
   });
-  test("Back closes the actions, then the map", () => {
+  test("Back closes the pins, then the map", () => {
     const { history, layout, left } = phone();
     layout.openLayer("map");
-    layout.openLayer("actions");
+    layout.openLayer("pins");
     expect(history.at()).toBe(2);
     history.back();
     expect(layout.layer.peek()).toBe("map");
@@ -331,15 +381,15 @@ describe("the history of what the bar opens", () => {
     expect(layout.layer.peek()).toBeNull();
     expect(left).toEqual([]);
   });
-  test("the actions only open over the map", () => {
+  test("the pins only open over the map", () => {
     const { layout } = phone();
-    layout.openLayer("actions");
+    layout.openLayer("pins");
     expect(layout.layer.peek()).toBeNull();
   });
   test("closing takes every entry back before it goes on", () => {
     const { history, layout } = phone();
     layout.openLayer("map");
-    layout.openLayer("actions");
+    layout.openLayer("pins");
     let went = 0;
     layout.closeLayer(() => went++);
     expect(layout.layer.peek()).toBeNull();

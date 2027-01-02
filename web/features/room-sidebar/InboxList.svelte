@@ -2,6 +2,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import ListPills from "../list-pills/ListPills.svelte";
+  import { pillsPlace } from "../list-pills/place.svelte";
   import ListTopBar from "../list-pills/ListTopBar.svelte";
   import { createThreadList } from "./list/list.svelte";
   import ListBody from "./list/ListBody.svelte";
@@ -16,6 +17,19 @@
     () => props,
     () => phone.current,
   );
+  // With the phone's bar they are in its drawer.
+  const place = pillsPlace();
+  const elsewhere = $derived(phone.current && !!place?.on);
+  const here = {
+    get pills() {
+      return list.pills;
+    },
+    get active() {
+      return list.pill.active;
+    },
+    pick: (id: string) => list.pill.pick(id as typeof list.pill.active),
+  };
+  $effect(() => (elsewhere ? place?.show(here) : undefined));
 </script>
 
 <svelte:window onkeydown={list.key} />
@@ -31,7 +45,7 @@
       action={props.action}
       class={ROOM_TOP_BAR}
     />{/if}
-  {#if !list.searching}<ListPills
+  {#if !list.searching && !elsewhere}<ListPills
       pills={list.pills}
       active={list.pill.active}
       onpick={list.pill.pick}

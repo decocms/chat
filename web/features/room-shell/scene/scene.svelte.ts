@@ -1,7 +1,8 @@
-import { recordSettingsUsage } from "../../account/api";
 import type { SidebarProps } from "../../../app/sidebar";
 import type { InboxSnapshot } from "../../application/inbox";
 import type { DocumentPane } from "../../documents/types";
+import { PillsPlace } from "../../list-pills/place.svelte";
+import { RowGuard } from "../../phone-bar/rowGuard.svelte";
 import type { RoomLayoutCells } from "../../room-layout/types";
 import { RoomArchive } from "./archive.svelte";
 import { RoomCall, type CallRead } from "./call.svelte";
@@ -46,6 +47,10 @@ export class Scene {
   readonly writing: RoomWriting;
   readonly panel: RoomPanel;
   readonly way: RoomWay;
+  /** The filters of the threads list are in the drawer of the phone's bar. */
+  readonly pills = new PillsPlace(() => this.writing.bar);
+  /** The phone's bar stays at the same place from page to page. */
+  readonly rowGuard: RowGuard;
   constructor(
     props: RoomSceneProps,
     room: OpenedRoom,
@@ -71,6 +76,10 @@ export class Scene {
     loadPanes(room, read, page.doc);
     reportChat(room, read);
     this.panel = new RoomPanel(room, this.kind, read);
+    this.rowGuard = new RowGuard(() => {
+      const { pane, sheet } = read.layout;
+      return `${sheet === "doc" ? pane : (sheet ?? "chat")} ${read.layer ?? ""}`;
+    }, room.current);
   }
   /** The layout is up. What it returns runs when the layout goes. */
   attach = (cells: RoomLayoutCells) => attachScene(this, cells);
@@ -88,14 +97,6 @@ export class Scene {
       ).length ?? 0
     );
   }
-  pickRoomTab = (tab: "inbox" | "threads" | "chat") => {
-    const active = this.writing.tabsPage;
-    const header = this.read.view?.header;
-    if (!this.room.current() || !active || !header || tab === active) return;
-    recordSettingsUsage({ section: "phone_bar", kind: "tabs" });
-    if (tab === "inbox") this.props.presentation.oninbox?.();
-    else header.onopenside(tab === "threads");
-  };
   showPane = (pane: DocumentPane) => {
     if (this.room.current())
       this.room.owner.actions.setPane(pane, { open: true });

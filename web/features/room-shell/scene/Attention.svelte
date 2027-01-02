@@ -52,5 +52,8 @@
         quiet={kind.beside}
       />{/if}
   </div>
-  <div class="px-4"><ThreadFiles {...view.threadFiles} /></div>
+  <!-- With the phone's bar they are in the strip at the top (PhoneStripHere). -->
+  {#if !writing.bar}<div class="px-4">
+      <ThreadFiles {...view.threadFiles} />
+    </div>{/if}
 </div>

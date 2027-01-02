@@ -6,9 +6,14 @@ function newest(sent: readonly Attachment[]) {
   versions.sort((a, b) => b.ts - a.ts);
   return { file: versions[0]!, count: versions.length };
 }
-/** The last files of a thread, each name one time with its newest version. The main conversation has none. */
-export function threadFiles(room: Room, thread: string) {
-  if (thread === "main" || !room.epics.some((epic) => epic.id === thread))
+/** The last files of a thread, each name one time with its newest version. The main conversation has none, unless the
+ *  room is only a conversation (`conversation`: a DM, a group). */
+export function threadFiles(room: Room, thread: string, conversation = false) {
+  if (
+    thread === "main"
+      ? !conversation
+      : !room.epics.some((epic) => epic.id === thread)
+  )
     return [];
   const names = new Map<string, Attachment[]>();
   for (const message of [...room.messages, ...(room.origins || [])])

@@ -108,10 +108,6 @@ export class RoomSkeletonView {
   get barOn() {
     return this.#given.phoneBar;
   }
-  /** The main chat and the room's threads page share the pilot tabs. */
-  get roomTabs() {
-    return this.barOn && this.roomMain && this.roomBar && !this.channel;
-  }
   get icon() {
     return this.room ? roomIcon(this.room) : undefined;
   }

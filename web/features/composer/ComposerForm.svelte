@@ -169,7 +169,7 @@
         schedule={form.send.menu}
       />{/snippet}
   </ChatField>
-  {@render props.rest?.tabs?.()}
+  {@render props.rest?.row?.()}
   <input
     bind:this={files}
     type="file"

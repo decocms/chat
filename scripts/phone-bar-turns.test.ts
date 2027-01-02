@@ -12,6 +12,7 @@ import { callLabel } from "../web/features/phone-bar/map/places";
 import { MapThread } from "../web/features/phone-bar/map/thread.svelte";
 import { MapTravel } from "../web/features/phone-bar/map/travel";
 import type { PhoneRoomMapProps } from "../web/features/phone-bar/map/types";
+import { RowGuard } from "../web/features/phone-bar/rowGuard.svelte";
 import {
   BAR_GUARD_MS,
   pencilLook,
@@ -39,6 +40,7 @@ let stops: (() => void)[] = [],
   now = 0,
   focused: unknown = null;
 class FakeElement {
+  isConnected = true;
   constructor(
     readonly name: string,
     readonly inside: string[] = [],
@@ -46,8 +48,8 @@ class FakeElement {
   closest(selector: string) {
     return this.inside.some((one) => selector.includes(one)) ? this : null;
   }
-  querySelector(selector: string) {
-    return { focus: () => log.push(`focus ${selector}`) };
+  checkVisibility() {
+    return true;
   }
 }
 const real = {
@@ -75,6 +77,16 @@ beforeEach(() => {
       get activeElement() {
         return focused;
       },
+      querySelectorAll: (selector: string) => [
+        {
+          checkVisibility: () => true,
+          closest: () => null,
+          focus: ({ focusVisible }: { focusVisible?: boolean }) =>
+            log.push(
+              `focus ${selector}${focusVisible === false ? " quiet" : ""}`,
+            ),
+        },
+      ],
     },
   });
 });
@@ -98,60 +110,54 @@ const keyOn = (key: string, target = body) =>
 
 function bar() {
   const composing = createCell(true),
-    searching = createCell(false);
+    here = createCell("doc");
   let current = true;
   const turns = start(
     () =>
       new BarTurns(
+        () => here.current,
         () => composing.current,
-        () => searching.current,
         () => current,
       ),
   );
-  turns.root = new FakeElement("bar") as unknown as HTMLElement;
-  return { composing, searching, turns, leave: () => (current = false) };
+  return { composing, here, turns, leave: () => (current = false) };
 }
-test("the tap that closed the composer does not press the bar that comes back", async () => {
-  const { composing, leave, turns } = bar(),
-    press = turns.press(() => log.push("press"));
+test("the second tap of a finger does not press the bar that comes to the same place", async () => {
+  const page = createCell("files"),
+    layout = createCell({});
+  let current = true;
+  const guard = start(
+      () =>
+        new RowGuard(
+          () => (layout.current, page.current),
+          () => current,
+        ),
+    ),
+    press = guard.press(() => log.push("press"));
+  // The page that opens takes a press at once.
   press();
   expect(log.splice(0)).toEqual(["press"]);
-  expect(turns.returns).toBe(false);
-  composing.set(false);
+  page.set("chat");
   await turn();
-  expect(turns.returns).toBe(true);
   now += BAR_GUARD_MS - 1;
   press();
   expect(log).toEqual([]);
+  // A pull is no tap.
+  guard.pull(() => log.push("pull"))();
+  expect(log.splice(0)).toEqual(["pull"]);
   now += 1;
   press();
   expect(log.splice(0)).toEqual(["press"]);
-  leave();
+  // The layout says something else, and the same row is there.
+  layout.set({});
+  await turn();
+  press();
+  expect(log.splice(0)).toEqual(["press"]);
+  current = false;
   press();
   expect(log).toEqual([]);
 });
-test("closed with a key, the composer and the search leave the focus on what opens them", async () => {
-  const { composing, searching, turns } = bar();
-  turns.noteKey(keyOn("Escape"));
-  composing.set(false);
-  await turn();
-  expect(log.splice(0)).toEqual(["focus [data-phone-bar-write]"]);
-  // One key closes one thing.
-  searching.set(true);
-  await turn();
-  searching.set(false);
-  await turn();
-  expect(log).toEqual([]);
-  searching.set(true);
-  await turn();
-  turns.noteKey(
-    keyOn("Enter", new FakeElement("arrow", ["[data-phone-bar-back]"])),
-  );
-  searching.set(false);
-  await turn();
-  expect(log).toEqual(["focus [data-phone-bar-place]"]);
-});
-test("closed with a finger, or with the focus somewhere else, the focus stays", async () => {
+test("a closed composer leaves the focus on the pencil only after a key", async () => {
   const { composing, leave, turns } = bar();
   const close = async () => {
     composing.set(false);
@@ -159,6 +165,11 @@ test("closed with a finger, or with the focus somewhere else, the focus stays", 
     composing.set(true);
     await turn();
   };
+  expect(turns.returns).toBe(false);
+  turns.noteKey(keyOn("Escape"));
+  await close();
+  expect(turns.returns).toBe(true);
+  expect(log.splice(0)).toEqual(["focus [data-phone-bar-write]"]);
   turns.noteKey(keyOn("Escape"));
   turns.notePointer();
   await close();
@@ -179,6 +190,48 @@ test("closed with a finger, or with the focus somewhere else, the focus stays", 
   turns.noteKey(keyOn("Escape"));
   leave();
   await close();
+  expect(log).toEqual([]);
+});
+test("the search leaves the focus on the name, with a ring only after a key; a page keeps the button that had it", async () => {
+  const { composing, here, turns } = bar();
+  composing.set(false);
+  await turn();
+  log.splice(0);
+  const search = async () => {
+    here.set("search");
+    await turn();
+  };
+  await search();
+  here.set("chat");
+  await turn();
+  expect(log.splice(0)).toEqual(["focus [data-phone-bar-place] quiet"]);
+  await search();
+  turns.noteKey(
+    keyOn("Enter", new FakeElement("arrow", ["[data-phone-back]"])),
+  );
+  here.set("chat");
+  await turn();
+  expect(log.splice(0)).toEqual(["focus [data-phone-bar-place]"]);
+  focused = new FakeElement("back", ["[data-phone-bar-back]"]);
+  here.set("doc");
+  flush();
+  focused = body;
+  await turn();
+  expect(log.splice(0)).toEqual(["focus [data-phone-bar-back]"]);
+  here.set("chat");
+  await turn();
+  expect(log).toEqual([]);
+  // The field's pill took its row away before the bar that comes: the focus was on the name there.
+  const name = new FakeElement("name", ["[data-phone-bar-place]"]);
+  turns.noteFocus({ target: name } as unknown as FocusEvent);
+  name.isConnected = false;
+  here.set("doc");
+  await turn();
+  expect(log.splice(0)).toEqual(["focus [data-phone-bar-place]"]);
+  // Something else has it: it stays there.
+  focused = new FakeElement("field");
+  here.set("chat");
+  await turn();
   expect(log).toEqual([]);
 });
 
@@ -248,6 +301,8 @@ function map(
     back: say("leave"),
     onPane: say("pane"),
     onagents: say("agents"),
+    onnewthread: say("a new thread"),
+    onstartcall: say("call"),
   } as unknown as PhoneRoomMapProps;
   let later = () => {};
   const route = {
@@ -259,7 +314,7 @@ function map(
     layer,
     epic,
     thread,
-    travel: new MapTravel(props, () => route),
+    travel: new MapTravel(props, props.at, () => route),
     arrive: () => later(),
     leave: () => (current = false),
   };
@@ -303,10 +358,20 @@ test("the places of the room", () => {
     'go {"roomId":"room","thread":"main"}',
   ]);
   expect(visit("doc", { here: "doc" })).toEqual([]);
+  expect(visit("search", {})).toEqual(["pane search"]);
+  expect(visit("new", {})).toEqual(["a new thread"]);
   expect(visit("files", { here: "doc" })).toEqual(["pane files"]);
   docDecisionsOpen.set(true);
   expect(visit("doc", { here: "decisions" })).toEqual(["pane doc"]);
   expect(docDecisionsOpen.peek()).toBe(false);
+});
+test("a call starts in the press itself, before the drawer closes", () => {
+  const here = map();
+  here.travel.place("call");
+  expect(log.splice(0)).toEqual(["call", "close the map"]);
+  here.leave();
+  here.travel.place("call");
+  expect(log).toEqual([]);
 });
 test("a level stays drawn while the map closes, and the tap that opened it presses nothing under it", () => {
   const { layer, props } = map();
@@ -334,21 +399,21 @@ test("a level stays drawn while the map closes, and the tap that opened it press
   ]);
   now += BAR_GUARD_MS;
   expect(tap()).toBe(false);
-  layer.set("actions");
+  layer.set("pins");
   flush();
-  expect([level.open, level.shown, tap()]).toEqual([true, "actions", true]);
+  expect([level.open, level.shown, tap()]).toEqual([true, "pins", true]);
   level.asked(true);
   expect(log).toEqual([]);
   level.asked(false);
   expect(log).toEqual(["close the map"]);
   layer.set(null);
   flush();
-  expect([level.open, level.shown]).toEqual([false, "actions"]);
+  expect([level.open, level.shown]).toEqual([false, "pins"]);
   level.asked(false);
   expect(log).toHaveLength(1);
   layer.set("compose");
   flush();
-  expect([level.open, level.shown]).toEqual([false, "actions"]);
+  expect([level.open, level.shown]).toEqual([false, "pins"]);
 });
 test("a rename is for the thread that it opened on", async () => {
   const { epic, props, thread } = map({
@@ -383,15 +448,11 @@ test("the pencil, what is unsent, and who a call is for", () => {
   expect(unsentText(draft, false)).toBe("um dois");
   expect(unsentText({ ...draft, text: "" }, false)).toBeNull();
   expect(unsentText({ ...draft, text: "" }, true)).toBe("");
-  expect(pencilLook(true, null, t)).toEqual({
-    label: "Nova thread",
-    draft: false,
-  });
-  expect(pencilLook(false, "", t)).toEqual({
+  expect(pencilLook("", t)).toEqual({
     label: "Continuar o rascunho",
     draft: true,
   });
-  expect(pencilLook(false, null, t).label).toBe("Escrever mensagem");
+  expect(pencilLook(null, t).label).toBe("Escrever mensagem");
   const room = (more: object) =>
     ({
       id: "dd1",

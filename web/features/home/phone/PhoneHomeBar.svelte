@@ -1,5 +1,10 @@
 <script lang="ts" module>
-  const TITLES = { threads: "Inbox", dms: "DMs", rooms: "Salas" } as const;
+  /** What the foot bar calls each list. */
+  export const TITLES = {
+    threads: "Inbox",
+    dms: "DMs",
+    rooms: "Salas",
+  } as const;
 </script>
 
 <script lang="ts">

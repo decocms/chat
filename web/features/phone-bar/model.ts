@@ -15,7 +15,7 @@ export type BarLine = {
   kind: "waiting" | "failed" | "draft" | "done" | "normal";
   text: string;
 };
-/** The same line at the top of a conversation. Its field is on screen with what you left unsent, so the line does not say
+/** The same line in a conversation. Its field is on screen with what you left unsent, so the line does not say
  *  that; it says that the thread is done. */
 export function topLine(
   input: { waiting: boolean; done: boolean; room: string; normal: string },
@@ -89,10 +89,9 @@ export const unsentText = (draft: Unsent | undefined, voice: boolean) =>
 /** The draft of the thread that the composer writes to. */
 export const draftOf = ({ drafts, room, thread }: ComposerProps) =>
   drafts.entry({ account: room.me, roomId: room.id, thread }).state;
-/** The pencil of the bar: what it does, and the dot of what you left unsent. */
-export function pencilLook(threads: boolean, unsent: string | null, t: T) {
+/** The pencil of the bar over a pane: what it does, and the dot of what you left unsent. */
+export function pencilLook(unsent: string | null, t: T) {
   const draft = unsent !== null;
-  if (threads) return { label: t("Nova thread"), draft };
   return {
     label: t(draft ? "Continuar o rascunho" : "Escrever mensagem"),
     draft,
@@ -110,80 +109,113 @@ export function failedFile(
     : null;
 }
 
+/** The room's two lists, in its bar. */
+export type RoomTab = "threads" | "chat";
 export type MapPlace = {
-  id: "threads" | "chat" | DocumentPane;
+  id: RoomTab | "new" | "call" | DocumentPane;
   label: string;
   icon: IconName;
   count: string;
   current: boolean;
 };
-/** Where the map goes in this room: the main places, large, and the rest under them. `here`: the pane on screen, or the
- *  threads list, or the conversation. */
-export function mapPlaces(input: {
+type Here = RoomTab | DocumentPane;
+type PlacesInput = {
   panes: readonly SidePanelItem[];
   /** A DM, a group or the smart Inbox has no threads list. */
   threads: boolean;
   /** The room's own conversation: its name there ("Chat da sala", "Conversa"). */
   chat: string;
   thread: string;
-  here: "threads" | "chat" | DocumentPane;
+  /** The pane on screen, or the threads list, or the conversation. */
+  here: Here;
+  /** You can start a thread here. */
+  starts: boolean;
+  /** A DM or a group: the call has a place of its own ("Ligar para Ana"). Null: no call can start here. */
+  call: string | null;
   en: boolean;
-}): { main: MapPlace[]; rest: MapPlace[] } {
-  const pane = (item: SidePanelItem): MapPlace => ({
-    id: item.pane,
-    label: item.label,
-    icon: item.icon,
-    count: item.count,
-    current: input.here === item.pane,
-  });
-  const find = (id: DocumentPane) =>
-    input.panes.filter((item) => item.pane === id).map(pane);
-  const doc = find("doc");
+};
+const placeOf = (
+  id: MapPlace["id"],
+  label: string,
+  icon: IconName,
+  current = false,
+): MapPlace => ({ id, label, icon, count: "", current });
+
+/** What is large in the drawer of each page, in its order: what you do there first. The bar under it has Threads and the
+ *  chat, but not over a pane. */
+function mainPlaces({
+  call,
+  here,
+  thread,
+  threads,
+}: PlacesInput): MapPlace["id"][] {
+  if (here !== "chat" && here !== "threads")
+    return ["threads", "chat", "doc", "people"];
+  if (here === "chat" && thread !== "main")
+    return ["doc", "files", "apps", "search"];
+  return threads
+    ? ["new", "search", "doc", "people"]
+    : ["search", call ? "call" : "reminders", "files", "apps"];
+}
+const SMALL: readonly MapPlace["id"][] = [
+  "doc",
+  "people",
+  "files",
+  "apps",
+  "decisions",
+  "reminders",
+  "view",
+  "search",
+];
+/** Where the drawer goes in this room: the main places of this page, large, and the rest under them. */
+export function mapPlaces(input: PlacesInput): {
+  main: MapPlace[];
+  rest: MapPlace[];
+} {
+  const { call, chat, en, here, panes, starts, thread, threads } = input;
+  const all = new Map<MapPlace["id"], MapPlace>();
+  const has = (place: MapPlace) => all.set(place.id, place);
+  for (const { pane, label, icon, count } of panes)
+    has({ id: pane, label, icon, count, current: here === pane });
+  // Inside the Doc pane (documents/decisionsInDoc.ts): where there is a Doc.
+  if (all.has("doc"))
+    has(
+      placeOf(
+        "decisions",
+        paneLabel("decisions", en),
+        paneIcons.decisions,
+        here === "decisions",
+      ),
+    );
+  if (threads)
+    has(placeOf("threads", "Threads", "layers-two-01", here === "threads"));
+  has(
+    placeOf(
+      "chat",
+      chat,
+      "message-dots-square",
+      here === "chat" && thread === "main",
+    ),
+  );
+  has(placeOf("search", en ? "Search" : "Buscar", "search-md"));
+  if (starts) has(placeOf("new", en ? "New thread" : "Nova thread", "plus"));
+  if (call) has(placeOf("call", call, "phone"));
+  // With no list, the bar has no tab back from a thread to the conversation (the smart Inbox).
+  const small: readonly MapPlace["id"][] =
+    !threads && thread !== "main" ? ["chat", ...SMALL] : SMALL;
+  const large = mainPlaces(input),
+    find = (id: MapPlace["id"]) => all.get(id) ?? [];
   return {
-    main: [
-      ...(input.threads
-        ? [
-            {
-              id: "threads" as const,
-              label: "Threads",
-              icon: "layers-two-01" as const,
-              count: "",
-              current: input.here === "threads",
-            },
-          ]
-        : []),
-      {
-        id: "chat",
-        label: input.chat,
-        icon: "message-dots-square",
-        count: "",
-        current: input.here === "chat" && input.thread === "main",
-      },
-      ...doc,
-      ...find("people"),
-    ],
-    rest: [
-      ...(["files", "apps"] as const).flatMap(find),
-      // Inside the Doc pane (documents/decisionsInDoc.ts): where there is a Doc.
-      ...(doc.length
-        ? [
-            {
-              id: "decisions" as const,
-              label: paneLabel("decisions", input.en),
-              icon: paneIcons.decisions,
-              count: "",
-              current: input.here === "decisions",
-            },
-          ]
-        : []),
-      ...(["reminders", "view"] as const).flatMap(find),
-    ],
+    main: large.flatMap(find),
+    rest: small.filter((id) => !large.includes(id)).flatMap(find),
   };
 }
 
 /** After the bar comes back in the composer's place, a second tap of the same finger is not a press. */
 export const BAR_GUARD_MS = 600;
 
-/** What a screen reader says of the name that opens the map: where you are, the line under it, and what a tap does. */
-export const placeLabel = (title: string, line: BarLine, t: T) =>
-  [title, line.text, t("Abrir o mapa da sala")].filter(Boolean).join(". ");
+/** What a screen reader says of the name that opens the drawer: where you are, the line under it, and what a tap does. */
+export const placeLabel = (title: string, line: BarLine, open: boolean, t: T) =>
+  [title, line.text, t(open ? "Fechar ações" : "Abrir ações")]
+    .filter(Boolean)
+    .join(". ");

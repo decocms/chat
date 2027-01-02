@@ -1,6 +1,7 @@
 // Rooms of made-up people for the phone's bottom bar: a room with threads, a Doc and an agent, a group, a DM and an
 // archived room (scripts/phone-bottom-bar-browser.ts).
 import assert from "node:assert/strict";
+import { startAppServer } from "./app-server-fixture";
 import { connectTestAgent } from "./test-agent";
 
 const post = async (
@@ -26,6 +27,32 @@ const post = async (
     assert(response.ok, `${path}: ${response.status}`);
     return (await response.json()) as { id?: string };
   }
+};
+
+/** A file of a room, as the app uploads it. */
+const upload = async (
+  base: string,
+  room: string,
+  name: string,
+  type: string,
+  body: string,
+  email: string,
+) => {
+  const response = await fetch(`${base}/api/books/${room}/files`, {
+    method: "POST",
+    headers: {
+      origin: base,
+      cookie: `dev_as=${encodeURIComponent(email)}`,
+      "content-type": type,
+      "x-filename": encodeURIComponent(name),
+    },
+    body,
+  });
+  assert(
+    response.ok,
+    `${name}: ${response.status} ${response.ok ? "" : await response.text()}`,
+  );
+  return ((await response.json()) as { id: string }).id;
 };
 
 export async function seedPhoneBar(base: string, ana: string) {
@@ -61,9 +88,9 @@ export async function seedPhoneBar(base: string, ana: string) {
   assert(dm && group);
   const agent = await connectTestAgent(base, ana, "Claude Code");
   await agent.switchOn(room);
-  const start = async (title: string) => {
+  const start = async (title: string, at = room) => {
     const { epic_id: id } = (await agent("start_thread", {
-      room_id: room,
+      room_id: at,
       title,
       why: "Phone bottom bar",
       tasks: ["Revisar a lista de entregas", "Conferir as métricas do dia"],
@@ -101,6 +128,39 @@ export async function seedPhoneBar(base: string, ana: string) {
     );
   }
   await say(other, "A página de preços ficou pronta.", bia);
+  // The strip at the top: a thread with files and an app, in a room with two pinned apps, a pinned link and a live site.
+  await agent.switchOn(other);
+  const files = await start("Página de preços", other);
+  const { connection } = (await agent("connect_mcp", {
+    room_id: other,
+    url: startAppServer([
+      { name: "placar", title: "Placar" },
+      { name: "simulador", title: "Simulador de preços" },
+    ]),
+    scope: "room",
+    title: "Painéis",
+  })) as { connection: { id: string } };
+  for (const name of ["placar", "simulador"])
+    await say(other, `[[app:${connection.id}/${name}]]`, bia, files);
+  for (const [name, type, body] of [
+    ["textos-da-pagina-de-precos-revisados.md", "text/markdown", "# Textos"],
+    ["tabela.csv", "text/csv", "plano,valor\nBase,10\n"],
+  ] as const) {
+    const id = await upload(base, other, name, type, body, bia);
+    await post(
+      base,
+      `/api/books/${other}/post`,
+      { thread: files, text: "Segue para revisão.", files: [id] },
+      bia,
+    );
+  }
+  for (const [kind, ref, title] of [
+    ["app", `${connection.id}/placar`, "Placar"],
+    ["app", `${connection.id}/simulador`, "Simulador de preços"],
+    ["link", "https://example.test/plano", "Plano"],
+    ["live", "https://example.test/previa", "Prévia"],
+  ])
+    await agent("pin", { room_id: other, kind, ref, title });
   await say(group, "Sexta às 12h30 no lugar de sempre?", caio);
   await say(dm, "Consegue olhar o texto antes das 15h?", bia);
   await say(archived, "Fechamos a campanha, obrigada!", bia);
@@ -115,6 +175,7 @@ export async function seedPhoneBar(base: string, ana: string) {
     thread,
     long,
     other,
+    files,
     group,
     dm,
     archived,

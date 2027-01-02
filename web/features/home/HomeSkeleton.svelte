@@ -3,7 +3,13 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { COMPOSER_BOX, COMPOSER_ROW } from "../composer/shape";
   import { homeText, type HomeLanguage } from "./copy";
-  import { HOME_BAR, HOME_FAB, HOME_FAB_OVER_TABS, HOME_SEARCH } from "./shape";
+  import {
+    HOME_BAR,
+    HOME_FAB,
+    HOME_FAB_OVER_TABS,
+    HOME_HEAD,
+    HOME_SEARCH,
+  } from "./shape";
   // The home's one loading state: the headline and the ask box as bars. The
   // shell draws it with `page` while the home's own module loads (an empty
   // square where the cube goes), and the home keeps the same bars until your
@@ -22,7 +28,7 @@
     lang: HomeLanguage;
     page?: boolean;
     chats?: boolean;
-    /** The + is in the foot bar (HomeBridge `pill`). */
+    /** The phone's bar has the search and the + (HomeBridge `pill`). */
     pill?: boolean;
   } = $props();
 </script>
@@ -50,13 +56,16 @@
     ]}
   >
     <div role="status" aria-label={label}>
-      <div aria-hidden="true" class={HOME_BAR}>
-        <div data-home-search-skeleton class={HOME_SEARCH}>
-          <Icon icon="search-md" class="size-5 shrink-0" /><span
-            class="min-w-0 truncate">{homeText(lang, "searchPlaceholder")}</span
-          >
-        </div>
-      </div>
+      {#if pill}<div aria-hidden="true" class={HOME_HEAD}>
+          <Skeleton class="mb-1 h-5 w-20" />
+        </div>{:else}<div aria-hidden="true" class={HOME_BAR}>
+          <div data-home-search-skeleton class={HOME_SEARCH}>
+            <Icon icon="search-md" class="size-5 shrink-0" /><span
+              class="min-w-0 truncate"
+              >{homeText(lang, "searchPlaceholder")}</span
+            >
+          </div>
+        </div>{/if}
       <!-- The rows of ThreadInbox / ChatList: 64px, a 44px face, two lines. -->
       <div class="px-2">
         {#each ["h-4 w-40", "h-4 w-32", "h-4 w-44", "h-4 w-28", "h-4 w-36", "h-4 w-40", "h-4 w-32"] as name, index (index)}<div
