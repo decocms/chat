@@ -469,12 +469,12 @@ describe("what you marked and did not send", () => {
     marks.set(one, { answer: "Início · Contato" });
     marks.set(two, { picked: [1] });
     // A send that fails clears nothing: the question comes back with both.
-    expect(get(marks.state)[one]).toEqual({
+    expect(marks.state.peek()[one]).toEqual({
       picked: [0, 2],
       answer: "Início · Contato",
     });
     marks.clear(one);
-    expect(Object.keys(get(marks.state))).toEqual([two]);
+    expect(Object.keys(marks.state.peek())).toEqual([two]);
   });
 });
 
