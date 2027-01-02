@@ -151,7 +151,6 @@ beforeAll(async () => {
     "features/application/AppShell.svelte",
     `export { createCell } from "./lib/cell.svelte";
    export { createEvent } from "./lib/event";
-   export { writable, get as valueOf } from "svelte/store";
    export { welcomeLanding } from "./features/welcome/landing";
    export { threadsBox } from "./features/room-layout/threadsBox";
    export { ListBox } from "./features/application/shell/listBox.svelte";
@@ -218,9 +217,10 @@ async function shell(
   let ready: Record<string, any> | null = null;
   function made() {
     if (ready) return ready;
-    const { createCell, createEvent, writable } = app;
+    const { createCell, createEvent } = app;
     let started = false;
-    const state = writable({
+    const changed = createEvent();
+    const state = createCell({
       route: options.route ?? home,
       href: "http://chat.test/",
       navigationGeneration: 0,
@@ -240,7 +240,12 @@ async function shell(
     const drawn = createCell(facts());
     const settings = createCell({ open: false });
     const events = { on: () => () => {} };
-    parts = { state, personal, facts: drawn };
+    /** The application's state is a cell, and `changed` tells each new one after it is there. */
+    const move = (run: (value: any) => object) => {
+      state.update(run);
+      changed.tell(state.peek());
+    };
+    parts = { state: { ...state, update: move }, personal, facts: drawn };
     const session = {
       state: personal,
       facts: drawn,
@@ -262,14 +267,16 @@ async function shell(
         })),
       },
     };
-    const nothing = { subscribe: writable(null).subscribe };
+    const nothing = createCell(null);
     ready = {
       state,
+      changed,
       personal: session,
       rootRoom: {
-        state: writable({ room: null, roomId: null, thread: "main" }),
+        state: createCell({ room: null, roomId: null, thread: "main" }),
+        published: createEvent(),
       },
-      phoneBar: writable(false),
+      phoneBar: createCell(false),
       pagePreview: nothing,
       stateModule: { setThreads() {} },
       account: {
@@ -296,7 +303,7 @@ async function shell(
       t: (text: string) => text,
       start: say("start", () => {
         started = true;
-        state.update((value: object) => ({ ...value, lifecycle: "started" }));
+        move((value) => ({ ...value, lifecycle: "started" }));
       }),
       dispose: say("end the services", () => {}),
     };
@@ -594,10 +601,10 @@ test("another session's choice of the list's box is read when the list comes", (
   );
   kept.set("vb.threadsClosed", "1");
   app.flush();
-  expect(app.valueOf(app.threadsBox)).toBe(false);
+  expect(app.threadsBox.peek()).toBe(false);
   app.set(dm, true);
   app.flush();
-  expect(app.valueOf(app.threadsBox)).toBe(true);
+  expect(app.threadsBox.peek()).toBe(true);
   app.threadsBox.toggle();
   stop();
 });

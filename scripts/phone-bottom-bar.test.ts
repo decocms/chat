@@ -1,12 +1,12 @@
 // The phone's bottom bar (web/features/phone-bar): who has it, what its second line says, where its map goes, and the
 // history of what it opens (the map, its actions, the composer).
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { get, writable } from "svelte/store";
 import { createHash } from "node:crypto";
 import { meFlags, phoneBarOn } from "../src/flags";
 import { accountHint } from "../shared/accountHint";
 import { createViewerHistory } from "../web/features/file-viewer/history";
 import { barStyle } from "../web/features/phone-bar/barStyle";
+import { createCell } from "../web/lib/cell.svelte";
 import { deferPast } from "../web/features/phone-bar/deferPast";
 import {
   forgetPhoneBar,
@@ -311,12 +311,12 @@ describe("the history of what the bar opens", () => {
   test("Back closes the composer, then leaves the page", () => {
     const { history, layout, left } = phone();
     layout.openLayer("compose");
-    expect(get(layout.layer)).toBe("compose");
+    expect(layout.layer.peek()).toBe("compose");
     expect(history.at()).toBe(1);
     // The app's mark stays: the bar's Back still knows the page before.
     expect(history.browser.state()).toMatchObject({ vbInApp: true, vbAt: 3 });
     history.back();
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect(left).toEqual([]);
     expect(history.at()).toBe(0);
   });
@@ -326,15 +326,15 @@ describe("the history of what the bar opens", () => {
     layout.openLayer("actions");
     expect(history.at()).toBe(2);
     history.back();
-    expect(get(layout.layer)).toBe("map");
+    expect(layout.layer.peek()).toBe("map");
     history.back();
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect(left).toEqual([]);
   });
   test("the actions only open over the map", () => {
     const { layout } = phone();
     layout.openLayer("actions");
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
   });
   test("closing takes every entry back before it goes on", () => {
     const { history, layout } = phone();
@@ -342,7 +342,7 @@ describe("the history of what the bar opens", () => {
     layout.openLayer("actions");
     let went = 0;
     layout.closeLayer(() => went++);
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect(went).toBe(0);
     history.settle();
     expect(went).toBe(1);
@@ -387,7 +387,7 @@ describe("the history of what the bar opens", () => {
     expect(history.at()).toBe(1);
     history.back();
     expect(layout.read().sheet).toBeNull();
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect(left).toEqual([]);
   });
   test("the composer over a pane: Back closes it and keeps the pane", () => {
@@ -395,7 +395,7 @@ describe("the history of what the bar opens", () => {
     layout.setPane("doc", { open: true });
     layout.openLayer("compose");
     history.back();
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect(layout.read().sheet).toBe("doc");
     history.back();
     expect(layout.read().sheet).toBeNull();
@@ -405,19 +405,19 @@ describe("the history of what the bar opens", () => {
     layout.setPane("apps", { open: true });
     layout.closeSheet();
     layout.openLayer("compose");
-    expect(get(layout.layer)).toBe("compose");
+    expect(layout.layer.peek()).toBe("compose");
     history.settle();
-    expect(get(layout.layer)).toBe("compose");
+    expect(layout.layer.peek()).toBe("compose");
     expect(history.at()).toBe(1);
     history.back();
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect(history.at()).toBe(0);
   });
   test("a pane that changes by itself does not close the composer", () => {
     const { layout } = phone();
     layout.openLayer("compose");
     layout.setPane("files");
-    expect(get(layout.layer)).toBe("compose");
+    expect(layout.layer.peek()).toBe("compose");
   });
   test("Forward does not open a closed layer again", () => {
     const { history, layout } = phone();
@@ -425,7 +425,7 @@ describe("the history of what the bar opens", () => {
     history.back();
     history.forward();
     history.settle();
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect(history.at()).toBe(0);
     expect(history.browser.state()).not.toHaveProperty("vbPhoneLayer");
   });
@@ -433,16 +433,16 @@ describe("the history of what the bar opens", () => {
     const first = phone();
     first.layout.openLayer("compose");
     const again = first.make();
-    expect(get(again.layer)).toBe("compose");
+    expect(again.layer.peek()).toBe("compose");
     first.history.back();
-    expect(get(again.layer)).toBeNull();
+    expect(again.layer.peek()).toBeNull();
     const off = createRoomLayout({
       scopeKey: "room",
       current: () => true,
       onDocumentClosed() {},
       browser: first.history.browser,
     });
-    expect(get(off.layer)).toBeNull();
+    expect(off.layer.peek()).toBeNull();
   });
 });
 
@@ -450,15 +450,15 @@ describe("a dialog of the composer", () => {
   test("in a conversation it is alone: Back closes it and stays on the page", () => {
     const { history, layout, left } = phone();
     layout.openLayer("dialog");
-    expect(get(layout.layer)).toBe("dialog");
+    expect(layout.layer.peek()).toBe("dialog");
     expect(history.at()).toBe(1);
     history.back();
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect(left).toEqual([]);
     // Over the map or its actions there is none.
     layout.openLayer("map");
     layout.openLayer("dialog");
-    expect(get(layout.layer)).toBe("map");
+    expect(layout.layer.peek()).toBe("map");
   });
   test("Back closes the dialog, then the composer", () => {
     const { history, layout, left } = phone();
@@ -466,9 +466,9 @@ describe("a dialog of the composer", () => {
     layout.openLayer("dialog");
     expect(history.at()).toBe(2);
     history.back();
-    expect(get(layout.layer)).toBe("compose");
+    expect(layout.layer.peek()).toBe("compose");
     history.back();
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect(left).toEqual([]);
   });
   test("one that opens as another closes waits for its entry to go", () => {
@@ -478,7 +478,7 @@ describe("a dialog of the composer", () => {
     layout.layerBack();
     layout.openLayer("dialog");
     history.settle();
-    expect(get(layout.layer)).toBe("dialog");
+    expect(layout.layer.peek()).toBe("dialog");
     expect(history.at()).toBe(2);
   });
 });
@@ -487,7 +487,7 @@ describe("what goes somewhere else", () => {
   const withFile = () => {
     const value = phone("/b/aaaaaaaaaaaa"),
       { browser } = value.history;
-    const open = writable({ open: false });
+    const open = createCell({ open: false });
     const viewer = createViewerHistory({
       href: browser.href,
       state: browser.state,
@@ -503,8 +503,8 @@ describe("what goes somewhere else", () => {
       ...value,
       asks: {
         current: () => true,
-        fileOpen: () => get(open).open,
-        layer: () => get(value.layout.layer),
+        fileOpen: () => open.peek().open,
+        layer: () => value.layout.layer.peek(),
       },
       viewer: {
         openFile() {
@@ -528,7 +528,7 @@ describe("what goes somewhere else", () => {
     expect(deferPast(viewer, layout, asks, () => went++)).toBe(true);
     history.settle();
     expect(went).toBe(1);
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect(history.at()).toBe(0);
   });
   test("from a file over a message that you edit, no entry of either stays", () => {
@@ -548,10 +548,10 @@ describe("what goes somewhere else", () => {
     layout.openLayer("compose");
     const reply = { ...asks, keepComposer: true };
     expect(deferPast(viewer, layout, reply, () => {})).toBe(false);
-    expect(get(layout.layer)).toBe("compose");
+    expect(layout.layer.peek()).toBe("compose");
     expect(history.at()).toBe(1);
     expect(deferPast(viewer, layout, asks, () => {})).toBe(true);
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
   });
 });
 

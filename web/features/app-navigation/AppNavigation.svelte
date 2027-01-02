@@ -54,7 +54,7 @@
   const phone = new MediaQuery(MOBILE_QUERY);
   const desktop = () => !phone.current;
   // The rail with names (railNames.ts, the deco.chat app's ⌘⇧D): a computer only; a phone's bar does not change.
-  const named = $derived($railNames && desktop());
+  const named = $derived(railNames.current && desktop());
   // Kept here, so a window that is narrow for a moment does not fold the rooms again.
   const unfolded = createUnfolded();
   let homeButton = $state.raw<HTMLButtonElement | null>(null),
@@ -62,7 +62,7 @@
   closeWhatIsGone(() => ({
     controller: props.controller,
     books: me?.books,
-    nav: $nav,
+    nav: nav.current,
     mutations: mutations.current,
   }));
   listenForShortcuts(() => ({

@@ -2,7 +2,6 @@
  *  question, the emoji, the + menu, a message that you edit, "Encaminhar") before it leaves: web/features/phone-bar
  *  layers.ts `openView`. */
 import { describe, expect, test } from "bun:test";
-import { get } from "svelte/store";
 import { deferPast } from "../web/features/phone-bar/deferPast";
 import { createRoomLayout } from "../web/features/room-layout/controller";
 import type {
@@ -206,13 +205,13 @@ describe("a view and the layers of the bar", () => {
     view("menu");
     history.settle();
     // What is drawn asks for the layer, and it is still the composer.
-    expect(get(layout.layer)).toBe("compose");
+    expect(layout.layer.peek()).toBe("compose");
     expect(history.over()).toBe(2);
     history.back();
     expect(closed).toEqual(["menu"]);
-    expect(get(layout.layer)).toBe("compose");
+    expect(layout.layer.peek()).toBe("compose");
     history.back();
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect(history.over()).toBe(0);
   });
   test("under the map: Back closes the map, and the message that you edit stays", () => {
@@ -221,10 +220,10 @@ describe("a view and the layers of the bar", () => {
     history.settle();
     layout.openLayer("map");
     layout.openLayer("actions");
-    expect(get(layout.layer)).toBe("actions");
+    expect(layout.layer.peek()).toBe("actions");
     layout.closeLayer();
     history.settle();
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect(closed).toEqual([]);
     expect(history.over()).toBe(1);
     history.back();
@@ -237,9 +236,9 @@ describe("a view and the layers of the bar", () => {
     layout.openLayer("map");
     end();
     history.settle();
-    expect(get(layout.layer)).toBe("map");
+    expect(layout.layer.peek()).toBe("map");
     history.back();
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect([history.over(), left()]).toEqual([0, 0]);
   });
   test("a dialog of the composer that opens from the + menu", () => {
@@ -249,10 +248,10 @@ describe("a view and the layers of the bar", () => {
     end();
     layout.openLayer("dialog");
     history.settle();
-    expect(get(layout.layer)).toBe("dialog");
+    expect(layout.layer.peek()).toBe("dialog");
     expect(history.over()).toBe(1);
     history.back();
-    expect(get(layout.layer)).toBeNull();
+    expect(layout.layer.peek()).toBeNull();
     expect(closed).toEqual([]);
     expect([history.over(), left()]).toEqual([0, 0]);
   });
@@ -266,7 +265,7 @@ describe("what goes somewhere else", () => {
   const asks = (layout: RoomLayoutController) => ({
     current: () => true,
     fileOpen: () => false,
-    layer: () => get(layout.layer),
+    layer: () => layout.layer.peek(),
   });
   test("another page waits until the views and their entries are gone", () => {
     const { history, layout, view, closed } = phone();
@@ -282,16 +281,43 @@ describe("what goes somewhere else", () => {
     expect(over).toBe(0);
     expect(closed).toEqual(["picker", "selection"]);
   });
-  test("Responder in the sheet does not wait: the field takes the focus in the tap", () => {
-    const { history, layout, view } = phone();
-    const end = view("sheet");
-    history.settle();
-    end();
-    const answer = { ...asks(layout), keepComposer: true };
-    expect(deferPast(viewer, layout, answer, () => {})).toBe(false);
-    history.settle();
-    expect(history.over()).toBe(0);
-  });
+  for (const composer of ["docked", "open over a pane"] as const)
+    test(`Responder in the sheet, the composer ${composer}: the answer goes in the tap, and only the sheet's entry goes`, () => {
+      const { history, layout, view } = phone();
+      if (composer !== "docked") layout.openLayer("compose");
+      const layer = layout.layer.peek(),
+        under = history.over();
+      const end = view("sheet");
+      history.settle();
+      expect(history.over()).toBe(under + 1);
+      const seen: string[] = [];
+      const back = history.browser.history.back;
+      history.browser.history.back = () => {
+        seen.push("back");
+        back();
+      };
+      const answer = () => {
+        seen.push("answer");
+        // The composer did not close for it.
+        expect(layout.layer.peek()).toBe(layer);
+      };
+      // As the row does: the sheet closes, and the answer runs in the same tap (room-scope/controller.ts `reply`).
+      end();
+      if (
+        !deferPast(
+          viewer,
+          layout,
+          { ...asks(layout), keepComposer: true },
+          answer,
+        )
+      )
+        answer();
+      expect(seen).toEqual(["answer"]);
+      history.settle();
+      expect(seen).toEqual(["answer", "back"]);
+      expect(layout.layer.peek()).toBe(layer);
+      expect(history.over()).toBe(under);
+    });
 });
 
 describe("the words of a message that Back left while you edited it", () => {

@@ -2,7 +2,7 @@
 // (Ctrl+Shift+D), switches the rail between only the icons (68 px) and the icons with each room's name (232 px). The
 // choice is kept on this device (localStorage "vb.railNames", "1" or "0"), as the other layout choices are
 // (`vb.threadsClosed`, `vb.docClosed`). Off when never set. A phone has no rail, so it does not change.
-import { writable } from "svelte/store";
+import { createCell } from "../../lib/cell.svelte";
 import { recordSettingsUsage } from "../account/api";
 
 const KEY = "vb.railNames";
@@ -16,16 +16,16 @@ function load(): boolean {
   }
 }
 
-const store = writable(load());
-let value = false;
-store.subscribe((next) => (value = next));
+const shown = createCell(load());
 
 export const railNames = {
-  subscribe: store.subscribe,
+  get current() {
+    return shown.current;
+  },
   /** ◧ or the keys: the other state, kept on this device and counted (settings_usage, section rail_names). */
   toggle(via: "button" | "keys") {
-    const next = !value;
-    store.set(next);
+    const next = !shown.peek();
+    shown.set(next);
     try {
       window.localStorage.setItem(KEY, next ? "1" : "0");
     } catch {

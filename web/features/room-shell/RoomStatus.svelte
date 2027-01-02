@@ -13,7 +13,7 @@
     $props();
   const application = untrack(() => services.state);
   const target = $derived.by(() => {
-    const { route } = $application;
+    const { route } = application.current;
     return route.kind === "room" ? route.target : null;
   });
   // Before the socket opens the snapshot has no room yet: the URL names it.

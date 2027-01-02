@@ -4,7 +4,7 @@
   const props: { shell: Shell } = $props();
   const shell = untrack(() => props.shell),
     page = shell.pages.home.state;
-  const Home = $derived($page.component);
+  const Home = $derived(page.current.component);
 </script>
 
 <!-- A phone's home: drawn at `/`, and kept under the page that it opened (KeptHome). -->

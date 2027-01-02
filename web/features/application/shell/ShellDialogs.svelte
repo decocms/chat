@@ -21,7 +21,7 @@
 </script>
 
 <IncomingCall
-  current={$room.roomId ?? null}
+  current={room.current.roomId ?? null}
   {navigate}
   {chime}
   t={services.t}

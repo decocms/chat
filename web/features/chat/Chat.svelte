@@ -196,8 +196,9 @@
 
   // "Encaminhar" (forward): selection mode of this thread, the messages it can pick (oldest first), and the picker.
   const selection = $derived(
-    $forwardSelection?.room === room.id && $forwardSelection.thread === thread
-      ? $forwardSelection
+    forwardSelection.current?.room === room.id &&
+      forwardSelection.current.thread === thread
+      ? forwardSelection.current
       : null,
   );
   // A compact line of your Claude's question (AskLine) is not a message to forward.
@@ -218,17 +219,18 @@
   );
   // Another room or thread (or a room without forward) ends selection mode.
   $effect(() => {
-    if ($forwardSelection && (!selection || !actions.forward)) stopForward();
+    if (forwardSelection.current && (!selection || !actions.forward))
+      stopForward();
   });
   onMount(() => () => {
-    if ($forwardSelection?.room === room.id) stopForward();
+    if (forwardSelection.peek()?.room === room.id) stopForward();
   });
   function leaveSelection(event: KeyboardEvent) {
     if (
       event.key !== "Escape" ||
       event.defaultPrevented ||
       !selection ||
-      $forwardPicking
+      forwardPicking.peek()
     )
       return;
     event.preventDefault();
@@ -665,8 +667,8 @@
   </section>
 {/key}
 <!-- The bar of selection mode is in the composer's place (RoomScene); its Encaminhar opens this picker. -->
-{#if actions.forward && (selection || $forwardPicking)}<ForwardPicker
-    bind:open={$forwardPicking}
+{#if actions.forward && (selection || forwardPicking.current)}<ForwardPicker
+    bind:open={() => forwardPicking.current, forwardPicking.set}
     port={actions.forward}
     messages={picked}
     ranged={selection?.ranged ?? false}

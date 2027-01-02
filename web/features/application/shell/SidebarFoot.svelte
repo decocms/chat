@@ -46,7 +46,7 @@
     lang={shell.services.language}
     row
   /><AppOffer
-    installed={$appInstalled}
+    installed={appInstalled.current}
     lang={shell.lang}
   />{#if shell.account.me}<Requests
       center
