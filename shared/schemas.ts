@@ -2188,7 +2188,7 @@ export const SettingsUsageBody = z.union([
   /** The phone's bottom bar (web/features/phone-bar): what it opened. */
   z.object({
     section: z.literal("phone_bar"),
-    kind: z.enum(["map", "actions", "search", "compose"]),
+    kind: z.enum(["map", "actions", "search", "compose", "tabs"]),
   }),
 ]);
 export type SettingsUsage = z.infer<typeof SettingsUsageBody>;
