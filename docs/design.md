@@ -307,6 +307,9 @@ A phone has one of three shapes (`web/features/phone-bar`). `RoomHeader` stays m
 - Its second line says one thing (`topLine`): "Esperando você", else "Feito · <room>" in a thread that is done, else the room and the thread's progress, or who is online. It does not say the draft or a file that failed, because the field shows both.
 - The field is the composer in the bar's pill, in the bar's place (`ComposerProps.rest` `docked`): 60 px with one line, at most 160 px or 30% of the screen's height. To open a conversation does not open the keyboard. The field has no history entry, so the system's Back leaves the conversation. What closes the keyboard (below) leaves the field where it is.
 - From the middle of the field to the screen's end the page is solid, so no piece of a message shows there.
+- Your own "Feito" shows in that line at once. The card at the end of a done thread says only "Feito" with its icon (`chat/timeline/DoneCard`), because the room does not keep who marked it. A broadcast still names its recipient.
+- A finger's target is 44 px here too: under the box of a message that you edit, "Cancelar" and "Salvar" are two buttons and not the line about Esc and Enter (`EditorButtons`), and each row of the @, # and : lists is 44 px tall. @room, which calls everyone, has 8 px over it.
+- A message's sheet has one handle, the drawer's own.
 - Where you can't write, a card has the field's place, as wide and at least as tall: an archived room, a receive-only one, "Ligue seu agent", a forward selection, and "Só quem está na sala escreve aqui." for a person who is not in the room.
 - The conversation stays at its end when the keyboard opens or the field gets taller (`chat-viewport/controller.ts`).
 - The room that still loads draws the same row and the same field (`SkeletonPhoneTop`, `SkeletonField`), so nothing moves when it comes.

@@ -109,7 +109,10 @@ export class PhonePlace {
     return topLine(
       {
         waiting,
-        done: !!this.epic && epicStatus(this.epic) === "done",
+        // As drawn: your own "Feito" shows at once, before the room answers.
+        done:
+          !!this.epic &&
+          epicStatus(this.#props.header.owner.drawn(this.epic)) === "done",
         room: this.roomTitle,
         normal: this.normal,
       },

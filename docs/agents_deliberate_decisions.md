@@ -11163,3 +11163,16 @@ an image somewhere else.
 - Risk: low. The limit for "nearly all black" is not measured with many cameras. A virtual camera that moved and then shows a still picture gets "Nenhuma imagem nova da câmera.", which is true.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2027-01-01 · fix/phone-conversation-small · Small targets and wrong words in a conversation, with the phone's bottom bar
+
+- Agent: claude-opus-5-6
+- Context: A review of the whole flow on a phone found four small errors: "Agent fez" on a thread that a person marked, the line about Esc and Enter under a message that you edit, rows of 36 px in the @ list, and two handles on a message's sheet.
+- Decision:
+  - Only with the flag `phone_bar`, in a room on a phone. A view asks it with `phoneBarHere()` (`web/features/phone-bar/here.ts`), a context that the room gives, and not with a prop through the chat.
+  - The card at the end of a done thread says only "Feito". The room does not keep who marked a thread, and the card does not guess.
+  - "Cancelar" and "Salvar" are two buttons of 44 px under the box.
+- Other options: Edit a message in the field at the foot (it changes the drafts; later). Save who marked the thread (a change of the room's data).
+- Risk: low. Without the flag nothing changes: everybody else still reads "Agent fez" and has the small targets.
+- Undo: Revert the pull request.
+- Status: open

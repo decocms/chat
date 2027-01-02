@@ -16,7 +16,6 @@
   import SystemLine from "./SystemLine.svelte";
   import ThreadCards from "../room-sidebar/ThreadCards.svelte";
   import BroadcastCard from "../broadcasts/BroadcastCard.svelte";
-  import { broadcastDoneLine } from "../broadcasts/model";
   import { isGroupBook } from "../room-scope/groupBook";
   import AskLine from "./AskLine.svelte";
   import AskRun from "./AskRun.svelte";
@@ -61,6 +60,7 @@
   import { noticeStopped, stoppedAgents, stoppedAsWork } from "./stopped";
   import { dismissedProds, dismissProd, prodCardShown } from "./prodDismiss";
   import IconButton from "../../lib/studio/IconButton.svelte";
+  import DoneCard from "./timeline/DoneCard.svelte";
   import { startedThread, THREAD_UNDO_MS } from "./threadUndo";
   import Icon from "../../lib/studio/Icon.svelte";
   import ForwardPicker from "../forward/ForwardPicker.svelte";
@@ -618,17 +618,7 @@
           </div>
         </div>
       </div>{/if}
-    {#if epic?.done}<div
-        data-chat-end
-        class="mx-3 mt-4 space-y-1 rounded-surface border border-border p-4"
-      >
-        <p class="m-0 font-medium">
-          ✓ {broadcastDoneLine(epic, vb.t, vb.name) ?? vb.t("Agent fez")}
-        </p>
-        <p class="m-0 text-xs text-muted-foreground">
-          {vb.t("Escreva aqui pra continuar: ele reabre.")}
-        </p>
-      </div>{/if}
+    {#if epic?.done}<DoneCard {epic} {vb} />{/if}
     {#if epic?.prod && prodShown}<div
         data-chat-production
         class="relative mx-3 mt-3 space-y-1 rounded-surface border border-border p-4"

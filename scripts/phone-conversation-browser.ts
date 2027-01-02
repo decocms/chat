@@ -1,0 +1,235 @@
+// A conversation on a phone with the bottom bar (flag `phone_bar`), in real Chromium against a real loopback Worker: the
+// end of a done thread, a message's editor, the @ list and the message's sheet. CI runs it with the application suite.
+// Ana (DEV_EMAIL) has the flag, Bia does not: each case is also tried with Bia, whose phone must not change.
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import {
+  chromium,
+  expect as baseExpect,
+  type Locator,
+  type Page,
+} from "@playwright/test";
+import { seedPhoneBar } from "./phone-bottom-bar-seed";
+
+const expect = baseExpect.configure({ timeout: 20_000 });
+const base = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8797";
+assert(
+  /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base),
+  "Use a loopback test Worker with DEV_EMAIL enabled",
+);
+const output =
+  process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-phone-conversation";
+await mkdir(output, { recursive: true });
+const me = (await (await fetch(`${base}/api/me`)).json()) as {
+  email: string;
+  flags?: { phone_bar?: boolean };
+};
+assert.equal(me.flags?.phone_bar, true, "the flag is on for DEV_EMAIL");
+const seed = await seedPhoneBar(base, me.email);
+const { room, thread, long } = seed;
+const MINE = { ana: "Reviso o texto hoje.", bia: "Eu confiro as imagens." };
+await seed.say(room, MINE.ana, seed.ana, thread);
+await seed.say(room, MINE.bia, seed.bia, thread);
+
+const browser = await chromium.launch({
+  headless: true,
+  args: ["--no-sandbox", "--disable-gpu"],
+});
+const broken: string[] = [];
+
+/** While it is set, nothing that a phone sends gets to the room. */
+let held: PromiseWithResolvers<void> | null = null;
+function release() {
+  held?.resolve();
+  held = null;
+}
+async function open(email: string, path: string) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    locale: "pt-BR",
+    colorScheme: "light",
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+  });
+  await context.addCookies([
+    { name: "dev_as", value: encodeURIComponent(email), url: base },
+    { name: "vb_lang", value: "pt", url: base },
+  ]);
+  const page = await context.newPage();
+  await page.route("**/api/**", async (route) => {
+    if (route.request().method() !== "GET") await held?.promise;
+    await route.fallback();
+  });
+  await page.routeWebSocket(/.*/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage(async (message) => {
+      await held?.promise;
+      server.send(message);
+    });
+  });
+  await page.goto(`${base}${path}`);
+  await expect(page.locator("[data-composer] textarea").first()).toBeVisible();
+  await expect(page.locator("[data-chat-message]").first()).toBeVisible();
+  await page.waitForTimeout(900);
+  return page;
+}
+type Who = "ana" | "bia";
+/** The same case for the person with the flag and for the one without it. */
+async function trial(
+  name: string,
+  path: string,
+  run: (page: Page, who: Who) => Promise<void>,
+) {
+  for (const who of ["ana", "bia"] as const) {
+    const page = await open(seed[who], path);
+    try {
+      await run(page, who);
+      console.log(`phone conversation, ${name}, ${who}: ok`);
+    } catch (error) {
+      const text = String(error).replace(/\u001b\[\d+m/g, "");
+      broken.push(`${name}, ${who}: ${text.split("\n").slice(0, 8).join(" ")}`);
+      console.error(`phone conversation, ${broken.at(-1)}`);
+    }
+    release();
+    await page
+      .screenshot({ path: `${output}/${name.replaceAll(" ", "-")}-${who}.png` })
+      .catch(() => {});
+    await page.context().close();
+  }
+}
+/** What just came up takes no press for a moment, so that a second tap does not hit it. */
+const press = async (target: Locator) => {
+  await target.waitFor();
+  await target.page().waitForTimeout(700);
+  await target.tap();
+};
+/** A finger that stays on a message opens its sheet. */
+async function hold(page: Page, text: string) {
+  const words = page
+    .locator("[data-chat-message]")
+    .filter({ hasText: text })
+    .getByText(text)
+    .first();
+  await words.scrollIntoViewIfNeeded();
+  const box = (await words.boundingBox())!,
+    cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+  });
+  await page.waitForTimeout(800);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await cdp.detach();
+  const sheet = page.locator("[data-message-sheet]");
+  await expect(sheet).toBeVisible();
+  // It slides in.
+  await page.waitForTimeout(700);
+  return sheet;
+}
+const height = async (target: Locator) => (await target.boundingBox())!.height;
+
+await trial(
+  "the sheet has one handle",
+  `/b/${room}?t=${thread}`,
+  async (page, who) => {
+    const sheet = await hold(page, MINE[who]);
+    await expect(page.locator("[data-drawer-handle]:visible")).toHaveCount(1);
+    await expect(sheet.locator("[data-sheet-second-handle]")).toHaveCount(
+      who === "ana" ? 0 : 1,
+    );
+  },
+);
+
+await trial("edit a message", `/b/${room}?t=${thread}`, async (page, who) => {
+  const sheet = await hold(page, MINE[who]);
+  await press(sheet.locator("[data-sheet-edit]"));
+  const editor = page.locator("[data-message-editor]"),
+    hint = editor.locator("[data-message-editor-hint]"),
+    buttons = editor.locator("[data-message-editor-buttons] button");
+  await expect(editor.locator("textarea")).toBeFocused();
+  if (who === "bia") {
+    await expect(hint).toContainText("esc para");
+    await expect(buttons).toHaveCount(0);
+    return;
+  }
+  await expect(hint).toHaveCount(0);
+  await expect(buttons).toHaveText(["Cancelar", "Salvar"]);
+  for (const button of await buttons.all())
+    assert(
+      (await height(button)) >= 44 && (await button.boundingBox())!.width >= 44,
+      "a finger's target",
+    );
+  await press(buttons.first());
+  await expect(editor).toHaveCount(0);
+  await expect(
+    page.locator("[data-chat-message]").filter({ hasText: MINE.ana }),
+  ).toHaveCount(1);
+  await press((await hold(page, MINE.ana)).locator("[data-sheet-edit]"));
+  await editor.locator("textarea").fill("Reviso o texto amanhã.");
+  await page.screenshot({ path: `${output}/edit-buttons.png` });
+  await press(buttons.last());
+  await expect(editor).toHaveCount(0);
+  await expect(
+    page
+      .locator("[data-chat-message]")
+      .filter({ hasText: "Reviso o texto amanhã." }),
+  ).toHaveCount(1);
+});
+
+await trial("the mention list", `/b/${room}?t=${thread}`, async (page, who) => {
+  const field = page.locator("[data-composer] textarea").first();
+  await field.tap();
+  await field.pressSequentially("Bom dia @");
+  const rows = page.locator("[data-composer-suggestions] [role=option]");
+  await expect(rows.last()).toContainText("@room");
+  const boxes = await rows.evaluateAll((all) =>
+    all.map((one) => {
+      const { top, bottom } = one.getBoundingClientRect();
+      return { top, bottom };
+    }),
+  );
+  assert(boxes.length >= 3, "two people and @room");
+  const heights = boxes.map(({ top, bottom }) => Math.round(bottom - top)),
+    apart = Math.round(boxes.at(-1)!.top - boxes.at(-2)!.bottom);
+  if (who === "ana") {
+    assert(Math.min(...heights) >= 44, `rows of ${heights.join(", ")}`);
+    assert(apart >= 8, `@room is ${apart}px from the row before`);
+  } else {
+    assert(Math.max(...heights) < 44, `rows of ${heights.join(", ")}`);
+    assert.equal(apart, 0);
+  }
+});
+
+// Ana marks the thread; then Bia opens it.
+await trial("a done thread", `/b/${room}?t=${long}`, async (page, who) => {
+  const card = page.locator("[data-chat-end]");
+  if (who === "bia") {
+    await expect(card).toContainText("✓ Agent fez");
+    return;
+  }
+  await press(page.locator("[data-phone-bar-place]"));
+  await press(page.locator("[data-phone-map-more]"));
+  // The room hears of it later: what shows now is what the phone draws by itself.
+  held = Promise.withResolvers();
+  await press(
+    page.locator("[data-phone-map]").getByRole("radio", { name: "Feito" }),
+  );
+  await expect(page.locator("[data-phone-bar-line]")).toHaveText(
+    "Feito · Produto",
+    { timeout: 2_000 },
+  );
+  await expect(card).toHaveCount(0);
+  release();
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("Feito");
+  await expect(card).not.toContainText("Agent");
+});
+
+await writeFile(`${output}/results.json`, JSON.stringify({ broken }, null, 2));
+await browser.close();
+assert.equal(broken.length, 0, `\n${broken.join("\n")}`);
+console.log("phone conversation: done");
