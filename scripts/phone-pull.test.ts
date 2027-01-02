@@ -143,6 +143,19 @@ test("a short pull goes back, and the owner closes its layer", () => {
   settle();
   expect(log).toEqual(["open", "shown", "ask close", "gone"]);
 });
+test("a quick tap that moves a little does not open and close it", () => {
+  const { down, log, move, settle, up } = bar();
+  down();
+  move(692);
+  up(692);
+  expect(log).toEqual([]);
+  down();
+  move(688);
+  stamp += 90;
+  up(686);
+  settle();
+  expect(log).toEqual(["open", "shown"]);
+});
 test("a flick opens it from 32px", () => {
   const { down, log, move, settle, up } = bar();
   down();

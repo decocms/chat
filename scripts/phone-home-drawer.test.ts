@@ -9,6 +9,8 @@ import {
   openHomeSearch,
 } from "../web/features/home/search/searchPlace.svelte";
 import { createPinOpening } from "../web/features/pins/opening.svelte";
+import { PhonePlace } from "../web/features/phone-bar/place.svelte";
+import { RowWords } from "../web/features/phone-bar/rowWords.svelte";
 import { sheetPop } from "../web/features/phone-bar/sheetBack";
 import { BAR_GUARD_MS } from "../web/features/phone-bar/model";
 
@@ -25,6 +27,9 @@ const NAMES = [
   "document",
   "scrollY",
   "performance",
+  "addEventListener",
+  "removeEventListener",
+  "scrollTo",
 ] as const;
 const real = NAMES.map(
   (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
@@ -66,6 +71,9 @@ beforeEach(() => {
   put("location", location);
   put("window", { history, location });
   put("scrollY", 240);
+  put("addEventListener", () => {});
+  put("removeEventListener", () => {});
+  put("scrollTo", () => {});
   put("performance", { now: () => now });
   put("document", { querySelector: () => field });
 });
@@ -196,11 +204,6 @@ test("without words the search that the bar opened stays, with its entry", () =>
   openHomeSearch(search, () => {});
   const now = { open: true, inline: true, query: "" };
   Object.assign(search, { edit: (words: string) => (now.query = words) });
-  Object.assign(globalThis, {
-    addEventListener() {},
-    removeEventListener() {},
-    scrollTo() {},
-  });
   let place!: ReturnType<typeof createHomeSearch>;
   stop = effect_root(() => {
     place = createHomeSearch(
@@ -245,4 +248,115 @@ test("a live pin of the drawer opens in its owner's window, and elsewhere in the
   const owned = opening({ onopenlive: (id: string) => log.push(id) });
   expect([owned.liveTarget, log]).toEqual([null, ["p"]]);
   expect(opening({}).liveTarget?.href).toBe("https://example.test/previa");
+});
+test("another list picked from a search with no words does not change a later Back", async () => {
+  const win = new EventTarget(),
+    scrolls: (number | undefined)[] = [],
+    state = proxy({ open: false, inline: false, query: "" });
+  const names = [
+      "addEventListener",
+      "removeEventListener",
+      "scrollTo",
+    ] as const,
+    was = names.map((name) =>
+      Object.getOwnPropertyDescriptor(globalThis, name),
+    );
+  const search = {
+    state: { peek: () => state },
+    open: (inline: boolean) =>
+      Object.assign(state, { open: true, inline, query: "" }),
+    close: () => Object.assign(state, { open: false, inline: false }),
+    edit: (words: string) => (state.query = words),
+    reopen: () => false,
+  } as unknown as SearchSession;
+  const set = (name: string, value: unknown) =>
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
+      writable: true,
+      value,
+    });
+  set("addEventListener", win.addEventListener.bind(win));
+  set("removeEventListener", win.removeEventListener.bind(win));
+  set("scrollTo", ({ top }: ScrollToOptions) => scrolls.push(top));
+  try {
+    let place!: ReturnType<typeof createHomeSearch>;
+    stop = effect_root(() => {
+      place = createHomeSearch(
+        () => ({ search }),
+        () => state,
+      );
+    });
+    flush();
+    const back = async () => {
+      at--;
+      win.dispatchEvent(new Event("popstate"));
+      await new Promise((done) => setTimeout(done, 5));
+    };
+    openHomeSearch(search, () => {});
+    leaveHomeSearch(search, true);
+    await back();
+    openHomeSearch(search, () => {});
+    place.edit("lanc");
+    scrolls.length = 0;
+    await back();
+    expect(scrolls).toEqual([240]);
+  } finally {
+    stop();
+    stop = () => {};
+    names.forEach((name, index) => {
+      const old = was[index];
+      if (old) Object.defineProperty(globalThis, name, old);
+      else delete (globalThis as Record<string, unknown>)[name];
+    });
+  }
+});
+test("over the threads list the bar names its filter, also with a draft in the room's chat", () => {
+  const me = "ana@example.test",
+    room = {
+      id: "r",
+      me,
+      members: [me],
+      online: [],
+      epics: [],
+      messages: [],
+      book: { title: "Produto" },
+    },
+    draft = { text: "oi", quotes: [], attachments: [] },
+    props = {
+      presentation: {
+        services: { t: (text: string) => text, language: "pt" },
+      },
+      header: { room, thread: "main", owner: {} },
+      layout: {},
+      panes: [],
+      solo: false,
+      agentsOnline: 0,
+      filter: "Não lidas",
+      composer: {
+        room,
+        thread: "main",
+        drafts: { entry: () => ({ state: { current: draft } }) },
+      },
+      writes: true,
+      recording: false,
+      waits: false,
+    } as unknown as ConstructorParameters<typeof PhonePlace>[0] &
+      ConstructorParameters<typeof RowWords>[0];
+  const line = (sheet: string, pane: string) => {
+    let said: unknown;
+    effect_root(() => {
+      const at = new PhonePlace(
+        props,
+        () =>
+          ({ sheet, pane }) as unknown as ReturnType<
+            ConstructorParameters<typeof PhonePlace>[1]
+          >,
+        () => false,
+      );
+      said = new RowWords(props, at).line;
+    })();
+    return said;
+  };
+  expect(line("side", "doc")).toEqual({ kind: "normal", text: "Não lidas" });
+  expect(line("doc", "doc")).toMatchObject({ kind: "draft" });
 });

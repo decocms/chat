@@ -1,7 +1,7 @@
 import { pullDrawer, type DrawerPull } from "../../lib/studio/drawer";
 
-/** How far a finger goes up before it is a pull and not a tap. */
-const PULL_PX = 6;
+/** How far a finger goes up before it is a pull and not a tap: a tap on a button of the bar can move a little. */
+const PULL_PX = 10;
 
 /** A pull up on the bar or on its handle opens the drawer, which follows the finger from there (lib/studio/drawer.ts). A
  *  tap stays a tap. It listens to the page only while a finger is down on it. */

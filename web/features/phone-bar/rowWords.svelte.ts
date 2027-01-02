@@ -25,11 +25,16 @@ export class RowWords {
     this.#props = props;
     this.#at = at;
   }
-  /** The field of a conversation shows the draft by itself. */
+  /** The field of a conversation shows the draft by itself, and over the threads list the line names its filter. */
   get line() {
-    const { waits } = this.#props;
-    return this.#at.here === "chat"
+    const { waits } = this.#props,
+      { here } = this.#at;
+    return here === "chat"
       ? this.#at.topLine(waits)
-      : this.#at.barLine(waits, this.unsent, this.#draft?.current);
+      : this.#at.barLine(
+          waits,
+          here === "threads" ? null : this.unsent,
+          this.#draft?.current,
+        );
   }
 }

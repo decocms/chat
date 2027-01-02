@@ -1034,7 +1034,7 @@ async function run(width: number, scheme: "light" | "dark") {
     await expect(words).toBeHidden();
     await at("/");
     await press(tab("search"));
-    await words.fill("lancamento");
+    await words.fill("lançamento");
     await expect(
       page.locator("[data-home-search-results]:visible"),
     ).toContainText("Lançamento de janeiro");
@@ -1043,12 +1043,12 @@ async function run(width: number, scheme: "light" | "dark") {
     await press(page.locator("[data-home-search-clear]"));
     await expect(words).toHaveValue("");
     await expect(words).toBeFocused();
-    await words.fill("lancamento");
+    await words.fill("lançamento");
     await press(page.locator("[data-home-search-back]"));
     await expect(words).toBeHidden();
     await expect(tab("inbox")).toHaveAttribute("aria-current", "page");
     await press(tab("search"));
-    await words.fill("lancamento");
+    await words.fill("lançamento");
     await press(tab("rooms"));
     await expect(words).toBeHidden();
     await expect(page.locator(`[data-home-chat="${room}"]`)).toBeVisible();

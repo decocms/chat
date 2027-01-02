@@ -160,6 +160,8 @@ export const pullDrawer = (pull: DrawerPull | null) => {
 };
 /** How far the finger must come for the drawer to open, and no more than a quarter of the drawer. */
 const DRAWER_PULL_OPENS = 64;
+/** A finger that leaves this soon is a tap that moved a little: what it opened stays open. */
+const DRAWER_TAP_MS = 250;
 /** The bar's height: that much of the drawer is over the bar already. */
 const DRAWER_GROWS_FROM = 60;
 
@@ -307,10 +309,11 @@ function createDrawerMotion(options: {
   function takePull() {
     const pull = options.growing ? pulling : null;
     pulling = null;
+    if (!pull) return false;
     const size =
       axisSize(options.side(), options.panel.getBoundingClientRect()) -
       DRAWER_GROWS_FROM;
-    if (!pull || drag || !(size > 0)) return false;
+    if (drag || !(size > 0)) return false;
     drag = {
       ...pull,
       role: "handle",
@@ -396,7 +399,8 @@ function createDrawerMotion(options: {
     );
     const travelTime = old.touch ? event.timeStamp - old.startedAt : Infinity;
     const shuts = old.opens
-      ? -distance < DRAWER_PULL_OPENS &&
+      ? travelTime > DRAWER_TAP_MS &&
+        -distance < DRAWER_PULL_OPENS &&
         !closesDrawer(-distance, old.size, travelTime)
       : closesDrawer(distance, old.size, travelTime);
     if (shuts) {

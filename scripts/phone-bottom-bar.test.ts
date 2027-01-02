@@ -242,6 +242,19 @@ describe("the places in the drawer of each page", () => {
     expect(ids(quiet.main)).toEqual(["search", "reminders", "files", "apps"]);
     expect(quiet.rest).toEqual([]);
   });
+  test("a thread with no threads list has the way back to its conversation", () => {
+    const { main, rest } = mapPlaces({
+      panes: [],
+      threads: false,
+      chat: "Conversa",
+      thread: "t1",
+      here: "chat",
+      starts: false,
+      call: null,
+      en: false,
+    });
+    expect(ids([...main, ...rest])).toContain("chat");
+  });
   test("every place of a room is in the drawer of each of its pages, or in the bar under it", () => {
     const all = new Set([
       ...sidePanelItems({

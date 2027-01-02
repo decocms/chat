@@ -26,10 +26,12 @@
     )}
   ></div>
   <div class="flex min-w-0 flex-1 overflow-clip rounded-[inherit]">
-    {@render children()}{#if foot}<div
-        data-drawer-handle
-        class="absolute inset-x-0 bottom-0 touch-none rounded-b-[inherit] bg-background"
-      >
-        {@render foot()}
-      </div>{/if}
+    {@render children()}<!-- It stays on the page without a foot: the engine takes its handles once, when the drawer comes. -->
+    <div
+      data-drawer-handle
+      class:hidden={!foot}
+      class="absolute inset-x-0 bottom-0 touch-none rounded-b-[inherit] bg-background"
+    >
+      {@render foot?.()}
+    </div>
   </div>{:else}{@render children()}{/if}

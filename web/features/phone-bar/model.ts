@@ -200,11 +200,14 @@ export function mapPlaces(input: PlacesInput): {
   has(placeOf("search", en ? "Search" : "Buscar", "search-md"));
   if (starts) has(placeOf("new", en ? "New thread" : "Nova thread", "plus"));
   if (call) has(placeOf("call", call, "phone"));
+  // With no list, the bar has no tab back from a thread to the conversation (the smart Inbox).
+  const small: readonly MapPlace["id"][] =
+    !threads && thread !== "main" ? ["chat", ...SMALL] : SMALL;
   const large = mainPlaces(input),
     find = (id: MapPlace["id"]) => all.get(id) ?? [];
   return {
     main: large.flatMap(find),
-    rest: SMALL.filter((id) => !large.includes(id)).flatMap(find),
+    rest: small.filter((id) => !large.includes(id)).flatMap(find),
   };
 }
 

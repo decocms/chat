@@ -45,10 +45,10 @@ export function createHomeSearch(
     const words = keptWords();
     if (words === null) {
       if (searching) search.close();
-      if (!shown) return;
-      shown = false;
       const top = fromTop ? 0 : keptScroll();
       fromTop = false;
+      if (!shown) return;
+      shown = false;
       await tick();
       if (top !== null) scrollTo({ top });
       return;
