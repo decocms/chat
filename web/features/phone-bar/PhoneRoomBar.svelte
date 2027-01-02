@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import type { ComposerProps } from "../composer/types";
-  import type { ComponentProps } from "svelte";
+  import type { ComponentProps, Snippet } from "svelte";
   import PhoneRoomMap from "./PhoneRoomMap.svelte";
   import type { PhonePlaceProps } from "./place.svelte";
 
@@ -25,6 +25,8 @@
       oncompose(): void;
       /** Over the threads list, the pencil starts a thread. */
       onnewthread?: () => void;
+      /** The room's tabs, in the place of the bar's row. */
+      roomTabs?: Snippet;
     };
 </script>
 
@@ -106,7 +108,7 @@
   onkeydown={closeComposer}
 />
 
-{#if at.here !== "chat" && at.here !== "search"}<PhoneBarRow
+{#if props.roomTabs}{@render props.roomTabs()}{:else if at.here !== "chat" && at.here !== "search"}<PhoneBarRow
     bind:root={turns.root}
     t={at.t}
     title={at.title}

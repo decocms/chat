@@ -15,6 +15,8 @@
     /** The composer's slot has something that waits for you. */
     waits: boolean;
     onsearch(): void;
+    threadsPage?: boolean;
+    onnewthread?: () => void;
   } = $props();
   const geometry = untrack(() => props.layout.state);
   const at = new PhonePlace(
@@ -43,13 +45,16 @@
   onpointerdowncapture={turns.notePointer}
 />
 
-{#if at.here === "chat"}<PhoneTopRow
+{#if at.here === "chat" || (props.threadsPage && at.here === "threads")}<PhoneTopRow
     bind:searchButton={turns.search}
     {t}
-    title={at.title}
+    title={props.threadsPage ? at.roomTitle : at.title}
     line={at.topLine(props.waits)}
     searchLabel={searchPlaceholder(at.room.book, t)}
     onback={back}
     onplace={openMap}
     onsearch={search}
+    newThread={props.threadsPage && props.onnewthread
+      ? turns.press(props.onnewthread)
+      : undefined}
   />{/if}
