@@ -351,11 +351,12 @@ async function app(
     panes,
     /** The links of the room's messages. */
     rich: () => get(scene!.state)!.viewer.actions!,
+    /** The room's controller, also to read it after the room closed. */
     scene: () => scene!,
     /** What the room gives to its view. */
     view: () => get(scene!.state)!,
-    /** Calls `hear` at each draw of the room. */
-    drawing: (hear: () => void) => scene!.state.subscribe(hear),
+    /** How many times the room was drawn. */
+    draws: () => get(scene!.state)!.chatRevision,
     attachChat: (element: HTMLElement) => scene!.attachChat(element),
     /** A live event of the open room (/realtime). */
     async live(event: unknown) {
@@ -962,21 +963,17 @@ test("news of the room that opens its Doc: first the news is drawn, then the lay
   await settle();
   const log: string[] = [];
   let pane = a.services.state.peek().pane;
-  const ends = [
-    a
-      .scene()
-      .state.subscribe((drawn) => log.push(`drawn ${drawn?.header.thread}`)),
-    a.services.changed.on((next) => {
-      if (next.pane !== pane) log.push(`pane ${next.pane}`);
-      pane = next.pane;
-    }),
-  ];
-  log.length = 0;
+  const first = a.draws();
+  const end = a.services.changed.on((next) => {
+    // What is drawn when the pane changes: the news, and nothing of the layout yet.
+    if (next.pane !== pane)
+      log.push(`pane ${next.pane}, drawn ${a.view().header.thread}`);
+    pane = next.pane;
+  });
   a.services.actions.selectThread("empty");
-  expect(log[0]).toBe("drawn empty");
-  expect(log.filter((line) => line !== "drawn empty")).toEqual(["pane doc"]);
-  expect(log).toHaveLength(6);
-  for (const end of ends) end();
+  expect(log).toEqual(["pane doc, drawn empty"]);
+  expect(a.draws() - first).toBe(5);
+  end();
   a.end();
 });
 
@@ -1093,30 +1090,15 @@ test("a thread with no message yet opens its Doc while the room takes the news i
   await a.go({ roomId: ROOM, thread: "main" });
   // You close the Doc for this room only: what is kept says open.
   layout.concealDocument();
-  const log: unknown[] = [];
-  const stop = a.drawing(() =>
-    log.push([a.view().header.thread, layout.read().documentVisible]),
-  );
-  log.length = 0;
+  const first = a.draws();
   await a.go({ roomId: ROOM, thread: OLD });
-  stop();
+  const drawn = [
+    a.view().header.thread,
+    layout.read().documentVisible,
+    a.draws() - first,
+  ];
   a.end();
-  expect(log).toMatchInlineSnapshot(`
-    [
-      [
-        "old",
-        true,
-      ],
-      [
-        "old",
-        true,
-      ],
-      [
-        "old",
-        true,
-      ],
-    ]
-  `);
+  expect(drawn).toEqual([OLD, true, 3]);
 });
 
 test("a change of the layout: the room measures the chat before the next line, so before the page moves", async () => {
@@ -1137,12 +1119,13 @@ test("a change of the layout: the room measures the chat before the next line, s
   const a = await app({ scope: true, layout });
   await a.go({ roomId: ROOM, thread: "main" });
   const log: string[] = [];
+  let last = a.view();
   const chat = {
     isConnected: true,
     clientHeight: 600,
     scrollTop: 0,
     get scrollHeight() {
-      log.push("measured");
+      log.push(a.view() === last ? "measured" : "measured after the draw");
       return 2000;
     },
     children: [],
@@ -1157,15 +1140,18 @@ test("a change of the layout: the room measures the chat before the next line, s
     ownerDocument: { defaultView: null },
   };
   const detach = a.attachChat(chat as unknown as HTMLElement);
-  const stop = a.drawing(() => log.push("drawn"));
   /** What the room does in the tick of `change`, each thing once, and what it does after. */
   const during = async (change: () => void) => {
-    log.length = 0;
+    const did = () => {
+      const drawn = a.view() !== last;
+      last = a.view();
+      return [...new Set(log.splice(0)), ...(drawn ? ["drawn"] : [])];
+    };
+    did();
     change();
-    const now = [...new Set(log)];
-    log.length = 0;
+    const now = did();
     await settle();
-    return { now, later: [...new Set(log)] };
+    return { now, later: did() };
   };
   try {
     const once = { now: ["measured", "drawn"], later: [] };
@@ -1176,7 +1162,6 @@ test("a change of the layout: the room measures the chat before the next line, s
     expect(await during(() => paneFocus.set(false))).toEqual(once);
   } finally {
     paneFocus.set(false);
-    stop();
     detach();
     a.end();
     Object.assign(globalThis, real);
