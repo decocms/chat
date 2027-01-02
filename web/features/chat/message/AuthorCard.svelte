@@ -26,8 +26,8 @@
   const agent = $derived.by(agentOf);
   const botOf = () => cardBot(message, vb);
   const bot = $derived.by(botOf);
-  // By the bot's id only. The room is read when the card asks (after the imports, so nothing follows it): with the room
-  // in this derived, an open card asked again at a new copy of the room, also with the same id.
+  // By the bot's id only. `room.id` is read when the card asks, after the imports: when it was read outside the loader,
+  // an open card asked again after GET /api/me (seen in a browser; `r-bot-card-asks-once`).
   const made = $derived(channelBotId(message.author));
   const makerOf = (bot: string) => async () => {
     const { createBotsApi } = await import("../../hooks/botsApi");
