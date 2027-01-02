@@ -954,16 +954,15 @@ try {
     const voice = await idOf(messages(ana).locator("audio")),
       other = await idOf(attached);
     /** The captions of the file's player in the viewer. */
-    const captions = async (id: string) => {
-      await ana.goto(`${base}/b/${files}#f${id}`);
-      await ana.reload();
-      const player = ana.locator(
+    const captions = async (id: string, page = ana) => {
+      await page.goto(`${base}/b/${files}#f${id}`);
+      await page.reload();
+      const player = page.locator(
         `[data-file-viewer][data-file-id="${id}"] audio`,
       );
       await expect
         .poll(() => player.evaluate((node: HTMLAudioElement) => node.duration))
         .toBeGreaterThan(0);
-      await shot(ana, `m-${id === voice ? "voice" : "attached"}`);
       return () =>
         player.evaluate((node: HTMLAudioElement) =>
           [...node.textTracks].map(({ kind, label, cues }) => ({
@@ -975,6 +974,36 @@ try {
           })),
         );
     };
+    /** The rows of the player's own "more" menu, opened with the keyboard. */
+    const cdp = await ana.context().newCDPSession(ana);
+    const tree = async () =>
+      (await cdp.send("Accessibility.getFullAXTree")).nodes
+        .filter((node) => !node.ignored)
+        .map(({ role, name, properties }) => ({
+          role: String(role?.value),
+          name: String(name?.value),
+          focused: !!properties?.find(({ name }) => name === "focused")?.value
+            .value,
+        }));
+    const menu = async (picture: string) => {
+      await ana.locator("[data-file-viewer] audio").focus();
+      const onMore = async () =>
+        (await tree()).some(
+          ({ focused, name }) => focused && /more media controls/i.test(name),
+        );
+      for (let i = 0; i < 10 && !(await onMore()); i++)
+        await ana.keyboard.press("Tab");
+      assert(await onMore(), "no keyboard way to the menu");
+      await ana.keyboard.press("Enter");
+      const rows = async () =>
+        (await tree())
+          .filter(({ role }) => role === "menuitem")
+          .map(({ name }) => name);
+      await expect.poll(async () => (await rows()).length).toBeGreaterThan(0);
+      await shot(ana, picture);
+      return rows();
+    };
+
     // The words of its message, a caption for each phrase.
     const spoken = await captions(voice);
     await expect.poll(async () => (await spoken())[0]?.said.length).toBe(4);
@@ -983,8 +1012,32 @@ try {
     assert.equal(track?.kind, "captions");
     assert.equal(track.label, "Transcript");
     assert.equal(track.said.join(" "), SAID);
+    const withWords = await menu("m-voice-menu");
+    assert(
+      withWords.some((row) => row.includes("Transcript")),
+      `no captions in the menu: ${withWords.join(", ")}`,
+    );
     // What the other file says is not known: no track, never an empty one.
     assert.deepEqual(await (await captions(other))(), []);
+    const without = await menu("m-attached-menu");
+    assert.equal(without.length, withWords.length - 1, without.join(", "));
+
+    // The message of the file is not in what the room loaded: it plays, and has no track.
+    const late = await person("bia@example.com");
+    await late.route(`**/api/books/${files}/room?*`, async (route) => {
+      const answer = await route.fetch(),
+        state = await answer.json();
+      state.messages = state.messages.filter(
+        (message: { text: string }) => message.text !== SAID,
+      );
+      await route.fulfill({ response: answer, json: state });
+    });
+    const unknown = await captions(voice, late);
+    assert.deepEqual(await unknown(), []);
+    await expect(messages(late)).toHaveCount(0);
+    await shot(late, "m-not-loaded");
+    await late.context().close();
+    return { withWords, without };
   });
 
   // Every state of the approved mock, in each look.

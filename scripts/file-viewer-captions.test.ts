@@ -44,7 +44,9 @@ test("a message that only an open thread has", () => {
 test("no words, no captions: never an empty track", () => {
   // An audio file someone attached: the text beside it is not what it says.
   expect(read([message({ files: [sound] })])).toBeUndefined();
-  expect(read([message({ text: " " })])).toBeUndefined();
+  // Also a text with marks only: nothing is left to say.
+  for (const text of [" ", ">", "```\n```", "> \n>"])
+    expect(read([message({ text })])).toBeUndefined();
   expect(read([message({ deleted: 2 })])).toBeUndefined();
   expect(read([])).toBeUndefined();
   expect(fileCaptions(null, ID)).toBeUndefined();
