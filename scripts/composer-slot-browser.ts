@@ -456,12 +456,18 @@ async function run(width: number, scheme: "light" | "dark") {
   async function late_presses() {
     const open2 = page.locator('[data-ask-option="1"]');
     for (const wait of [false, true])
-      for (const ms of [0, 300, 600, 800, 900, 1000, 1100, 1200, 1400, 1800])
-        for (let i = 0; i < 3; i++) {
+      for (const ms of [0])
+        for (let i = 0; i < 40; i++) {
           const one: Record<string, unknown> = { wait, ms, i };
           try {
             late = ms;
-            await open([]);
+            // The new request comes while the answered one is still in the row.
+            waits = [];
+            await page.goto(`${base}/b/${room}`);
+            one.old = await row.waitFor({ timeout: 1_500 }).then(
+              () => true,
+              () => false,
+            );
             if (wait) await expect(slot).toHaveCount(0);
             const id = await ask(
               `⏸ Seu Claude pede permissão: **Bash** · late-${++asks}\n\`bun run late\`\n\nSó vale a resposta da sua conta logada aqui.`,

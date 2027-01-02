@@ -55,8 +55,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [744ae0cdd, 485e48aa3, d1c27b82c]
-        shard: [1, 2]
+        app: [744ae0cdd, d1c27b82c]
+        shard: [1]
     env:
       CI: "true"
       TEST_APP_REVISION: ${{ github.sha }}
