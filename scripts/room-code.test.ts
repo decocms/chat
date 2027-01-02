@@ -4,6 +4,7 @@
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { loadEarly, loadsEarly } from "../web/features/deferred-view/early";
 import { preloadedViews } from "../web/features/deferred-view/preloaded";
+import { lazyChunkFiles } from "../web/build/lazyChunks";
 import { createRoomCode } from "../web/features/room-shell/code";
 import { svelteHtml } from "./svelte-html";
 
@@ -162,6 +163,37 @@ test("a room that opens after a deploy, its old file gone, reloads the page; off
   works = true;
   await offline.scene.retry();
   expect(offline.scene.state.peek().phase).toBe("ready");
+});
+
+test("the room's file is in the list that every tab puts in the browser's cache, so a later deploy does not take it away", () => {
+  const chunk = (
+    fileName: string,
+    facadeModuleId: string,
+    imports: string[] = [],
+    dynamicImports: string[] = [],
+  ) => ({
+    type: "chunk" as const,
+    fileName,
+    facadeModuleId: `/repo/web/${facadeModuleId}`,
+    imports,
+    dynamicImports,
+  });
+  const chunks = [
+    chunk("main.js", "main.ts", [], ["mount.js", "room.js"]),
+    chunk("mount.js", "features/application/mount.ts", ["lib.js"]),
+    chunk("lib.js", "lib/lib.ts"),
+    chunk("room.js", "features/room-shell/RoomScene.svelte", [
+      "lib.js",
+      "chat.js",
+    ]),
+    chunk("chat.js", "features/chat/chat.ts"),
+  ];
+  expect(
+    lazyChunkFiles(
+      Object.fromEntries(chunks.map((one) => [one.fileName, one])),
+      "main.js",
+    ),
+  ).toEqual(["chat.js", "room.js"]);
 });
 
 afterEach(() => void Reflect.deleteProperty(globalThis, "document"));
